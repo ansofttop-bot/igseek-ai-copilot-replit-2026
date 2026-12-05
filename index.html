@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!--
+      The app paints its own light palette. `only light` tells Chrome/Android
+      WebView not to apply automatic darkening, which otherwise dims solid
+      surfaces but not the gradient header ("eclipse" effect on dark phones).
+      The inline script below switches this to `dark` when the in-app dark
+      theme is active.
+    -->
+    <meta name="color-scheme" content="only light" />
+    <!--
+      Runtime detection, executed before the first paint.
+      The same build is served to a browser tab and to the IGseek Android WebView;
+      marking <html data-runtime="apk"> here (instead of after React mounts) prevents
+      any flash of the wrong shell during the native -> WebView hand-off.
+    -->
+    <script>
+      (function () {
+        try {
+          var ua = navigator.userAgent || '';
+          var bridge = window.IGseekNativeBridge;
+          var isApk = /IGseekAndroidApp|IGseekNative|IGseekAPK/i.test(ua);
+          if (!isApk && bridge) {
+            try {
+              var bridgeRuntime = typeof bridge.getRuntime === 'function' ? bridge.getRuntime() : bridge.runtime;
+              isApk = String(bridgeRuntime || '').toLowerCase() === 'apk';
+            } catch (e) {}
+          }
+          if (!isApk && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function') {
+            try { isApk = window.Capacitor.isNativePlatform() === true; } catch (e) {}
+          }
+          var q = new URLSearchParams(window.location.search || '');
+          var override = (q.get('runtime') || q.get('apk') || '').toLowerCase();
+          if (override === 'apk' || override === '1' || override === 'true') isApk = true;
+          if (override === 'browser' || override === 'web' || override === '0' || override === 'false') isApk = false;
+
+          var root = document.documentElement;
+          root.dataset.runtime = isApk ? 'apk' : 'browser';
+          root.classList.add(isApk ? 'apk-shell' : 'web-shell');
+          window.IGseekRuntime = isApk ? 'apk' : 'browser';
+          if (isApk) {
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#09090B');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <!--
+      Forced cache reset: this file carries a build id. When a deploy changes
+      it, every RETURNING client purges stale Cache Storage entries and asks
+      the service worker to fetch the new precache in the same load — new UI
+      ships without a manual hard refresh. First visits have nothing stale to
+      purge, so they only store the id. Bump BUILD_ID with every user-visible
+      deploy.
+    -->
+    <script>
+      (function () {
+        try {
+          var BUILD_ID = 'igseek-2026-12-05-stage12-widget-ai-hardening';
+          var KEY = 'igseek:build_id';
+          var prev = null;
+          try { prev = window.localStorage.getItem(KEY); } catch (e) {}
+          if (prev === BUILD_ID) return;
+          try { window.localStorage.setItem(KEY, BUILD_ID); } catch (e) {}
+          if (prev === null) return;
+          try {
+            if (window.caches && typeof window.caches.keys === 'function') {
+              window.caches.keys().then(function (keys) {
+                for (var i = 0; i < keys.length; i++) {
+                  window.caches.delete(keys[i]);
+                }
+              }).catch(function () {});
+            }
+          } catch (e) {}
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                for (var i = 0; i < regs.length; i++) {
+                  try { regs[i].update(); } catch (e) {}
+                }
+              }).catch(function () {});
+            }
+          } catch (e) {}
+        } catch (e) {}
+      })();
+    </script>
+    <!--
+      Stage 7: /api/sync backup retry queue. Backup writes (chat messages,
+      chats, projects...) used to be one-shot: any failed POST (offline,
+      suspended tab, server hiccup) was lost, so the document lived only in
+      localStorage while the cloud backup missed it — chats synced every
+      other attempt and could look forgotten on reload. Failed /api/sync
+      writes are now captured at the fetch layer and replayed every 30 s,
+      on reconnect and when the tab becomes visible, until the backup
+      accepts them. The original Authorization header is replayed; ops are
+      dropped after 24 h or on permanent 401/403/413 responses (the
+      Firestore reconcile path re-heals those on the next mount).
+      Installed before the app bundle so no write can slip past it.
+    -->
+    <script>
+      (function () {
+        try {
+          if (window.__igseekSyncRetryInstalled) return;
+          window.__igseekSyncRetryInstalled = true;
+          var KEY = 'igseek:cloud_backup_queue_v1';
+          var LIMIT = 200;
+          var MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+          function normalizeHeaders(headers) {
+            if (!headers) return undefined;
+            try {
+              if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+                var obj = {};
+                headers.forEach(function (v, k) { obj[k] = v; });
+                return obj;
+              }
+              if (Array.isArray(headers)) {
+                var obj2 = {};
+                for (var i = 0; i < headers.length; i++) obj2[headers[i][0]] = headers[i][1];
+                return obj2;
+              }
+            } catch (e) {}
+            return headers;
+          }
+
+          function readQueue() {
+            try {
+              var raw = window.localStorage.getItem(KEY);
+              var parsed = raw ? JSON.parse(raw) : null;
+              if (Array.isArray(parsed)) {
+                var now = Date.now();
+                var alive = [];
+                for (var i = 0; i < parsed.length; i++) {
+                  var it = parsed[i];
+                  if (it && it.init && typeof it.init.body === 'string' && now - (it.queuedAt || 0) < MAX_AGE_MS) {
+                    alive.push(it);
+                  }
+                }
+                return alive;
+              }
+            } catch (e) {}
+            return [];
+          }
+
+          function writeQueue(q) {
+            try {
+              if (q.length > LIMIT) q.splice(0, q.length - LIMIT);
+              window.localStorage.setItem(KEY, JSON.stringify(q));
+            } catch (e) {}
+          }
+
+          var draining = false;
+          function drain() {
+            if (draining) return;
+            if (navigator.onLine === false) return;
+            if (!readQueue().length) return;
+            draining = true;
+            var attemptNext = function () {
+              var q = readQueue();
+              if (!q.length) { draining = false; return; }
+              var item = q[0];
+              var replayBody = item.init && item.init.body;
+              var replayInit = {
+                method: 'POST',
+                headers: normalizeHeaders(item.init && item.init.headers),
+                body: replayBody,
+                // Small ops survive the page being frozen on mobile, which is
+                // exactly when the APK WebView is backgrounded mid-sync.
+                keepalive: typeof replayBody === 'string' && replayBody.length < 60000
+              };
+              fetch(item.url, replayInit).then(function (res) {
+                var q2 = readQueue();
+                if (!res || res.ok) {
+                  q2.shift();
+                  writeQueue(q2);
+                  if (q2.length) { setTimeout(attemptNext, 150); } else { draining = false; }
+                  return;
+                }
+                if (res.status === 401 || res.status === 403 || res.status === 413) {
+                  // Permanent for the stored op: stale token or oversized body.
+                  // Drop it; the Firestore reconcile path re-heals the doc.
+                  q2.shift();
+                  writeQueue(q2);
+                  if (q2.length) { setTimeout(attemptNext, 150); } else { draining = false; }
+                  return;
+                }
+                // Transient failure — stop; the loop retries on the next tick
+                draining = false;
+              }).catch(function () {
+                draining = false;
+              });
+            };
+            attemptNext();
+          }
+
+          var origFetch = window.fetch ? window.fetch.bind(window) : null;
+          if (origFetch) {
+            window.fetch = function (input, init) {
+              var res = origFetch(input, init);
+              try {
+                var url = typeof input === 'string' ? input : (input && input.url) || '';
+                var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+                if (
+                  url.indexOf('/api/sync') !== -1 &&
+                  method === 'POST' &&
+                  init && typeof init.body === 'string'
+                ) {
+                  var queueIt = function () {
+                    try {
+                      var q = readQueue();
+                      q.push({
+                        url: url,
+                        init: { method: 'POST', headers: normalizeHeaders(init.headers), body: init.body },
+                        queuedAt: Date.now()
+                      });
+                      writeQueue(q);
+                      setTimeout(drain, 2500);
+                    } catch (e) {}
+                  };
+                  res.then(function (r) {
+                    if (!r || (!r.ok && r.status !== 401 && r.status !== 403 && r.status !== 413)) queueIt();
+                  }).catch(queueIt);
+                }
+              } catch (e) {}
+              return res;
+            };
+          }
+
+          window.addEventListener('online', function () { setTimeout(drain, 1000); });
+          document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') setTimeout(drain, 1000);
+          });
+          window.addEventListener('pagehide', function () { setTimeout(drain, 0); });
+          setInterval(function () { drain(); }, 30000);
+          setTimeout(drain, 5000);
+        } catch (e) {}
+      })();
+    </script>
+    <title>IGseek — AI copilot for creators & builders</title>
+    <meta name="description" content="IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." />
+    <meta name="theme-color" content="#0B0A0A" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="IGseek" />
+    <meta property="og:title" content="IGseek — AI copilot for creators & builders" />
+    <meta property="og:description" content="IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Urbanist:wght@600;700;800&display=swap" />
+    <link rel="stylesheet" href="https://db.onlinewebfonts.com/c/d08bafd725a4cfc309efb5a88e0b63a5?family=basis33" />
+    <script>
+      (function() {
+        try {
+          var bridge = window.IGseekNativeBridge;
+          var persistKeys = [
+            'igseek:clean_slate_v6',
+            'igseek:local_user',
+            'igseek:accounts_v1',
+            'igseek:local_db:profiles',
+            'igseek:has_logged_in',
+            'igseek:cloud_uid',
+            'igseek:lang',
+            'igseek:theme',
+            'igseek:accent'
+          ];
+          if (bridge && typeof bridge.getItem === 'function') {
+            for (var bi = 0; bi < persistKeys.length; bi++) {
+              var pk = persistKeys[bi];
+              try {
+                if (!localStorage.getItem(pk)) {
+                  var bVal = bridge.getItem(pk);
+                  if (bVal) localStorage.setItem(pk, bVal);
+                }
+              } catch (e) {}
+            }
+          }
+          try {
+            var cookieMatch = document.cookie.match(/(?:^|;\s*)igseek_sess_v1=([^;]+)/);
+            if (cookieMatch && cookieMatch[1]) {
+              var parsedSess = JSON.parse(decodeURIComponent(cookieMatch[1]));
+              if (parsedSess && parsedSess.v) {
+                if (!localStorage.getItem('igseek:clean_slate_v6')) {
+                  localStorage.setItem('igseek:clean_slate_v6', '1');
+                }
+                if (parsedSess.u && !localStorage.getItem('igseek:local_user')) {
+                  localStorage.setItem('igseek:local_user', JSON.stringify(parsedSess.u));
+                }
+                if (parsedSess.h && !localStorage.getItem('igseek:has_logged_in')) {
+                  localStorage.setItem('igseek:has_logged_in', '1');
+                }
+              }
+            }
+          } catch (e) {}
+
+          if (!localStorage.getItem('igseek:clean_slate_v6')) {
+            window.__igseekCleanSlateAuthReset = true;
+            var keys = [];
+            for (var i = 0; i < localStorage.length; i++) {
+              var k = localStorage.key(i);
+              if (
+                k &&
+                (k.indexOf('igseek:') === 0 ||
+                  k.indexOf('firebase:') === 0 ||
+                  k.indexOf('supabase') !== -1 ||
+                  k.indexOf('sb-') !== -1)
+              ) {
+                keys.push(k);
+              }
+            }
+            keys.forEach(function(k) { localStorage.removeItem(k); });
+            try { sessionStorage.clear(); } catch (e) {}
+            localStorage.setItem('igseek:clean_slate_v6', '1');
+            localStorage.setItem('igseek:lang', 'en');
+            localStorage.setItem('igseek:theme', 'light');
+            if (bridge && typeof bridge.setItem === 'function') {
+              try { bridge.setItem('igseek:clean_slate_v6', '1'); } catch (e) {}
+            }
+          }
+          var lang = localStorage.getItem('igseek:lang') || 'en';
+          var doc = document.documentElement;
+          doc.lang = lang;
+          doc.dir = lang === 'ar' ? 'rtl' : 'ltr';
+          var t = localStorage.getItem('igseek:theme') || 'light';
+          if (t === 'dark') {
+            doc.classList.add('dark');
+            doc.classList.remove('light');
+          } else {
+            doc.classList.add('light');
+            doc.classList.remove('dark');
+          }
+          doc.style.colorScheme = t === 'dark' ? 'dark' : 'only light';
+          var a = localStorage.getItem('igseek:accent') || 'default';
+          var presets = {
+            default: { dark: '#ef4444', light: '#18181b', filter: 'none', soft: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.35)', activeBg: '#381016', bubbleBg: '#3a131a', shadow: '0 0 16px rgba(239, 68, 68, 0.28)', glow: 'rgba(239, 68, 68, 0.45)', lightSoft: 'rgba(24, 24, 27, 0.08)', lightBorder: 'rgba(24, 24, 27, 0.18)', lightShadow: '0 4px 12px rgba(0, 0, 0, 0.1)', lightGlow: 'rgba(0, 0, 0, 0.15)' },
+            red: { dark: '#ef4444', light: '#dc2626', filter: 'none', soft: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.35)', activeBg: '#381016', bubbleBg: '#3a131a', shadow: '0 0 16px rgba(239, 68, 68, 0.28)', glow: 'rgba(239, 68, 68, 0.45)', lightSoft: 'rgba(220, 38, 38, 0.10)', lightBorder: 'rgba(220, 38, 38, 0.28)', lightShadow: '0 4px 14px rgba(220, 38, 38, 0.20)', lightGlow: 'rgba(220, 38, 38, 0.30)' },
+            orange: { dark: '#f97316', light: '#ea580c', filter: 'hue-rotate(28deg) saturate(1.35) brightness(1.05)', soft: 'rgba(249, 115, 22, 0.16)', border: 'rgba(249, 115, 22, 0.38)', activeBg: '#3a1c0d', bubbleBg: '#3d2011', shadow: '0 0 16px rgba(249, 115, 22, 0.32)', glow: 'rgba(249, 115, 22, 0.48)', lightSoft: 'rgba(234, 88, 12, 0.10)', lightBorder: 'rgba(234, 88, 12, 0.28)', lightShadow: '0 4px 14px rgba(234, 88, 12, 0.20)', lightGlow: 'rgba(234, 88, 12, 0.30)' },
+            black: { dark: '#71717a', light: '#18181b', filter: 'grayscale(1) brightness(0.75)', soft: 'rgba(113, 113, 122, 0.15)', border: 'rgba(113, 113, 122, 0.35)', activeBg: '#27272a', bubbleBg: '#27272a', shadow: '0 0 16px rgba(113, 113, 122, 0.28)', glow: 'rgba(113, 113, 122, 0.45)', lightSoft: 'rgba(24, 24, 27, 0.08)', lightBorder: 'rgba(24, 24, 27, 0.18)', lightShadow: '0 4px 12px rgba(0, 0, 0, 0.1)', lightGlow: 'rgba(0, 0, 0, 0.15)' },
+            emerald: { dark: '#10b981', light: '#059669', filter: 'hue-rotate(130deg) saturate(1.2) brightness(0.95)', soft: 'rgba(16, 185, 129, 0.15)', border: 'rgba(16, 185, 129, 0.35)', activeBg: '#0b2e20', bubbleBg: '#0d3424', shadow: '0 0 16px rgba(16, 185, 129, 0.28)', glow: 'rgba(16, 185, 129, 0.45)', lightSoft: 'rgba(5, 150, 105, 0.10)', lightBorder: 'rgba(5, 150, 105, 0.28)', lightShadow: '0 4px 14px rgba(5, 150, 105, 0.20)', lightGlow: 'rgba(5, 150, 105, 0.30)' },
+            blue: { dark: '#3b82f6', light: '#2563eb', filter: 'hue-rotate(215deg) saturate(1.3) brightness(1.05)', soft: 'rgba(59, 130, 246, 0.15)', border: 'rgba(59, 130, 246, 0.35)', activeBg: '#0f2240', bubbleBg: '#112749', shadow: '0 0 16px rgba(59, 130, 246, 0.28)', glow: 'rgba(59, 130, 246, 0.45)', lightSoft: 'rgba(37, 99, 235, 0.10)', lightBorder: 'rgba(37, 99, 235, 0.28)', lightShadow: '0 4px 14px rgba(37, 99, 235, 0.20)', lightGlow: 'rgba(37, 99, 235, 0.30)' },
+            purple: { dark: '#8b5cf6', light: '#7c3aed', filter: 'hue-rotate(260deg) saturate(1.4) brightness(1.1)', soft: 'rgba(139, 92, 246, 0.15)', border: 'rgba(139, 92, 246, 0.38)', activeBg: '#231238', bubbleBg: '#291642', shadow: '0 0 16px rgba(139, 92, 246, 0.28)', glow: 'rgba(139, 92, 246, 0.45)', lightSoft: 'rgba(124, 58, 237, 0.10)', lightBorder: 'rgba(124, 58, 237, 0.28)', lightShadow: '0 4px 14px rgba(124, 58, 237, 0.20)', lightGlow: 'rgba(124, 58, 237, 0.30)' },
+            pink: { dark: '#ec4899', light: '#db2777', filter: 'hue-rotate(320deg) saturate(1.3) brightness(1.05)', soft: 'rgba(236, 72, 153, 0.15)', border: 'rgba(236, 72, 153, 0.35)', activeBg: '#390f23', bubbleBg: '#421229', shadow: '0 0 16px rgba(236, 72, 153, 0.28)', glow: 'rgba(236, 72, 153, 0.45)', lightSoft: 'rgba(219, 39, 119, 0.10)', lightBorder: 'rgba(219, 39, 119, 0.28)', lightShadow: '0 4px 14px rgba(219, 39, 119, 0.20)', lightGlow: 'rgba(219, 39, 119, 0.30)' },
+            amber: { dark: '#f59e0b', light: '#d97706', filter: 'hue-rotate(42deg) saturate(1.5) brightness(1.1)', soft: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.35)', activeBg: '#362106', bubbleBg: '#3d2608', shadow: '0 0 16px rgba(245, 158, 11, 0.28)', glow: 'rgba(245, 158, 11, 0.45)', lightSoft: 'rgba(217, 119, 6, 0.10)', lightBorder: 'rgba(217, 119, 6, 0.28)', lightShadow: '0 4px 14px rgba(217, 119, 6, 0.20)', lightGlow: 'rgba(217, 119, 6, 0.30)' }
+          };
+          var p = presets[a] || presets.default;
+          var isLight = t === 'light';
+          var color = isLight ? p.light : p.dark;
+          var soft = isLight ? p.lightSoft : p.soft;
+          var border = isLight ? p.lightBorder : p.border;
+          var activeBg = isLight ? p.light : p.activeBg;
+          var bubbleBg = isLight ? p.light : p.bubbleBg;
+          var shadow = isLight ? p.lightShadow : p.shadow;
+          var glow = isLight ? p.lightGlow : p.glow;
+          var logoFilter = (isLight && (a === 'default' || a === 'black')) ? 'brightness(0)' : p.filter;
+          doc.style.setProperty('--brand', color);
+          doc.style.setProperty('--brand-glow', color);
+          doc.style.setProperty('--brand-soft', soft);
+          doc.style.setProperty('--brand-border', border);
+          doc.style.setProperty('--brand-active-bg', activeBg);
+          doc.style.setProperty('--brand-bubble-bg', bubbleBg);
+          doc.style.setProperty('--brand-shadow', shadow);
+          doc.style.setProperty('--brand-glow-shadow', glow);
+          doc.style.setProperty('--logo-filter', logoFilter);
+          doc.style.setProperty('--primary', color);
+          doc.style.setProperty('--ring', color);
+        } catch(e) {}
+      })();
+    </script>
+    <!--
+      Plus-menu outside-click close (stage 4): a pointerdown outside an open
+      tools launcher collapses it — the web ".apk-tools-details--web" popover
+      and the APK shell ".apk-tools-details" sheet. Only summary-backed
+      launchers are affected: the active-chat composer reuses the same
+      <details> force-opened WITHOUT a summary and must stay expanded. Clicks
+      inside the menu never close it. Delegated + capture so it covers
+      React-rendered launchers wherever they appear.
+    -->
+    <script>
+      (function () {
+        try {
+          document.addEventListener('pointerdown', function (event) {
+            try {
+              var openMenus = document.querySelectorAll(
+                'details.apk-tools-details--web[open], details.apk-tools-details[open]'
+              );
+              for (var i = 0; i < openMenus.length; i++) {
+                var menu = openMenus[i];
+                if (!menu.querySelector(':scope > summary')) continue;
+                if (menu.contains(event.target)) continue;
+                menu.removeAttribute('open');
+              }
+            } catch (err) {}
+          }, true);
+        } catch (err) {}
+      })();
+    </script>
+
+    <!--
+      Chat transport retry (stage 12): a chat POST that fails before any byte
+      reaches the page (offline blip, 408/425/429, 5xx, dropped connection on a
+      mobile WebView) is retried once after 700 ms. The request is stateless on
+      the server (the whole conversation travels in the body), so a retry only
+      regenerates the same turn and can never duplicate a message.
+    -->
+    <script>
+      (function () {
+        try {
+          if (window.__igseekChatRetryInstalled) return;
+          window.__igseekChatRetryInstalled = true;
+          var baseFetch = window.fetch ? window.fetch.bind(window) : null;
+          if (!baseFetch) return;
+          var RETRY = { 408: 1, 425: 1, 429: 1, 500: 1, 502: 1, 503: 1, 504: 1 };
+          window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+            if (url.indexOf('/api/chat') === -1 || method !== 'POST') {
+              return baseFetch(input, init);
+            }
+            var attempt = function (n) {
+              return baseFetch(input, init).then(function (res) {
+                if (RETRY[res.status] && n < 1) {
+                  try { if (res.body && res.body.cancel) res.body.cancel(); } catch (e) {}
+                  return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
+                    return attempt(n + 1);
+                  });
+                }
+                return res;
+              }).catch(function (err) {
+                if (n < 1 && !(err && err.name === 'AbortError')) {
+                  return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
+                    return attempt(n + 1);
+                  });
+                }
+                throw err;
+              });
+            };
+            return attempt(0);
+          };
+        } catch (e) {}
+      })();
+    </script>
+    <!--
+      Home-screen widget bridge (stage 12): the APK's IGseekWidgetProvider stores
+      a launch action ("new_chat") in the native prefs. The web build polls the
+      bridge on load/resume, then finds and presses the app's own New-chat
+      control. No app bundle change is needed: the tap is a real DOM click on the
+      existing button, and if the label is not found the app simply opens.
+    -->
+    <script>
+      (function () {
+        function runAction(action) {
+          if (action !== 'new_chat') return;
+          var tries = 0;
+          var timer = setInterval(function () {
+            tries += 1;
+            var nodes = document.querySelectorAll('button, a, [role="button"]');
+            var target = null;
+            for (var i = 0; i < nodes.length; i++) {
+              var el = nodes[i];
+              var label = (
+                (el.textContent || '') + ' ' +
+                (el.getAttribute('aria-label') || '') + ' ' +
+                (el.getAttribute('title') || '')
+              ).trim();
+              if (/new chat|new conversation|новый чат|новая беседа|новый диалог/i.test(label)) {
+                target = el;
+                break;
+              }
+            }
+            if (target) {
+              try { target.click(); } catch (e) {}
+              clearInterval(timer);
+              return;
+            }
+            if (tries >= 60) clearInterval(timer);
+          }, 500);
+        }
+        function poll() {
+          try {
+            var bridge = window.IGseekNativeBridge;
+            if (bridge && typeof bridge.getWidgetAction === 'function') {
+              var action = bridge.getWidgetAction();
+              if (action) runAction(action);
+            }
+          } catch (e) {}
+        }
+        window.__igseekWidgetPoll = poll;
+        if (document.readyState === 'complete') poll();
+        else window.addEventListener('load', poll);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') poll();
+        });
+      })();
+    </script>
+  </head>
+  <body class="bg-background text-foreground antialiased selection:bg-brand selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

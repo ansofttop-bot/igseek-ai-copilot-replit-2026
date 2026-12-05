@@ -1,0 +1,363 @@
+import crypto from "node:crypto";
+
+/**
+ * SHA-256 hashes of the one-time IGseek Pro (30-day) license keys.
+ * Plaintext keys are NEVER stored in source code or client bundles — only their
+ * one-way SHA-256 digests are embedded here and checked server-side.
+ */
+export const PRO_LICENSE_KEY_HASHES: ReadonlySet<string> = new Set([
+  "020f5a91944b6b4e47a23aea9d1854ab1f319e5300ab767a8a9d1587a506770f",
+  "b96f0424ccc5e0a515afac60342407d0af783d922cd5b8229a348ddf62924e15",
+  "9f9eb11a85141d185fdc650bba4bd912bd91563401ed6cafe841c48ff562bec4",
+  "3745d38f0a1d06e3200742ffdf20ddf693e603d76d7381777aaf49ea4a265fd6",
+  "b7a6e8bd1b09822f9be427b9621a5069b0b0498883ea7cb22c711df1d1359942",
+  "41871d6a67029397e54a9b478c2551cfd60a7c9b113d0f7c3e7c2205f1a0dcdc",
+  "dfd85ee460b1a4521de00cd9761635a63b46f277e2c5d0c7647832802ebca693",
+  "642791801ec000a2c65702a2d7917633d3e7cc9349675f4d8b6c1b8d6d34db2e",
+  "c258ee7056cbfb20eb24492165c486d3bd3a5cee0cb38cc52fe16f552ed6193a",
+  "80a65375431266af97f92705fc36591a390a08581b9c1cd90b6a399530461918",
+  "35dac869bf693e96c1a87978b867c6e8b85ef812e5a41f1a157e6df3c7c5b6d5",
+  "d77d4f302d6c796497b2a4dd8707af9361546c90d65a82af66cef23899b79c35",
+  "075e8f422127cdd32c172eeec1cd7ed753ad62883ae8a40e24c5ff3f479d4cee",
+  "2a1a696847d07262c2e1e88eb9ab5cd554cba68e9aa4cb409d46a38eed0b8d0a",
+  "1936a96804d02c8d10c9a14c86584fdcf2f0ca908ec94c32be3e0bb4638f997b",
+  "89373d892a3a441bc774bc3d1df3e95bc3ad2347c6bf5103bfc81d97487cc8d6",
+  "888cd7e2643c2c0c6ca13d890d3075d06043ac5a2739bfa0c12d8d090978db71",
+  "f1df6d3e6227c357d2ff164f2e17d4ee48cd9679f1189fd9f086710a1d787cff",
+  "58db087a0ccf567c1f6757fb7d4ffa6940b35d9d9889a7eae00e555f19765d05",
+  "2e6ededcea915fe9805fea1611e45beae627bdccd2fb6a0f88231e147b33b14f",
+  "43c1cd7afb48baaa5922a6797aba243c37e437079a82da6944e828943b0dd793",
+  "17165a76aa7ad1953ff145378a4e4679cd78e45d9647821815123d5017d3ae3f",
+  "8db3268f34eba7ab6539d771c549c8d2b55760060372f54e898d53879dc596e8",
+  "40acc6ff9a287b5db4072e5c262395f7ad874f983d90bde51abee02ff5cf51fc",
+  "7ede6deddb58b70b4eb5dabaad7f3d0d2a871fbade751a3234f8330c6a57e966",
+  "ee4cf3456cc9d6822b0694c78d3f8abf2ece4bce4e5c6b044a764bca137b5595",
+  "9b0581d0c1b29c16ef6aa4522255dd8782db096965be3fdbdda851966db01803",
+  "693ef738e317e86acf21d33cdfc8acdb017c354a30028a92d9eadd0a2e288ba9",
+  "cae1470ddb50ed571bbae62983860032c260363e7aa031e74d44a24c977d1101",
+  "bb4e1c74f6c2657e9718462273ae3e1813d0ca8389161389ecc5842761fba36f",
+  "9ae1168db3dec321a2e764d0794897afe686e143dfedeb75526472d76c19aabc",
+  "1457c3a5b5b3b53bad6719b5ef520b8b849026730d78ebe8fd2f7b52afb4568e",
+  "44f3ef6c714019de2e46120a94e5bc9ed3059b5025ca03f96625141b1385f124",
+  "127a0199fe5cb30337299bf202a7830cfbf1134319e04838f96da6436e2f7bfe",
+  "fb1d958ebce6fcab954b40a2a22f9f520375e79880bf88878a48e9fea29e1783",
+  "df25bddf553f99934262007c094f4a1d392722d8ab59cbb347545f4f5257a3cd",
+  "6fbcd4ee986e2af7e70b2808262bb312e6d1480d9dc2ca6cf9440d6d811f07f6",
+  "acf01f9113ea74d0d3e559d35f581b0ec792311c28165ed51596a6899e17425c",
+  "dec74547864e9a9bf669f1707bb21e1f76b475b6f13726158659eb30d285b171",
+  "d7af34a728a7f6f5a7ea1e70f4dcfef98a277a51c5beb9345c0693279b744ff8",
+  "9d9e1145f92f322ae0c22b5c76dbe3753fccda643da5ada7137743716587ca3e",
+  "92fb6fc2bdbcd5556f097410ec359e451d1ee715d27472dd8d2aa6d12c2e208b",
+  "cd6dd827051c6058c5a4a47696b05c86f4da483330ee73d72bb5ece527199906",
+  "0adaef9c0f56a81b76b0b9765675c68c4fc8c4244968af09f6a87820f4bb7c3b",
+  "8495b8ce99c644d6b0ad4f6654247059909e47978bb13f8019639f9fcf9f3dd5",
+  // Batch 2 (20 keys)
+  "271bc75c6bdf61cc52f4879bba1463fb0636ef0ece7ab0b3059b447467c0f4c3",
+  "7676e0b5fcd457f8367913983b156429b4ebe0352bcdd7a39dc7c994e6397e02",
+  "31e1ce41284afe8ab14ed00990319ee74f6f4e4985f742cd9d88354128ef03f5",
+  "ca5116bb9bdc58b22a1dee89a7578e7e812af4604635fcbe76ae53f02dab39db",
+  "e3e7cf05ece7bedb80b646cf907f93d90523027fcdd25c171ccb7d4ecfb87050",
+  "7c945905fe09fa1ff1d04a6000c08069ae837b1ec78836b36a5779f21b148425",
+  "f20aee7fec676c1cb6d60191eecbd3f7937ba11354cbf82d7f7ac5fb53b4b3fc",
+  "010ba306853a5d0fb0f68bcc437c45043f328f3951c8de8a6b5c2cf85922b0d7",
+  "83e038252f03241f6dd0c7a6e85f49db6b2d68da8b243f83e6765aa8c005f9bb",
+  "3c7be0c635ed362ab8515bc2fbda8077b19e26daebcaaafd2af8cb002a237ff2",
+  "9908cc7f3b977e7c5b24fecf2932b9684c5aa54eb379a22575ba4bd55d09ed3f",
+  "7524b7e0521dc3413b475806b93d8f95ddee5d5db067018e8a6d508a7c6a20fa",
+  "9b73f7f2012dc9e9ac224d5c29d25720f6ca003c2dc5f376a8a1d5e3c0823614",
+  "223de863965f30482c09d98797297dc3b50f0de53b9e5f2a6118fcf3c5120092",
+  "4acbe724217d635ea35f9e2fde1d4fee7c430388fc32e1ef2af2234aa3e3cf12",
+  "dfb5cffc0449c81d3e2b4b6f36565aeb3ec591ca6a36a187d1866487f20cd139",
+  "3c8733b968f12e8c5398c20e31a9c6e978e26cc343c01e12e723fff3f909c370",
+  "537f2f1dbf58831cad4541ec41a0328128adab0e447b1d90252ba4895cfc6d0d",
+  "9b498c3a7d2d85431279748cf5ba44eed1f1c972acfc3e2f89368c67065742e1",
+  "f1a9da37175d727183a6119765b8c00c2841802877731510bfac3ef9105f6e43",
+  // Batch 3 — 45-day compensation keys (4 keys)
+  "ad75e42e4e39a7235b591785fe7a49a60deea832f9f5bc56b1b04e3f5c4eae8e",
+  "8b786e3b921ba0f7306d9156ce69d2478cf9d494c9f3e473659bac7defd0bbb6",
+  "d4f3212ee2393e04925f4559f0f9509f3faf3062501b76784f784f1a5a8a6c16",
+  "58da20c53be8fd1a592ca6c81f804af2299399ecd32745c66ef43167205cd652",
+]);
+
+/**
+ * SHA-256 hashes of 45-day IGseek Pro compensation license keys.
+ */
+export const COMPENSATION_45D_KEY_HASHES: ReadonlySet<string> = new Set([
+  "ad75e42e4e39a7235b591785fe7a49a60deea832f9f5bc56b1b04e3f5c4eae8e",
+  "8b786e3b921ba0f7306d9156ce69d2478cf9d494c9f3e473659bac7defd0bbb6",
+  "d4f3212ee2393e04925f4559f0f9509f3faf3062501b76784f784f1a5a8a6c16",
+  "58da20c53be8fd1a592ca6c81f804af2299399ecd32745c66ef43167205cd652",
+]);
+
+// NOTE: duration codes (D1, M1, Y1) contain the digit "1", which is outside
+// KEY_ALPHABET. The format check must therefore also accept "1"; authenticity
+// is enforced by the HMAC signature / hash allow-list, not here.
+const LICENSE_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
+const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SELF_VERIFYING_KEY_SECRET = (
+  process.env.LICENSE_KEY_SIGNING_SECRET ||
+  "igseek-self-verifying-license-v1-4fd03e11-fc9e-4fa2-be0f-2768555bf9ec"
+).trim();
+
+const DURATION_CODE_TO_DAYS: Record<string, number> = {
+  D1: 1,
+  D2: 2,
+  D3: 3,
+  D5: 5,
+  D7: 7,
+  W2: 14,
+  M1: 30,
+  M4: 45,
+  M9: 90,
+  Y1: 365,
+};
+
+const DAYS_TO_DURATION_CODE: Record<number, string> = {
+  1: "D1",
+  2: "D2",
+  3: "D3",
+  5: "D5",
+  7: "D7",
+  14: "W2",
+  30: "M1",
+  45: "M4",
+  90: "M9",
+  365: "Y1",
+};
+
+/**
+ * Pre-registered SHA-256 hashes mapped to their exact duration in days:
+ * - Community gift keys (2 days & 3 days)
+ * - Active 30-day Pro batch (20 keys)
+ * - Active 45-day Pro compensation batch (4 keys)
+ */
+export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // Issued Pro keys: 30 monthly keys and 5 short trials. Plaintext is never bundled.
+  ["95fa037baeebc6545aaed7e2995aa35eb483efb61657473e823a7b71ebe73690", 30],
+  ["b80d01864202ba0f6d8fad48d184fdfd2cc8c2bada6af29f5e8b4b12e031c3b1", 30],
+  ["5f411109d1788f348507e948684316a1421ceeba78ce2737d2886dc05bab6d01", 30],
+  ["eeea2d0c788a18184f6ed62d20d0735d0c3a57daaeb5bb14d4540ceaab6df9e2", 30],
+  ["2bba759e0cbe685b764874ac960b9711407711559e7153cb639dc4cef1e34534", 30],
+  ["60a25202ab39b5aee8bbae01b5731a3ef6bf7daf6e8e492e993b1d5d74dce90e", 30],
+  ["25f792713cb3c328ebe187bd1ba30f2b6d89c5a9e6bb3e92cd836055dc3f0f1f", 30],
+  ["5140a96cb0dc8992552b3ffa460a3d8d01213c9ffb2dcef70ecb7d7e45075d9e", 30],
+  ["aa3b833be7367f61e281d2e3a87969bf9b8d440b8214312d7a444b4866d44cea", 30],
+  ["466ead6782392110aba524bfb90f5795448613bc8701be370e4f01f3a0ae2413", 30],
+  ["8a5995e3e5d8257687da36d3246bccd152485f4af5f0ff36aa947c1bb35a45d2", 30],
+  ["df3e90622a8ce157cbcd55090d7597f891fb26b3ac1506afb243f33bcc59f41d", 30],
+  ["3148cd64c7ff7db1d333fe203f52c0be0ae5e7a435ac7a7ccd9ff0e16cf06bd9", 30],
+  ["5b654c01b2f9ef3e8a53eb4f0dd3252975c7831f97b02969bbaf3cb621b9421c", 30],
+  ["6024cb2261be90946a679ed4aadfae785a3361aa3255dd256bd2300d8062fce5", 30],
+  ["45945a73d24edb488700eaf503581c2f113cecab0bbf8d4aacb511ae24c5edbc", 30],
+  ["3cc5bad252a36b2cc184957c5bad947eba56bc38b58a41ce6895a98e52173940", 30],
+  ["8a04ce0f9e5535028b15c616e7a0eacffd2451d5a7cab1d841e8ef1e94794179", 30],
+  ["7c35b9c6cd7d51ab17e6dbe38d543a40d388cdc3fe900510738dc3c8ebba418f", 30],
+  ["c36af0a058caa5a2f425d464ba1698e61c28e940764319ac449aa9237c7e0fd9", 30],
+  ["0def153136095df6f303185bd55aa7c8f795b17e81ca2bc6e47f465ce08215cf", 30],
+  ["8d9769177274f7282fbf539b433e37ceeb0d370d139fc5006c95cdeb141ace6e", 30],
+  ["7fb864a6c32c945fe78fd901e4c24e6ed52c9b06e91a9b276945b9a2d53a3e9a", 30],
+  ["fccfadcea6a331daea8bc57e34ea9b4628eb2dfd45e8c97a9d1fa627e2b1660e", 30],
+  ["eaa3698d42489b37c98177721922e722bd2ba9de71ff268df282baeaee35da3b", 30],
+  ["4bf360be75dc3bc6786eab060e59b58d4439e1da5c244ad57caba18c14fa6034", 30],
+  ["252646b7b8f76fcf29f5ea1c68896b22933be35018ae3ba932c94e0d6c138ba4", 30],
+  ["2c091e9946ae7f8106833407cfd0dd5d58837fbb67b208a6dbc74e2017df2df0", 30],
+  ["a0aacb772d205d138fdc6e8b451a7e2ee3a56a847bc1419c9597b6a48dc6e182", 30],
+  ["2ec2bc0f5c9ad7173c5d6181d57ebb4072e4b245aac5228a45a8213f6bb7cf41", 30],
+  ["0e7c84bc13eb3ba55537c2a5f1d7b89a93d06fc162cc735b0b496a15156d4f64", 1],
+  ["9d51f9fb4676714dd50754be2de21e4eb4802c0813ecf3abbfba6421e362da96", 2],
+  ["c0e1d115464fe3c678ddd3a0826c9080f61e7d525e182035c2e9ad7923cf2174", 3],
+  ["06fa1945b44e220b87bbcaaac850489445c146e0fb61ff60e69b3f7487d60abc", 2],
+  ["76dbb13f3e58dc1d905441bbec454dd68da3b85951c7c0ee681e6fac4bed9c8b", 3],
+  // Community gift keys — 2 days
+  ["00fd98f7bf532d5e4bea687053a4dbb42cfd48d6d8828161cb8d6a08030e93ff", 2],
+  ["0a17af30abf837376db353a1c75c35a4341b70d61bb052baa7ae138fe09f681e", 2],
+  // Community gift keys — 3 days
+  ["d006ac5be45627e4113a7f46e721d5829a942574d8136f3f8bf54a71313714a4", 3],
+  ["e05519909583fd53dab55f11ba40843b2c51f35117cb3379e6ef9d81c44939fd", 3],
+  // Active 30-day Pro batch (20 keys)
+  ["aea933ec892c6e98ed0648879e8f5125b8d1e3de2574f8229410451e2742401f", 30],
+  ["355656fe5759948eb3d3eff5795acb1225a016b8c6b0e027cf4439d850f73ed5", 30],
+  ["6b761f40b0f94270c9a1674f14e68750bb722b16a14171f042f108ffbb8c7241", 30],
+  ["fd82cee3302a47ce7ca52be3ea02e61ed60d40cd5b72eb0c0bdbddf04427177c", 30],
+  ["dd37e6563098f75da5159ce9e1dfeaa7f1f38d9caa7a14bb154167ca76b2aa1b", 30],
+  ["b5e963967e88b1245f72f31f4c464d640dfcb0baf5b26ca49bb5d2f38e83abcc", 30],
+  ["56662e8c769449ebf610be74f3ed919147eb40123b5702d6dd72e769984edfb6", 30],
+  ["01b6375fb1df0c643e8c98e6ffe38cc65d29e91a47cd98cec1f2112679b6fc3d", 30],
+  ["0870626c7ef0c6bf66eb22c6dedf129f6115f2041debb82a9a9c331dea89a535", 30],
+  ["af7497934b6ab5eff5d2e3353fa070b320051fcd3871db06e2d7b24ebc87af6a", 30],
+  ["9d3821c66418ddd790c8452e6cc2ad5373d9f3232a51a9d9962a7e96251eaed0", 30],
+  ["565c8e3daf3c311711257483f0c1030c99066f7bce0fb471ba8bd0e5fe1aa442", 30],
+  ["a8bb6fca53bb83a0f2862b9e3caedd2d6195ff6a223edca32b61bdc724efd08f", 30],
+  ["908a3ca05b1002d98b5cd246159bc56a6173b01dd0b94935b1763021a0ef6dd7", 30],
+  ["64c0a62e5dd38eb6fce0028a67a3dcaa825f677360d0ed5ab9f3acbca7797d37", 30],
+  ["d2443818397d422fe8e5ae5fff54284eb252c934e07ba97ea8b0a218910c2fb2", 30],
+  ["b4c0793ebc449bff11c5511a4af5b2e87c57ad946c9dc2db1391741c961b8e5c", 30],
+  ["0a1b7dd02fd20fe77b85804d266d1f945260b81ad9d0157330dd7932debebdcb", 30],
+  ["06fef5af30f70e1642fe217c94eb96a8dcbfbb7ae79847d34197d9bfc7fdb7ac", 30],
+  ["a89177e988708962effc0b552fbb5067954d982c3921b89b954bf03e9aab3fa1", 30],
+  // Active 45-day Pro batch (4 keys)
+  ["3e57bea1e810b13fd1f7c2b3b2bb5ea2d1f2dca070e27cad34223230e4dbdc3f", 45],
+  ["410356e0f810e1b1f727d67f34ffba4e9e8619e5071511c5d51664a1a90104fe", 45],
+  ["31b623ef882d332f36a264ee6cd7d43367ee8bb9dd653ff17e3a2d124c712eff", 45],
+  ["7ac600c3d38d6ad25fdad02931dfa15ea685e9b9016306beea92c69d71ca7cc8", 45],
+]);
+
+function computeKeySignature6(prefix6: string): string {
+  const digest = crypto
+    .createHmac("sha256", SELF_VERIFYING_KEY_SECRET)
+    .update(prefix6, "utf8")
+    .digest();
+  let sig = "";
+  for (let i = 0; i < 6; i++) {
+    sig += KEY_ALPHABET[digest[i] % KEY_ALPHABET.length];
+  }
+  return sig;
+}
+
+/**
+ * Generates a self-verifying HMAC-signed single-use IGseek Pro license key
+ * that works immediately without rebuilding the APK or redeploying.
+ */
+export function generateSignedLicenseKey(durationDays = 30, seed?: string): string {
+  const code = DAYS_TO_DURATION_CODE[durationDays] || "M1";
+  const randBytes = seed
+    ? crypto.createHash("sha256").update(seed, "utf8").digest()
+    : crypto.randomBytes(8);
+  let serial = "";
+  for (let i = 0; i < 4; i++) {
+    serial += KEY_ALPHABET[randBytes[i] % KEY_ALPHABET.length];
+  }
+  const prefix6 = `${code}${serial}`;
+  const sig6 = computeKeySignature6(prefix6);
+  const full12 = `${prefix6}${sig6}`;
+  return `IGSK-${full12.slice(0, 4)}-${full12.slice(4, 8)}-${full12.slice(8, 12)}`;
+}
+
+/**
+ * Verifies an HMAC-signed IGseek Pro license key and extracts its encoded durationDays.
+ */
+export function verifySignedLicenseKey(normalized: string): { valid: boolean; durationDays: number } | null {
+  if (!isValidLicenseKeyFormat(normalized)) return null;
+  const body12 = normalized.slice(5).replace(/-/g, "");
+  if (body12.length !== 12) return null;
+  const code = body12.slice(0, 2);
+  const durationDays = DURATION_CODE_TO_DAYS[code];
+  if (!durationDays) return null;
+  const prefix6 = body12.slice(0, 6);
+  const providedSig = body12.slice(6, 12);
+  const expectedSig = computeKeySignature6(prefix6);
+  const a = Buffer.from(providedSig, "utf8");
+  const b = Buffer.from(expectedSig, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return { valid: true, durationDays };
+}
+
+/**
+ * Normalizes a user-entered license key: trims whitespace/quotes, converts to
+ * uppercase, normalizes Unicode dashes, and inserts standard hyphens if the
+ * user pasted the 16 characters continuously (e.g. `IGSKXXXXXXXXXXXX`).
+ */
+// Customers often type keys on a Russian keyboard layout: map Cyrillic
+// look-alike capitals to their Latin counterparts.
+const CYRILLIC_LOOKALIKES: Record<string, string> = {
+  А: "A", В: "B", С: "C", Е: "E", Н: "H", К: "K", М: "M",
+  О: "O", Р: "P", Т: "T", Х: "X", У: "Y",
+};
+
+export function normalizeLicenseKey(raw: string): string {
+  const cleaned = String(raw || "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .trim()
+    .replace(/^["'`«»“”„]+|["'`«»“”„]+$/g, "")
+    .replace(/[\u2010-\u2015\u2212_\s]+/g, "-")
+    .toUpperCase()
+    .replace(/[АВСЕНКМОРТХУ]/g, (ch) => CYRILLIC_LOOKALIKES[ch] || ch);
+
+  const stripped = cleaned.replace(/-/g, "");
+  if (stripped.length === 16 && stripped.startsWith("IGSK")) {
+    return `IGSK-${stripped.slice(4, 8)}-${stripped.slice(8, 12)}-${stripped.slice(12, 16)}`;
+  }
+  return cleaned;
+}
+
+export function isValidLicenseKeyFormat(normalized: string): boolean {
+  return LICENSE_KEY_REGEX.test(normalized);
+}
+
+export function hashLicenseKey(normalized: string): string {
+  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+}
+
+function parseEnvHashSet(rawValue: string | undefined): Set<string> {
+  const raw = (rawValue || "").trim();
+  if (!raw) return new Set();
+  const out = new Set<string>();
+  for (const entry of raw.split(/[\s,;]+/)) {
+    const clean = entry.trim().toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(clean)) {
+      out.add(clean);
+    }
+  }
+  return out;
+}
+
+export function isKnownLicenseKeyHash(
+  keyHash: string,
+  extraAllowedHashes?: ReadonlySet<string>,
+  normalizedKey?: string,
+): boolean {
+  const clean = String(keyHash || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(clean)) return false;
+  if (PRO_LICENSE_KEY_HASHES.has(clean)) return true;
+  if (CUSTOM_DURATION_KEY_HASHES.has(clean)) return true;
+  if (extraAllowedHashes?.has(clean)) return true;
+  if (normalizedKey && verifySignedLicenseKey(normalizedKey)?.valid) return true;
+  if (parseEnvHashSet(process.env.EXTRA_PRO_KEY_HASHES).has(clean)) return true;
+  return parseEnvHashSet(process.env.EXTRA_PRO_45D_KEY_HASHES).has(clean);
+}
+
+/**
+ * Returns every statically known key hash matching a 12-char prefix together
+ * with its canonical duration. Used to corroborate unsigned profile fields:
+ * the duration must come from the server-side key registry, never from the
+ * client-writable `redeemed_keys` document.
+ */
+export function findKnownLicenseHashesByPrefix(
+  prefix: string,
+): Array<{ hash: string; durationDays: number }> {
+  const clean = String(prefix || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{1,64}$/.test(clean)) return [];
+  const hashes = new Set<string>([
+    ...PRO_LICENSE_KEY_HASHES,
+    ...COMPENSATION_45D_KEY_HASHES,
+    ...CUSTOM_DURATION_KEY_HASHES.keys(),
+    ...parseEnvHashSet(process.env.EXTRA_PRO_KEY_HASHES),
+    ...parseEnvHashSet(process.env.EXTRA_PRO_45D_KEY_HASHES),
+  ]);
+  return [...hashes]
+    .filter((hash) => hash.startsWith(clean))
+    .sort()
+    .map((hash) => ({ hash, durationDays: getLicenseKeyDurationDays(hash) }));
+}
+
+export function getLicenseKeyDurationDays(keyHash: string, normalizedKey?: string): number {
+  const clean = String(keyHash || "").trim().toLowerCase();
+  const customDays = CUSTOM_DURATION_KEY_HASHES.get(clean);
+  if (customDays && customDays >= 1) {
+    return customDays;
+  }
+  if (
+    COMPENSATION_45D_KEY_HASHES.has(clean) ||
+    parseEnvHashSet(process.env.EXTRA_PRO_45D_KEY_HASHES).has(clean)
+  ) {
+    return 45;
+  }
+  if (normalizedKey) {
+    const signed = verifySignedLicenseKey(normalizedKey);
+    if (signed?.valid && signed.durationDays >= 1) {
+      return signed.durationDays;
+    }
+  }
+  return 30;
+}
