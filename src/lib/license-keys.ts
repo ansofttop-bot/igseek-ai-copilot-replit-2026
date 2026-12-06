@@ -176,6 +176,8 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   ["e05519909583fd53dab55f11ba40843b2c51f35117cb3379e6ef9d81c44939fd", 3],
   // Single-use 3-day key; only its SHA-256 digest is stored here.
   ["2b0531c306741f579e320292f1042e73ba6370c4444224fbaef3034660c5253c", 3],
+  // Replacement single-use 3-day key; plaintext is not stored in source.
+  ["0fa6f73e45472fde5c1e2549818b9d357ea7304988c65d25806ac783d40aa5aa", 3],
   // Active 30-day Pro batch (20 keys)
   ["aea933ec892c6e98ed0648879e8f5125b8d1e3de2574f8229410451e2742401f", 30],
   ["355656fe5759948eb3d3eff5795acb1225a016b8c6b0e027cf4439d850f73ed5", 30],

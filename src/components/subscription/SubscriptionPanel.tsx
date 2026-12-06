@@ -314,15 +314,15 @@ export function SubscriptionPanel({
             <span>
               {subscription.isPro
                 ? isRu
-                  ? "Продлить подписку ключом (+30 дней)"
-                  : "Extend Pro with a key (+30 days)"
+                  ? "Продлить подписку ключом"
+                  : "Extend Pro with a key"
                 : isRu
                   ? "Активация подписки по ключу"
                   : "Activate Pro with a license key"}
             </span>
           </div>
           <span className="text-[10px] font-mono text-muted-foreground">
-            {isRu ? "1 ключ = 1 мес." : "1 key = 30d"}
+            {isRu ? "Срок указан в ключе" : "Duration in key"}
           </span>
         </div>
 
@@ -362,7 +362,7 @@ export function SubscriptionPanel({
           ) : isGuest ? (
             isRu ? "Войти для активации ключа" : "Sign in to activate key"
           ) : subscription.isPro ? (
-            isRu ? "Продлить IGseek Pro на 30 дней" : "Extend IGseek Pro by 30 days"
+            isRu ? "Продлить IGseek Pro" : "Extend IGseek Pro"
           ) : (
             isRu ? "Активировать ключ" : "Activate key"
           )}
@@ -370,8 +370,8 @@ export function SubscriptionPanel({
 
         <p className="text-[10px] text-center text-muted-foreground leading-relaxed">
           {isRu
-            ? "Каждый ключ одноразовый: после активации подписка действует 30 дней без автосписаний, а ключ становится недействительным."
-            : "Each key is single-use: once activated, Pro runs for 30 days with no auto-charges and the key is permanently consumed."}
+            ? "Каждый ключ одноразовый; срок Pro указан в самом ключе. После активации повторно использовать его нельзя."
+            : "Each key is single-use; its Pro duration is encoded in the key. It cannot be reused after activation."}
         </p>
       </form>
     </div>
