@@ -113,6 +113,11 @@ export function GmailTab({ onAskAiAboutEmail, onNavigateToChat }: GmailTabProps)
   useEffect(() => {
     loadData();
   }, [selectedFolder, isConnected]);
+  useEffect(() => {
+    const refresh = () => { void loadData(); };
+    window.addEventListener('igseek:assistant-workspace-updated', refresh);
+    return () => window.removeEventListener('igseek:assistant-workspace-updated', refresh);
+  }, [selectedFolder, isConnected]);
 
   const handleConnect = async () => {
     try {

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Fragment, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { makeT, localeFor, readStoredLang, syncDocumentLang, useLang, type LangCode as I18nLang } from "@/lib/i18n";
@@ -84,6 +84,7 @@ import {
 } from "@/lib/subscription-client";
 import { SubscriptionPanel } from "@/components/subscription/SubscriptionPanel";
 import { RegistrationProOfferModal } from "@/components/subscription/RegistrationProOfferModal";
+const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
 import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { ApkDock } from "@/components/apk/ApkDock";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
@@ -575,6 +576,7 @@ function Index() {
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(() => !isApkRuntime() && new URLSearchParams(window.location.search).get("assistant") === "1");
   const [profileInitialTab, setProfileInitialTab] = useState<"settings" | "personalization" | "subscription" | "account">("settings");
   const openProfileTab = (nextTab: "settings" | "personalization" | "subscription" | "account" = "settings") => {
     setProfileInitialTab(nextTab);
@@ -3695,6 +3697,13 @@ function Index() {
         </div>
 
         <div className="ig-side-footer shrink-0 border-t border-zinc-200/80 dark:border-white/[0.08] p-3 space-y-2">
+          {!apkRuntime && (
+            <button type="button" onClick={() => { setAssistantOpen(true); setMobileNavOpen(false); }}
+              className="flex h-9 w-full items-center gap-2 rounded-xl border border-zinc-200/70 px-3 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.05]"
+              aria-label="Открыть помощника Pro">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--brand)]" />Помощник Pro
+            </button>
+          )}
           <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -4833,6 +4842,11 @@ function Index() {
         />
       )}
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
+      {assistantOpen && !apkRuntime && user && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">Загружаем помощника…</div>}>
+          <AssistantPanel key={user.id} onClose={() => setAssistantOpen(false)} />
+        </Suspense>
+      )}
       <AnimatePresence>
         {profileOpen && user && (
           <ProfileModal

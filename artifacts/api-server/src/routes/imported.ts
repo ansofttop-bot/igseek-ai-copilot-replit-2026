@@ -1,10 +1,14 @@
 import { Router, type IRouter, type Request as ExpressRequest, type Response as ExpressResponse } from "express";
 // @ts-ignore The imported Vercel bundle is JavaScript without a declaration file.
 import * as handlers from "../imported/_handlers.mjs";
+import { logger } from "../lib/logger";
+import { AssistantActionBody, AssistantActionResponse } from "@workspace/api-zod";
 
 type Handler = (request: Request) => Promise<globalThis.Response>;
 
 const router: IRouter = Router();
+// Build resolves this legacy module to the live TypeScript entry. No stale generated bundle is executed.
+(handlers as unknown as {startAssistantScheduler:(onError:(err:unknown)=>void)=>void}).startAssistantScheduler(() => logger.error("Assistant scheduler failed; inspect assistant delivery status"));
 
 function bridge(handler: Handler) {
   return async (req: ExpressRequest, res: ExpressResponse) => {
@@ -82,6 +86,15 @@ function bridge(handler: Handler) {
 }
 
 router.all("/chat", bridge(handlers.handleChatPost as Handler));
+router.all("/assistant", bridge(async (request) => {
+  if (request.method !== "POST") return new Response(JSON.stringify({error:"Method not allowed"}),{status:405,headers:{"content-type":"application/json"}});
+  const body = await request.clone().json().catch(() => null);
+  if (!AssistantActionBody.safeParse(body).success) return new Response(JSON.stringify({error:"Некорректный запрос помощника."}),{status:400,headers:{"content-type":"application/json"}});
+  const response = await (handlers as unknown as {handleAssistantRequest:Handler}).handleAssistantRequest(request);
+  if (response.ok) AssistantActionResponse.parse(await response.clone().json());
+  return response;
+}));
+router.get("/assistant/oauth/callback", bridge((handlers as unknown as {handleAssistantRequest:Handler}).handleAssistantRequest));
 router.all("/flow", bridge(handlers.handleFlowRequest as Handler));
 router.all("/memory", bridge(handlers.handleMemoryRequest as Handler));
 router.all("/library", bridge(handlers.handleLibraryRequest as Handler));

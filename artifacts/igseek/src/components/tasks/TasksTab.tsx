@@ -121,6 +121,11 @@ export function TasksTab({ onAskAiAboutTask, onNavigateToChat }: TasksTabProps) 
   useEffect(() => {
     loadData();
   }, [selectedListId, isConnected]);
+  useEffect(() => {
+    const refresh = () => { void loadData(); };
+    window.addEventListener('igseek:assistant-workspace-updated', refresh);
+    return () => window.removeEventListener('igseek:assistant-workspace-updated', refresh);
+  }, [selectedListId, isConnected]);
 
   const handleConnect = async () => {
     try {

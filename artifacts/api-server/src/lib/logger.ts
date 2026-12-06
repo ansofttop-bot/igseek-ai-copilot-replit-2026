@@ -7,6 +7,8 @@ export const logger = pino({
   redact: [
     "req.headers.authorization",
     "req.headers.cookie",
+    "req.headers['x-google-access-token']",
+    "req.headers['x-igseek-sub-proof']",
     "res.headers['set-cookie']",
   ],
   ...(isProduction

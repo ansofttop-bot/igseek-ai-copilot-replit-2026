@@ -83,12 +83,14 @@ export function CalendarTab({ onAskAiAboutEvent, onNavigateToChat }: CalendarTab
 
     window.addEventListener('igseek:calendar-auth-changed', handleAuthChange);
     window.addEventListener('igseek:local-reminders-updated', handleLocalUpdate);
+    window.addEventListener('igseek:assistant-workspace-updated', handleLocalUpdate);
 
     void loadEvents();
 
     return () => {
       window.removeEventListener('igseek:calendar-auth-changed', handleAuthChange);
       window.removeEventListener('igseek:local-reminders-updated', handleLocalUpdate);
+      window.removeEventListener('igseek:assistant-workspace-updated', handleLocalUpdate);
     };
   }, []);
 

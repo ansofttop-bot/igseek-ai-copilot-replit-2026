@@ -1,4 +1,28 @@
 const CACHE_NAME = 'igseek-shell-v1';
+// The payload never contains email bodies or OAuth data.
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { /* invalid push */ }
+  event.waitUntil(self.registration.showNotification(payload.title || 'IGseek', {
+    body: payload.body || 'Откройте помощника IGseek.',
+    icon: `${APP_ROOT}pwa-192x192.png`,
+    tag: 'igseek-assistant-briefing',
+    data: { url: payload.url || `${APP_ROOT}app?assistant=1` },
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  let target = new URL(`${APP_ROOT}app?assistant=1`, self.location.origin);
+  try {
+    const candidate = new URL(event.notification.data?.url, self.location.origin);
+    if (candidate.origin === self.location.origin) target = candidate;
+  } catch { /* default same-origin target */ }
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+    const existing = windows.find(client => new URL(client.url).origin === target.origin);
+    if (existing) { await existing.navigate(target.href); return existing.focus(); }
+    return self.clients.openWindow(target.href);
+  }));
+});
 const APP_ROOT = new URL('./', self.location.href).pathname;
 const OFFLINE_ASSETS = [
   APP_ROOT,

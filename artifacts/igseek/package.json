@@ -7,7 +7,8 @@
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:assistant": "node scripts/test-assistant.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -48,8 +49,10 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "^1.170.46",
     "@types/node": "catalog:",
+    "@types/pg": "^8.23.1",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "6.3.1",
     "@workspace/api-client-react": "workspace:*",
     "camera-controls": "^3.1.2",
@@ -91,5 +94,9 @@
     "wouter": "^3.3.5",
     "xlsx": "^0.18.5",
     "zod": "catalog:"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
   }
 }

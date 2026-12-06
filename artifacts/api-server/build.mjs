@@ -103,6 +103,19 @@ async function buildAll() {
     ],
     sourcemap: "linked",
     plugins: [
+      {
+        name: "imported-source-handlers",
+        setup(build) {
+          build.onResolve({ filter: /imported\/_handlers\.mjs$/ }, () => ({
+            path: path.resolve(artifactDir, "../igseek/src/vercel-entry.ts"),
+          }));
+          build.onResolve({ filter: /^@tanstack\/react-router$/ }, () => ({ path: "tanstack-server-stub", namespace: "server-stub" }));
+          build.onLoad({ filter: /.*/, namespace: "server-stub" }, () => ({
+            contents: "export function createFileRoute(){return options=>options}",
+            loader: "js",
+          }));
+        },
+      },
       // pino relies on workers to handle logging, instead of externalizing it we use a plugin to handle it
       esbuildPluginPino({ transports: ["pino-pretty"] })
     ],
