@@ -1,0 +1,1 @@
+- [Interface change scope](interface-scope.md) — user rejected broad UI changes; keep functional improvements visually local unless a redesign is requested.
