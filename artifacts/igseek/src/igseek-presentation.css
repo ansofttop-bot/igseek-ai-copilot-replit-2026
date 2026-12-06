@@ -186,8 +186,15 @@ html:is(.web-shell, .apk-shell) .igseek-landing .landing-nav {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 85%);
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 85%);
+  contain: paint;
+}
+/* Edge fade as a static overlay: masking an element with an animated child
+   forces a re-mask every frame, an overlay does not. */
+.landing-field::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 70% at 50% 0%, transparent 30%, var(--background) 85%);
 }
 .landing-field__glow {
   position: absolute;

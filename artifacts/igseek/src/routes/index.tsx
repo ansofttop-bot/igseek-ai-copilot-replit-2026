@@ -45,7 +45,6 @@ import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
-import { AmbientMist } from "@/components/fx/FogSweep";
 import { LetterReveal } from "@/components/fx/TextReveal";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
@@ -394,10 +393,32 @@ function TrailerShowcase() {
   const [hovered, setHovered] = useState(false);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
+  const playingRef = useRef(true);
+  playingRef.current = playing;
+
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     v.play().catch(() => {});
+    // Decode video only while it is on screen and the tab is visible.
+    let inView = true;
+    const sync = () => {
+      if (inView && !document.hidden && playingRef.current) v.play().catch(() => {});
+      else v.pause();
+    };
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        inView = entry.isIntersecting;
+        sync();
+      },
+      { threshold: 0.15 },
+    );
+    io.observe(v);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   const toggle = () => {
@@ -651,7 +672,6 @@ function Landing() {
       <div aria-hidden="true" className="landing-field">
         <div className="landing-field__glow" />
         <div className="landing-field__tiles" />
-        <AmbientMist />
       </div>
 
       <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
