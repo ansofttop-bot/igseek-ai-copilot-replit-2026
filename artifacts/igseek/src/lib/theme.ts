@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 
 export type Theme = "light" | "dark";
 
-export type AccentId = "default" | "red" | "orange" | "black" | "emerald" | "blue" | "purple" | "pink" | "amber";
+export type AccentId = "default" | "red" | "orange" | "black" | "emerald" | "blue" | "purple" | "pink" | "amber" | "custom";
 
 export type AccentPreset = {
-  id: AccentId;
+  id: Exclude<AccentId, "custom">;
   name: string;
   swatch: string;
   darkVal: string;
@@ -190,7 +190,21 @@ export const ACCENT_PRESETS: AccentPreset[] = [
 
 const STORAGE_KEY = "igseek:theme";
 const ACCENT_STORAGE_KEY = "igseek:accent";
+const CUSTOM_HEX_STORAGE_KEY = "igseek:accent_custom_hex";
 const DEFAULT_THEME: Theme = "light";
+
+function isValidHex(hex: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(hex.trim());
+}
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
 
 export function getStoredTheme(): Theme {
   if (typeof window === "undefined") return DEFAULT_THEME;
@@ -202,43 +216,51 @@ export function getStoredTheme(): Theme {
   return DEFAULT_THEME;
 }
 
+export function getStoredCustomAccentHex(): string {
+  if (typeof window === "undefined") return "#3b82f6";
+  try {
+    const saved = window.localStorage.getItem(CUSTOM_HEX_STORAGE_KEY);
+    if (saved && isValidHex(saved)) return saved;
+  } catch {
+  }
+  return "#3b82f6";
+}
+
 export function getStoredAccent(): AccentId {
   if (typeof window === "undefined") return "default";
   try {
     const saved = window.localStorage.getItem(ACCENT_STORAGE_KEY);
+    if (saved === "custom") return "custom";
     if (saved && ACCENT_PRESETS.some((p) => p.id === saved)) return saved as AccentId;
   } catch {
   }
   return "default";
 }
 
-export function applyAccent(accentId: AccentId, theme: Theme = getStoredTheme()) {
-  if (typeof document === "undefined") return;
+function applyRootColorVars(
+  color: string,
+  opts: {
+    soft: string;
+    border: string;
+    activeBg: string;
+    bubbleBg: string;
+    shadow: string;
+    glowShadow: string;
+    logoFilter: string;
+  },
+) {
   const root = document.documentElement;
-  const preset = ACCENT_PRESETS.find((p) => p.id === accentId) ?? ACCENT_PRESETS[0];
-
-  const isLight = theme === "light";
-  const color = isLight ? preset.lightVal : preset.darkVal;
-  const soft = isLight ? preset.lightSoft : preset.darkSoft;
-  const border = isLight ? preset.lightBorder : preset.darkBorder;
-  const activeBg = isLight ? preset.lightVal : preset.darkActiveBg;
-  const bubbleBg = isLight ? preset.lightVal : preset.darkBubbleBg;
-  const shadow = isLight ? preset.lightShadow : preset.darkShadow;
-  const glowShadow = isLight ? preset.lightGlowShadow : preset.darkGlowShadow;
-  const logoFilter = isLight && (accentId === "default" || accentId === "black") ? "brightness(0)" : preset.logoFilter;
-
   root.style.setProperty("--brand", color);
   root.style.setProperty("--brand-glow", color);
-  root.style.setProperty("--brand-soft", soft);
-  root.style.setProperty("--brand-border", border);
-  root.style.setProperty("--brand-active-bg", activeBg);
-  root.style.setProperty("--brand-bubble-bg", bubbleBg);
-  root.style.setProperty("--brand-shadow", shadow);
-  root.style.setProperty("--brand-glow-shadow", glowShadow);
-  root.style.setProperty("--logo-filter", logoFilter);
+  root.style.setProperty("--brand-soft", opts.soft);
+  root.style.setProperty("--brand-border", opts.border);
+  root.style.setProperty("--brand-active-bg", opts.activeBg);
+  root.style.setProperty("--brand-bubble-bg", opts.bubbleBg);
+  root.style.setProperty("--brand-shadow", opts.shadow);
+  root.style.setProperty("--brand-glow-shadow", opts.glowShadow);
+  root.style.setProperty("--logo-filter", opts.logoFilter);
 
   root.style.setProperty("--primary", color);
-  // White labels keep the original look; only very light accents switch to dark text.
   const channel = (start: number) => {
     const c = parseInt(color.slice(start, start + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -247,6 +269,57 @@ export function applyAccent(accentId: AccentId, theme: Theme = getStoredTheme())
   root.style.setProperty("--primary-foreground", accentLuminance > 0.45 ? "#09090b" : "#ffffff");
   root.style.setProperty("--ring", color);
   root.style.setProperty("--gradient-brand", `linear-gradient(135deg, ${color}, ${color})`);
+}
+
+export function applyCustomAccentHex(hex: string, theme: Theme = getStoredTheme()) {
+  if (typeof document === "undefined" || !isValidHex(hex)) return;
+  const cleanHex = hex.trim().toLowerCase();
+  const { r, g, b } = hexToRgb(cleanHex);
+  const isLight = theme === "light";
+
+  applyRootColorVars(cleanHex, {
+    soft: `rgba(${r}, ${g}, ${b}, ${isLight ? 0.1 : 0.16})`,
+    border: `rgba(${r}, ${g}, ${b}, ${isLight ? 0.28 : 0.36})`,
+    activeBg: isLight ? cleanHex : `rgba(${r}, ${g}, ${b}, 0.24)`,
+    bubbleBg: isLight ? cleanHex : `rgba(${r}, ${g}, ${b}, 0.28)`,
+    shadow: isLight
+      ? `0 4px 14px rgba(${r}, ${g}, ${b}, 0.20)`
+      : `0 0 16px rgba(${r}, ${g}, ${b}, 0.30)`,
+    glowShadow: `rgba(${r}, ${g}, ${b}, ${isLight ? 0.3 : 0.45})`,
+    logoFilter: "none",
+  });
+
+  try {
+    window.localStorage.setItem(CUSTOM_HEX_STORAGE_KEY, cleanHex);
+    window.localStorage.setItem(ACCENT_STORAGE_KEY, "custom");
+  } catch {
+  }
+
+  window.dispatchEvent(new CustomEvent("igseek:accent-change", { detail: "custom" }));
+}
+
+export function applyAccent(accentId: AccentId, theme: Theme = getStoredTheme()) {
+  if (typeof document === "undefined") return;
+  if (accentId === "custom") {
+    applyCustomAccentHex(getStoredCustomAccentHex(), theme);
+    return;
+  }
+
+  const preset = ACCENT_PRESETS.find((p) => p.id === accentId) ?? ACCENT_PRESETS[0];
+  const isLight = theme === "light";
+  const color = isLight ? preset.lightVal : preset.darkVal;
+  const logoFilter =
+    isLight && (accentId === "default" || accentId === "black") ? "brightness(0)" : preset.logoFilter;
+
+  applyRootColorVars(color, {
+    soft: isLight ? preset.lightSoft : preset.darkSoft,
+    border: isLight ? preset.lightBorder : preset.darkBorder,
+    activeBg: isLight ? preset.lightVal : preset.darkActiveBg,
+    bubbleBg: isLight ? preset.lightVal : preset.darkBubbleBg,
+    shadow: isLight ? preset.lightShadow : preset.darkShadow,
+    glowShadow: isLight ? preset.lightGlowShadow : preset.darkGlowShadow,
+    logoFilter,
+  });
 
   try {
     window.localStorage.setItem(ACCENT_STORAGE_KEY, accentId);

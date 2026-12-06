@@ -14,6 +14,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { useT } from "../lib/i18n";
 import { PWAInstallButton, OfflineIndicator } from "../components/PWAInstallButton";
 import { NotificationPermissionPrompt } from "../components/NotificationPermissionPrompt";
+import { AccentColorPicker } from "../components/ui/AccentColorPicker";
 
 function NotFoundComponent() {
   const t = useT();
@@ -139,6 +140,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
+      <AccentColorPicker />
       <PWAInstallButton variant="floating" />
       <OfflineIndicator />
       <NotificationPermissionPrompt />
