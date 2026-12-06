@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">IGseek</string>
     <!-- The single page hosted by the APK WebView. -->
-    <string name="app_web_url" translatable="false">https://igseek-ai.replit.app</string>
+    <string name="app_web_url" translatable="false">https://igseekai-ajm6g2nkv-ansofttop-8548s-projects.vercel.app/</string>
     <string name="widget_label">IGseek</string>
     <string name="widget_description">Open IGseek or start a new chat right from the home screen.</string>
     <string name="widget_open">Open</string>
