@@ -1,3 +1,4 @@
+import { LetterReveal } from "@/components/fx/TextReveal";
 import React, { useState, useEffect, useRef } from "react";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
@@ -1553,7 +1554,8 @@ export function FlowView({
                 Autonomous Engine Studio
               </span>
               <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-foreground">
-                Autonomous <span className="text-black dark:text-[var(--brand)]">Flow</span>
+                <LetterReveal text="Autonomous" delay={0.1} />{" "}
+                <span className="text-black dark:text-[var(--brand)]"><LetterReveal text="Flow" delay={0.32} /></span>
               </h1>
               <p className="text-sm sm:text-base leading-relaxed text-muted-foreground max-w-xl">
                 {t("Delegate an autonomous task to the AI agent. It builds a step-by-step plan, runs web search, executes terminal commands, and writes a final report.")}
@@ -1566,7 +1568,7 @@ export function FlowView({
                   e.preventDefault();
                   void handleCreatePlan();
                 }}
-                className="relative flex flex-col gap-3 rounded-[24px] border border-zinc-200/90 dark:border-white/12 bg-white/95 dark:bg-[#141417]/95 p-4 sm:p-5 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-28px_rgba(0,0,0,0.75)] backdrop-blur-xl focus-within:border-[var(--brand)]/50 focus-within:ring-2 focus-within:ring-[var(--brand)]/15 transition-all"
+                className="fx-composer relative flex flex-col gap-3 rounded-[24px] border border-zinc-200/90 dark:border-white/12 bg-white/95 dark:bg-[#141417]/95 p-4 sm:p-5 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-28px_rgba(0,0,0,0.75)] backdrop-blur-xl focus-within:border-[var(--brand)]/50 focus-within:ring-2 focus-within:ring-[var(--brand)]/15 transition-all"
               >
                 <div className="flex items-center justify-between pb-1">
                   <div className="relative">
@@ -1867,7 +1869,7 @@ export function FlowView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div key={scenariosList.slice(0, 4).map((c) => c.id).join("|")} className="fx-assemble fx-assemble--welcome grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {scenariosList.slice(0, 4).map((chip) => (
                   <button
                     key={chip.id}
@@ -1877,7 +1879,7 @@ export function FlowView({
                       setAutonomy(chip.recommendedAutonomy);
                       toast.info(`${t("Selected scenario:")} ${t(chip.name)}`);
                     }}
-                    className="w-full min-w-0 h-12 rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416]/90 hover:bg-zinc-50 dark:hover:bg-[#1c1c20] px-4 flex items-center gap-3 shadow-sm transition-all active:scale-98 group cursor-pointer text-left"
+                    className="ig-spot w-full min-w-0 h-12 rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416]/90 hover:bg-zinc-50 dark:hover:bg-[#1c1c20] px-4 flex items-center gap-3 shadow-sm transition-colors active:scale-[0.98] group cursor-pointer text-left"
                   >
                     <span className={`flex h-7 w-7 items-center justify-center rounded-full shrink-0 ${chip.color}`}>
                       <chip.icon className="h-3.5 w-3.5" />

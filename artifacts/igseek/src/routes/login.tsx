@@ -8,6 +8,7 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { useTheme } from "@/lib/theme";
 
 import { syncDocumentLang, useLang, useT, type LangCode } from "@/lib/i18n";
+import { LetterReveal } from "@/components/fx/TextReveal";
 
 const LOGIN_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -342,9 +343,9 @@ function MobileGoogleAuthBridge({
   };
 
   return (
-    <div className="relative z-10 w-full max-w-sm rounded-3xl border border-border bg-surface/95 p-7 shadow-2xl backdrop-blur-xl text-center">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">IGseek</h1>
-      <p className="mt-1.5 text-sm text-muted-foreground">
+    <div className="fx-scene ig-spot relative z-10 w-full max-w-sm rounded-3xl border border-border bg-surface/95 p-7 shadow-2xl backdrop-blur-xl text-center">
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground"><LetterReveal text="IGseek" delay={0.2} stagger={0.05} /></h1>
+      <p className="fx-rise fx-rise-1 mt-1.5 text-sm text-muted-foreground">
         {isRu
           ? "Вход через Google в приложение IGseek с облачной синхронизацией."
           : "Continue with Google to sign in to the IGseek app with cloud sync."}

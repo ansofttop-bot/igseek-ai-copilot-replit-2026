@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { useT } from "@/lib/i18n";
+import { LetterReveal } from "@/components/fx/TextReveal";
 
 export const Route = createFileRoute("/reset-password")({
   component: ResetPassword,
@@ -47,8 +48,8 @@ function ResetPassword() {
 
   return (
     <div className="igseek-reset-page flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="igseek-auth-card glass-card w-full max-w-sm rounded-2xl border border-white/15 bg-surface/90 p-6 shadow-2xl backdrop-blur-2xl">
-        <h1 className="text-lg font-semibold">{t("New password")}</h1>
+      <div className="igseek-auth-card fx-scene ig-spot glass-card w-full max-w-sm rounded-2xl border border-white/15 bg-surface/90 p-6 shadow-2xl backdrop-blur-2xl">
+        <h1 className="text-lg font-semibold"><LetterReveal text={t("New password")} delay={0.15} /></h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {ready ? t("Enter a new password for your account.") : t("Verifying recovery link…")}
         </p>
