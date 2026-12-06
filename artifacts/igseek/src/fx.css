@@ -344,6 +344,28 @@ html.dark .fx-portal::before {
 /* Top bar title crossfade */
 .ig-topbar-title { animation: fx-defog .6s var(--fx-ease) both; }
 
+/* ---------- Seamless top & bottom edges (remove divider lines) ---------- */
+.igseek-visual-shell main > header,
+.igseek-app-layer .ig-topbar,
+.igseek-app-layer .apk-appbar,
+.igseek-app-layer .ig-topbar--flow {
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.igseek-app-layer .ig-topbar::after {
+  display: none !important;
+}
+.igseek-visual-shell main > footer,
+.igseek-app-layer .igseek-safe-bottom,
+.igseek-app-layer .apk-safe-bottom,
+.igseek-app-layer main > div[class*="border-t"] {
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+
 /* ---------- Reduced motion: keep fades, drop travel ---------- */
 @media (prefers-reduced-motion: reduce) {
   .fx-cursor, .fx-fog-sweep, .fx-mist { display: none; }
