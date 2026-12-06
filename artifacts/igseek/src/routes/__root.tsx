@@ -15,6 +15,7 @@ import { useT } from "../lib/i18n";
 import { PWAInstallButton, OfflineIndicator } from "../components/PWAInstallButton";
 import { NotificationPermissionPrompt } from "../components/NotificationPermissionPrompt";
 import { AccentColorPicker } from "../components/ui/AccentColorPicker";
+import { DeepResearchAddon } from "../components/research/DeepResearchAddon";
 
 function NotFoundComponent() {
   const t = useT();
@@ -92,7 +93,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:title", content: "IGseek — AI copilot for creators & builders" },
       { name: "twitter:description", content: "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." },
       { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
+      { property: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -141,6 +142,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <Outlet />
       <AccentColorPicker />
+      <DeepResearchAddon />
       <PWAInstallButton variant="floating" />
       <OfflineIndicator />
       <NotificationPermissionPrompt />
