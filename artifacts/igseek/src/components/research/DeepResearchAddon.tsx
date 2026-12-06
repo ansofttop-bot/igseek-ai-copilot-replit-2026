@@ -121,7 +121,7 @@ async function readChatSseText(res: Response): Promise<string> {
 function extractUrls(text: string): Array<{ domain: string; url: string }> {
   const found: Array<{ domain: string; url: string }> = [];
   const seen = new Set<string>();
-  const matches = text.match(/https?:\/\/[^\s)\]>"'`]+/g) || [];
+  const matches = text.match(/https?:\/\/[^\s)\]>\"'`]+/g) || [];
   for (const raw of matches) {
     const url = raw.replace(/[.,;:!?]+$/, "");
     try {
@@ -173,8 +173,7 @@ export function DeepResearchAddon() {
   const [usedToday, setUsedToday] = useState<number>(() => readDailyUsage());
   const [limitNotice, setLimitNotice] = useState<boolean>(false);
   const [session, setSession] = useState<ResearchSession | null>(null);
-  const [plusHost, setPlusHost] = useState<HTMLElement | null>(null);
-  const [composerHost, setComposerHost] = useState<HTMLElement | null>(null);
+  const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
 
   const isPro = isUserProStatus();
   const remaining = Math.max(0, FREE_DAILY_LIMIT - usedToday);
@@ -209,41 +208,46 @@ export function DeepResearchAddon() {
     return () => window.clearInterval(id);
   }, [session?.active, session?.finished]);
 
-  // Observe composer & "+" menu to inject the Telescope button cleanly
+  // 1. Ensure active-chat composer ALSO uses a clean "+" button (not a messy inline strip)
+  // 2. Mount Deep Research button cleanly INSIDE the "+" popover menu (.apk-tools-menu-content)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const attachTargets = () => {
-      const composer = document.querySelector<HTMLElement>(".igseek-chat-composer, .fx-composer");
-      if (composer && composer !== composerHost) {
-        setComposerHost(composer);
+    const upgradeComposers = () => {
+      const detailsList = document.querySelectorAll<HTMLDetailsElement>(
+        ".igseek-chat-composer details.apk-tools-details, .fx-composer details.apk-tools-details",
+      );
+
+      for (const details of detailsList) {
+        if (!details.querySelector(":scope > summary")) {
+          const summary = document.createElement("summary");
+          summary.setAttribute("aria-label", "Инструменты");
+          summary.setAttribute("title", "Инструменты");
+          summary.setAttribute("data-igseek-plus-summary", "1");
+          summary.innerHTML =
+            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
+          details.prepend(summary);
+
+          if (!details.getAttribute("data-igseek-collapsed-init")) {
+            details.removeAttribute("open");
+            details.setAttribute("data-igseek-collapsed-init", "1");
+          }
+        }
       }
 
-      const detailsTools = composer?.querySelector<HTMLElement>("details");
-      const toolsStrip =
-        detailsTools ||
-        composer?.querySelector<HTMLElement>("[class*='tools'], [class*='actions']") ||
-        composer?.querySelector<HTMLElement>("button")?.parentElement ||
-        null;
-
-      if (toolsStrip) {
-        let mount = toolsStrip.querySelector<HTMLElement>("[data-igseek-research-slot]");
-        if (!mount) {
-          mount = document.createElement("span");
-          mount.setAttribute("data-igseek-research-slot", "1");
-          mount.style.display = "inline-flex";
-          mount.style.alignItems = "center";
-          toolsStrip.appendChild(mount);
-        }
-        setPlusHost(mount);
+      const menuContent = document.querySelector<HTMLElement>(
+        ".igseek-chat-composer .apk-tools-menu-content, .fx-composer .apk-tools-menu-content",
+      );
+      if (menuContent) {
+        setMenuHost((prev) => (prev === menuContent ? prev : menuContent));
       }
     };
 
-    attachTargets();
-    const observer = new MutationObserver(() => attachTargets());
+    upgradeComposers();
+    const observer = new MutationObserver(() => upgradeComposers());
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [composerHost]);
+  }, []);
 
   // Intercept POST /api/chat when Deep Research mode is enabled
   useEffect(() => {
@@ -489,6 +493,14 @@ export function DeepResearchAddon() {
     };
   }, []);
 
+  const researchLabel = isPro
+    ? enabled
+      ? "Исследование (вкл · ∞)"
+      : "Исследование (∞)"
+    : enabled
+      ? `Исследование (вкл · ${remaining}/${FREE_DAILY_LIMIT})`
+      : `Исследование (${remaining}/${FREE_DAILY_LIMIT})`;
+
   return (
     <>
       <style>{`
@@ -515,33 +527,26 @@ export function DeepResearchAddon() {
         }
       `}</style>
 
-      {/* Telescope toggle injected into the composer "+" menu / tools strip */}
-      {plusHost &&
+      {/* Deep Research toggle cleanly inside the "+" popover menu (never clutters composer bar) */}
+      {menuHost &&
         createPortal(
           <button
             type="button"
             onClick={toggleEnabled}
+            aria-label={researchLabel}
+            aria-pressed={enabled}
             title={
               isPro
-                ? enabled
-                  ? "Глубокое исследование: включено (Pro — безлимит)"
-                  : "Глубокое исследование (Pro — безлимит)"
+                ? "Глубокое исследование (Pro — безлимит)"
                 : `Глубокое исследование: осталось ${remaining} из ${FREE_DAILY_LIMIT} сегодня`
             }
-            aria-pressed={enabled}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-all ${
-              enabled
-                ? "bg-primary/15 text-primary ring-1 ring-primary/40 shadow-sm"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground"
+            className={`inline-flex items-center transition-colors ${
+              enabled ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <TelescopeIcon size={15} className={enabled ? "text-primary" : ""} />
-            <span className="hidden sm:inline">Исследование</span>
-            <span className="rounded-full bg-muted/80 px-1.5 py-0.2 text-[10px] font-semibold">
-              {isPro ? "∞" : `${remaining}/${FREE_DAILY_LIMIT}`}
-            </span>
+            <TelescopeIcon size={16} className={enabled ? "text-primary" : ""} />
           </button>,
-          plusHost,
+          menuHost,
         )}
 
       {/* Daily limit reached banner for Free users */}

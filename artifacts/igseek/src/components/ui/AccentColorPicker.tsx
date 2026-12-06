@@ -12,7 +12,7 @@ import {
 
 /**
  * Free, universal color & theme switcher mounted at the app root.
- * Works for all users (Free & Pro) with all preset accents + custom HEX color picker.
+ * Positioned in the top-right below the header so it never overlaps the composer or sidebar.
  */
 export function AccentColorPicker() {
   const [open, setOpen] = useState(false);
@@ -61,12 +61,22 @@ export function AccentColorPicker() {
   };
 
   return (
-    <div ref={panelRef} className="fixed bottom-4 left-4 z-50 flex flex-col items-start gap-2">
+    <div ref={panelRef} className="fixed top-[62px] right-3 z-30 flex flex-col items-end gap-2">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title="Цвета и тема"
+        aria-label="Цвета и тема"
+        className="flex h-9 w-9 items-center justify-center rounded-full border border-border/80 bg-background/90 text-foreground shadow-md backdrop-blur-md transition-all hover:scale-105 hover:border-[var(--brand)] cursor-pointer"
+      >
+        <Palette className="h-4 w-4 text-[var(--brand)]" />
+      </button>
+
       {open && (
         <div
           role="dialog"
           aria-label="Color & Theme Picker"
-          className="w-64 rounded-2xl border border-border/80 bg-background/95 p-3.5 shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-150"
+          className="w-64 rounded-2xl border border-border/80 bg-background/95 p-3.5 shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150"
         >
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-semibold text-foreground">Цвета и тема</span>
@@ -143,16 +153,6 @@ export function AccentColorPicker() {
           </label>
         </div>
       )}
-
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        title="Цвета и тема"
-        aria-label="Цвета и тема"
-        className="flex h-10 w-10 items-center justify-center rounded-full border border-border/80 bg-background/90 text-foreground shadow-lg backdrop-blur-md transition-all hover:scale-105 hover:border-[var(--brand)] cursor-pointer"
-      >
-        <Palette className="h-4 w-4 text-[var(--brand)]" />
-      </button>
     </div>
   );
 }

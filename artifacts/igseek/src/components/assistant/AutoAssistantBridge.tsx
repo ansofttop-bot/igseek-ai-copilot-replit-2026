@@ -26,15 +26,10 @@ const MODE_LABELS: Record<DetectedMode, string> = {
   plan: "Автопилот — план действий",
 };
 
-/**
- * Automatically detects whether the user's chat prompt should invoke the
- * IGseek Assistant backend (Briefing, Inbox Zero, or Autopilot) under the hood.
- */
 function detectAssistantMode(text: string): DetectedMode | null {
   const q = text.toLowerCase().trim();
   if (q.length < 4 || q.length > 2000) return null;
 
-  // 1. Morning Briefing
   if (
     /(утренн\w*\s+брифинг|брифинг(\s+на\s+день|\s+дня)?|сводк\w*\s+(дня|на\s+сегодня)|morning\s+briefing|daily\s+briefing|обзор\s+дня\s+из\s+(календар|почт|задач))/i.test(
       q,
@@ -43,7 +38,6 @@ function detectAssistantMode(text: string): DetectedMode | null {
     return "briefing";
   }
 
-  // 2. Inbox Zero / Email triage
   if (
     /(inbox\s*zero|инбокс\s*зеро|разбер\w*\s+(почт|входящ|письм)|разбор\s+(почт|входящ|писем)|рассортиру\w*\s+письм|какие\s+важные\s+письм|что\s+срочно\s+ответить\s+в\s+почт|triage\s+(my\s+)?inbox|sort\s+my\s+emails)/i.test(
       q,
@@ -52,7 +46,6 @@ function detectAssistantMode(text: string): DetectedMode | null {
     return "inbox";
   }
 
-  // 3. Autopilot multi-step execution
   if (
     /(автопилот|autopilot|состав\w*\s+план\s+действий|выполн\w*\s+поручени|организу\w*\s+встреч\w*\s+и\s+(отправ|напиш)|создай\s+задач\w*\s+и\s+(постав|запланиру|отправ))/i.test(
       q,
@@ -111,20 +104,23 @@ export function AutoAssistantBridge() {
   const [pendingPlan, setPendingPlan] = useState<PendingAutopilotPlan | null>(null);
   const [lastAuthHeader, setLastAuthHeader] = useState<string | null>(null);
 
-  // 1. Hide the standalone Assistant button from the sidebar — it now lives automatically inside Chat
+  // 1. Hide every standalone Assistant button from the sidebar — it now lives automatically inside Chat
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     const hideSidebarAssistantButton = () => {
-      const candidates = document.querySelectorAll<HTMLElement>("aside button, nav button, .ig-nav-item");
+      const candidates = document.querySelectorAll<HTMLElement>(
+        "aside button, aside a, nav button, nav a, .ig-nav-item",
+      );
       for (const el of candidates) {
-        const txt = (el.textContent || "").trim().toLowerCase();
+        const txt = (el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
         if (
           txt === "помощник" ||
           txt === "помощник pro" ||
           txt === "assistant" ||
           txt === "assistant pro" ||
-          txt.startsWith("помощник pro")
+          txt.includes("помощник pro") ||
+          txt.includes("assistant pro")
         ) {
           el.style.display = "none";
           el.setAttribute("data-igseek-assistant-hidden", "1");
