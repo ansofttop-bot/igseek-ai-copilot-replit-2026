@@ -3903,7 +3903,7 @@ function Index() {
                     type="button"
                     onClick={() => openProfileTab("settings")}
                     title={t("Choose the base language model for chatting and generation")}
-                    className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
+                    className="ig-bar-pill inline-flex min-w-0 max-w-[210px] items-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
                   >
                     <span className="truncate">
                       {MODELS.find((m) => m.id === model)?.name || "IGseek Instinct"}
@@ -3965,11 +3965,11 @@ function Index() {
                             : "Export to .md (Pro)"
                       }
                       aria-label={lang === "ru" ? "Экспорт чата в Markdown" : "Export chat to Markdown"}
-                      className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
+                      className="ig-bar-btn relative flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
                       {!subscriptionState.isPro && (
-                        <span className="absolute -top-1 -right-1 rounded-full bg-[var(--brand)] px-1 text-[8px] font-bold text-white leading-tight">
+                        <span className="ig-pro-chip">
                           PRO
                         </span>
                       )}
@@ -5293,7 +5293,7 @@ function ChatView({
 
   if (messages.length > 0) {
     return (
-      <div className="apk-chat-feed flex flex-col gap-4 sm:gap-5 w-full min-w-0 max-w-full">
+      <div className="apk-chat-feed ig-chat-feed flex flex-col gap-5 sm:gap-6 w-full min-w-0 max-w-full">
         {messages.map((m, i) => (
           <MessageBubble
             key={m.id}
@@ -8158,7 +8158,7 @@ const MessageBubble = memo(function MessageBubble({
                       {textParts.map((p, idx) => (
                         <div
                           key={idx}
-                          className="w-fit max-w-full min-w-0 rounded-[20px] rounded-br-[6px] bg-zinc-900 border border-zinc-900/90 text-white dark:bg-[var(--brand-bubble-bg)] dark:border-[var(--brand-border)] dark:text-white px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word]"
+                          className="ig-bubble ig-bubble--user w-fit max-w-full min-w-0 rounded-[20px] rounded-br-[6px] bg-zinc-900 border border-zinc-900/90 text-white dark:bg-[var(--brand-bubble-bg)] dark:border-[var(--brand-border)] dark:text-white px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word]"
                         >
                           {p.text.replace(/\*\*(.+?)\*\*/g, "$1")}
                         </div>
@@ -8223,8 +8223,20 @@ const MessageBubble = memo(function MessageBubble({
           <div className="flex flex-col items-start min-w-0 w-full">
             <div className="min-w-0 w-full">
               {shouldRenderBubble && (
+                <div className="ig-msg-head" aria-hidden="true">
+                  <span className="ig-avatar">
+                    <span
+                      className="logo-mark h-3.5 w-3.5"
+                      style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
+                    />
+                  </span>
+                  <span className="ig-msg-head__name">IGseek</span>
+                  {isStreamingLast && <span className="ig-typing"><i /><i /><i /></span>}
+                </div>
+              )}
+              {shouldRenderBubble && (
                 <div
-                  className={`${hasWideBlock ? "w-full" : "w-fit"} max-w-full min-w-0 overflow-hidden rounded-[20px] rounded-bl-[6px] border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/90 dark:bg-[#151518] px-4 py-3 text-zinc-900 dark:text-zinc-100 break-words [overflow-wrap:anywhere] [word-break:break-word] transition-shadow ${
+                  className={`ig-bubble ig-bubble--ai ${hasWideBlock ? "w-full" : "w-fit"} max-w-full min-w-0 overflow-hidden rounded-[20px] rounded-tl-[6px] border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/90 dark:bg-[#151518] px-4 py-3 text-zinc-900 dark:text-zinc-100 break-words [overflow-wrap:anywhere] [word-break:break-word] transition-shadow ${
                     menuOpen ? "ring-2 ring-[var(--brand)] ring-offset-2 ring-offset-background" : ""
                   }`}
                 >
@@ -8378,6 +8390,16 @@ const MessageBubble = memo(function MessageBubble({
                   {message.timestamp && (
                     <span className="tabular-nums select-none">{message.timestamp}</span>
                   )}
+                  {showLongTextBtn && (
+                    <button
+                      type="button"
+                      onClick={() => setLongTextOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      <span>{t("Full text")}</span>
+                    </button>
+                  )}
                   <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                     {copyableText.trim().length > 0 && (
                       <button
@@ -8489,16 +8511,6 @@ const MessageBubble = memo(function MessageBubble({
                     >
                       <HistoryIcon className="h-2.5 w-2.5" />
                       <span className="tabular-nums">{activeVariantIdx + 1}/{variants.length}</span>
-                    </button>
-                  )}
-                  {showLongTextBtn && (
-                    <button
-                      type="button"
-                      onClick={() => setLongTextOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-                    >
-                      <Maximize2 className="h-3 w-3" />
-                      <span>{t("Full text")}</span>
                     </button>
                   )}
                   {message.memorySaved && (
