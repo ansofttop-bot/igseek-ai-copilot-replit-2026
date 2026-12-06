@@ -223,7 +223,7 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
 @keyframes fx-mist-a { from { transform: translate3d(-6%, 0, 0); } to { transform: translate3d(18%, -6%, 0); } }
 @keyframes fx-mist-b { from { transform: translate3d(8%, 4%, 0); } to { transform: translate3d(-16%, -4%, 0); } }
 
-/* ---------- Portal rings + liquid chrome ---------- */
+/* ---------- Logo outline rings ---------- */
 .fx-portal {
   position: absolute;
   left: 50%;
@@ -252,26 +252,9 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
   animation: fx-ring-open 1.4s var(--fx-ease) .3s both;
   opacity: .6;
 }
-.fx-portal__liquid {
-  position: absolute;
-  inset: 26%;
-  background:
-    radial-gradient(circle at 32% 28%, var(--fx-chrome-a), transparent 42%),
-    radial-gradient(circle at 70% 75%, var(--fx-chrome-c), transparent 55%),
-    linear-gradient(140deg, var(--fx-chrome-a), var(--fx-chrome-b) 50%, var(--fx-chrome-c));
-  border-radius: 50%;
-  opacity: .32;
-  animation: fx-liquid-in 1.8s var(--fx-ease) both;
-}
-html.dark .fx-portal__liquid { opacity: .4; }
 @keyframes fx-ring-open {
   from { transform: scale(.4) rotate(-40deg); opacity: 0; }
   to   { transform: scale(1) rotate(0); }
-}
-@keyframes fx-liquid-in {
-  0%   { transform: scale(2.2, .25); border-radius: 50%; opacity: 0; }
-  55%  { transform: scale(.85, 1.2); opacity: .5; }
-  100% { transform: scale(1); }
 }
 
 /* Logo "materialises" out of liquid. */
@@ -360,7 +343,7 @@ html.dark .fx-portal__liquid { opacity: .4; }
 /* ---------- Reduced motion: keep fades, drop travel ---------- */
 @media (prefers-reduced-motion: reduce) {
   .fx-cursor, .fx-fog-sweep, .fx-mist { display: none; }
-  .fx-portal__ring, .fx-portal__arc, .fx-portal__liquid, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
+  .fx-portal__ring, .fx-portal__arc, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
 }
 @media (pointer: coarse) {
   .fx-cursor { display: none; }
