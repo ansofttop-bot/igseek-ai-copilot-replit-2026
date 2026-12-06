@@ -16,6 +16,7 @@ import { PWAInstallButton, OfflineIndicator } from "../components/PWAInstallButt
 import { NotificationPermissionPrompt } from "../components/NotificationPermissionPrompt";
 import { AccentColorPicker } from "../components/ui/AccentColorPicker";
 import { DeepResearchAddon } from "../components/research/DeepResearchAddon";
+import { AutoAssistantBridge } from "../components/assistant/AutoAssistantBridge";
 
 function NotFoundComponent() {
   const t = useT();
@@ -143,6 +144,7 @@ function RootComponent() {
       <Outlet />
       <AccentColorPicker />
       <DeepResearchAddon />
+      <AutoAssistantBridge />
       <PWAInstallButton variant="floating" />
       <OfflineIndicator />
       <NotificationPermissionPrompt />
