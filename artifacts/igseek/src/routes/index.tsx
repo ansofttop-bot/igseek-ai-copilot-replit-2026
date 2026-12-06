@@ -45,6 +45,8 @@ import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
+import { AmbientMist } from "@/components/fx/FogSweep";
+import { LetterReveal } from "@/components/fx/TextReveal";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -190,11 +192,11 @@ const WAVE_FEATURES = [
 function PanelShell({ children }: { children: React.ReactNode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 32, scale: 0.97, clipPath: "inset(6% 4% 6% 4% round 28px)" }}
+      animate={{ opacity: 1, y: 0, scale: 1, clipPath: "inset(0% 0% 0% 0% round 24px)" }}
       exit={{ opacity: 0, y: 16 }}
-      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      className="landing-panel-shell relative w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface/95 p-6 shadow-xl sm:p-10"
+      transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+      className="ig-spot landing-panel-shell relative w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface/95 p-6 shadow-xl sm:p-10"
     >
       <div className="relative">{children}</div>
     </motion.div>
@@ -221,8 +223,8 @@ const stagger = {
   show: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } },
 };
 const item = {
-  hidden: { opacity: 0, y: 14 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const } },
+  hidden: { opacity: 0, y: 18, filter: "blur(8px)" },
+  show: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.7, ease: [0.16, 1, 0.3, 1] as const } },
 };
 
 function AgentsPanel() {
@@ -438,9 +440,10 @@ function TrailerShowcase() {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 40, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.2 }}
+      initial={{ opacity: 0, y: 60, scale: 0.9, filter: "blur(16px)", clipPath: "inset(10% 8% 10% 8% round 32px)" }}
+      whileInView={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", clipPath: "inset(0% 0% 0% 0% round 0px)", transitionEnd: { filter: "none", clipPath: "none" } }}
+      viewport={{ once: true, amount: 0.2 }}
+      transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
       className="relative mt-12 w-full max-w-5xl px-2 sm:mt-16 sm:px-4"
     >
       <div className="mb-4 flex items-center justify-center gap-3 sm:mb-6">
@@ -637,7 +640,7 @@ function Landing() {
 
   return (
     <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
-    <div className="igseek-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+    <div data-fx-cursor className="igseek-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
       <style>{`
         .font-pixel { font-family: 'basis33', 'JetBrains Mono', monospace; letter-spacing: 0.02em; }
         .font-serif-i { font-family: 'Instrument Serif', serif; }
@@ -648,6 +651,7 @@ function Landing() {
       <div aria-hidden="true" className="landing-field">
         <div className="landing-field__glow" />
         <div className="landing-field__tiles" />
+        <AmbientMist />
       </div>
 
       <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
@@ -794,10 +798,10 @@ function Landing() {
           {!tab ? (
             <motion.div
               key="hero"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, y: 16, filter: "blur(14px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
+              exit={{ opacity: 0, y: -12, filter: "blur(14px)" }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
               className="landing-hero flex flex-col items-center"
             >
               <div className="landing-intro-grid">
@@ -807,17 +811,18 @@ function Landing() {
                     {t("A workspace for the way you think")}
                   </div>
                   <h1 className="font-serif-i max-w-4xl px-2 text-[2.25rem] leading-[1] tracking-tight text-foreground sm:text-5xl md:text-7xl lg:text-8xl">
-                    <span className="landing-heading-line">{t("One chat.")}</span>
+                    <span className="landing-heading-line"><LetterReveal text={t("One chat.")} delay={0.15} stagger={0.035} /></span>
                     <span className="landing-heading-line landing-heading-line--accent">
                       <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />
                     </span>
                   </h1>
-                  <p className="landing-copy__body mt-4 max-w-3xl px-2 text-[13px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-sm md:text-base">
+                  <p className="fx-rise fx-rise-2 landing-copy__body mt-4 max-w-3xl px-2 text-[13px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-sm md:text-base">
                     {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
                   </p>
                   <div className="landing-actions mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
                     <Link
                       to="/app"
+                      data-magnetic="0.22"
                       className="group landing-primary-cta"
                     >
                       <span>{t("Start chatting")}</span>
@@ -825,7 +830,7 @@ function Landing() {
                     </Link>
                     <PWAInstallButton variant="inline" />
                   </div>
-                  <dl className="landing-spec mt-8">
+                  <dl className="fx-rise fx-rise-3 landing-spec mt-8">
                     <div><dt>{t("Agents")}</dt><dd>06</dd></div>
                     <div><dt>{t("Models")}</dt><dd>03</dd></div>
                     <div><dt>{t("Reasoner")}</dt><dd>R1</dd></div>
@@ -852,9 +857,10 @@ function Landing() {
             <motion.div
               key={tab}
               className="flex w-full flex-col items-center pb-28"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              initial={{ opacity: 0, y: 20, filter: "blur(14px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
+              exit={{ opacity: 0, y: -12, filter: "blur(12px)" }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             >
               <div className="mb-4 flex w-full max-w-5xl items-center justify-between">
                 <button
