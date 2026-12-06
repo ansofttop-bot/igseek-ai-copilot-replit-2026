@@ -223,7 +223,7 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
 @keyframes fx-mist-a { from { transform: translate3d(-6%, 0, 0); } to { transform: translate3d(18%, -6%, 0); } }
 @keyframes fx-mist-b { from { transform: translate3d(8%, 4%, 0); } to { transform: translate3d(-16%, -4%, 0); } }
 
-/* ---------- Logo outline rings + shimmering aura ---------- */
+/* ---------- Logo shimmering aura ---------- */
 .fx-portal {
   position: absolute;
   left: 50%;
@@ -255,37 +255,10 @@ html.dark .fx-portal::before {
   50%  { transform: scale(1.08) rotate(120deg); opacity: .9; }
   100% { transform: scale(0.96) rotate(240deg); opacity: .66; }
 }
-/* Push content below the spinning logo rings so headlines/text never touch the outer ring. */
+/* Position the logo slightly lower with clean spacing above and below. */
 :has(> .fx-portal) {
-  margin-bottom: 4.5rem !important;
-}
-.fx-portal__ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1px solid var(--fx-ring);
-  animation: fx-ring-open 1.6s var(--fx-ease) both, fx-ring-spin 28s linear 1.7s infinite;
-}
-.fx-portal__ring--1 { inset: 22%; animation-delay: .1s, 1.7s; border-top-color: var(--fx-chrome-b); }
-.fx-portal__ring--2 { inset: 10%; animation-delay: .22s, 1.82s; animation-duration: 1.6s, 34s; animation-direction: normal, reverse; opacity: .7; border-right-color: transparent; }
-.fx-portal__ring--3 { inset: -4%; animation-delay: .34s, 1.94s; animation-duration: 1.6s, 40s; opacity: .45; border-style: dashed; }
-.fx-portal__arc {
-  position: absolute;
-  inset: 4%;
-  border-radius: 50%;
-  border: 1.5px solid transparent;
-  border-top-color: var(--fx-chrome-b);
-  border-right-color: color-mix(in srgb, var(--fx-chrome-b) 40%, transparent);
-  animation: fx-ring-open 1.4s var(--fx-ease) .3s both, fx-ring-spin 16s linear 1.7s infinite reverse;
-  opacity: .6;
-}
-@keyframes fx-ring-open {
-  from { transform: scale(.4) rotate(-40deg); opacity: 0; }
-  to   { transform: scale(1) rotate(0); }
-}
-@keyframes fx-ring-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  margin-top: 1.75rem !important;
+  margin-bottom: 1.75rem !important;
 }
 
 /* Logo "materialises" out of liquid. */
@@ -374,7 +347,7 @@ html.dark .fx-portal::before {
 /* ---------- Reduced motion: keep fades, drop travel ---------- */
 @media (prefers-reduced-motion: reduce) {
   .fx-cursor, .fx-fog-sweep, .fx-mist { display: none; }
-  .fx-portal::before, .fx-portal__ring, .fx-portal__arc, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
+  .fx-portal::before, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
 }
 @media (pointer: coarse) {
   .fx-cursor { display: none; }

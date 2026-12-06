@@ -25,15 +25,10 @@ export function AmbientMist({ className = "" }: { className?: string }) {
 }
 
 /**
- * Thin outline rings behind the logo, without a filled sphere.
+ * Soft shimmering aura behind the logo (no outline rings).
  */
 export function PortalRings({ size = 180 }: { size?: number }) {
   return (
-    <div className="fx-portal" style={{ width: size, height: size }} aria-hidden="true">
-      <span className="fx-portal__ring fx-portal__ring--1" />
-      <span className="fx-portal__ring fx-portal__ring--2" />
-      <span className="fx-portal__ring fx-portal__ring--3" />
-      <span className="fx-portal__arc" />
-    </div>
+    <div className="fx-portal" style={{ width: size, height: size }} aria-hidden="true" />
   );
 }
