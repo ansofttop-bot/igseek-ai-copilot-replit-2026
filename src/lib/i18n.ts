@@ -6,6 +6,13 @@ type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
   "Start chatting": { ru: "Начать чат", es: "Empezar a chatear", fr: "Commencer", ar: "ابدأ المحادثة" },
+  "Open in Expo Go": {
+    en: "Open in Expo Go",
+    ru: "Открыть в Expo Go",
+    es: "Abrir en Expo Go",
+    fr: "Ouvrir dans Expo Go",
+    ar: "افتح في Expo Go",
+  },
   "Reasoner": { ru: "Reasoner", es: "Reasoner", fr: "Reasoner", ar: "Reasoner" },
   "Ask anything…": { ru: "Спросите что угодно…", es: "Pregunta lo que quieras…", fr: "Demandez n'importe quoi…", ar: "اسأل أي شيء…" },
   "Build a pricing toggle in React": { ru: "Сделай переключатель тарифов на React" },

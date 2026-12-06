@@ -33,6 +33,7 @@ import {
   PhoneCall,
   Radio,
   ChevronDown,
+  Smartphone,
 } from "lucide-react";
 
 import logoAsset from "@/assets/igseek-logo.png";
@@ -835,6 +836,17 @@ function Landing() {
               </div>
 
               <TrailerShowcase />
+              <a
+                href="https://snack.expo.dev/FBMVtm_JQSy57x_KIoKpa"
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("Open in Expo Go")}
+                className="mt-8 inline-flex items-center gap-2 rounded-full border border-border/70 px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+              >
+                <Smartphone size={14} aria-hidden="true" />
+                <span>{t("Open in Expo Go")}</span>
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </a>
             </motion.div>
           ) : (
             <motion.div

@@ -13,7 +13,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
-const IGSEEK_WEB_URL = "https://i-gdeploy-luan.vercel.app";
+const IGSEEK_WEB_URL = "https://igseek-ai.replit.app";
 
 const MOBILE_USER_AGENT =
   Platform.OS === "ios"
@@ -45,6 +45,7 @@ function isInternalHost(url: string): boolean {
     const host = new URL(url).hostname.toLowerCase();
     return (
       host.endsWith("vercel.app") ||
+      host === "igseek-ai.replit.app" ||
       host.endsWith("igseek.ai") ||
       host.endsWith("firebaseapp.com") ||
       host.endsWith("google.com") ||

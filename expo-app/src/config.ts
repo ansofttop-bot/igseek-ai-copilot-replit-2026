@@ -1,7 +1,7 @@
 // Out-of-the-box IGseek production configuration (matches Web & Android APK)
 export const IGSEEK_CONFIG = {
-  apiBaseUrl: "https://i-gdeploy-luan.vercel.app",
-  authBridgeUrl: "https://i-gdeploy-luan.vercel.app",
+  apiBaseUrl: "https://igseek-ai.replit.app",
+  authBridgeUrl: "https://igseek-ai.replit.app",
   appVersion: "2.2.0",
   firebase: {
     projectId: "gen-lang-client-0621025243",
