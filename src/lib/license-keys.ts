@@ -174,8 +174,6 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   // Community gift keys — 3 days
   ["d006ac5be45627e4113a7f46e721d5829a942574d8136f3f8bf54a71313714a4", 3],
   ["e05519909583fd53dab55f11ba40843b2c51f35117cb3379e6ef9d81c44939fd", 3],
-  // Single-use 3-day key; only its SHA-256 digest is stored here.
-  ["2b0531c306741f579e320292f1042e73ba6370c4444224fbaef3034660c5253c", 3],
   // Replacement single-use 3-day key; plaintext is not stored in source.
   ["0fa6f73e45472fde5c1e2549818b9d357ea7304988c65d25806ac783d40aa5aa", 3],
   // Active 30-day Pro batch (20 keys)
