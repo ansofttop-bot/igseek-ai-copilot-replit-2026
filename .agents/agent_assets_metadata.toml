@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "UQE447P9yT1zL31Ib7weY"
+uri = "file://docs/assistant-release-report-2026-12-06.md"
+type = "text"
+title = "Отчёт об обновлении IGseek"
+description = "Все новые функции, изменения, результаты проверок и ограничения запуска."
+logical_id = "3d65656c-47a1-4658-be14-fd2decbe846e"
+content_hash = "sha256:5060a553ea4d6bcda93c4e729c5d6f7659a5340583c99d9ef91ad6100bd742aa"
+size = 9933
+mtime_ms = 1796578689392
+storage_uri = "gcs://replit-rams-assets-kira/rams/assets/repl:d0097d16-5691-49dc-a634-2f299aa03831/3d65656c-47a1-4658-be14-fd2decbe846e/141225d8-cfdc-4c09-9550-49bce0bd6602"
+storage_version_token = "1796578761325351"
+content_type = "text/markdown"
