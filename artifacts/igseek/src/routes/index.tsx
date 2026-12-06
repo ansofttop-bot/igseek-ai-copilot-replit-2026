@@ -1,0 +1,924 @@
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import {
+  Play,
+  Pause,
+  Menu,
+  X,
+  Bot,
+  Sparkles,
+  Code2,
+  GraduationCap,
+  MessageSquare,
+  Brain,
+  ShieldAlert,
+  Cpu,
+  Zap,
+  Layers,
+  ArrowUpRight,
+  Check,
+  FileCode2,
+  Wand2,
+  Volume2,
+  VolumeX,
+  Maximize2,
+  Heart,
+  Loader2,
+  Sun,
+  Moon,
+  AudioLines,
+  Mic,
+  PhoneCall,
+  Radio,
+  ChevronDown,
+  Smartphone,
+} from "lucide-react";
+
+import logoAsset from "@/assets/igseek-logo.png";
+import trailerAsset from "@/assets/welcome-trailer.mp4.asset.json";
+import { syncDocumentLang, useLang, useT, type LangCode } from "@/lib/i18n";
+import { useTheme } from "@/lib/theme";
+import { auth } from "@/lib/firebase";
+import { firebaseClient } from "@/lib/firebase-service";
+import { PWAInstallButton } from "@/components/PWAInstallButton";
+import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
+import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
+
+const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
+  { code: "en", native: "English" },
+  { code: "ru", native: "Русский" },
+  { code: "es", native: "Español" },
+  { code: "fr", native: "Français" },
+  { code: "ar", native: "العربية" },
+];
+
+export const Route = createFileRoute("/")({
+  beforeLoad: async () => {
+    if (typeof window === "undefined") return;
+    try {
+      if (window.sessionStorage.getItem("igseek:mobile_auth_pending") === "1") {
+        const state = window.sessionStorage.getItem("igseek:mobile_auth_state") || "";
+        const redirectUri = window.sessionStorage.getItem("igseek:mobile_auth_redirect") || "";
+        throw redirect({
+          to: "/login",
+          search: {
+            next: "",
+            mobile_auth: "1",
+            state,
+            ...(redirectUri ? { redirect_uri: redirectUri } : {}),
+          },
+          replace: true,
+        });
+      }
+    } catch (e) {
+      if (e && typeof e === "object" && "to" in e) throw e;
+    }
+    const { data } = await firebaseClient.auth.getSession();
+    if (data.session?.user) {
+      try {
+        window.localStorage.setItem("igseek:has_logged_in", "1");
+      } catch {}
+      throw redirect({ to: "/app", replace: true });
+    }
+    try {
+      window.localStorage.removeItem("igseek:has_logged_in");
+    } catch {}
+  },
+  head: () => ({
+    meta: [
+      { title: "IGseek — AI copilot for creators & builders" },
+      {
+        name: "description",
+        content:
+          "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth.",
+      },
+      { property: "og:title", content: "IGseek — AI copilot for creators & builders" },
+      { property: "og:description", content: "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Landing,
+});
+
+type TabKey = "engine" | "wave" | "models";
+
+const NAV: { label: string; key: TabKey; soon?: boolean }[] = [
+  { label: "ENGINE", key: "engine" },
+  { label: "WAVE", key: "wave", soon: true },
+  { label: "MODELS", key: "models" },
+];
+
+function Logo({ size = 24 }: { size?: number }) {
+  return (
+    <span
+      role="img"
+      aria-label="IGseek"
+      className="logo-mark inline-block shrink-0"
+      style={{
+        width: size,
+        height: size,
+        WebkitMaskImage: `url(${logoAsset})`,
+        maskImage: `url(${logoAsset})`,
+      }}
+    />
+  );
+}
+
+function Ticker() {
+  const items = ["Multi-agent", "Instinct 4.0", "F1", "3.2 Chat", "Reasoner", "Artifacts"];
+  const loop = [...items, ...items, ...items, ...items];
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 border-t border-border bg-surface/70 py-4 backdrop-blur"
+      style={{
+        maskImage: "linear-gradient(to right, transparent, #000 10%, #000 90%, transparent)",
+        WebkitMaskImage: "linear-gradient(to right, transparent, #000 10%, #000 90%, transparent)",
+      }}
+    >
+      <div
+        className="flex items-center gap-14 whitespace-nowrap"
+        style={{ animation: "igseek-ticker 28s linear infinite", width: "max-content" }}
+      >
+        {loop.map((t, i) => (
+          <div key={i} className="flex items-center gap-3 opacity-80">
+            <span className="grid h-7 w-7 place-items-center rounded-md border border-border bg-surface-elevated text-foreground">
+              <Bot className="h-3.5 w-3.5" />
+            </span>
+            <span className="text-[20px] font-normal tracking-wide text-foreground">{t}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const AGENTS = [
+  { icon: Sparkles, name: "Universal", desc: "Universal IGseek without specialization — a base for any task." },
+  { icon: Code2, name: "Coder", desc: "Hardcore engineer: code, architecture, debugging, refactoring." },
+  { icon: ShieldAlert, name: "Hacker", desc: "Red-team bias: reverse, offsec, low-level and vuln analysis." },
+  { icon: GraduationCap, name: "Mentor", desc: "Explains complex things simply, in layers, with examples." },
+  { icon: Brain, name: "Psy", desc: "Cold psychoanalysis and blunt situation breakdown." },
+  { icon: MessageSquare, name: "Creative", desc: "Storytelling, ideas, copy, concepts and creative formats." },
+];
+
+const MODELS = [
+  { name: "IGseek Instinct", tier: "Free / Pro", tag: "default", desc: "Flagship: depth and quality for complex tasks." },
+  { name: "IGseek Chat", tier: "Free / Pro", tag: "chat", desc: "Conversational model with long context and soft tone." },
+  { name: "IGseek Flash", tier: "Free / Pro", tag: "flash", desc: "Ultra-fast answers for iterations and short queries." },
+  { name: "IGseek Reasoner", tier: "Pro", tag: "reasoner", desc: "Reasoning mode with explicit chain of thought." },
+];
+
+const ENGINE_FEATURES = [
+  { icon: FileCode2, title: "Real files", desc: "AI writes real project files, not snippets." },
+  { icon: Layers, title: "Full project", desc: "Multi-file structure, dependencies, configs." },
+  { icon: Wand2, title: "Vibe-code", desc: "Describe an idea in words — get a working prototype." },
+  { icon: ArrowUpRight, title: "Export", desc: "Download the archive and continue locally." },
+];
+
+const WAVE_FEATURES = [
+  { icon: Mic, title: "Voice without typing", desc: "Talk to AI by voice without having to type messages." },
+  { icon: Volume2, title: "AI voice replies", desc: "Receive live spoken responses directly from the AI." },
+  { icon: Radio, title: "Real-time dialogues", desc: "Have full two-way conversations in real time." },
+  { icon: AudioLines, title: "Natural interruptions", desc: "Interrupt the AI and continue the conversation naturally." },
+  { icon: Sparkles, title: "Microphone access", desc: "Use your microphone to talk directly with the assistant." },
+  { icon: PhoneCall, title: "Like a phone call", desc: "Communicate more naturally, almost like on a regular phone call." },
+];
+
+function PanelShell({ children }: { children: React.ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 16 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+      className="landing-panel-shell relative w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface/95 p-6 shadow-xl sm:p-10"
+    >
+      <div className="relative">{children}</div>
+    </motion.div>
+  );
+}
+
+function GoToChatButton({ label }: { label?: string }) {
+  const t = useT();
+  const text = label ?? t("Go to chat");
+  return (
+    <Link
+      to="/app"
+      className="group relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-foreground px-6 py-3 text-sm font-semibold text-background shadow-md transition-transform duration-300 hover:-translate-y-0.5 hover:opacity-90"
+    >
+      <Play size={14} fill="currentColor" />
+      <span className="tracking-wider">{text}</span>
+      <ArrowUpRight size={14} className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+    </Link>
+  );
+}
+
+const stagger = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } },
+};
+const item = {
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const } },
+};
+
+function AgentsPanel() {
+  const t = useT();
+  return (
+    <PanelShell>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Agents")}</p>
+          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Six minds. One chat.")}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+            {t("Each agent is a distinct character and knowledge profile. Switch instantly without losing context.")}
+          </p>
+        </div>
+        <GoToChatButton label={t("Try agents")} />
+      </div>
+      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {AGENTS.map((a) => (
+          <motion.div
+            key={a.name}
+            variants={item}
+            whileHover={{ y: -4 }}
+            className="landing-feature-card group relative overflow-hidden rounded-2xl border border-border bg-surface-elevated/40 p-4 transition-colors hover:border-foreground/30 hover:bg-surface-elevated/80"
+          >
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
+                <a.icon size={18} />
+              </span>
+              <span className="text-base font-semibold text-foreground">{a.name}</span>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t(a.desc)}</p>
+          </motion.div>
+        ))}
+      </motion.div>
+    </PanelShell>
+  );
+}
+
+function EnginePanel() {
+  const t = useT();
+  return (
+    <PanelShell>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Engine")}</p>
+          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Vibe-code entire projects.")}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+            {t("A tool where AI writes real files and you download the finished project.")}
+          </p>
+        </div>
+        <GoToChatButton label={t("Open Engine")} />
+      </div>
+      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {ENGINE_FEATURES.map((f) => (
+          <motion.div
+            key={f.title}
+            variants={item}
+            whileHover={{ y: -4 }}
+            className="landing-feature-card rounded-2xl border border-border bg-surface-elevated/40 p-4 transition-colors hover:border-foreground/30"
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
+              <f.icon size={18} />
+            </span>
+            <div className="mt-3 text-base font-semibold text-foreground">{t(f.title)}</div>
+            <p className="mt-1 text-sm text-muted-foreground">{t(f.desc)}</p>
+          </motion.div>
+        ))}
+      </motion.div>
+    </PanelShell>
+  );
+}
+
+function WavePanel() {
+  const t = useT();
+  return (
+    <PanelShell>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Wave · soon")}</p>
+            <span className="rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+              {t("SOON")}
+            </span>
+          </div>
+          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Real-time AI voice conversation.")}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+            {t("In the future, IGseek will receive a real-time voice communication feature with AI — a dedicated mode focused on live voice conversation, just like a regular phone call.")}
+          </p>
+        </div>
+        <GoToChatButton label={t("Go to chat")} />
+      </div>
+      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {WAVE_FEATURES.map((f) => (
+          <motion.div
+            key={f.title}
+            variants={item}
+            whileHover={{ y: -4 }}
+            className="landing-feature-card rounded-2xl border border-border bg-surface-elevated/40 p-4 text-left transition-colors hover:border-foreground/30"
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
+              <f.icon size={18} />
+            </span>
+            <div className="mt-3 text-base font-semibold text-foreground">{t(f.title)}</div>
+            <p className="mt-1 text-sm text-muted-foreground">{t(f.desc)}</p>
+          </motion.div>
+        ))}
+      </motion.div>
+      <div className="mt-6 rounded-xl border border-dashed border-border bg-surface-elevated/30 px-4 py-3 text-xs text-muted-foreground">
+        {t("Status: SOON. This feature is planned for one of the upcoming IGseek updates and is not yet implemented.")}
+      </div>
+    </PanelShell>
+  );
+}
+
+function ModelsPanel() {
+  const t = useT();
+  return (
+    <PanelShell>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Models")}</p>
+          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Three IGseek models + R1.")}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+            {t("Pick by task: speed, conversation or deep reasoning.")}
+          </p>
+        </div>
+        <GoToChatButton label={t("Choose model")} />
+      </div>
+      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {MODELS.map((m) => (
+          <motion.div
+            key={m.name}
+            variants={item}
+            whileHover={{ y: -4 }}
+            className="landing-feature-card group relative overflow-hidden rounded-2xl border border-border bg-surface-elevated/40 p-5 transition-colors hover:border-foreground/30"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-foreground/10 text-foreground">
+                  <Cpu size={18} />
+                </span>
+                <span className="text-base font-semibold text-foreground truncate">{m.name}</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="rounded-full border border-foreground/20 bg-foreground/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground">
+                  {m.tier}
+                </span>
+                <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+                  {m.tag}
+                </span>
+              </div>
+            </div>
+            <p className="mt-3 text-sm text-muted-foreground">{t(m.desc)}</p>
+          </motion.div>
+        ))}
+      </motion.div>
+    </PanelShell>
+  );
+}
+
+function TrailerShowcase() {
+  const t = useT();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [playing, setPlaying] = useState(true);
+  const [muted, setMuted] = useState(true);
+  const [hovered, setHovered] = useState(false);
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.play().catch(() => {});
+  }, []);
+
+  const toggle = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play();
+      setPlaying(true);
+    } else {
+      v.pause();
+      setPlaying(false);
+    }
+  };
+
+  const toggleMute = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = !v.muted;
+    setMuted(v.muted);
+  };
+
+  const goFullscreen = () => {
+    const v = videoRef.current as any;
+    if (!v) return;
+    (v.requestFullscreen || v.webkitEnterFullscreen || v.webkitRequestFullscreen)?.call(v);
+  };
+
+  const onMove = (e: React.MouseEvent) => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    setTilt({ x: -py * 4, y: px * 4 });
+  };
+  const onLeave = () => {
+    setTilt({ x: 0, y: 0 });
+    setHovered(false);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 40, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.2 }}
+      className="relative mt-12 w-full max-w-5xl px-2 sm:mt-16 sm:px-4"
+    >
+      <div className="mb-4 flex items-center justify-center gap-3 sm:mb-6">
+        <span className="h-px w-8 bg-border" />
+        <span className="font-pixel text-[10px] uppercase tracking-[0.35em] text-foreground font-semibold">
+          {t("Welcome · trailer")}
+        </span>
+        <span className="h-px w-8 bg-border" />
+      </div>
+
+      <div
+        ref={wrapRef}
+        onMouseEnter={() => setHovered(true)}
+        onMouseMove={onMove}
+        onMouseLeave={onLeave}
+        className="group relative z-10 mx-auto"
+        style={{
+          perspective: 1400,
+        }}
+      >
+        <motion.div
+          animate={{ rotateX: tilt.x, rotateY: tilt.y }}
+          transition={{ type: "spring", stiffness: 120, damping: 15 }}
+          style={{ transformStyle: "preserve-3d" }}
+          className="relative overflow-hidden rounded-2xl border border-border bg-black shadow-xl"
+        >
+          <div className="relative z-10 flex items-center justify-between border-b border-white/10 bg-black/80 px-4 py-2.5 backdrop-blur">
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+            </div>
+            <div className="flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] uppercase tracking-[0.25em] text-white/60">
+              <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
+              igseek.ai / trailer
+            </div>
+            <div className="hidden items-center gap-2 sm:flex">
+              <button
+                onClick={toggleMute}
+                className="grid h-7 w-7 place-items-center rounded-md text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label={muted ? t("Unmute") : t("Mute")}
+              >
+                {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              </button>
+              <button
+                onClick={goFullscreen}
+                className="grid h-7 w-7 place-items-center rounded-md text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label={t("Fullscreen")}
+              >
+                <Maximize2 size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative aspect-video w-full bg-black">
+            <video
+              ref={videoRef}
+              src={trailerAsset.url}
+              autoPlay
+              muted
+              loop
+              playsInline
+              className="absolute inset-0 h-full w-full object-cover"
+              onClick={toggle}
+            />
+
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%)",
+              }}
+            />
+
+            <button
+              onClick={toggle}
+              className="absolute inset-0 grid place-items-center focus:outline-none"
+              aria-label={playing ? t("Pause") : t("Play")}
+            >
+              <motion.span
+                initial={false}
+                animate={{
+                  opacity: hovered || !playing ? 1 : 0,
+                  scale: hovered || !playing ? 1 : 0.85,
+                }}
+                transition={{ duration: 0.25 }}
+                className="grid h-16 w-16 place-items-center rounded-full bg-foreground text-background shadow-lg sm:h-20 sm:w-20"
+              >
+                {playing ? <Pause size={22} fill="currentColor" /> : <Play size={24} fill="currentColor" className="translate-x-0.5" />}
+              </motion.span>
+            </button>
+
+            <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md border border-white/15 bg-black/60 px-2.5 py-1 text-[10px] uppercase tracking-[0.25em] text-white/80 backdrop-blur sm:bottom-4 sm:left-4">
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              {t("Live demo")}
+            </div>
+          </div>
+        </motion.div>
+      </div>
+
+      <p className="mt-6 text-center text-xs text-muted-foreground sm:text-sm">
+        {t("90 seconds to feel IGseek — agents, reasoning and artifacts in action.")}
+      </p>
+    </motion.div>
+  );
+}
+
+
+const PANELS: Record<TabKey, () => React.ReactElement> = {
+  engine: EnginePanel,
+  wave: WavePanel,
+  models: ModelsPanel,
+};
+
+function Landing() {
+  const t = useT();
+  const lang = useLang();
+  const navigate = useNavigate();
+  const [theme, setTheme] = useTheme();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const [langOpen, setLangOpen] = useState(false);
+  const [tab, setTab] = useState<TabKey | null>(null);
+  const changeLang = (code: LangCode) => {
+    window.localStorage.setItem("igseek:lang", code);
+    syncDocumentLang(code);
+    window.dispatchEvent(new Event("igseek:lang-change"));
+    setLangOpen(false);
+  };
+  const [checkingSession, setCheckingSession] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    if ((window as any).__igseekCleanSlateAuthReset) return false;
+    return Boolean(auth.currentUser) || window.localStorage.getItem("igseek:has_logged_in") === "1";
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const goToApp = (persistFlag = true) => {
+      if (persistFlag) {
+        try {
+          window.localStorage.setItem("igseek:has_logged_in", "1");
+        } catch {}
+      }
+      if (!cancelled) {
+        void navigate({ to: "/app", replace: true });
+      }
+    };
+
+    if (!(window as any).__igseekCleanSlateAuthReset && auth.currentUser) {
+      goToApp(true);
+      return;
+    }
+
+    void firebaseClient.auth.getSession().then(({ data }) => {
+      if (cancelled) return;
+      if (data.session?.user) {
+        goToApp(true);
+      } else {
+        setCheckingSession(false);
+      }
+    });
+
+    const { data: sub } = firebaseClient.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        goToApp(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, [navigate]);
+
+  if (checkingSession || (typeof window !== "undefined" && !(window as any).__igseekCleanSlateAuthReset && auth.currentUser)) {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-background text-foreground">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+          <span className="text-xs text-muted-foreground uppercase tracking-widest">IGseek</span>
+        </div>
+      </div>
+    );
+  }
+
+  const openTab = (k: TabKey) => {
+    setTab(k);
+    setMenuOpen(false);
+  };
+  const closeTab = () => setTab(null);
+
+  const ActivePanel = tab ? PANELS[tab] : null;
+
+  return (
+    <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
+    <div className="igseek-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+      <style>{`
+        .font-pixel { font-family: 'basis33', 'JetBrains Mono', monospace; letter-spacing: 0.02em; }
+        .font-serif-i { font-family: 'Instrument Serif', serif; }
+        @keyframes igseek-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+        @keyframes igseek-breathe { 0%,100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.8; transform: scale(1.06); } }
+      `}</style>
+
+      <div aria-hidden="true" className="landing-field">
+        <div className="landing-field__glow" />
+        <div className="landing-field__tiles" />
+      </div>
+
+      <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
+        <nav className="landing-nav flex items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
+          <button onClick={closeTab} className="flex items-center gap-2">
+            <Logo size={22} />
+            <span className="text-[13px] font-semibold tracking-[0.2em] sm:text-sm text-foreground">IGSEEK</span>
+          </button>
+          <div className="hidden items-center gap-5 sm:flex md:gap-6">
+            {NAV.map((n) => {
+              const active = tab === n.key;
+              return (
+                <button
+                  key={n.label}
+                  onClick={() => openTab(n.key)}
+                  className={`relative inline-flex items-center gap-1.5 text-sm font-medium tracking-wide transition-colors ${
+                    active ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span>{n.label}</span>
+                  {n.soon && (
+                    <span className="rounded-full border border-border bg-surface-elevated px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none tracking-wider text-muted-foreground">
+                      {t("SOON")}
+                    </span>
+                  )}
+                  {active && (
+                    <motion.span
+                      layoutId="nav-underline"
+                      className="absolute -bottom-1 left-0 right-0 h-[2px] rounded-full bg-foreground"
+                    />
+                  )}
+                </button>
+              );
+            })}
+            <Link
+              to="/app"
+              className="text-sm font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+            >
+              APP
+            </Link>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setLangOpen((v) => !v)}
+                onBlur={() => setTimeout(() => setLangOpen(false), 120)}
+                className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                title={t("Language")}
+                aria-label={t("Change language")}
+              >
+                <span>文A</span>
+                <ChevronDown size={12} />
+              </button>
+              {langOpen && (
+                <div className="absolute right-0 top-full mt-2 w-40 rounded-2xl border border-border bg-surface p-1 shadow-xl z-50">
+                  {LANDING_LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        changeLang(l.code);
+                      }}
+                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs rounded-xl transition-colors cursor-pointer ${
+                        lang === l.code
+                          ? "bg-foreground/10 font-semibold text-foreground"
+                          : "text-muted-foreground hover:text-foreground hover:bg-foreground/5"
+                      }`}
+                    >
+                      <span>{l.native}</span>
+                      {lang === l.code && <Check size={13} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+              className="p-1 rounded-lg text-muted-foreground transition-colors hover:text-foreground"
+              title={theme === "dark" ? t("Switch to light") : t("Switch to dark")}
+              aria-label={t("Toggle theme")}
+            >
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 sm:hidden">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setLangOpen((v) => !v)}
+                onBlur={() => setTimeout(() => setLangOpen(false), 120)}
+                className="flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                title={t("Language")}
+                aria-label={t("Change language")}
+              >
+                <span>文A</span>
+              </button>
+              {langOpen && (
+                <div className="absolute right-0 top-full mt-2 w-40 rounded-2xl border border-border bg-surface p-1 shadow-xl z-50">
+                  {LANDING_LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        changeLang(l.code);
+                      }}
+                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs rounded-xl transition-colors cursor-pointer ${
+                        lang === l.code
+                          ? "bg-foreground/10 font-semibold text-foreground"
+                          : "text-muted-foreground hover:text-foreground hover:bg-foreground/5"
+                      }`}
+                    >
+                      <span>{l.native}</span>
+                      {lang === l.code && <Check size={13} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+              className="p-1 rounded-lg text-muted-foreground transition-colors hover:text-foreground"
+              title={theme === "dark" ? t("Switch to light") : t("Switch to dark")}
+              aria-label={t("Toggle theme")}
+            >
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button
+              ref={menuTriggerRef}
+              className="p-1 text-muted-foreground transition-opacity hover:text-foreground"
+              onClick={() => setMenuOpen(true)}
+              aria-label={t("Open menu")}
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+            >
+              <Menu size={20} />
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      <div className="relative z-10 mt-6 flex flex-1 flex-col items-center overflow-y-auto px-4 pb-24 text-center sm:mt-8 md:mt-12 md:pb-28">
+        <AnimatePresence mode="wait">
+          {!tab ? (
+            <motion.div
+              key="hero"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+              className="landing-hero flex flex-col items-center"
+            >
+              <div className="landing-intro-grid">
+                <section className="landing-copy">
+                  <div className="landing-eyebrow mb-6 sm:mb-8">
+                    <span className="landing-status-dot" aria-hidden="true" />
+                    {t("A workspace for the way you think")}
+                  </div>
+                  <h1 className="font-serif-i max-w-4xl px-2 text-[2.25rem] leading-[1] tracking-tight text-foreground sm:text-5xl md:text-7xl lg:text-8xl">
+                    <span className="landing-heading-line">{t("One chat.")}</span>
+                    <span className="landing-heading-line landing-heading-line--accent">
+                      <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />
+                    </span>
+                  </h1>
+                  <p className="landing-copy__body mt-4 max-w-3xl px-2 text-[13px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-sm md:text-base">
+                    {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
+                  </p>
+                  <div className="landing-actions mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
+                    <Link
+                      to="/app"
+                      className="group landing-primary-cta"
+                    >
+                      <span>{t("Start chatting")}</span>
+                      <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
+                    </Link>
+                    <PWAInstallButton variant="inline" />
+                  </div>
+                  <dl className="landing-spec mt-8">
+                    <div><dt>{t("Agents")}</dt><dd>06</dd></div>
+                    <div><dt>{t("Models")}</dt><dd>03</dd></div>
+                    <div><dt>{t("Reasoner")}</dt><dd>R1</dd></div>
+                    <div><dt>{t("Artifacts")}</dt><dd><Zap size={13} aria-hidden="true" /> {t("beta")}</dd></div>
+                  </dl>
+                </section>
+                <HeroChatPreview />
+              </div>
+
+              <TrailerShowcase />
+              <a
+                href="https://snack.expo.dev/FBMVtm_JQSy57x_KIoKpa"
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("Open in Expo Go")}
+                className="mt-8 inline-flex items-center gap-2 rounded-full border border-border/70 px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+              >
+                <Smartphone size={14} aria-hidden="true" />
+                <span>{t("Open in Expo Go")}</span>
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </a>
+            </motion.div>
+          ) : (
+            <motion.div
+              key={tab}
+              className="flex w-full flex-col items-center pb-28"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+            >
+              <div className="mb-4 flex w-full max-w-5xl items-center justify-between">
+                <button
+                  onClick={closeTab}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface/80 px-3 py-1.5 text-xs text-foreground backdrop-blur-md transition-colors hover:bg-surface-elevated"
+                >
+                  <X size={12} /> {t("Close")}
+                </button>
+              </div>
+              {ActivePanel && <ActivePanel />}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <DialogPrimitive.Portal>
+      <DialogPrimitive.Content
+        aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          menuTriggerRef.current?.focus();
+        }}
+        className="fixed inset-0 z-50 flex flex-col bg-background/98 text-foreground backdrop-blur-md"
+      >
+        <DialogPrimitive.Title className="sr-only">{t("Open menu")}</DialogPrimitive.Title>
+        <div className="flex items-center justify-between px-6 py-6">
+          <div className="flex items-center gap-2">
+            <Logo />
+            <span className="text-sm font-semibold tracking-[0.2em] text-foreground">IGSEEK</span>
+          </div>
+          <button className="p-2 transition-opacity hover:opacity-70 text-foreground" onClick={() => setMenuOpen(false)} aria-label={t("Close menu")}>
+            <X size={24} />
+          </button>
+        </div>
+        <nav className="flex flex-1 flex-col items-center justify-center gap-8">
+          {NAV.map((n, i) => (
+            <button
+              key={n.label}
+              onClick={() => openTab(n.key)}
+              className={`inline-flex items-center gap-2.5 text-2xl tracking-widest text-foreground transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                menuOpen ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
+              }`}
+              style={{ transitionDelay: menuOpen ? `${100 + i * 60}ms` : "0ms" }}
+            >
+              <span>{n.label}</span>
+              {n.soon && (
+                <span className="rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {t("SOON")}
+                </span>
+              )}
+            </button>
+          ))}
+          <Link
+            to="/app"
+            onClick={() => setMenuOpen(false)}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-foreground px-6 py-3 text-sm font-semibold tracking-wider text-background shadow-md hover:opacity-90"
+          >
+            <Play size={14} fill="currentColor" /> {t("GO TO CHAT")}
+          </Link>
+
+        </nav>
+      </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </div>
+    </DialogPrimitive.Root>
+  );
+}

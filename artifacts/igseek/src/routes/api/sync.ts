@@ -1,0 +1,137 @@
+import { getUserFromToken } from "../../lib/memory-server";
+import {
+  ALLOWED_SYNC_COLLECTIONS,
+  deleteSyncedDocs,
+  isSyncStorageDurable,
+  listSyncedDocsWithStatus,
+  upsertSyncedDoc,
+} from "../../lib/sync-server";
+
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type, x-igseek-sub-proof",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+  "Cache-Control": "no-store",
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+  });
+}
+
+function extractBearerToken(req: Request): string {
+  const auth = req.headers.get("authorization") || req.headers.get("Authorization") || "";
+  return auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
+}
+
+export async function handleSyncRequest(req: Request): Promise<Response> {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  const token = extractBearerToken(req);
+  const authed = await getUserFromToken(token);
+  if (!authed) {
+    return jsonResponse({ error: "Требуется авторизация аккаунта." }, 401);
+  }
+
+  try {
+    const url = new URL(req.url);
+
+    if (req.method === "GET") {
+      const collectionsParam = (url.searchParams.get("collections") || "").trim();
+      const singleCollection = (url.searchParams.get("collection") || "").trim();
+      const chatId = url.searchParams.get("chatId");
+      const docId = url.searchParams.get("docId");
+
+      if (collectionsParam) {
+        const names = collectionsParam
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => ALLOWED_SYNC_COLLECTIONS.has(s));
+        const collections: Record<string, Array<Record<string, any>>> = {};
+        let durable = isSyncStorageDurable();
+        await Promise.all(
+          names.map(async (col) => {
+            const res = await listSyncedDocsWithStatus(authed.id, col, { chatId, docId });
+            collections[col] = res.docs;
+            if (!res.durable) durable = false;
+          }),
+        );
+        return jsonResponse({ ok: true, collections, durable });
+      }
+
+      if (!ALLOWED_SYNC_COLLECTIONS.has(singleCollection)) {
+        return jsonResponse({ error: "Invalid collection parameter" }, 400);
+      }
+      const { docs, durable } = await listSyncedDocsWithStatus(authed.id, singleCollection, { chatId, docId });
+      return jsonResponse({ ok: true, docs, durable });
+    }
+
+    if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
+      const body = (await req.json().catch(() => ({}))) as {
+        action?: "upsert" | "batch_upsert" | "delete";
+        collection?: string;
+        docId?: string;
+        chatId?: string;
+        field?: string;
+        value?: any;
+        data?: Record<string, any>;
+        docs?: Array<{ collection?: string; id?: string; docId?: string; data?: Record<string, any> }>;
+      };
+
+      const action = body.action || "upsert";
+
+      if (action === "batch_upsert" && Array.isArray(body.docs)) {
+        const saved: Array<Record<string, any>> = [];
+        for (const item of body.docs.slice(0, 200)) {
+          const col = String(item.collection || body.collection || "");
+          if (!ALLOWED_SYNC_COLLECTIONS.has(col)) continue;
+          const payload = (item.data && typeof item.data === "object" ? item.data : item) as Record<string, any>;
+          const id = String(item.docId || item.id || payload.id || `${col}_${Date.now()}`);
+          const doc = await upsertSyncedDoc(authed.id, col, id, payload);
+          saved.push(doc);
+        }
+        return jsonResponse({ ok: true, docs: saved });
+      }
+
+      const collection = String(body.collection || "");
+      if (!ALLOWED_SYNC_COLLECTIONS.has(collection)) {
+        return jsonResponse({ error: "Invalid collection" }, 400);
+      }
+
+      if (action === "delete") {
+        const removed = await deleteSyncedDocs(authed.id, collection, {
+          docId: body.docId,
+          chatId: body.chatId,
+          field: body.field,
+          value: body.value,
+        });
+        return jsonResponse({ ok: true, removed });
+      }
+
+      const payload = (body.data && typeof body.data === "object" ? body.data : {}) as Record<string, any>;
+      const docId = String(body.docId || payload.id || `${collection}_${Date.now()}`);
+      const saved = await upsertSyncedDoc(authed.id, collection, docId, payload);
+      return jsonResponse({ ok: true, doc: saved });
+    }
+
+    if (req.method === "DELETE") {
+      const collection = (url.searchParams.get("collection") || "").trim();
+      const docId = url.searchParams.get("docId");
+      const chatId = url.searchParams.get("chatId");
+      if (!ALLOWED_SYNC_COLLECTIONS.has(collection)) {
+        return jsonResponse({ error: "Invalid collection" }, 400);
+      }
+      const removed = await deleteSyncedDocs(authed.id, collection, { docId, chatId });
+      return jsonResponse({ ok: true, removed });
+    }
+
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  } catch (err: any) {
+    console.error("[api/sync] error:", err);
+    return jsonResponse({ error: err?.message || "Sync request failed" }, 500);
+  }
+}

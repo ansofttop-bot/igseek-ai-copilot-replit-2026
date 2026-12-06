@@ -1,0 +1,53 @@
+@import "./styles.css";
+@import "./apk-shell.css";
+
+
+/* Web composer tools launcher ("+"): a popover of labeled tool rows with a
+   solid, readable surface.
+   - Colors use the theme variables directly (they are oklch values): the
+     previous `hsl(var(--border))` wrappers were invalid at computed-value
+     time, which stripped the border and fill and left a bare, invisible plus.
+   - Scoped to html.web-shell so the APK shell keeps its own launcher styles
+     (apk-shell.css) and no rule here leaks into the WebView build.
+   - The popover geometry is scoped to :has(> summary): the active-chat web
+     composer reuses the same <details> force-opened WITHOUT a summary — there
+     the tools must stay a plain inline icon strip, and the menu row rules
+     (full-width rows, labels) must not stretch its compact h-8/w-8 buttons
+     into wide crooked pills. */
+html.web-shell .apk-tools-details--web { position:relative; flex:0 0 auto; display:block; list-style:none; }
+html.web-shell .apk-tools-details--web > summary { display:flex; width:38px; height:38px; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:9999px; background:color-mix(in srgb, var(--muted) 55%, transparent); color:var(--muted-foreground); cursor:pointer; list-style:none; }
+html.web-shell .apk-tools-details--web > summary::-webkit-details-marker { display:none; }
+html.web-shell .apk-tools-details--web[open] > summary { color:var(--primary); border-color:color-mix(in srgb, var(--primary) 35%, transparent); background:color-mix(in srgb, var(--primary) 9%, transparent); }
+html.web-shell .apk-tools-details--web:has(> summary) > .apk-tools-menu-content {
+  position:absolute; z-index:80; left:0; bottom:calc(100% + 10px); display:none;
+  width:min(236px, calc(100vw - 40px)); max-height:min(60vh, 430px); overflow-y:auto;
+  flex-direction:column; align-items:stretch; gap:2px; padding:6px;
+  border:1px solid var(--border); border-radius:16px;
+  background:color-mix(in srgb, var(--background) 97%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  box-shadow:0 18px 44px -18px rgb(0 0 0 / .4);
+}
+html.web-shell .apk-tools-details--web[open]:has(> summary) > .apk-tools-menu-content { display:flex; }
+/* Menu rows: icon + visible name (from aria-label), matching the APK sheet —
+   bare icon-only rows read as a broken floating rail with no labels. */
+html.web-shell .apk-tools-details--web:has(> summary) .apk-tools-menu-content > button {
+  width:100%; min-height:38px; justify-content:flex-start; gap:10px;
+  padding:6px 9px; border-radius:10px;
+}
+html.web-shell .apk-tools-details--web:has(> summary) .apk-tools-menu-content > button::after {
+  content: attr(aria-label);
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:12.5px; font-weight:500; line-height:1.2;
+  color:var(--foreground); opacity:.92;
+}
+
+/* Drawer sections always span the sidebar: the aside width is responsive while
+   the inner sections used a fixed 280px, so the language / theme / close buttons
+   could be clipped on narrow phones. */
+@media (max-width: 767px) {
+  .igseek-app-layer aside > div {
+    width: 100%;
+    min-width: 0;
+  }
+}

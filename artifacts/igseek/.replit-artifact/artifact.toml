@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "IGseek"
+description = "IGseek is an AI copilot for creators and builders, bringing specialized agents, memory, cloud sync, and project workflows into one chat experience."
+version = "1.0.0"
+id = "artifacts/igseek"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23833
+
+[services.development]
+run = "pnpm --filter @workspace/igseek run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/igseek", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/igseek/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23833"
+BASE_PATH = "/"

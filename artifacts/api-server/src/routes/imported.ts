@@ -1,0 +1,102 @@
+import { Router, type IRouter, type Request as ExpressRequest, type Response as ExpressResponse } from "express";
+// @ts-ignore The imported Vercel bundle is JavaScript without a declaration file.
+import * as handlers from "../imported/_handlers.mjs";
+
+type Handler = (request: Request) => Promise<globalThis.Response>;
+
+const router: IRouter = Router();
+
+function bridge(handler: Handler) {
+  return async (req: ExpressRequest, res: ExpressResponse) => {
+    try {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (value) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+      }
+
+      const method = req.method.toUpperCase();
+      const body = Buffer.isBuffer(req.body)
+        ? req.body
+        : req.body && typeof req.body === "object"
+          ? Buffer.from(JSON.stringify(req.body))
+          : undefined;
+      const request = new Request(
+        `${req.protocol}://${req.get("host") || "localhost"}${req.originalUrl}`,
+        {
+          method,
+          headers,
+          body: method === "GET" || method === "HEAD" || !body?.length
+            ? undefined
+            : new Uint8Array(body),
+        },
+      );
+
+      const response = await handler(request);
+      res.status(response.status);
+      response.headers.forEach((value, name) => {
+        if (name.toLowerCase() !== "transfer-encoding" && name.toLowerCase() !== "connection") {
+          res.setHeader(name, value);
+        }
+      });
+
+      if (response.headers.get("content-type")?.includes("text/event-stream")) {
+        res.setHeader("cache-control", "no-cache, no-transform");
+        res.setHeader("x-accel-buffering", "no");
+        res.socket?.setNoDelay?.(true);
+        res.flushHeaders();
+        if (!response.body) {
+          res.end();
+          return;
+        }
+
+        const reader = response.body.getReader();
+        let clientClosed = false;
+        const onClose = () => {
+          clientClosed = true;
+          void reader.cancel().catch(() => undefined);
+        };
+        res.on("close", onClose);
+        try {
+          while (!clientClosed) {
+            const { done, value } = await reader.read();
+            if (done || clientClosed) break;
+            if (!res.writableEnded) res.write(Buffer.from(value));
+          }
+        } finally {
+          res.off("close", onClose);
+          if (!res.writableEnded) res.end();
+        }
+        return;
+      }
+
+      res.send(Buffer.from(await response.arrayBuffer()));
+    } catch (err) {
+      req.log.error({ err }, "Imported API handler failed");
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Internal server error" });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  };
+}
+
+router.all("/chat", bridge(handlers.handleChatPost as Handler));
+router.all("/flow", bridge(handlers.handleFlowRequest as Handler));
+router.all("/memory", bridge(handlers.handleMemoryRequest as Handler));
+router.all("/library", bridge(handlers.handleLibraryRequest as Handler));
+router.all("/subscription", bridge(handlers.handleSubscriptionRequest as Handler));
+router.all("/sync", bridge(handlers.handleSyncRequest as Handler));
+router.all("/legal", bridge(handlers.handleLegalRequest as Handler));
+router.all("/transcribe", bridge(handlers.handleTranscribePost as Handler));
+router.use("/auth/github", bridge(handlers.handleGitHubAuth as Handler));
+
+router.post("/create-donation", (_req, res) => {
+  res.status(404).json({ error: "Donations are disabled. IGseek is 100% free." });
+});
+
+router.get("/health", (_req, res) => {
+  res.status(200).json({ ok: true, uptime: Math.round(process.uptime()) });
+});
+
+export default router;
