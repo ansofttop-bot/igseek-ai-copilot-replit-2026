@@ -12,7 +12,7 @@ android {
         minSdk 24
         targetSdk 34
         // 3: build rerun — wrapper stays a thin WebView shell over the live
-        // site (https://igseekai-ajm6g2nkv-ansofttop-8548s-projects.vercel.app/, see
+        // site (https://igseekai.vercel.app/, see
         // res/values/strings.xml); all UI updates ship through the web build,
         // not the APK.
         versionCode 4
