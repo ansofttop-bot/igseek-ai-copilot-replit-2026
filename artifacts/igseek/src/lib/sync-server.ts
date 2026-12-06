@@ -183,6 +183,7 @@ export async function listSyncedDocsWithStatus(
 ): Promise<{ docs: Array<Record<string, any>>; durable: boolean }> {
   if (!userId || !ALLOWED_SYNC_COLLECTIONS.has(collection)) return { docs: [], durable: false };
   let durable = isSyncStorageDurable();
+  let remoteReadOk = false;
 
   const byId = new Map<string, Record<string, any>>();
 
@@ -198,7 +199,7 @@ export async function listSyncedDocsWithStatus(
     mergeSyncedDoc(byId, id, { id, ...raw });
   }
 
-  // 2. Merge from Supabase PostgREST if NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are set
+  // 2. Merge from Supabase PostgREST if configured
   if (isSupabaseRestConfigured()) {
     const queryParams: Record<string, string> = {
       select: "doc_id,data",
@@ -214,8 +215,8 @@ export async function listSyncedDocsWithStatus(
       queryParams,
       { "x-igseek-tenant": userId },
     );
-    if (!Array.isArray(restRows) && !isPostgresConfigured()) durable = false;
     if (Array.isArray(restRows)) {
+      remoteReadOk = true;
       for (const r of restRows) {
         const id = String(r?.doc_id || "");
         const data = r?.data && typeof r.data === "object" ? r.data : {};
@@ -242,6 +243,7 @@ export async function listSyncedDocsWithStatus(
       }
       queryText += ` ORDER BY updated_at DESC`;
       const { rows } = await pool.query(queryText, params);
+      remoteReadOk = true;
       for (const r of rows) {
         const id = String(r.doc_id || "");
         const data = r.data && typeof r.data === "object" ? r.data : {};
@@ -251,9 +253,16 @@ export async function listSyncedDocsWithStatus(
       }
     } catch (err) {
       console.error("[sync] Postgres read failed:", err);
-      durable = false;
     }
-  } else if (isPostgresConfigured()) {
+  }
+
+  // Never report durable=true when remote reads failed or returned 0 rows:
+  // otherwise cloud-sync.ts will hide locally cached chats after 10 minutes
+  // or on reload whenever remote writes were delayed or failed.
+  if ((isSupabaseRestConfigured() || isPostgresConfigured()) && !remoteReadOk) {
+    durable = false;
+  }
+  if (byId.size === 0) {
     durable = false;
   }
 
@@ -295,9 +304,10 @@ export async function upsertSyncedDoc(
   persistLocalSyncStore(store);
 
   const chatId = merged.chat_id || merged.chatId || null;
+  let persistedRemotely = false;
 
   if (isSupabaseRestConfigured()) {
-    await supabaseRestUpsert(
+    const sbRes = await supabaseRestUpsert(
       "igseek_cloud_docs",
       {
         user_id: userId,
@@ -310,6 +320,11 @@ export async function upsertSyncedDoc(
       "user_id,collection,doc_id",
       { "x-igseek-tenant": userId },
     );
+    if (sbRes.ok) {
+      persistedRemotely = true;
+    } else {
+      console.error("[sync] Supabase upsert failed:", sbRes.status);
+    }
   }
 
   if (await ensurePostgresSyncTable()) {
@@ -324,14 +339,16 @@ export async function upsertSyncedDoc(
            updated_at = NOW()`,
         [userId, collection, cleanId, chatId, JSON.stringify(merged)],
       );
+      persistedRemotely = true;
     } catch (err) {
-      // Surface the failure so the client keeps the write in its retry queue
-      // instead of believing it reached durable storage.
       console.error("[sync] Postgres write failed:", err);
-      throw new Error("Cloud storage write failed");
     }
-  } else if (isPostgresConfigured()) {
-    throw new Error("Cloud storage is unavailable");
+  }
+
+  // Surface failure when durable remote backends are configured but none confirmed the write,
+  // so the client keeps the document in its retry outbox instead of dropping it silently.
+  if ((isSupabaseRestConfigured() || isPostgresConfigured()) && !persistedRemotely) {
+    throw new Error("Cloud storage write failed");
   }
 
   return merged;

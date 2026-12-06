@@ -232,6 +232,10 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
   pointer-events: none;
   z-index: -1;
 }
+/* Push content below the spinning logo rings so headlines/text never touch the outer ring. */
+:has(> .fx-portal) {
+  margin-bottom: 4.5rem !important;
+}
 .fx-portal__ring {
   position: absolute;
   inset: 0;
