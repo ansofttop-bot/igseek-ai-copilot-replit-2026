@@ -59,10 +59,10 @@ export function NotificationPermissionPrompt() {
     <div
       role="dialog"
       aria-live="polite"
-      className="fixed left-1/2 top-24 z-[70] w-[min(92vw,400px)] -translate-x-1/2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-lg"
+      className="fixed bottom-4 left-1/2 z-[70] w-[min(calc(100vw-2rem),380px)] -translate-x-1/2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-[0_18px_48px_-18px_rgba(0,0,0,0.35)] sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
     >
       <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600 text-white">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
           <Bell className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
@@ -78,7 +78,7 @@ export function NotificationPermissionPrompt() {
             <button
               type="button"
               onClick={() => void allow()}
-              className="rounded-full bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+              className="rounded-full bg-foreground px-4 py-1.5 text-xs font-semibold text-background transition-opacity hover:opacity-90"
             >
               {ru ? "Разрешить" : "Allow"}
             </button>

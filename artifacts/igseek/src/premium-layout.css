@@ -1,0 +1,120 @@
+/* ==========================================================================
+   IGseek premium layout layer (web shell).
+
+   One structural system for the signed-in workspace: a 56px top bar that lines
+   up with the sidebar brand row, a single content column per screen, and
+   hairline separators instead of boxed controls. Loaded after every other
+   stylesheet so it settles the older per-screen overrides.
+   ========================================================================== */
+
+html.web-shell .igseek-visual-shell {
+  --ig-hairline: rgb(24 24 27 / .08);
+  --ig-topbar-h: 56px;
+}
+html.web-shell.dark .igseek-visual-shell {
+  --ig-hairline: rgb(255 255 255 / .08);
+}
+
+/* ---------- Shell: drop the decorative grid on inner screens ---------- */
+html.web-shell .igseek-app-layer main > .apk-native-canvas {
+  display: none;
+}
+
+/* ---------- Sidebar ---------- */
+html.web-shell .igseek-app-layer .igseek-sidebar {
+  border-right: 1px solid var(--ig-hairline);
+}
+html.web-shell .igseek-app-layer .ig-side-brand {
+  height: var(--ig-topbar-h);
+}
+html.web-shell .igseek-app-layer .ig-new-chat {
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12);
+}
+html.web-shell .igseek-app-layer .ig-nav-item {
+  border: 0;
+}
+html.web-shell .igseek-app-layer .igseek-sidebar .igseek-empty-state {
+  border-style: solid;
+  border-color: var(--ig-hairline);
+  background: transparent;
+  border-radius: 12px;
+}
+
+/* ---------- Top bar ---------- */
+html.web-shell .igseek-app-layer .ig-topbar {
+  height: var(--ig-topbar-h);
+  min-height: var(--ig-topbar-h);
+  padding-block: 0;
+  border-bottom: 1px solid var(--ig-hairline);
+  background: color-mix(in srgb, var(--background) 86%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+html.web-shell .igseek-app-layer .ig-topbar.ig-topbar--bare {
+  border-bottom-color: transparent;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Quiet icon buttons in the bar: same 36px rhythm everywhere. */
+html.web-shell .igseek-visual-shell .ig-topbar :is(.apk-appbar-leading > button, .apk-appbar-actions > button) {
+  height: 36px;
+  min-width: 36px;
+}
+
+/* ---------- Welcome screen: one column, one width ---------- */
+html.web-shell .igseek-app-layer .igseek-chat-welcome {
+  max-width: 720px;
+  padding-inline: 0;
+}
+html.web-shell .igseek-app-layer .igseek-chat-welcome > div.mt-8 {
+  width: 100%;
+  max-width: none;
+  margin-top: 36px !important;
+}
+html.web-shell .igseek-app-layer .igseek-chat-welcome > .apk-native-suggestions {
+  width: 100%;
+  max-width: none;
+  margin: 12px 0 0 !important;
+  gap: 10px;
+}
+html.web-shell .igseek-app-layer .igseek-chat-welcome > .apk-native-suggestions .apk-native-prompt {
+  min-height: 56px !important;
+  padding: 10px 14px !important;
+  border-radius: 14px !important;
+}
+html.web-shell .igseek-app-layer .igseek-chat-welcome .ig-welcome-title {
+  max-width: 100%;
+}
+html.web-shell .igseek-app-layer .igseek-chat-composer {
+  border-radius: 22px;
+}
+
+/* ---------- Page header + content screens ---------- */
+html.web-shell .igseek-app-layer .ig-page-header h1 {
+  text-wrap: balance;
+}
+
+/* ---------- Notification prompt never covers content ---------- */
+html.web-shell [role="dialog"][aria-live="polite"] {
+  border-color: var(--ig-hairline);
+}
+
+@media (max-width: 767px) {
+  html.web-shell .igseek-app-layer .igseek-chat-welcome > div.mt-8 {
+    margin-top: 24px !important;
+  }
+}
+
+/* The old hero grid ended in a hard rectangle behind the headline. */
+html.web-shell .igseek-app-layer .igseek-chat-welcome::before {
+  display: none;
+}
+
+/* Flow carries its own header: same height/hairline as the shared top bar. */
+html.web-shell .igseek-app-layer .ig-topbar--flow {
+  height: var(--ig-topbar-h);
+  min-height: var(--ig-topbar-h);
+  padding-block: 0;
+  border-bottom-color: var(--ig-hairline);
+}

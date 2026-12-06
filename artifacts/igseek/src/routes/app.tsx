@@ -3440,8 +3440,8 @@ function Index() {
           sidebarOpen ? "md:w-[260px] border-r border-zinc-200 dark:border-border" : "md:w-0 md:border-r-0"
         }`}
       >
-        <div className="flex w-[280px] md:w-[260px] shrink-0 items-center justify-between px-3.5 py-3 border-b border-zinc-200 dark:border-white/5">
-          <div className="flex items-center gap-2 select-none">
+        <div className="ig-side-brand flex w-[280px] md:w-[260px] shrink-0 items-center justify-between px-4">
+          <div className="flex items-center gap-2.5 select-none">
             <span
               role="img"
               aria-label="IGseek"
@@ -3453,133 +3453,46 @@ function Index() {
               <span className="text-zinc-900 dark:text-white">seek</span>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <div className="relative">
-              <button
-                onClick={() => setLangOpen((v) => !v)}
-                onBlur={() => setTimeout(() => setLangOpen(false), 120)}
-                className="flex h-8 px-2 items-center gap-1 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-100 hover:bg-zinc-200/80 dark:bg-[#161618]/80 dark:hover:bg-[#1f1f23] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors text-xs font-medium"
-                title={t("Language")}
-                aria-label={t("Change language")}
-              >
-                <span>文A</span>
-                <ChevronDown className="h-3 w-3 text-zinc-400 shrink-0" />
-              </button>
-              <AnimatePresence>
-                {langOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute right-0 top-full z-50 mt-1.5 w-44 overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416]/95 backdrop-blur-xl p-1 shadow-2xl text-zinc-900 dark:text-white"
-                  >
-                    {LANGUAGES.map((l) => (
-                      <button
-                        key={l.code}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setLang(l.code);
-                          setLangOpen(false);
-                        }}
-                        className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs rounded-xl transition-colors ${
-                          lang === l.code ? "text-black dark:text-[var(--brand)] font-semibold bg-zinc-100 dark:bg-[var(--brand-soft)]" : "text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 dark:text-white dark:hover:bg-white/[0.08]"
-                        }`}
-                      >
-                        <span className="text-sm leading-none">{l.flag}</span>
-                        <span className="flex-1 truncate">{l.native}</span>
-                        {lang === l.code && <Check className="h-3.5 w-3.5" />}
-                      </button>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            <button
-              onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-100 hover:bg-zinc-200/80 dark:bg-[#161618]/80 dark:hover:bg-[#1f1f23] text-zinc-700 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-              title={theme === "dark" ? t("Switch to light") : t("Switch to dark")}
-              aria-label={t("Toggle theme")}
-            >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
-            <button
-              onClick={() => {
-                if (mobileNavOpen) setMobileNavOpen(false);
-                else setSidebarOpen(false);
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-100 hover:bg-zinc-200/80 dark:bg-[#161618]/80 dark:hover:bg-[#1f1f23] text-zinc-700 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
-              title={t("Close sidebar")}
-              aria-label={t("Close sidebar")}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              if (mobileNavOpen) setMobileNavOpen(false);
+              else setSidebarOpen(false);
+            }}
+            className="ig-icon-btn flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+            title={t("Close sidebar")}
+            aria-label={t("Close sidebar")}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
         </div>
 
-        <div className="flex-1 min-h-0 w-[280px] md:w-[260px] overflow-y-auto overscroll-contain px-3 py-3">
-          <div className="flex flex-col gap-1.5 w-full">
-            {apkRuntime && (
-              <button
-                type="button"
-                onClick={() => { newChat(); setTab("chat"); setMobileNavOpen(false); }}
-                className="apk-drawer-new-chat flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-border)] bg-[var(--brand-soft)] px-3.5 py-3 text-[13px] font-semibold text-foreground transition-colors hover:bg-[var(--brand-soft)]/80 active:scale-[0.99]"
-              >
-                <SquarePen className="h-4 w-4 text-[var(--brand)]" />
-                {t("New chat")}
-              </button>
-            )}
+        <div className="flex-1 min-h-0 w-[280px] md:w-[260px] overflow-y-auto overscroll-contain px-3 pb-3 pt-1">
+          <div className="flex flex-col gap-2 w-full">
             <button
-              onClick={() => { requireAuth(() => setMemoryOpen(true)); setMemoryPulse(0); }}
-              className={`w-full rounded-xl border bg-zinc-100/80 hover:bg-zinc-200/70 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-900 dark:text-zinc-100 px-3.5 py-2 flex items-center justify-between text-[13px] font-medium transition-colors cursor-pointer ${
-                memoryPulse > 0
-                  ? "border-zinc-900 dark:border-[var(--brand-border)]"
-                  : "border-zinc-200/80 dark:border-white/[0.08]"
-              }`}
-              title={t("Memory")}
+              type="button"
+              onClick={() => { newChat(); setTab("chat"); setMobileNavOpen(false); }}
+              className="ig-new-chat apk-drawer-new-chat flex h-10 w-full items-center gap-2.5 rounded-xl bg-zinc-900 px-3.5 text-[13px] font-semibold text-white shadow-sm transition-all hover:bg-zinc-800 active:scale-[0.99] dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 cursor-pointer"
             >
-              <span className="flex items-center gap-2.5">
-                <NotebookText className="h-4 w-4 text-zinc-700 dark:text-[var(--brand)] shrink-0" />
-                <span className="whitespace-nowrap">{t("Memory")}</span>
-              </span>
-              {memoryPulse > 0 && (
-                <span className="text-[11px] font-mono font-semibold text-zinc-900 dark:text-[var(--brand)] tabular-nums">
-                  +{memoryPulse}
-                </span>
-              )}
+              <SquarePen className="h-4 w-4 shrink-0" />
+              <span className="flex-1 text-left">{t("New chat")}</span>
             </button>
 
-            <div className="relative w-full pt-0.5">
+            <div className="relative w-full">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" />
               <input
                 placeholder={t("Search chats")}
                 value={chatSearch}
                 onChange={(e) => setChatSearch(e.target.value)}
                 onFocus={(e) => { if (!isAuthed) { e.target.blur(); setAuthOpen(true); } }}
-                className="w-full rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-100/70 dark:bg-white/[0.03] pl-9 pr-3 py-2 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-[var(--brand-border)] transition-colors"
+                className="ig-side-search h-9 w-full rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-100/70 dark:bg-white/[0.03] pl-9 pr-3 text-[13px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-[var(--brand-border)] transition-colors"
               />
             </div>
 
-            <nav className="mt-1.5 flex flex-col gap-0.5 w-full">
-              <button
-                onClick={() => { setTab("chat"); setMobileNavOpen(false); }}
-                className={`w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
-                  tab === "chat"
-                    ? "bg-zinc-900 text-white dark:bg-[var(--brand-active-bg)] dark:text-white dark:border dark:border-[var(--brand-border)]"
-                    : "border border-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.04]"
-                }`}
-              >
-                <MessageSquare className={`h-4 w-4 shrink-0 ${tab === "chat" ? "text-white dark:text-[var(--brand)]" : "text-zinc-500 dark:text-zinc-400"}`} />
-                <span className="text-left whitespace-nowrap">{t("Chat")}</span>
-              </button>
-
-              {navPrimary
-                .filter((n) => n.id !== "chat")
+            <nav className="mt-1 flex flex-col gap-0.5 w-full">
+              {[...navPrimary]
                 .sort((a, b) => apkRuntime
-                  ? ["flow", "library", "engine", "saved", "wave", "docs"].indexOf(a.id) -
-                    ["flow", "library", "engine", "saved", "wave", "docs"].indexOf(b.id)
+                  ? ["chat", "flow", "library", "engine", "saved", "wave", "docs"].indexOf(a.id) -
+                    ["chat", "flow", "library", "engine", "saved", "wave", "docs"].indexOf(b.id)
                   : 0)
                 .map(({ id, icon: Icon, label, soon }) => {
                 const active = tab === id;
@@ -3587,13 +3500,14 @@ function Index() {
                   <button
                     key={id}
                     onClick={() => { setTab(id); setMobileNavOpen(false); }}
-                    className={`w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                    data-active={active ? "true" : undefined}
+                    className={`ig-nav-item w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
                       active
-                        ? "bg-zinc-900 text-white dark:bg-[var(--brand-active-bg)] dark:text-white dark:border dark:border-[var(--brand-border)]"
-                        : "border border-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.04]"
+                        ? "bg-zinc-200/70 text-zinc-950 dark:bg-white/[0.09] dark:text-white"
+                        : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.05]"
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-white dark:text-[var(--brand)]" : "text-zinc-500 dark:text-zinc-400"}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-zinc-950 dark:text-white" : "text-zinc-500 dark:text-zinc-400"}`} strokeWidth={active ? 2 : 1.75} />
                     <span className="text-left whitespace-nowrap">{t(label)}</span>
                     {soon && (
                       <span className="ml-auto rounded-md bg-zinc-200/75 dark:bg-white/[0.08] px-1.5 py-0.5 text-[9px] uppercase tracking-wider font-semibold text-zinc-600 dark:text-zinc-300">
@@ -3603,6 +3517,19 @@ function Index() {
                   </button>
                 );
               })}
+              <button
+                onClick={() => { requireAuth(() => setMemoryOpen(true)); setMemoryPulse(0); }}
+                className="ig-nav-item w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-[13px] font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+                title={t("Memory")}
+              >
+                <NotebookText className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
+                <span className="whitespace-nowrap">{t("Memory")}</span>
+                {memoryPulse > 0 && (
+                  <span className="ml-auto text-[11px] font-mono font-semibold text-zinc-900 dark:text-[var(--brand)] tabular-nums">
+                    +{memoryPulse}
+                  </span>
+                )}
+              </button>
             </nav>
 
             {apkRuntime && projects.length > 0 && (
@@ -3758,7 +3685,8 @@ function Index() {
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-zinc-200/80 dark:border-white/[0.08] p-3 space-y-2">
+        <div className="ig-side-footer shrink-0 border-t border-zinc-200/80 dark:border-white/[0.08] p-3 space-y-2">
+          <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
@@ -3768,7 +3696,7 @@ function Index() {
                 setAuthOpen(true);
               }
             }}
-            className="w-full rounded-xl border border-zinc-200/70 dark:border-white/[0.08] bg-zinc-50/70 hover:bg-zinc-100/90 dark:bg-white/[0.02] dark:hover:bg-white/[0.05] px-2.5 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+            className="min-w-0 flex-1 rounded-xl border border-zinc-200/70 dark:border-white/[0.08] bg-zinc-50/70 hover:bg-zinc-100/90 dark:bg-white/[0.02] dark:hover:bg-white/[0.05] px-2.5 h-9 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-2 min-w-0">
               <Crown className={`h-3.5 w-3.5 shrink-0 ${subscriptionState.isPro ? "text-[var(--brand)]" : "text-zinc-500 dark:text-zinc-400"}`} />
@@ -3776,12 +3704,61 @@ function Index() {
                 {subscriptionState.isPro ? "IGseek Pro" : t("Upgrade to Pro")}
               </span>
             </span>
-            <span className="shrink-0 text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
-              {subscriptionState.isPro
-                ? `${subscriptionState.daysLeft} ${t("d. left")}`
-                : lang === "ru" ? "По ключу" : "Key"}
-            </span>
+            {subscriptionState.isPro && (
+              <span className="shrink-0 text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+                {`${subscriptionState.daysLeft} ${t("d. left")}`}
+              </span>
+            )}
           </button>
+          <div className="relative shrink-0">
+            <button
+              onClick={() => setLangOpen((v) => !v)}
+              onBlur={() => setTimeout(() => setLangOpen(false), 120)}
+              className="ig-icon-btn flex h-9 min-w-9 items-center justify-center gap-0.5 rounded-xl border border-zinc-200/70 dark:border-white/[0.08] px-2 text-[11px] font-semibold uppercase text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              title={t("Language")}
+              aria-label={t("Change language")}
+            >
+              <span>{lang}</span>
+            </button>
+            <AnimatePresence>
+              {langOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.15 }}
+                  className="absolute bottom-full right-0 z-50 mb-1.5 max-h-72 w-48 overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] p-1 shadow-2xl text-zinc-900 dark:text-white"
+                >
+                  {LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setLang(l.code);
+                        setLangOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs rounded-xl transition-colors ${
+                        lang === l.code ? "text-black dark:text-[var(--brand)] font-semibold bg-zinc-100 dark:bg-[var(--brand-soft)]" : "text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 dark:text-white dark:hover:bg-white/[0.08]"
+                      }`}
+                    >
+                      <span className="text-sm leading-none">{l.flag}</span>
+                      <span className="flex-1 truncate">{l.native}</span>
+                      {lang === l.code && <Check className="h-3.5 w-3.5" />}
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+          <button
+            onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+            className="ig-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/70 dark:border-white/[0.08] text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            title={theme === "dark" ? t("Switch to light") : t("Switch to dark")}
+            aria-label={t("Toggle theme")}
+          >
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          </div>
 
           {isAuthed ? (
             <button
@@ -3826,10 +3803,8 @@ function Index() {
 
         {tab !== "flow" && (
           <header
-            className={`apk-appbar shrink-0 relative z-40 flex items-center justify-between gap-2 px-3 md:px-5 transition-colors ${
-              tab === "chat" && messages.length > 0
-                ? "py-2.5 border-b border-zinc-200/60 dark:border-white/[0.06] bg-background/85 backdrop-blur-md"
-                : "py-2.5 md:py-3.5"
+            className={`apk-appbar ig-topbar shrink-0 relative z-40 flex items-center justify-between gap-3 px-3 md:px-5 transition-colors ${
+              tab === "chat" && messages.length === 0 ? "ig-topbar--bare" : ""
             }`}
           >
             <div className="apk-appbar-leading flex min-w-0 flex-1 items-center gap-2.5">
@@ -3840,7 +3815,7 @@ function Index() {
                   else setSidebarOpen((v) => !v);
                 }}
                 aria-label={t("Toggle sidebar")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer ${sidebarOpen ? "md:hidden" : ""}`}
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -3850,6 +3825,24 @@ function Index() {
                     {activeChatTitle || t("New chat")}
                   </div>
                 </div>
+              ) : !apkRuntime && tab !== "chat" ? (
+                (() => {
+                  const current = navPrimary.find((n) => n.id === tab);
+                  const CurrentIcon = current?.icon ?? MessageSquare;
+                  return (
+                    <div className="ig-topbar-title flex min-w-0 flex-1 items-center gap-2">
+                      <CurrentIcon className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
+                      <span className="truncate text-[14px] font-medium tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
+                        {tab === "wave" ? "IGseek Wave" : t(current?.label ?? "Chat")}
+                      </span>
+                      {current?.soon && (
+                        <span className="rounded-md bg-zinc-200/75 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-600 dark:bg-white/[0.08] dark:text-zinc-300">
+                          SOON
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()
               ) : apkRuntime && tab !== "chat" ? (
                 <div className="apk-appbar-section-title min-w-0 flex-1">
                   <div className="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
@@ -4019,7 +4012,7 @@ function Index() {
             setShowScrollToBottom((prev) => (prev === shouldShow ? prev : shouldShow));
           }}
         >
-          <div className={`mx-auto flex w-full flex-col ${tab === "flow" ? "px-0 max-w-full min-h-full pb-16 pt-0" : "px-3 sm:px-5 md:px-6"} ${tab === "engine" ? "max-w-5xl h-full pb-2 pt-2 min-h-0 flex-1" : tab === "flow" ? "" : "min-h-full max-w-3xl pb-8"} ${tab === "chat" && messages.length === 0 ? "justify-center pt-6" : tab === "engine" || tab === "flow" ? "" : "pt-4 md:pt-6"}`}>
+          <div className={`mx-auto flex w-full flex-col ${tab === "flow" ? "px-0 max-w-full min-h-full pb-16 pt-0" : "px-3 sm:px-5 md:px-6"} ${tab === "engine" ? "max-w-5xl h-full pb-2 pt-2 min-h-0 flex-1" : tab === "flow" ? "" : tab === "chat" ? "min-h-full max-w-3xl pb-8" : "min-h-full max-w-4xl pb-12"} ${tab === "chat" && messages.length === 0 ? "justify-center pt-2 pb-16" : tab === "engine" || tab === "flow" ? "" : "pt-6 md:pt-10"}`}>
             <AnimatePresence mode="wait">
               {tab === "chat" && (
                 <motion.div
@@ -4250,6 +4243,7 @@ function Index() {
                     onCreateProject={createProject}
                     agent={agent}
                     model={model}
+                    sidebarOpen={sidebarOpen}
                     onToggleSidebar={() => {
                       if (window.innerWidth < 768) setMobileNavOpen((v) => !v);
                       else setSidebarOpen((v) => !v);
@@ -5316,20 +5310,20 @@ function ChatView({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-2xl mx-auto px-4 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
+        className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-[720px] mx-auto px-0 sm:px-2 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
       >
-        <div className="relative mb-5 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
+        <div className="relative mb-6 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
           <span
             role="img"
             aria-label="IGseek"
-            className={`logo-mark relative ${nativeLayout ? "h-16 w-16" : "h-20 w-20"}`}
+            className={`logo-mark relative ${nativeLayout ? "h-16 w-16" : "h-14 w-14"}`}
             style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
           />
         </div>
 
         <h1 className={nativeLayout
           ? "apk-chat-welcome-title text-[25px] sm:text-[28px] font-semibold tracking-tight text-zinc-900 dark:text-white"
-          : "font-display text-4xl sm:text-5xl md:text-6xl text-zinc-900 dark:text-white font-normal tracking-tight"}
+          : "ig-welcome-title font-display text-[32px] sm:text-[40px] md:text-[46px] leading-[1.12] text-zinc-900 dark:text-white font-normal tracking-[-0.02em] text-balance"}
         >
           {nativeLayout
             ? (isEn ? "How can I help today?" : "Чем помочь сегодня?")
@@ -5338,14 +5332,14 @@ function ChatView({
 
         <p className={`igseek-chat-welcome__intro ${nativeLayout
           ? "mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400"
-          : "mt-3.5 max-w-md text-[14px] md:text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400"}`}
+          : "mt-4 max-w-[480px] text-[14px] md:text-[15px] leading-relaxed text-zinc-500 dark:text-zinc-400"}`}
         >
           {nativeLayout
             ? `${nativeModelLabel} · ${nativePlanLabel} · ${nativeAgentLabel}`
             : t("Your AI research assistant — explore ideas, analyze signals, and create content that actually performs.")}
         </p>
 
-        <div className="mt-8 flex w-full max-w-xl flex-col">
+        <div className="mt-8 flex w-full max-w-none flex-col">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -5568,7 +5562,7 @@ function ChatView({
         />
 
         {(!nativeLayout || showWelcomeCards) && (
-        <div className="apk-native-suggestions mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2 w-full max-w-xl">
+        <div className="apk-native-suggestions mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none">
           {welcomeChips.map((chip, idx) => (
             <button
               key={idx + chip.label}
@@ -8535,10 +8529,37 @@ const MessageBubble = memo(function MessageBubble({
   prev.disableRegenerate === next.disableRegenerate
 );
 
+function PageHeader({
+  title,
+  description,
+  badge,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  badge?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="ig-page-header mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em] text-foreground md:text-[28px]">{title}</h1>
+          {badge}
+        </div>
+        {description && (
+          <p className="mt-1.5 max-w-xl text-[14px] leading-relaxed text-muted-foreground">{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
 function LockedShell({
   title,
   description,
-  icon: Icon,
+  icon: _icon,
   isAuthed,
   onRequireAuth,
   children,
@@ -8553,23 +8574,20 @@ function LockedShell({
   const t = useT();
   return (
     <div>
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Icon className="h-5 w-5 text-brand" />
-            <h2 className="font-display text-2xl md:text-3xl tracking-tight">{title}</h2>
-          </div>
-          <p className="mt-1.5 text-sm text-muted-foreground max-w-xl">{description}</p>
-        </div>
-        {!isAuthed && (
-          <button
-            onClick={onRequireAuth}
-            className="glass-button-brand shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-transform"
-          >
-            <LogIn className="h-3.5 w-3.5" /> {t("Sign in")}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          !isAuthed ? (
+            <button
+              onClick={onRequireAuth}
+              className="glass-button-brand shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-transform"
+            >
+              <LogIn className="h-3.5 w-3.5" /> {t("Sign in")}
+            </button>
+          ) : undefined
+        }
+      />
       <div className={isAuthed ? "" : "relative"}>
         <div className={isAuthed ? "" : "pointer-events-none select-none blur-[2px] opacity-60"}>{children}</div>
         {!isAuthed && (
@@ -8602,15 +8620,10 @@ function DiscoverView() {
   const t = useT();
   return (
     <div>
-      <div className="mb-6">
-        <div className="flex items-center gap-2">
-          <Compass className="h-5 w-5 text-brand" />
-          <h2 className="font-display text-2xl md:text-3xl tracking-tight">{t("Discover")}</h2>
-        </div>
-        <p className="mt-1.5 text-sm text-muted-foreground max-w-xl">
-          {t("Curated links to the live web — trends, launches and inspiration. Opens in a new tab.")}
-        </p>
-      </div>
+      <PageHeader
+        title={t("Discover")}
+        description={t("Curated links to the live web — trends, launches and inspiration. Opens in a new tab.")}
+      />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {DISCOVER_ITEMS.map((i) => (
           <a
@@ -11029,7 +11042,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       })()}
 
       {!hasStarted ? (
-        <div className="space-y-6 max-w-4xl mx-auto px-2 pt-4 pb-8 max-h-[calc(100vh-100px)] md:max-h-[calc(100vh-110px)] overflow-y-auto">
+        <div className="space-y-6 w-full max-w-[720px] mx-auto px-2 pt-6 sm:pt-12 pb-8 max-h-[calc(100vh-100px)] md:max-h-[calc(100vh-110px)] overflow-y-auto">
           <div className="flex flex-col items-center text-center max-w-xl mx-auto space-y-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-800 dark:text-zinc-200">
               <Sparkles className="h-3.5 w-3.5 text-black dark:text-[var(--brand)]" />
@@ -11046,13 +11059,13 @@ Engine Studio automatically parses these blocks and writes files directly into t
             </div>
           </div>
 
-          <div className="mx-auto w-full max-w-2xl">
+          <div className="mx-auto w-full">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void generateWithAI();
               }}
-              className="igseek-chat-composer relative flex flex-col gap-3 rounded-[28px] border border-zinc-200/90 dark:border-white/12 bg-white dark:bg-[#141416]/95 p-4 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.12)] dark:shadow-[0_16px_44px_-14px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-all focus-within:border-[var(--brand)]/55 focus-within:ring-2 focus-within:ring-[var(--brand)]/12 min-w-0 w-full overflow-hidden"
+              className="igseek-chat-composer relative flex flex-col gap-3 rounded-[24px] border border-zinc-200/90 dark:border-white/12 bg-white dark:bg-[#141416]/95 p-4 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.12)] dark:shadow-[0_16px_44px_-14px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-all focus-within:border-[var(--brand)]/55 focus-within:ring-2 focus-within:ring-[var(--brand)]/12 min-w-0 w-full overflow-hidden"
             >
               <textarea
                 ref={engineStartComposerRef}
@@ -11825,21 +11838,16 @@ function WaveView({ onGoToChat, onOpenLibrary, nativeLayout = false, isVoiceReco
   }
 
   return (
-    <div className="space-y-6 pb-8">
-      <div className="flex flex-col items-center text-center">
-        <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl border border-brand/30 bg-brand/10">
-          <AudioLines className="h-6 w-6 text-brand" />
-        </div>
-        <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-brand/30 bg-brand/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-brand">
-          SOON
-        </div>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl text-foreground">
-          IGseek Wave
-        </h1>
-        <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
-          {t("In the future, IGseek will receive a real-time voice communication feature with AI — a dedicated mode focused on live voice conversation, just like a regular phone call.")}
-        </p>
-      </div>
+    <div className="space-y-4 pb-8">
+      <PageHeader
+        title="IGseek Wave"
+        badge={
+          <span className="inline-flex items-center rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+            SOON
+          </span>
+        }
+        description={t("In the future, IGseek will receive a real-time voice communication feature with AI — a dedicated mode focused on live voice conversation, just like a regular phone call.")}
+      />
 
       <div className="rounded-2xl border border-border bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -11948,29 +11956,24 @@ function DocsView({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
   ];
   return (
     <div>
-      <div className="flex flex-col items-center text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-brand/30 bg-brand/10">
-          <FileText className="h-6 w-6 text-brand" />
-        </div>
-        <h1 className="mt-4 text-3xl font-semibold tracking-tight md:text-4xl">
-          {t("Docs")}
-        </h1>
-        <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
-          {t("Legal documents and support contacts.")}
-        </p>
-        {onOpenLibrary && (
-          <button
-            type="button"
-            onClick={onOpenLibrary}
-            className="mt-4 inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-foreground hover:border-brand/50 transition-colors cursor-pointer"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-brand" />
-            <span>{t("Open Library")}</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title={t("Docs")}
+        description={t("Legal documents and support contacts.")}
+        actions={
+          onOpenLibrary ? (
+            <button
+              type="button"
+              onClick={onOpenLibrary}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-surface px-3.5 text-xs font-semibold text-foreground hover:border-brand/50 transition-colors cursor-pointer"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-brand" />
+              <span>{t("Open Library")}</span>
+            </button>
+          ) : undefined
+        }
+      />
 
-      <div className="mt-8 grid grid-cols-1 gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {docs.map((d) =>
           inWebView ? (
             <button

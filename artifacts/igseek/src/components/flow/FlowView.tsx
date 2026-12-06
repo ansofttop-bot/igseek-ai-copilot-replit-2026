@@ -276,6 +276,7 @@ export function FlowView({
   onRequireAuth,
   onOpenLibrary,
   onToggleSidebar,
+  sidebarOpen,
   projects = [],
   chats = [],
   onCreateProject,
@@ -287,6 +288,7 @@ export function FlowView({
   onRequireAuth: () => void;
   onOpenLibrary?: () => void;
   onToggleSidebar?: () => void;
+  sidebarOpen?: boolean;
   projects?: Array<{ id: string; name: string }>;
   chats?: Array<any>;
   onCreateProject?: (name: string) => Promise<any>;
@@ -1456,13 +1458,13 @@ export function FlowView({
         );
       })()}
 
-      <header className="shrink-0 border-b border-zinc-200 dark:border-white/10 bg-white/60 dark:bg-[#121214]/80 backdrop-blur-md px-4 sm:px-8 py-3 flex items-center justify-between gap-4 z-20">
+      <header className="ig-topbar ig-topbar--flow shrink-0 border-b border-zinc-200 dark:border-white/10 bg-white/60 dark:bg-[#121214]/80 backdrop-blur-md px-3 md:px-5 flex items-center justify-between gap-4 z-20">
         <div className="flex items-center gap-3">
           {onToggleSidebar && (
             <button
               onClick={onToggleSidebar}
               title={t("Toggle sidebar")}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#18181b] hover:bg-zinc-100 dark:hover:bg-[#222226] text-foreground transition-all cursor-pointer shadow-sm active:scale-95"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#18181b] hover:bg-zinc-100 dark:hover:bg-[#222226] text-foreground transition-all cursor-pointer shadow-sm active:scale-95 ${sidebarOpen ? "md:hidden" : ""}`}
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -1544,13 +1546,13 @@ export function FlowView({
 
       <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-8">
         {!selectedTask ? (
-          <div className="space-y-8 max-w-3xl mx-auto pt-4 sm:pt-8">
+          <div className="space-y-8 max-w-[720px] mx-auto pt-6 sm:pt-12">
             <div className="flex flex-col items-center text-center space-y-3">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-800 dark:text-zinc-200">
                 <Cpu className="h-3.5 w-3.5 text-black dark:text-[var(--brand)]" />
                 Autonomous Engine Studio
               </span>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-foreground">
+              <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-foreground">
                 Autonomous <span className="text-black dark:text-[var(--brand)]">Flow</span>
               </h1>
               <p className="text-sm sm:text-base leading-relaxed text-muted-foreground max-w-xl">
@@ -1564,7 +1566,7 @@ export function FlowView({
                   e.preventDefault();
                   void handleCreatePlan();
                 }}
-                className="relative flex flex-col gap-3 rounded-[28px] border border-zinc-200/90 dark:border-white/12 bg-white/95 dark:bg-[#141417]/95 p-4 sm:p-5 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-28px_rgba(0,0,0,0.75)] backdrop-blur-xl focus-within:border-[var(--brand)]/50 focus-within:ring-2 focus-within:ring-[var(--brand)]/15 transition-all"
+                className="relative flex flex-col gap-3 rounded-[24px] border border-zinc-200/90 dark:border-white/12 bg-white/95 dark:bg-[#141417]/95 p-4 sm:p-5 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-28px_rgba(0,0,0,0.75)] backdrop-blur-xl focus-within:border-[var(--brand)]/50 focus-within:ring-2 focus-within:ring-[var(--brand)]/15 transition-all"
               >
                 <div className="flex items-center justify-between pb-1">
                   <div className="relative">

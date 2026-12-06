@@ -4,6 +4,7 @@ import { MotionConfig } from 'motion/react';
 import './index.css';
 import './liquid-enhancements.css';
 import './igseek-presentation.css';
+import './premium-layout.css';
 
 createRoot(document.getElementById('root')!).render(
   <div className="igseek-visual-shell">
