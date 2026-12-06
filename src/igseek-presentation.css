@@ -162,7 +162,7 @@ html.web-shell body .igseek-dialog-content {
 }
 
 /* Landing: clean surface, soft brand glow, live product preview as the hero. */
-html.web-shell .igseek-landing {
+html:is(.web-shell, .apk-shell) .igseek-landing {
   min-height: 100dvh;
   background:
     radial-gradient(ellipse 60% 45% at 72% 30%, color-mix(in srgb, var(--brand) 9%, transparent), transparent 70%),
@@ -170,7 +170,7 @@ html.web-shell .igseek-landing {
     var(--background);
 }
 
-html.web-shell .igseek-landing .landing-nav {
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-nav {
   border-color: var(--border);
   background: color-mix(in srgb, var(--background) 82%, transparent);
   box-shadow: var(--ig-shadow-card);
@@ -215,7 +215,7 @@ html.web-shell .igseek-landing .landing-nav {
 .light .landing-field { opacity: .7; }
 
 /* Eyebrow: Dotmira-style mono label. */
-html.web-shell .landing-eyebrow {
+html:is(.web-shell, .apk-shell) .landing-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: .6rem;
@@ -232,7 +232,7 @@ html.web-shell .landing-eyebrow {
 }
 
 /* Primary CTA: luminous pill (light in dark mode, ink in light mode). */
-html.web-shell .landing-primary-cta {
+html:is(.web-shell, .apk-shell) .landing-primary-cta {
   display: inline-flex;
   align-items: center;
   gap: .9rem;
@@ -248,7 +248,7 @@ html.web-shell .landing-primary-cta {
   box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 14px 40px -12px color-mix(in srgb, var(--brand) 55%, transparent), inset 0 -2px 0 rgb(0 0 0 / .08);
   transition: transform .25s var(--ig-ease), box-shadow .25s var(--ig-ease);
 }
-html.web-shell .landing-primary-cta:hover {
+html:is(.web-shell, .apk-shell) .landing-primary-cta:hover {
   transform: translateY(-2px);
   box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 20px 50px -12px color-mix(in srgb, var(--brand) 70%, transparent), inset 0 -2px 0 rgb(0 0 0 / .08);
 }
@@ -262,14 +262,14 @@ html.web-shell .landing-primary-cta:hover {
   color: #fff;
   transition: transform .25s var(--ig-ease);
 }
-html.web-shell .landing-primary-cta:hover .landing-primary-cta__icon { transform: rotate(45deg); }
-html.light.web-shell .landing-primary-cta {
+html:is(.web-shell, .apk-shell) .landing-primary-cta:hover .landing-primary-cta__icon { transform: rotate(45deg); }
+html:is(.light.web-shell, .light.apk-shell) .landing-primary-cta {
   border-color: #09090b;
   background: linear-gradient(180deg, #27272a 0%, #09090b 100%);
   color: #fafafa;
   box-shadow: 0 14px 34px -14px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .12);
 }
-html.light.web-shell .landing-primary-cta .landing-primary-cta__icon { background: #fafafa; color: #09090b; }
+html:is(.light.web-shell, .light.apk-shell) .landing-primary-cta .landing-primary-cta__icon { background: #fafafa; color: #09090b; }
 
 /* Spec strip: hairline-divided mono counters. */
 .landing-spec {
@@ -310,7 +310,7 @@ html.light.web-shell .landing-primary-cta .landing-primary-cta__icon { backgroun
 }
 .landing-spec dd svg { color: var(--brand); }
 
-html.web-shell .landing-hero {
+html:is(.web-shell, .apk-shell) .landing-hero {
   width: min(100%, 1120px);
   padding-top: clamp(2rem, 5vw, 4.5rem);
 }
@@ -325,7 +325,7 @@ html.web-shell .landing-hero {
 }
 @keyframes igseek-pulse { 50% { box-shadow: 0 0 0 6px transparent; } }
 
-html.web-shell .igseek-landing h1 {
+html:is(.web-shell, .apk-shell) .igseek-landing h1 {
   max-width: 12ch;
   font-family: var(--font-display);
   font-size: var(--ig-text-hero);
@@ -335,7 +335,7 @@ html.web-shell .igseek-landing h1 {
   text-wrap: balance;
 }
 
-html.web-shell .igseek-landing .landing-copy__body {
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-copy__body {
   max-width: 560px;
   color: var(--muted-foreground);
   font-size: 1.05rem;
@@ -343,7 +343,7 @@ html.web-shell .igseek-landing .landing-copy__body {
   text-wrap: pretty;
 }
 
-html.web-shell .landing-intro-grid {
+html:is(.web-shell, .apk-shell) .landing-intro-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(380px, 500px);
   align-items: center;
@@ -353,29 +353,29 @@ html.web-shell .landing-intro-grid {
   text-align: left;
 }
 
-html.web-shell .landing-copy { position: relative; z-index: 2; text-align: left; }
-html.web-shell .landing-copy h1 { padding-inline: 0; margin: 0; }
-html.web-shell .landing-heading-line { display: block; }
-html.web-shell .landing-heading-line--accent {
+html:is(.web-shell, .apk-shell) .landing-copy { position: relative; z-index: 2; min-width: 0; text-align: left; }
+html:is(.web-shell, .apk-shell) .landing-copy h1 { padding-inline: 0; margin: 0; }
+html:is(.web-shell, .apk-shell) .landing-heading-line { display: block; }
+html:is(.web-shell, .apk-shell) .landing-heading-line--accent {
   color: var(--brand);
   text-shadow: 0 0 42px color-mix(in srgb, var(--brand) 45%, transparent);
 }
-html.light.web-shell .landing-heading-line--accent { text-shadow: none; color: color-mix(in srgb, var(--foreground) 45%, transparent); }
+html:is(.light.web-shell, .light.apk-shell) .landing-heading-line--accent { text-shadow: none; color: color-mix(in srgb, var(--foreground) 45%, transparent); }
 .igseek-headline-reveal__word { display: inline-block; white-space: pre; }
-html.web-shell .landing-copy .landing-copy__body { padding-inline: 0; }
-html.web-shell .landing-actions { justify-content: flex-start; }
+html:is(.web-shell, .apk-shell) .landing-copy .landing-copy__body { padding-inline: 0; }
+html:is(.web-shell, .apk-shell) .landing-actions { justify-content: flex-start; }
 
-html.web-shell .igseek-landing .landing-feature-card {
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-feature-card {
   border-color: var(--border);
   background: var(--surface);
   transition: border-color .2s var(--ig-ease), transform .2s var(--ig-ease);
 }
-html.web-shell .igseek-landing .landing-feature-card:hover {
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-feature-card:hover {
   border-color: var(--brand-border);
   transform: translateY(-2px);
 }
 
-html.web-shell .igseek-landing .landing-panel-shell {
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-panel-shell {
   border-color: var(--border);
   background: var(--surface);
   box-shadow: var(--ig-shadow-float);
@@ -409,6 +409,8 @@ html.web-shell .igseek-landing .landing-panel-shell {
 
 /* ---------- Hero chat preview ---------- */
 .hero-preview {
+  min-width: 0;
+  max-width: 100%;
   width: 100%;
   justify-self: end;
   display: flex;
@@ -438,12 +440,18 @@ html.web-shell .igseek-landing .landing-panel-shell {
 
 .hero-preview__agents {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   gap: .3rem;
   padding: .65rem .8rem;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   border-bottom: 1px solid var(--border);
 }
+.hero-preview__agents::-webkit-scrollbar { display: none; }
 .hero-preview__agent {
+  flex: 0 0 auto;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -469,6 +477,7 @@ html.web-shell .igseek-landing .landing-panel-shell {
 .hero-preview__thread { display: flex; flex-direction: column; gap: .9rem; }
 .hero-preview__user {
   align-self: flex-end;
+  min-width: 0;
   max-width: 82%;
   padding: .6rem .85rem;
   border-radius: 1rem 1rem .3rem 1rem;
@@ -476,6 +485,7 @@ html.web-shell .igseek-landing .landing-panel-shell {
   color: #fff;
   font-weight: 500;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .hero-preview__reply { display: flex; gap: .65rem; align-items: flex-start; }
 .hero-preview__avatar {
@@ -542,18 +552,18 @@ html.web-shell .igseek-landing .landing-panel-shell {
 .hero-preview__progress span[data-active] { background: var(--brand); }
 
 @media (max-width: 767px) {
-  html.web-shell .landing-hero { padding-top: 1.35rem; }
-  html.web-shell .igseek-landing .landing-nav { border-radius: 999px; }
-  html.web-shell .landing-intro-grid {
+  html:is(.web-shell, .apk-shell) .landing-hero { padding-top: 1.35rem; }
+  html:is(.web-shell, .apk-shell) .igseek-landing .landing-nav { border-radius: 999px; }
+  html:is(.web-shell, .apk-shell) .landing-intro-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.75rem;
     min-height: 0;
     text-align: center;
   }
-  html.web-shell .landing-copy { text-align: center; }
-  html.web-shell .landing-copy h1 { max-width: 11ch; margin-inline: auto; font-size: clamp(2.8rem, 12.5vw, 4.5rem); }
-  html.web-shell .landing-copy .landing-copy__body { margin-inline: auto; }
-  html.web-shell .landing-actions { justify-content: center; }
+  html:is(.web-shell, .apk-shell) .landing-copy { text-align: center; }
+  html:is(.web-shell, .apk-shell) .landing-copy h1 { max-width: 11ch; margin-inline: auto; font-size: clamp(2.8rem, 12.5vw, 4.5rem); }
+  html:is(.web-shell, .apk-shell) .landing-copy .landing-copy__body { margin-inline: auto; }
+  html:is(.web-shell, .apk-shell) .landing-actions { justify-content: center; }
   .landing-spec { margin-inline: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .landing-spec > div:nth-child(3) { border-left: 0; }
   .landing-spec > div:nth-child(n+3) { border-top: 1px solid var(--border); }
