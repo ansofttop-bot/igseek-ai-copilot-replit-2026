@@ -151,6 +151,26 @@ test("missing ApiMira key fails clearly, never returns a fabricated result",asyn
   try {await assert.rejects(()=>aiJson(owner,"test",{},z.object({body:z.string()})),e=>e instanceof AssistantError && e.status===503 && e.message.includes("APIMIRA_API_KEY"));}
   finally {if(previous!==undefined) process.env.APIMIRA_API_KEY=previous;}
 });
+test("ApiMira JSON requests omit unsupported response_format and still validate the result",async()=>{
+  const previous=process.env.APIMIRA_API_KEY;
+  process.env.APIMIRA_API_KEY="unit-test-only";
+  let called=false;
+  mock((url,init)=>{
+    if(url.includes("/chat/completions")) {
+      const body=JSON.parse(String(init?.body));
+      assert.equal("response_format" in body,false);
+      called=true;
+      return response({choices:[{message:{content:'{"body":"validated"}'}}]});
+    }
+  });
+  try {
+    const result=await aiJson(owner,"Return body",{},z.object({body:z.string()}));
+    assert.equal(called,true);
+    assert.equal(result.body,"validated");
+  } finally {
+    if(previous!==undefined) process.env.APIMIRA_API_KEY=previous; else delete process.env.APIMIRA_API_KEY;
+  }
+});
 test("Google collection surfaces partial errors instead of presenting failed services as empty",async()=>{
   mock(url=>{
     if(url.includes("/calendar/v3/")) return response({items:[]});

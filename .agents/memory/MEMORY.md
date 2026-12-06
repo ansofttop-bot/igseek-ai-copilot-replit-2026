@@ -1,1 +1,2 @@
 - [Interface change scope](interface-scope.md) — user rejected broad UI changes; keep functional improvements visually local unless a redesign is requested.
+- [ApiMira compatibility](apimira-protocol.md) — OpenAI-compatible does not mean every parameter works; live calls rejected response_format.

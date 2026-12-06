@@ -13,6 +13,7 @@ The API build resolves the legacy `_handlers.mjs` import to the current TypeScri
 - Connect the same Google account from the assistant. Existing online Google authorization works for manual use; it does not grant offline access.
 - Enable Gmail API, Calendar API and Tasks API in the Google project. Authorize the application's actual domain in Firebase.
 - Missing keys, permissions and quota failures produce errors, not sample AI output.
+- ApiMira currently rejects `response_format`. The assistant requests JSON in the prompt and validates the returned structure instead.
 
 ## Optional closed-tab briefings
 
@@ -65,5 +66,13 @@ pnpm run typecheck
 pnpm --filter @workspace/api-server run build
 pnpm --filter @workspace/igseek run test:assistant
 ```
+
+An optional real-provider smoke pass uses only synthetic Google fixtures and performs no Google mutations:
+
+```sh
+pnpm --filter @workspace/igseek run test:assistant --live
+```
+
+It requires `APIMIRA_API_KEY` and makes four real AI requests, which may consume provider credit. It does not verify actual Google access or closed-tab delivery.
 
 Real Google sends and closed-tab delivery need configured credentials, a test account and explicit safe test data. Do not bypass authentication to make a screenshot pass.

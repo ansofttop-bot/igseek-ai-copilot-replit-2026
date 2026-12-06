@@ -69,7 +69,8 @@ export async function aiJson<T>(owner:string,instruction:string,input:unknown,sc
   let response:Response|undefined;
   for(const model of getApimiraFallbackChain("instinct",false).slice(0,2)) {
     try {
-      response=await fetch(`${(process.env.APIMIRA_BASE_URL||"https://apimira.com/v1").replace(/\/$/,"")}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages:[{role:"system",content:prompt},{role:"user",content:JSON.stringify(input).slice(0,90000)}],...APIMIRA_NO_REASONING_PARAMS,response_format:{type:"json_object"},max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
+      // ApiMira rejects response_format; request JSON in the prompt and validate it below.
+      response=await fetch(`${(process.env.APIMIRA_BASE_URL||"https://apimira.com/v1").replace(/\/$/,"")}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages:[{role:"system",content:prompt},{role:"user",content:JSON.stringify(input).slice(0,90000)}],...APIMIRA_NO_REASONING_PARAMS,max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
       if (response.ok) break;
       if ([401,402,403].includes(response.status)) break;
     } catch { response=undefined; }
