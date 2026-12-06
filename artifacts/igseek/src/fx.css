@@ -223,7 +223,7 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
 @keyframes fx-mist-a { from { transform: translate3d(-6%, 0, 0); } to { transform: translate3d(18%, -6%, 0); } }
 @keyframes fx-mist-b { from { transform: translate3d(8%, 4%, 0); } to { transform: translate3d(-16%, -4%, 0); } }
 
-/* ---------- Logo outline rings ---------- */
+/* ---------- Logo outline rings + shimmering aura ---------- */
 .fx-portal {
   position: absolute;
   left: 50%;
@@ -231,6 +231,29 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
   transform: translate(-50%, -50%);
   pointer-events: none;
   z-index: -1;
+}
+/* Soft iridescent breathing aura behind the logo */
+.fx-portal::before {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--brand, #6366f1) 48%, transparent), transparent 62%),
+    radial-gradient(circle at 72% 70%, color-mix(in srgb, var(--brand-2, #a855f7) 42%, transparent), transparent 64%),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--brand, #6366f1) 24%, transparent), transparent 72%);
+  filter: blur(18px);
+  opacity: .72;
+  will-change: transform, opacity;
+  animation: fx-aura-shimmer 7s ease-in-out infinite alternate;
+}
+html.dark .fx-portal::before {
+  opacity: .88;
+}
+@keyframes fx-aura-shimmer {
+  0%   { transform: scale(0.92) rotate(0deg); opacity: .58; }
+  50%  { transform: scale(1.08) rotate(120deg); opacity: .9; }
+  100% { transform: scale(0.96) rotate(240deg); opacity: .66; }
 }
 /* Push content below the spinning logo rings so headlines/text never touch the outer ring. */
 :has(> .fx-portal) {
@@ -351,16 +374,13 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
 /* ---------- Reduced motion: keep fades, drop travel ---------- */
 @media (prefers-reduced-motion: reduce) {
   .fx-cursor, .fx-fog-sweep, .fx-mist { display: none; }
-  .fx-portal__ring, .fx-portal__arc, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
+  .fx-portal::before, .fx-portal__ring, .fx-portal__arc, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
 }
 @media (pointer: coarse) {
   .fx-cursor { display: none; }
 }
 
 /* ---------- Performance ---------- */
-/* The logo gradient used to animate background-position on every mark in the
-   page, repainting each frame. A static gradient looks the same at rest. */
-.igseek-visual-shell .logo-mark { animation: none; }
 /* Landing nav sits over a static field; a solid-ish surface is enough. */
 html:is(.web-shell, .apk-shell) .igseek-landing .landing-nav {
   -webkit-backdrop-filter: none;
