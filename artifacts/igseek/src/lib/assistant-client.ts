@@ -23,7 +23,7 @@ export async function assistantRequest<T>(action: AssistantInput["action"], data
 }
 
 export async function subscribeAssistantPush(): Promise<void> {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("Этот браузер не поддерживает Web Push.");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) throw new Error("Этот браузер не поддерживает Web Push.");
   if (await Notification.requestPermission() !== "granted") throw new Error("Разрешите уведомления в настройках браузера.");
   const { publicKey, workerPath } = await assistantRequest<{publicKey:string;workerPath:string}>("push", { operation: "key" });
   await navigator.serviceWorker.register(workerPath);

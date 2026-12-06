@@ -75,4 +75,12 @@ pnpm --filter @workspace/igseek run test:assistant --live
 
 It requires `APIMIRA_API_KEY` and makes four real AI requests, which may consume provider credit. It does not verify actual Google access or closed-tab delivery.
 
+## Android WebView
+
+The assistant is available in the APK drawer and in Settings, as well as in the browser. APK mode does not disable its rendering or its `?assistant=1` entry.
+
+The panel is layered above the native-style dock and accounts for safe-area insets. Devices without Web Push show an explicit limitation instead of offering a broken notification subscription.
+
+The APK displays its configured remote website, not this workspace automatically. Deploy the updated frontend **and** `/api/assistant` to that website before expecting installed APKs to receive these changes. The archived wrapper sources use a Vercel URL; verify the URL used by the installed build before changing hosting or rebuilding the APK.
+
 Real Google sends and closed-tab delivery need configured credentials, a test account and explicit safe test data. Do not bypass authentication to make a screenshot pass.

@@ -44,7 +44,8 @@ function ResultBadge({ r }: { r?: StepResult }) {
     {safeUrl(r.url) && <a href={safeUrl(r.url)} target="_blank" rel="noreferrer" className="underline">открыть</a>}</span>;
 }
 
-export function AssistantPanel({ onClose }: { onClose: () => void }) {
+export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () => void; nativeLayout?: boolean }) {
+  const pushSupported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [tab, setTab] = useState<Tab>("briefing");
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [statusErr, setStatusErr] = useState("");
@@ -90,7 +91,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     setBusy(key); setActionErr(""); setNotice("");
     try { return await fn(); } catch (e) { setActionErr(msg(e)); return undefined; } finally { setBusy(""); if (key !== "connect") void loadStatusRef.current(); }
   };
-  const openSub = () => window.dispatchEvent(new Event("igseek:open-subscription"));
+  const openSub = () => { onClose(); window.dispatchEvent(new Event("igseek:open-subscription")); };
   const openPlan = (p: RPlan) => { setPlan(p); setDirty(!p.reviewed); setConfirming(false); setTab("autopilot"); };
 
   const genBriefing = () => run("briefing", async () => { setBriefing(await assistantRequest<Briefing>("briefing")); });
@@ -243,7 +244,8 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       {status.lastDelivery && <p className="text-xs text-muted-foreground">Последняя доставка: {fmt(status.lastDelivery)}</p>}
       {status.deliveryError && <p className="text-xs text-destructive">Ошибка доставки: {status.deliveryError}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={push} disabled={!!busy || !status.pushConfigured || !status.isPro} data-testid="button-enable-push">{busy === "push" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Bell className="mr-1 h-4 w-4" />}{status.pushSubscribed ? "Переподписать устройство" : "Включить уведомления"}</Button>
+        <Button size="sm" variant="outline" onClick={push} disabled={!!busy || !status.pushConfigured || !status.isPro || !pushSupported} data-testid="button-enable-push">{busy === "push" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Bell className="mr-1 h-4 w-4" />}{status.pushSubscribed ? "Переподписать устройство" : "Включить уведомления"}</Button>
+        {!pushSupported && <p className="w-full text-xs text-muted-foreground">Этот WebView или браузер не поддерживает Web Push. Ручные режимы помощника остаются доступны.</p>}
         {status.isPro && (status.googleConnected
           ? <Button size="sm" variant="ghost" onClick={disconnect} disabled={!!busy} data-testid="button-disconnect-google">Отключить Google</Button>
           : <Button size="sm" variant="outline" onClick={connectOnline} disabled={!!busy} data-testid="button-connect-google-settings">Подключить Google</Button>)}
@@ -253,7 +255,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   </div>;
 
   return <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
-    <DialogContent className="flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0" data-testid="dialog-assistant">
+    <DialogContent overlayClassName={nativeLayout ? "z-[119]" : undefined} className={`flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 ${nativeLayout ? "z-[120] max-h-[calc(100dvh-var(--apk-safe-top,0px)-var(--apk-safe-bottom,0px)-1rem)]" : ""}`} data-testid="dialog-assistant">
       <div className="border-b px-4 pb-2 pt-4"><DialogTitle>Ассистент</DialogTitle>
         <DialogDescription className="text-xs">Действия в Google выполняются только после вашего подтверждения.</DialogDescription>
         <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">{TABS.map(t => <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}

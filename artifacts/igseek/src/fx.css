@@ -237,11 +237,11 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
   inset: 0;
   border-radius: 50%;
   border: 1px solid var(--fx-ring);
-  animation: fx-ring-open 1.6s var(--fx-ease) both;
+  animation: fx-ring-open 1.6s var(--fx-ease) both, fx-ring-spin 28s linear 1.7s infinite;
 }
-.fx-portal__ring--1 { inset: 22%; animation-delay: .1s; }
-.fx-portal__ring--2 { inset: 10%; animation-delay: .22s; opacity: .7; }
-.fx-portal__ring--3 { inset: -4%; animation-delay: .34s; opacity: .45; border-style: dashed; }
+.fx-portal__ring--1 { inset: 22%; animation-delay: .1s, 1.7s; border-top-color: var(--fx-chrome-b); }
+.fx-portal__ring--2 { inset: 10%; animation-delay: .22s, 1.82s; animation-duration: 1.6s, 34s; animation-direction: normal, reverse; opacity: .7; border-right-color: transparent; }
+.fx-portal__ring--3 { inset: -4%; animation-delay: .34s, 1.94s; animation-duration: 1.6s, 40s; opacity: .45; border-style: dashed; }
 .fx-portal__arc {
   position: absolute;
   inset: 4%;
@@ -249,12 +249,16 @@ html.dark .fx-mist__layer { opacity: .5; background: radial-gradient(closest-sid
   border: 1.5px solid transparent;
   border-top-color: var(--fx-chrome-b);
   border-right-color: color-mix(in srgb, var(--fx-chrome-b) 40%, transparent);
-  animation: fx-ring-open 1.4s var(--fx-ease) .3s both;
+  animation: fx-ring-open 1.4s var(--fx-ease) .3s both, fx-ring-spin 16s linear 1.7s infinite reverse;
   opacity: .6;
 }
 @keyframes fx-ring-open {
   from { transform: scale(.4) rotate(-40deg); opacity: 0; }
   to   { transform: scale(1) rotate(0); }
+}
+@keyframes fx-ring-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 /* Logo "materialises" out of liquid. */

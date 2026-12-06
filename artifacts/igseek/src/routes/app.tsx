@@ -576,7 +576,7 @@ function Index() {
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [assistantOpen, setAssistantOpen] = useState(() => !isApkRuntime() && new URLSearchParams(window.location.search).get("assistant") === "1");
+  const [assistantOpen, setAssistantOpen] = useState(() => new URLSearchParams(window.location.search).get("assistant") === "1");
   const [profileInitialTab, setProfileInitialTab] = useState<"settings" | "personalization" | "subscription" | "account">("settings");
   const openProfileTab = (nextTab: "settings" | "personalization" | "subscription" | "account" = "settings") => {
     setProfileInitialTab(nextTab);
@@ -3697,13 +3697,11 @@ function Index() {
         </div>
 
         <div className="ig-side-footer shrink-0 border-t border-zinc-200/80 dark:border-white/[0.08] p-3 space-y-2">
-          {!apkRuntime && (
-            <button type="button" onClick={() => { setAssistantOpen(true); setMobileNavOpen(false); }}
+            <button type="button" onClick={() => { setMobileNavOpen(false); if (!user || isGuest) setAuthOpen(true); else setAssistantOpen(true); }}
               className="flex h-9 w-full items-center gap-2 rounded-xl border border-zinc-200/70 px-3 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.05]"
               aria-label="Открыть помощника Pro">
               <Sparkles className="h-3.5 w-3.5 text-[var(--brand)]" />Помощник Pro
             </button>
-          )}
           <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -4842,9 +4840,9 @@ function Index() {
         />
       )}
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
-      {assistantOpen && !apkRuntime && user && (
+      {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">Загружаем помощника…</div>}>
-          <AssistantPanel key={user.id} onClose={() => setAssistantOpen(false)} />
+          <AssistantPanel key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
         </Suspense>
       )}
       <AnimatePresence>
@@ -4863,6 +4861,7 @@ function Index() {
             }}
             onClose={() => setProfileOpen(false)}
             onOpenDrawer={() => { setProfileOpen(false); setMobileNavOpen(true); }}
+            onOpenAssistant={() => { setProfileOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); }}
             nativeLayout={apkRuntime}
             onLanguageChange={setLang}
             onSignOut={signOut}
@@ -5338,7 +5337,7 @@ function ChatView({
       >
         {!nativeLayout && <AmbientMist />}
         <div className="relative z-[1] mb-7 mt-4 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
-          {!nativeLayout && <PortalRings size={150} />}
+          <PortalRings size={nativeLayout ? 120 : 150} />
           <span
             role="img"
             aria-label="IGseek"
@@ -12447,6 +12446,7 @@ function ProfileModal({
   onSignOut,
   nativeLayout = false,
   onOpenDrawer,
+  onOpenAssistant,
   onLanguageChange,
   onUpdate,
   model,
@@ -12467,6 +12467,7 @@ function ProfileModal({
   onSignOut: () => void;
   nativeLayout?: boolean;
   onOpenDrawer?: () => void;
+  onOpenAssistant?: () => void;
   onLanguageChange?: (lang: LangCode) => void;
   onUpdate?: (patch: Partial<NonNullable<User>>) => void;
   model?: ModelId;
@@ -12626,6 +12627,10 @@ function ProfileModal({
         onOpenDrawer={() => onOpenDrawer?.()}
         onClose={onClose}
       >
+        <button type="button" onClick={onOpenAssistant} className="flex w-full items-center gap-3 rounded-xl border border-border p-3 text-left" data-testid="apk-open-assistant">
+          <Sparkles className="h-5 w-5 shrink-0 text-brand" />
+          <span><span className="block text-sm font-medium">{lang === "ru" ? "Помощник Pro" : "Pro Assistant"}</span><span className="block text-xs text-muted-foreground">{lang === "ru" ? "Брифинг · Inbox Zero · Автопилот" : "Briefing · Inbox Zero · Autopilot"}</span></span>
+        </button>
         <PushNotificationSettingsSection />
       </ApkSettingsScreen>
     );
