@@ -16,6 +16,7 @@ import {
   callOpenRouterDeepSeekStream,
   callOpenRouterDeepSeekText,
   isOpenRouterConfigured,
+  isUsingApimiraAsOpenRouter,
 } from "./openrouter-deepseek";
 
 export type AiTier = "free" | "pro";
@@ -154,7 +155,7 @@ async function tryGroqStreamFallback(params: {
             : {}),
           messages: cleanMessages,
         }),
-        signal: params.signal ?? AbortSignal.timeout(35_000),
+        signal: params.signal ?? AbortSignal.timeout(12_000),
       });
       if (res.ok && res.body) {
         recordProviderSuccess("groq-backup");
@@ -208,7 +209,7 @@ async function tryUniversalGatewayStreamFallback(params: {
             : {}),
           messages: cleanMessages,
         }),
-        signal: params.signal ?? AbortSignal.timeout(40_000),
+        signal: params.signal ?? AbortSignal.timeout(15_000),
       });
       if (res.ok && res.body) {
         return { response: res, modelUsed: att.model };
@@ -221,9 +222,9 @@ async function tryUniversalGatewayStreamFallback(params: {
 }
 
 /**
- * Tiered DeepSeek (< V4.0) AI streaming router with automatic multi-provider failover:
- * - Free tier: lowest-cost DeepSeek < V4.0 models via OpenRouter -> Direct DeepSeek -> ApiMira -> Groq -> Universal Gateway.
- * - Pro tier: stronger DeepSeek < V4.0 models via OpenRouter -> Direct DeepSeek -> ApiMira -> Groq -> Universal Gateway.
+ * Tiered DeepSeek (< V4.0) AI streaming router with fast multi-provider failover
+ * sized to stay well inside Vercel's 60s function timeout:
+ * - Primary OpenRouter / ApiMira -> Direct DeepSeek -> (distinct ApiMira) -> Groq -> Universal Gateway.
  */
 export async function routeChatStream(params: RouteChatStreamParams): Promise<RoutedStreamResult> {
   const temperature = params.temperature ?? 0.65;
@@ -234,9 +235,17 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
 
   const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
   const errors: string[] = [];
+  let primaryTriedApimira = false;
 
-  // 1. Primary OpenRouter DeepSeek (< V4.0)
+  const directKey = (params.directDeepSeekKey ?? process.env.DEEPSEEK_API_KEY ?? "").trim();
+  const apimiraKey = (params.apimiraKey ?? process.env.APIMIRA_API_KEY ?? "").trim();
+  const apimiraBase = (params.apimiraBaseUrl ?? process.env.APIMIRA_BASE_URL ?? "https://apimira.com/v1")
+    .trim()
+    .replace(/\/+$/, "");
+
+  // 1. Primary OpenRouter / ApiMira DeepSeek (< V4.0)
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
+    primaryTriedApimira = isUsingApimiraAsOpenRouter(apimiraBase, apimiraKey);
     try {
       const res = await callOpenRouterDeepSeekStream({
         tier: params.tier,
@@ -266,12 +275,6 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
   }
 
   // 2. Direct DeepSeek API (< V4.0)
-  const directKey = (params.directDeepSeekKey ?? process.env.DEEPSEEK_API_KEY ?? "").trim();
-  const apimiraKey = (params.apimiraKey ?? process.env.APIMIRA_API_KEY ?? "").trim();
-  const apimiraBase = (params.apimiraBaseUrl ?? process.env.APIMIRA_BASE_URL ?? "https://apimira.com/v1")
-    .trim()
-    .replace(/\/+$/, "");
-
   if (
     directKey &&
     shouldTryDirectDeepSeek(directKey, apimiraKey) &&
@@ -293,7 +296,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
           ...(params.tools && params.tools.length ? { tools: params.tools } : {}),
           messages: params.messages,
         }),
-        signal: params.signal ?? AbortSignal.timeout(40_000),
+        signal: params.signal ?? AbortSignal.timeout(12_000),
       });
       if (res.ok && res.body) {
         recordProviderSuccess("deepseek-direct");
@@ -309,8 +312,8 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     }
   }
 
-  // 3. ApiMira DeepSeek Gateway (< V4.0)
-  if (apimiraKey) {
+  // 3. ApiMira DeepSeek Gateway (< V4.0) — skipped if Step 1 already tried the exact same ApiMira endpoint
+  if (apimiraKey && !primaryTriedApimira) {
     const chain = getApimiraFallbackChain(uiModel, Boolean(params.reasoning));
     for (const modelName of chain) {
       const pid = `apimira:${modelName}`;
@@ -330,7 +333,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
             ...(params.tools && params.tools.length ? { tools: params.tools } : {}),
             messages: params.messages,
           }),
-          signal: params.signal ?? AbortSignal.timeout(45_000),
+          signal: params.signal ?? AbortSignal.timeout(12_000),
         });
         if (res.ok && res.body) {
           markApimiraModelHealthy(modelName);
@@ -348,7 +351,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     }
   }
 
-  // 4. Groq Backup Provider (supports streaming + tool calls)
+  // 4. Groq Backup Provider (fast streaming + tool calls)
   const groqFallback = await tryGroqStreamFallback({
     messages: params.messages,
     tools: params.tools,
@@ -401,8 +404,14 @@ export async function routeTextCompletion(params: {
     params.modelId === "chat" || params.modelId === "f1" ? params.modelId : "instinct";
   const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
 
-  // 1. OpenRouter DeepSeek
+  const directKey = (process.env.DEEPSEEK_API_KEY || "").trim();
+  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
+  const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
+  let primaryTriedApimira = false;
+
+  // 1. OpenRouter / ApiMira DeepSeek
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
+    primaryTriedApimira = isUsingApimiraAsOpenRouter(apimiraBase, apimiraKey);
     const text = await callOpenRouterDeepSeekText({
       tier: params.tier,
       uiModel,
@@ -410,17 +419,13 @@ export async function routeTextCompletion(params: {
       maxTokens,
       temperature,
       jsonMode: params.jsonMode,
-      timeoutMs: params.timeoutMs,
+      timeoutMs: params.timeoutMs ?? 10_000,
     });
     if (text) {
       recordProviderSuccess(providerSlot);
       return { text, providerId: providerSlot };
     }
   }
-
-  const directKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
 
   // 2. Direct DeepSeek
   if (
@@ -442,7 +447,7 @@ export async function routeTextCompletion(params: {
           ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
           messages: params.messages,
         }),
-        signal: AbortSignal.timeout(params.timeoutMs ?? 25_000),
+        signal: AbortSignal.timeout(params.timeoutMs ?? 12_000),
       });
       if (res.ok) {
         const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -459,8 +464,8 @@ export async function routeTextCompletion(params: {
     }
   }
 
-  // 3. ApiMira DeepSeek
-  if (apimiraKey) {
+  // 3. ApiMira DeepSeek — skipped if Step 1 already tried the exact same ApiMira endpoint
+  if (apimiraKey && !primaryTriedApimira) {
     const apimiraModel: UiModel =
       params.modelId === "chat" || params.modelId === "instinct" ? params.modelId : "f1";
     for (const modelName of getApimiraFallbackChain(apimiraModel, false)) {
@@ -480,7 +485,7 @@ export async function routeTextCompletion(params: {
             ...APIMIRA_NO_REASONING_PARAMS,
             messages: params.messages,
           }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 25_000),
+          signal: AbortSignal.timeout(params.timeoutMs ?? 12_000),
         });
         if (res.ok) {
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -517,7 +522,7 @@ export async function routeTextCompletion(params: {
             ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
             messages: params.messages,
           }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 25_000),
+          signal: AbortSignal.timeout(params.timeoutMs ?? 12_000),
         });
         if (res.ok) {
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -551,7 +556,7 @@ export async function routeTextCompletion(params: {
         ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
         messages: params.messages,
       }),
-      signal: AbortSignal.timeout(params.timeoutMs ?? 25_000),
+      signal: AbortSignal.timeout(params.timeoutMs ?? 15_000),
     });
     if (res.ok) {
       const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };

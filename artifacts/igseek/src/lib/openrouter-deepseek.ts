@@ -47,6 +47,23 @@ export function isOpenRouterConfigured(): boolean {
 }
 
 /**
+ * Returns true when the primary OpenRouter client is actually pointing at the
+ * same ApiMira endpoint & key, so ai-router does not duplicate the ApiMira
+ * waterfall and blow past Vercel's 60s function timeout.
+ */
+export function isUsingApimiraAsOpenRouter(apimiraBaseUrl?: string, apimiraKey?: string): boolean {
+  const orKey = getOpenRouterApiKey();
+  const amKey = (apimiraKey ?? process.env.APIMIRA_API_KEY ?? "").trim();
+  if (!orKey || !amKey || orKey !== amKey) return false;
+  const orBase = getOpenRouterBaseUrl().toLowerCase();
+  const amBase = (apimiraBaseUrl ?? process.env.APIMIRA_BASE_URL ?? APIMIRA_BASE_URL)
+    .trim()
+    .replace(/\/+$/, "")
+    .toLowerCase();
+  return orBase === amBase;
+}
+
+/**
  * Budget guard: IGseek may only call DeepSeek models up to V4.0 in their
  * cheapest "flash"/base variants. Anything newer (v4.1+, v5…) or premium
  * ("pro", "max", "ultra") is rejected — including env overrides — so a
@@ -272,22 +289,6 @@ function createAbortError(message = "Request aborted"): Error {
   return err;
 }
 
-async function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return;
-  if (signal?.aborted) throw createAbortError();
-  await new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(createAbortError());
-    };
-    const timer = setTimeout(() => {
-      if (signal) signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    if (signal) signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 function getModelCooldownMap(): Map<string, number> {
   const g = globalThis as typeof globalThis & {
     __igseekOpenRouterModelCooldowns?: Map<string, number>;
@@ -319,7 +320,7 @@ function clearOpenRouterModelCooldown(modelId: string): void {
 async function fetchWithHeaderTimeout(
   url: string,
   init: RequestInit,
-  headerTimeoutMs = 12_000,
+  headerTimeoutMs = 8_000,
   externalSignal?: AbortSignal,
 ): Promise<Response> {
   if (externalSignal?.aborted) throw createAbortError();
@@ -437,7 +438,7 @@ export async function callOpenRouterDeepSeekStream(params: {
             headers: buildOpenRouterHeaders(apiKey),
             body: JSON.stringify(payload),
           },
-          params.reasoning ? 22_000 : 12_000,
+          params.reasoning ? 14_000 : 8_000,
           params.signal,
         );
       } catch (reqErr: any) {
@@ -482,7 +483,7 @@ export async function callOpenRouterDeepSeekStream(params: {
   const upstreamBody = upstream.body;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  const STALL_TIMEOUT_MS = 18_000;
+  const STALL_TIMEOUT_MS = 12_000;
 
   const sseStream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -768,7 +769,7 @@ export async function callOpenRouterDeepSeekText(params: {
             headers: buildOpenRouterHeaders(apiKey),
             body: JSON.stringify(payload),
           },
-          params.timeoutMs ?? 15_000,
+          params.timeoutMs ?? 10_000,
           params.signal,
         );
 
