@@ -28,20 +28,20 @@ export const MODEL_PROFILES: Record<UiModel, ModelProfile> = {
   instinct: {
     directModel: DEEPSEEK_DIRECT_INSTINCT,
     apimiraModel: APIMIRA_DEEPSEEK_INSTINCT,
-    temperature: 0.8,
-    top_p: 0.95,
+    temperature: 0.5,
+    top_p: 0.9,
   },
   chat: {
     directModel: DEEPSEEK_DIRECT_CHAT,
     apimiraModel: APIMIRA_DEEPSEEK_CHAT,
-    temperature: 1.0,
-    top_p: 0.95,
+    temperature: 0.55,
+    top_p: 0.9,
   },
   f1: {
     directModel: DEEPSEEK_DIRECT_F1,
     apimiraModel: APIMIRA_DEEPSEEK_F1,
-    temperature: 0.4,
-    top_p: 0.9,
+    temperature: 0.35,
+    top_p: 0.85,
   },
 };
 
@@ -55,13 +55,6 @@ export function resolveApimiraDeepSeekModel(model: UiModel = "instinct", reasoni
   return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).apimiraModel;
 }
 
-/**
- * Returns a deduplicated list of DeepSeek <= 4.0 models on ApiMira, starting with
- * the requested IGseek model's dedicated model and falling back to the remaining <= 4.0 models
- * if an upstream gateway shard returns transient 5xx.
- * Shards currently cooling down from a recent 502/503/504 are placed at the end so
- * requests do not burn extra latency hitting a down shard on every turn.
- */
 interface DeepSeekHealthStore {
   apimiraShardCooldownUntil: Map<string, number>;
   directBalanceCooldownUntil: number;
@@ -84,10 +77,6 @@ function getHealthStore(): DeepSeekHealthStore {
 
 const APIMIRA_SHARD_COOLDOWN_MS = 15 * 60_000;
 
-/**
- * ApiMira DeepSeek-V4 shards run hidden chain-of-thought reasoning by default unless explicitly disabled,
- * adding extra tokens and delay before the first visible token. Pass these fields whenever reasoning mode is OFF.
- */
 export const APIMIRA_NO_REASONING_PARAMS = {
   enable_thinking: false,
   thinking: { type: "disabled", budget_tokens: 0 },
@@ -132,9 +121,9 @@ export function resolveEffectiveTemperature(model: UiModel = "instinct", creativ
     case "exact":
       return 0.25;
     case "vivid":
-      return Math.min(1.25, Number((base + 0.25).toFixed(2)));
+      return Math.min(0.7, Number((base + 0.15).toFixed(2)));
     case "chaos":
-      return 1.4;
+      return 0.75;
     case "balance":
     default:
       return base;
@@ -169,8 +158,6 @@ export function buildPersonalizationDirective(opts: {
   return blocks.length > 0 ? `\n\n${blocks.join("\n\n")}` : "";
 }
 
-// Cooldown when direct api.deepseek.com responds with 401/402/403 (e.g. Insufficient Balance)
-// so requests route straight to ApiMira without wasting extra latency every turn.
 const BALANCE_COOLDOWN_MS = 30 * 60_000;
 
 export function shouldTryDirectDeepSeek(deepseekKey: string, apimiraKey: string): boolean {
@@ -185,11 +172,6 @@ export function markDirectDeepSeekUnavailable(status: number): void {
   }
 }
 
-/**
- * Lightweight background health check executed once at server startup so dead 402/502 shards
- * are detected before the first user prompt arrives (eliminating 1.5-3.5s cold-start waterfall).
- * Only marks endpoints that actively reply with 401/402/403 or 502/503/504/429.
- */
 export function prewarmDeepSeekProviderHealth(
   deepseekKey: string,
   apimiraKey: string,
