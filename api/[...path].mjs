@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import * as handlers from '../artifacts/api-server/src/imported/_handlers.mjs';
 
 export const config = { maxDuration: 60 };
@@ -20,6 +21,308 @@ const SCRIPT_DETECTORS = [
   ['bengali', /[\u0980-\u09ff]/g],
   ['devanagari', /[\u0900-\u097f]/g],
 ];
+
+const CYRILLIC_LOOKALIKES = {
+  А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', К: 'K', М: 'M',
+  О: 'O', Р: 'P', Т: 'T', Х: 'X', У: 'Y',
+};
+
+const FIREBASE_PROJECT_ID = (
+  process.env.FIREBASE_PROJECT_ID ||
+  process.env.VITE_FIREBASE_PROJECT_ID ||
+  'gen-lang-client-0621025243'
+).trim();
+
+const FIREBASE_DATABASE_ID = (
+  process.env.FIREBASE_DATABASE_ID ||
+  process.env.VITE_FIREBASE_DATABASE_ID ||
+  'ai-studio-newigseek-4fd03e11-fc9e-4fa2-be0f-2768555bf9ec'
+).trim() || '(default)';
+
+const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents`;
+
+function normalizeLicenseKey(raw) {
+  const cleaned = String(raw || '')
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+    .trim()
+    .replace(/^["'`«»“”„]+|["'`«»“”„]+$/g, '')
+    .replace(/[\u2010-\u2015\u2212_\s]+/g, '-')
+    .toUpperCase()
+    .replace(/[АВСЕНКМОРТХУ]/g, (ch) => CYRILLIC_LOOKALIKES[ch] || ch);
+
+  const stripped = cleaned.replace(/-/g, '');
+  if (stripped.length === 16 && stripped.startsWith('IGSK')) {
+    return `IGSK-${stripped.slice(4, 8)}-${stripped.slice(8, 12)}-${stripped.slice(12, 16)}`;
+  }
+  return cleaned;
+}
+
+function hashLicenseKey(normalized) {
+  return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
+}
+
+function decodeJwtUidUnsafe(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return String(payload?.user_id || payload?.sub || '').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function getSupabaseConfig() {
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    ''
+  ).trim().replace(/\/+$/, '');
+  const key = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  return url && key ? { url, key } : null;
+}
+
+async function supabaseCheckKey(keyHash) {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return { configured: false, exists: false, redeemedBy: null, status: 0 };
+  try {
+    const res = await fetch(
+      `${cfg.url}/rest/v1/igseek_redeemed_keys?key_hash=eq.${encodeURIComponent(keyHash)}&select=key_hash,redeemed_by&limit=1`,
+      {
+        method: 'GET',
+        headers: {
+          apikey: cfg.key,
+          authorization: `Bearer ${cfg.key}`,
+          'content-type': 'application/json',
+        },
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    if (!res.ok) return { configured: true, exists: false, redeemedBy: null, status: res.status };
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows.length > 0) {
+      return {
+        configured: true,
+        exists: true,
+        redeemedBy: String(rows[0]?.redeemed_by || ''),
+        status: 200,
+      };
+    }
+    return { configured: true, exists: false, redeemedBy: null, status: 200 };
+  } catch {
+    return { configured: true, exists: false, redeemedBy: null, status: 0 };
+  }
+}
+
+async function supabaseClaimKeyAtomic(keyHash, uid, durationDays) {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return { ok: false, conflict: false, status: 0 };
+  try {
+    const res = await fetch(`${cfg.url}/rest/v1/igseek_redeemed_keys`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.key,
+        authorization: `Bearer ${cfg.key}`,
+        'content-type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        key_hash: keyHash,
+        redeemed_by: uid,
+        redeemed_at: new Date().toISOString(),
+        duration_days: durationDays || 30,
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.status === 409) return { ok: false, conflict: true, status: 409 };
+    return { ok: res.ok, conflict: false, status: res.status };
+  } catch {
+    return { ok: false, conflict: false, status: 0 };
+  }
+}
+
+async function firestoreCheckKey(keyHash, token) {
+  if (!token || !FIREBASE_PROJECT_ID) return { exists: false, redeemedBy: null, status: 0 };
+  try {
+    const res = await fetch(
+      `${FIRESTORE_REST_BASE}/redeemed_keys/${encodeURIComponent(keyHash)}`,
+      {
+        method: 'GET',
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    if (res.status === 404) return { exists: false, redeemedBy: null, status: 404 };
+    if (!res.ok) return { exists: false, redeemedBy: null, status: res.status };
+    const doc = await res.json();
+    const redeemedBy = String(doc?.fields?.redeemedBy?.stringValue || '');
+    return { exists: true, redeemedBy, status: 200 };
+  } catch {
+    return { exists: false, redeemedBy: null, status: 0 };
+  }
+}
+
+async function firestoreClaimKeyAtomic(keyHash, uid, durationDays, token) {
+  if (!token || !FIREBASE_PROJECT_ID) return { ok: false, conflict: false, status: 0 };
+  try {
+    const res = await fetch(
+      `${FIRESTORE_REST_BASE}/redeemed_keys?documentId=${encodeURIComponent(keyHash)}`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          fields: {
+            redeemedBy: { stringValue: uid },
+            redeemedAt: { stringValue: new Date().toISOString() },
+            durationDays: { integerValue: String(durationDays || 30) },
+          },
+        }),
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    if (res.status === 409) return { ok: false, conflict: true, status: 409 };
+    return { ok: res.ok, conflict: false, status: res.status };
+  } catch {
+    return { ok: false, conflict: false, status: 0 };
+  }
+}
+
+async function handleProtectedSubscriptionPost(request) {
+  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const uid = decodeJwtUidUnsafe(token);
+
+  const rawBody = await request.text();
+  let parsedBody = null;
+  try {
+    parsedBody = JSON.parse(rawBody);
+  } catch {
+    return Response.json({ error: 'Некорректный JSON-запрос.' }, { status: 400 });
+  }
+
+  const rawKey = String(parsedBody?.key || parsedBody?.licenseKey || parsedBody?.code || '').trim();
+  if (!rawKey) {
+    return Response.json(
+      { error: 'Введите ключ активации формата IGSK-XXXX-XXXX-XXXX.' },
+      { status: 400 },
+    );
+  }
+
+  const normalizedKey = normalizeLicenseKey(rawKey);
+  const keyHash = hashLicenseKey(normalizedKey);
+
+  // 1. Pre-check shared persistent stores BEFORE invoking handler
+  const [sbPre, fsPre] = await Promise.all([
+    supabaseCheckKey(keyHash),
+    firestoreCheckKey(keyHash, token),
+  ]);
+
+  if (sbPre.exists || fsPre.exists) {
+    return Response.json(
+      { error: 'Этот ключ активации уже был использован.' },
+      { status: 409 },
+    );
+  }
+
+  // 2. Forward to core handler (validates JWT, key allow-list/HMAC, duration, signs proof)
+  const forwardedReq = new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: rawBody,
+    signal: request.signal,
+  });
+  const handlerRes = await handlers.handleSubscriptionRequest(forwardedReq);
+  if (!handlerRes.ok) {
+    return handlerRes;
+  }
+
+  const resText = await handlerRes.text();
+  let resJson = null;
+  try {
+    resJson = JSON.parse(resText);
+  } catch {
+    return new Response(resText, { status: handlerRes.status, headers: handlerRes.headers });
+  }
+
+  const durationDays = Number(resJson?.durationDays) || 30;
+  const effectiveUid = uid || 'unknown';
+
+  // 3. POST-VERIFICATION FAIL-CLOSED GATE:
+  // Confirm the single-use lock is ACTUALLY persisted in at least one shared store (Supabase or Firestore)
+  // for THIS exact user. Never allow fail-open ephemeral /tmp redemptions!
+  let persisted = false;
+
+  const sbPost = await supabaseCheckKey(keyHash);
+  if (sbPost.exists) {
+    if (sbPost.redeemedBy && uid && sbPost.redeemedBy !== uid) {
+      return Response.json(
+        { error: 'Этот ключ активации уже был использован.' },
+        { status: 409 },
+      );
+    }
+    persisted = true;
+  } else if (sbPost.configured) {
+    const sbClaim = await supabaseClaimKeyAtomic(keyHash, effectiveUid, durationDays);
+    if (sbClaim.conflict) {
+      return Response.json(
+        { error: 'Этот ключ активации уже был использован.' },
+        { status: 409 },
+      );
+    }
+    if (sbClaim.ok) persisted = true;
+  }
+
+  const fsPost = await firestoreCheckKey(keyHash, token);
+  if (fsPost.exists) {
+    if (fsPost.redeemedBy && uid && fsPost.redeemedBy !== uid) {
+      return Response.json(
+        { error: 'Этот ключ активации уже был использован.' },
+        { status: 409 },
+      );
+    }
+    persisted = true;
+  } else {
+    const fsClaim = await firestoreClaimKeyAtomic(keyHash, effectiveUid, durationDays, token);
+    if (fsClaim.conflict) {
+      return Response.json(
+        { error: 'Этот ключ активации уже был использован.' },
+        { status: 409 },
+      );
+    }
+    if (fsClaim.ok) persisted = true;
+  }
+
+  if (!persisted) {
+    console.error('[SECURITY] Blocked fail-open license redemption — no shared DB confirmed persistence', {
+      keyHashPrefix: keyHash.slice(0, 12),
+      sbStatus: sbPost.status,
+      fsStatus: fsPost.status,
+    });
+    return Response.json(
+      {
+        error:
+          'Активация временно приостановлена: не удалось зафиксировать одноразовый ключ в общей базе. Попробуйте позже.',
+      },
+      { status: 503 },
+    );
+  }
+
+  return new Response(resText, { status: handlerRes.status, headers: handlerRes.headers });
+}
 
 function clampString(value, max) {
   if (typeof value !== 'string' || value.length <= max) return value;
@@ -56,7 +359,6 @@ function detectTokenCollapse(windowText, allowedScripts) {
       foreignChars += matches.length;
     }
   }
-  // 3+ unrelated non-Latin scripts in a short window or 2+ scripts with 6+ foreign glyphs = sampling collapse
   if (foreignScripts >= 3) return true;
   if (foreignScripts >= 2 && foreignChars >= 6) return true;
   return false;
@@ -122,8 +424,6 @@ function normalizeChatPayload(body, { forceExact = false } = {}) {
     delete body.imageQuota;
   }
 
-  // Stabilize sampling for deepseek-v4-flash shards to prevent multilingual gibberish / <|place_holder_*|> collapse:
-  // 'f1' uses the exact same deepseek/deepseek-v4-flash model with safe temperature 0.4 & top_p 0.9.
   if (forceExact) {
     body.model = 'f1';
     body.aiCreativity = 'exact';
@@ -278,6 +578,10 @@ async function dispatch(request) {
 
     if (path === '/api/health') {
       return Response.json({ ok: true });
+    }
+
+    if (path === '/api/subscription' && request.method.toUpperCase() === 'POST') {
+      return await handleProtectedSubscriptionPost(request);
     }
 
     if (path === '/api/chat') {
