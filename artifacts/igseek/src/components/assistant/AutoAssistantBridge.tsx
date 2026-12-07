@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { auth } from "@/lib/firebase";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 
@@ -68,8 +69,11 @@ async function callAssistantApi(
   if (authHeader) headers.set("authorization", authHeader);
 
   try {
-    const proof = getStoredSubscriptionProof();
-    if (proof) headers.set("x-igseek-sub-proof", proof);
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      const proof = getStoredSubscriptionProof(uid);
+      if (proof) headers.set("x-igseek-sub-proof", proof);
+    }
   } catch {
     // ignore
   }
