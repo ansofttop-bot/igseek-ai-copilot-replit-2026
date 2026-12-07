@@ -22,6 +22,7 @@ const SCRIPT_DETECTORS = [
   ['devanagari', /[\u0900-\u097f]/g],
 ];
 
+const LICENSE_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
 const CYRILLIC_LOOKALIKES = {
   А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', К: 'K', М: 'M',
   О: 'O', Р: 'P', Т: 'T', Х: 'X', У: 'Y',
@@ -93,12 +94,12 @@ function getSupabaseConfig() {
   return url && key ? { url, key } : null;
 }
 
-async function supabaseCheckKey(keyHash) {
+async function supabaseCheckKey(keyId) {
   const cfg = getSupabaseConfig();
-  if (!cfg) return { configured: false, exists: false, redeemedBy: null, status: 0 };
+  if (!cfg) return { configured: false, exists: false, status: 0 };
   try {
     const res = await fetch(
-      `${cfg.url}/rest/v1/igseek_redeemed_keys?key_hash=eq.${encodeURIComponent(keyHash)}&select=key_hash,redeemed_by&limit=1`,
+      `${cfg.url}/rest/v1/igseek_redeemed_keys?key_hash=eq.${encodeURIComponent(keyId)}&select=key_hash&limit=1`,
       {
         method: 'GET',
         headers: {
@@ -109,23 +110,15 @@ async function supabaseCheckKey(keyHash) {
         signal: AbortSignal.timeout(6000),
       },
     );
-    if (!res.ok) return { configured: true, exists: false, redeemedBy: null, status: res.status };
+    if (!res.ok) return { configured: true, exists: false, status: res.status };
     const rows = await res.json();
-    if (Array.isArray(rows) && rows.length > 0) {
-      return {
-        configured: true,
-        exists: true,
-        redeemedBy: String(rows[0]?.redeemed_by || ''),
-        status: 200,
-      };
-    }
-    return { configured: true, exists: false, redeemedBy: null, status: 200 };
+    return { configured: true, exists: Array.isArray(rows) && rows.length > 0, status: 200 };
   } catch {
-    return { configured: true, exists: false, redeemedBy: null, status: 0 };
+    return { configured: true, exists: false, status: 0 };
   }
 }
 
-async function supabaseClaimKeyAtomic(keyHash, uid, durationDays) {
+async function supabaseClaimLockAtomic(lockId, uid) {
   const cfg = getSupabaseConfig();
   if (!cfg) return { ok: false, conflict: false, status: 0 };
   try {
@@ -138,10 +131,10 @@ async function supabaseClaimKeyAtomic(keyHash, uid, durationDays) {
         Prefer: 'return=minimal',
       },
       body: JSON.stringify({
-        key_hash: keyHash,
+        key_hash: lockId,
         redeemed_by: uid,
         redeemed_at: new Date().toISOString(),
-        duration_days: durationDays || 30,
+        duration_days: 0,
       }),
       signal: AbortSignal.timeout(6000),
     });
@@ -152,32 +145,51 @@ async function supabaseClaimKeyAtomic(keyHash, uid, durationDays) {
   }
 }
 
-async function firestoreCheckKey(keyHash, token) {
-  if (!token || !FIREBASE_PROJECT_ID) return { exists: false, redeemedBy: null, status: 0 };
+async function supabaseReleaseLock(lockId) {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return;
+  try {
+    await fetch(
+      `${cfg.url}/rest/v1/igseek_redeemed_keys?key_hash=eq.${encodeURIComponent(lockId)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          apikey: cfg.key,
+          authorization: `Bearer ${cfg.key}`,
+          Prefer: 'return=minimal',
+        },
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
+async function firestoreCheckKey(docId, token) {
+  if (!token || !FIREBASE_PROJECT_ID) return { exists: false, status: 0 };
   try {
     const res = await fetch(
-      `${FIRESTORE_REST_BASE}/redeemed_keys/${encodeURIComponent(keyHash)}`,
+      `${FIRESTORE_REST_BASE}/redeemed_keys/${encodeURIComponent(docId)}`,
       {
         method: 'GET',
         headers: { authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(6000),
       },
     );
-    if (res.status === 404) return { exists: false, redeemedBy: null, status: 404 };
-    if (!res.ok) return { exists: false, redeemedBy: null, status: res.status };
-    const doc = await res.json();
-    const redeemedBy = String(doc?.fields?.redeemedBy?.stringValue || '');
-    return { exists: true, redeemedBy, status: 200 };
+    if (res.status === 404) return { exists: false, status: 404 };
+    if (!res.ok) return { exists: false, status: res.status };
+    return { exists: true, status: 200 };
   } catch {
-    return { exists: false, redeemedBy: null, status: 0 };
+    return { exists: false, status: 0 };
   }
 }
 
-async function firestoreClaimKeyAtomic(keyHash, uid, durationDays, token) {
+async function firestoreClaimLockAtomic(lockId, uid, token) {
   if (!token || !FIREBASE_PROJECT_ID) return { ok: false, conflict: false, status: 0 };
   try {
     const res = await fetch(
-      `${FIRESTORE_REST_BASE}/redeemed_keys?documentId=${encodeURIComponent(keyHash)}`,
+      `${FIRESTORE_REST_BASE}/redeemed_keys?documentId=${encodeURIComponent(lockId)}`,
       {
         method: 'POST',
         headers: {
@@ -188,7 +200,7 @@ async function firestoreClaimKeyAtomic(keyHash, uid, durationDays, token) {
           fields: {
             redeemedBy: { stringValue: uid },
             redeemedAt: { stringValue: new Date().toISOString() },
-            durationDays: { integerValue: String(durationDays || 30) },
+            durationDays: { integerValue: '0' },
           },
         }),
         signal: AbortSignal.timeout(6000),
@@ -201,10 +213,33 @@ async function firestoreClaimKeyAtomic(keyHash, uid, durationDays, token) {
   }
 }
 
+async function firestoreReleaseLock(lockId, token) {
+  if (!token || !FIREBASE_PROJECT_ID) return;
+  try {
+    await fetch(
+      `${FIRESTORE_REST_BASE}/redeemed_keys/${encodeURIComponent(lockId)}`,
+      {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 async function handleProtectedSubscriptionPost(request) {
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   const uid = decodeJwtUidUnsafe(token);
+
+  if (!token || !uid) {
+    return Response.json(
+      { error: 'Войдите в аккаунт IGseek (через Google), чтобы активировать ключ Pro.' },
+      { status: 401 },
+    );
+  }
 
   const rawBody = await request.text();
   let parsedBody = null;
@@ -223,94 +258,53 @@ async function handleProtectedSubscriptionPost(request) {
   }
 
   const normalizedKey = normalizeLicenseKey(rawKey);
-  const keyHash = hashLicenseKey(normalizedKey);
+  if (!LICENSE_KEY_REGEX.test(normalizedKey)) {
+    return Response.json(
+      { error: 'Неверный формат ключа. Ожидается IGSK-XXXX-XXXX-XXXX.' },
+      { status: 400 },
+    );
+  }
 
-  // 1. Pre-check shared persistent stores BEFORE invoking handler
-  const [sbPre, fsPre] = await Promise.all([
+  const keyHash = hashLicenseKey(normalizedKey);
+  const lockId = `lock_${keyHash}`;
+
+  // 1. Pre-check shared persistent stores for BOTH keyHash and lockId BEFORE anything runs
+  const [sbKeyPre, sbLockPre, fsKeyPre, fsLockPre] = await Promise.all([
     supabaseCheckKey(keyHash),
+    supabaseCheckKey(lockId),
     firestoreCheckKey(keyHash, token),
+    firestoreCheckKey(lockId, token),
   ]);
 
-  if (sbPre.exists || fsPre.exists) {
+  if (sbKeyPre.exists || sbLockPre.exists || fsKeyPre.exists || fsLockPre.exists) {
     return Response.json(
       { error: 'Этот ключ активации уже был использован.' },
       { status: 409 },
     );
   }
 
-  // 2. Forward to core handler (validates JWT, key allow-list/HMAC, duration, signs proof)
-  const forwardedReq = new Request(request.url, {
-    method: request.method,
-    headers: request.headers,
-    body: rawBody,
-    signal: request.signal,
-  });
-  const handlerRes = await handlers.handleSubscriptionRequest(forwardedReq);
-  if (!handlerRes.ok) {
-    return handlerRes;
+  // 2. ATOMIC CLAIM STRICTLY BEFORE CALLING handleSubscriptionRequest
+  // Uses lockId so it never collides with handleSubscriptionRequest's own keyHash check for the 1st user,
+  // while blocking any 2nd/concurrent user BEFORE Pro can ever be written.
+  const [sbClaim, fsClaim] = await Promise.all([
+    sbKeyPre.configured ? supabaseClaimLockAtomic(lockId, uid) : Promise.resolve({ ok: false, conflict: false, status: 0 }),
+    firestoreClaimLockAtomic(lockId, uid, token),
+  ]);
+
+  if (sbClaim.conflict || fsClaim.conflict) {
+    if (sbClaim.ok) await supabaseReleaseLock(lockId);
+    if (fsClaim.ok) await firestoreReleaseLock(lockId, token);
+    return Response.json(
+      { error: 'Этот ключ активации уже был использован.' },
+      { status: 409 },
+    );
   }
 
-  const resText = await handlerRes.text();
-  let resJson = null;
-  try {
-    resJson = JSON.parse(resText);
-  } catch {
-    return new Response(resText, { status: handlerRes.status, headers: handlerRes.headers });
-  }
-
-  const durationDays = Number(resJson?.durationDays) || 30;
-  const effectiveUid = uid || 'unknown';
-
-  // 3. POST-VERIFICATION FAIL-CLOSED GATE:
-  // Confirm the single-use lock is ACTUALLY persisted in at least one shared store (Supabase or Firestore)
-  // for THIS exact user. Never allow fail-open ephemeral /tmp redemptions!
-  let persisted = false;
-
-  const sbPost = await supabaseCheckKey(keyHash);
-  if (sbPost.exists) {
-    if (sbPost.redeemedBy && uid && sbPost.redeemedBy !== uid) {
-      return Response.json(
-        { error: 'Этот ключ активации уже был использован.' },
-        { status: 409 },
-      );
-    }
-    persisted = true;
-  } else if (sbPost.configured) {
-    const sbClaim = await supabaseClaimKeyAtomic(keyHash, effectiveUid, durationDays);
-    if (sbClaim.conflict) {
-      return Response.json(
-        { error: 'Этот ключ активации уже был использован.' },
-        { status: 409 },
-      );
-    }
-    if (sbClaim.ok) persisted = true;
-  }
-
-  const fsPost = await firestoreCheckKey(keyHash, token);
-  if (fsPost.exists) {
-    if (fsPost.redeemedBy && uid && fsPost.redeemedBy !== uid) {
-      return Response.json(
-        { error: 'Этот ключ активации уже был использован.' },
-        { status: 409 },
-      );
-    }
-    persisted = true;
-  } else {
-    const fsClaim = await firestoreClaimKeyAtomic(keyHash, effectiveUid, durationDays, token);
-    if (fsClaim.conflict) {
-      return Response.json(
-        { error: 'Этот ключ активации уже был использован.' },
-        { status: 409 },
-      );
-    }
-    if (fsClaim.ok) persisted = true;
-  }
-
-  if (!persisted) {
-    console.error('[SECURITY] Blocked fail-open license redemption — no shared DB confirmed persistence', {
+  if (!sbClaim.ok && !fsClaim.ok) {
+    console.error('[SECURITY] Blocked license activation BEFORE handler — no shared DB accepted atomic lock', {
       keyHashPrefix: keyHash.slice(0, 12),
-      sbStatus: sbPost.status,
-      fsStatus: fsPost.status,
+      sbStatus: sbClaim.status,
+      fsStatus: fsClaim.status,
     });
     return Response.json(
       {
@@ -321,7 +315,30 @@ async function handleProtectedSubscriptionPost(request) {
     );
   }
 
-  return new Response(resText, { status: handlerRes.status, headers: handlerRes.headers });
+  // 3. Only AFTER atomic persistent lock succeeded, invoke the core handler
+  const forwardedReq = new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: rawBody,
+    signal: request.signal,
+  });
+
+  let handlerRes;
+  try {
+    handlerRes = await handlers.handleSubscriptionRequest(forwardedReq);
+  } catch (err) {
+    if (sbClaim.ok) await supabaseReleaseLock(lockId);
+    if (fsClaim.ok) await firestoreReleaseLock(lockId, token);
+    throw err;
+  }
+
+  // Release lock ONLY on non-conflict rejection (e.g. invalid key, expired JWT, rate limit)
+  if (!handlerRes.ok && handlerRes.status !== 409) {
+    if (sbClaim.ok) await supabaseReleaseLock(lockId);
+    if (fsClaim.ok) await firestoreReleaseLock(lockId, token);
+  }
+
+  return handlerRes;
 }
 
 function clampString(value, max) {
