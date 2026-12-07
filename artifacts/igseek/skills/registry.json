@@ -1,0 +1,61 @@
+{
+  "version": "1.0.0",
+  "skills": [
+    {
+      "id": "frontend-design",
+      "title": "Frontend Design",
+      "category": "design",
+      "source": "https://github.com/anthropics/skills/tree/main/skills/frontend-design",
+      "license": "Apache-2.0",
+      "keywords": ["дизайн", "ui", "ux", "интерфейс", "лендинг", "верстка", "вёрстка", "css", "tailwind", "сайт", "кнопк", "шрифт", "типографик", "макет", "design", "landing", "frontend", "layout", "theme", "style", "styling", "dashboard", "компонент"]
+    },
+    {
+      "id": "systematic-debugging",
+      "title": "Systematic Debugging",
+      "category": "code",
+      "source": "https://github.com/obra/superpowers/tree/main/skills/systematic-debugging",
+      "license": "MIT",
+      "keywords": ["баг", "ошибк", "сломал", "не работает", "падает", "краш", "дебаг", "отлад", "почини", "исправ", "500", "404", "403", "timeout", "таймаут", "bug", "error", "debug", "fix", "broken", "stack trace", "exception", "trace"]
+    },
+    {
+      "id": "verification-before-completion",
+      "title": "Verification Before Completion",
+      "category": "quality",
+      "source": "https://github.com/obra/superpowers/tree/main/skills/verification-before-completion",
+      "license": "MIT",
+      "keywords": ["провер", "тест", "ревью", "аудит", "деплой", "релиз", "продакшн", "verify", "test", "review", "audit", "deploy", "release", "production", "qa", "чек-лист"]
+    },
+    {
+      "id": "clean-architecture-code",
+      "title": "Clean Architecture & Production Code",
+      "category": "code",
+      "source": "adapted from obra/superpowers (MIT)",
+      "license": "MIT",
+      "keywords": ["код", "напиши", "функц", "класс", "api", "бэкенд", "backend", "архитектур", "рефактор", "typescript", "javascript", "python", "react", "next", "sql", "база", "endpoint", "code", "implement", "refactor", "architecture", "module", "script"]
+    },
+    {
+      "id": "automation-workflows",
+      "title": "Automation & Reliable Workflows",
+      "category": "automation",
+      "source": "adapted for IGseek workflows (MIT)",
+      "license": "MIT",
+      "keywords": ["автоматиз", "бот", "парсер", "скрейп", "крон", "cron", "webhook", "вебхук", "пайплайн", "pipeline", "воркфлоу", "workflow", "интеграц", "синхрон", "рассылк", "триггер", "n8n", "telegram", "automation", "bot", "scraper", "schedule", "queue"]
+    },
+    {
+      "id": "productive-reasoning",
+      "title": "Productive High-Signal Answers",
+      "category": "productivity",
+      "source": "IGseek core skill (MIT)",
+      "license": "MIT",
+      "keywords": ["план", "стратег", "сравни", "выбрать", "лучше", "как сделать", "объясни", "разбери", "идеи", "бизнес", "маркетинг", "продукт", "рост", "plan", "strategy", "compare", "tradeoff", "explain", "analyze", "roadmap", "optimize"]
+    },
+    {
+      "id": "code-video-motion",
+      "title": "Programmatic Kinetic Video & Motion",
+      "category": "video",
+      "source": "inspired by remotion-dev/skills (MIT)",
+      "license": "MIT",
+      "keywords": ["видео", "ролик", "трейлер", "анимац", "моушн", "motion", "video", "trailer", "reel", "remotion", "canvas", "ffmpeg", "титр", "сцен", "раскадровк"]
+    }
+  ]
+}
