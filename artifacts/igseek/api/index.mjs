@@ -4,6 +4,15 @@ import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skil
 
 export const config = { maxDuration: 60 };
 
+const MAX_TOTAL_MESSAGES = 50;
+const MAX_SYSTEM_MESSAGES = 10;
+const MAX_LIBRARY_FILES = 60;
+const MAX_LIBRARY_FILE_CONTENT = 500_000;
+const MAX_LIBRARY_FILE_DATA_URL = 1_600_000;
+const MAX_CLIENT_MEMORIES = 50;
+const MAX_MEMORY_CONTENT = 1500;
+const MAX_MEMORY_ATTACHMENT_TEXT = 1200;
+
 const LICENSE_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
 const CYRILLIC_LOOKALIKES = {
   А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', К: 'K', М: 'M',
@@ -56,6 +65,81 @@ const COMPACT_AGENT_STYLES = {
   psy: 'Специализация: прямой психоанализ и разбор поведения без сюсюканья, с практическими шагами.',
   creative: 'Специализация: креатив и сторителлинг. Образный живой язык, свежие метафоры, без штампов.',
 };
+
+function clampString(value, max) {
+  if (typeof value !== 'string' || value.length <= max) return value;
+  return value.slice(0, max);
+}
+
+function normalizeChatPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+
+  if (Array.isArray(body.messages) && body.messages.length > MAX_TOTAL_MESSAGES) {
+    const systems = [];
+    const rest = [];
+    for (const m of body.messages) {
+      if (m && m.role === 'system') {
+        if (systems.length < MAX_SYSTEM_MESSAGES) systems.push(m);
+      } else {
+        rest.push(m);
+      }
+    }
+    const restBudget = Math.max(0, MAX_TOTAL_MESSAGES - systems.length);
+    const keptRest = restBudget > 0 ? rest.slice(-restBudget) : [];
+    body.messages = [...systems, ...keptRest];
+  }
+
+  if (Array.isArray(body.libraryFiles)) {
+    if (body.libraryFiles.length > MAX_LIBRARY_FILES) {
+      body.libraryFiles = body.libraryFiles.slice(0, MAX_LIBRARY_FILES);
+    }
+    body.libraryFiles = body.libraryFiles.map((file) => {
+      if (!file || typeof file !== 'object') return file;
+      let dataUrl = file.dataUrl;
+      if (typeof dataUrl === 'string' && dataUrl.length > MAX_LIBRARY_FILE_DATA_URL) {
+        dataUrl = undefined;
+      }
+      return {
+        ...file,
+        content: clampString(file.content, MAX_LIBRARY_FILE_CONTENT),
+        dataUrl,
+      };
+    });
+  }
+
+  if (Array.isArray(body.clientMemories)) {
+    if (body.clientMemories.length > MAX_CLIENT_MEMORIES) {
+      body.clientMemories = body.clientMemories.slice(0, MAX_CLIENT_MEMORIES);
+    }
+    body.clientMemories = body.clientMemories.map((memory) => {
+      if (!memory || typeof memory !== 'object') return memory;
+      return {
+        ...memory,
+        content: clampString(memory.content, MAX_MEMORY_CONTENT),
+        attachmentText: clampString(memory.attachmentText, MAX_MEMORY_ATTACHMENT_TEXT),
+      };
+    });
+  }
+
+  if (
+    body.imageQuota &&
+    (typeof body.imageQuota.used !== 'number' ||
+      typeof body.imageQuota.resetAt !== 'number' ||
+      !Number.isInteger(body.imageQuota.used) ||
+      !Number.isInteger(body.imageQuota.resetAt) ||
+      body.imageQuota.used < 0 ||
+      body.imageQuota.used > 100 ||
+      body.imageQuota.resetAt < 0)
+  ) {
+    delete body.imageQuota;
+  }
+
+  if (typeof body.aiStyle === 'string' && body.aiStyle.length > 1950) {
+    body.aiStyle = body.aiStyle.slice(0, 1950);
+  }
+
+  return body;
+}
 
 function normalizeLicenseKey(raw) {
   const cleaned = String(raw || '')
@@ -511,7 +595,7 @@ async function generateCodeVideoSpec(prompt, seconds = 12) {
   };
   if (!apiKey) return fallback;
 
-  const skillText = buildSkillsPromptBlock('видео ролик трейлер motion', { maxSkills: 1, maxChars: 1400 });
+  const skillText = buildSkillsPromptBlock('видео ролик трейлер motion', { maxSkills: 1, maxChars: 1400, mapMode: 'none' });
   const sys = `${skillText}\n\nТы режиссёр кинетических видео. Верни ТОЛЬКО валидный JSON без markdown-обёрток формата:
 {"title":"короткое название","bpm":128,"accent":"#e6192e","scenes":[{"bg":"#08080b","fg":"#f6f4ef","accent":"#e6192e","duration":2.6,"headline":"2-4 СЛОВА","sub":"КОРОТКИЙ ПОДЗАГОЛОВОК","style":"slash|counter|strobe|shutter","metric":"опционально 128K"}]}
 Сделай 4-5 сцен суммарно на ~${seconds} секунд на языке запроса пользователя.`;
@@ -639,7 +723,6 @@ function drawFrame(t) {
   const p = easeOutExpo(lt / 0.55);
   ctx.fillStyle = sc.bg; ctx.fillRect(0, 0, W, H);
 
-  // Top marquee
   ctx.fillStyle = sc.accent; ctx.fillRect(0, 0, W, 34);
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px monospace'; ctx.textAlign = 'left';
   const mq = (SPEC.title + '  //  IGSEEK CODE VIDEO  //  ').toUpperCase();
@@ -671,7 +754,6 @@ function drawFrame(t) {
     ctx.fillText(sc.sub.toUpperCase(), W/2, 468);
   }
 
-  // Shutter reveal on last scene
   if (sc.style === 'shutter' && lt < 0.45) {
     const bh = (H / 2) * (1 - easeOutExpo(lt / 0.45));
     ctx.fillStyle = sc.accent;
@@ -1066,18 +1148,36 @@ function extractExplicitVisualSubject(body) {
 
 function injectDirectivesIntoBody(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
-  const userText = getLastUserText(body) || String(body.prompt || body.message || body.input || '');
-  const skillsBlock = buildSkillsPromptBlock(userText, { maxSkills: 2, maxChars: 1100 });
-  const currentStyle = typeof body.aiStyle === 'string' ? body.aiStyle.trim() : '';
-  const additions = [];
-  if (!currentStyle.includes('[[PHOTO:')) additions.push(PHOTO_DIRECTIVE);
-  if (skillsBlock && !currentStyle.includes('[IGSEEK SKILLS')) additions.push(skillsBlock);
-  if (additions.length === 0) return body;
+  normalizeChatPayload(body);
 
+  const userText = getLastUserText(body) || String(body.prompt || body.message || body.input || '');
+  const currentStyle = typeof body.aiStyle === 'string' ? body.aiStyle.trim().slice(0, 900) : '';
+  const remaining = Math.max(0, 1940 - currentStyle.length - 4);
+  if (remaining < 180) {
+    body.aiStyle = currentStyle.slice(0, 1950);
+    return body;
+  }
+
+  const additions = [];
+  let used = 0;
+  if (!currentStyle.includes('[[PHOTO:') && remaining >= PHOTO_DIRECTIVE.length + 20) {
+    additions.push(PHOTO_DIRECTIVE);
+    used += PHOTO_DIRECTIVE.length + 2;
+  }
+
+  const skillBudget = Math.max(0, remaining - used - 4);
+  if (skillBudget >= 260 && !currentStyle.includes('[IGSEEK')) {
+    const skillsBlock = buildSkillsPromptBlock(userText, {
+      maxSkills: 1,
+      maxChars: Math.min(900, skillBudget),
+      mapMode: 'pointer',
+    });
+    if (skillsBlock) additions.push(skillsBlock.slice(0, skillBudget));
+  }
+
+  if (additions.length === 0) return body;
   const extra = additions.join('\n\n');
-  const maxPrefix = Math.max(0, 1960 - extra.length - 2);
-  const prefix = currentStyle.length > maxPrefix ? currentStyle.slice(0, maxPrefix) : currentStyle;
-  body.aiStyle = prefix ? `${prefix}\n\n${extra}` : extra;
+  body.aiStyle = (currentStyle ? `${currentStyle}\n\n${extra}` : extra).slice(0, 1950);
   return body;
 }
 
@@ -1093,28 +1193,28 @@ async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
     const userText =
       getLastUserText(body) ||
       String(body.prompt || body.goal || body.task || body.message || body.instruction || '');
-    const skillsBlock = buildSkillsPromptBlock(userText, { maxSkills: 2, maxChars: 1800 });
+    const skillsBlock = buildSkillsPromptBlock(userText, {
+      maxSkills: 2,
+      maxChars: 1600,
+      mapMode: 'pointer',
+    });
     if (!skillsBlock) return pristine;
 
-    if (Array.isArray(body.messages)) {
-      const hasSkill = body.messages.some((m) => typeof m?.content === 'string' && m.content.includes('[IGSEEK SKILLS'));
+    if (Array.isArray(body.messages) && body.messages.length < MAX_TOTAL_MESSAGES) {
+      const hasSkill = body.messages.some((m) => typeof m?.content === 'string' && m.content.includes('[IGSEEK'));
       if (!hasSkill) {
         body.messages = [{ role: 'system', content: skillsBlock }, ...body.messages];
       }
     } else if (typeof body.systemPrompt === 'string') {
-      if (!body.systemPrompt.includes('[IGSEEK SKILLS')) {
+      if (!body.systemPrompt.includes('[IGSEEK')) {
         body.systemPrompt = `${body.systemPrompt}\n\n${skillsBlock}`;
       }
     } else if (typeof body.instructions === 'string') {
-      if (!body.instructions.includes('[IGSEEK SKILLS')) {
+      if (!body.instructions.includes('[IGSEEK')) {
         body.instructions = `${body.instructions}\n\n${skillsBlock}`;
       }
-    } else if (typeof body.aiStyle === 'string') {
-      if (!body.aiStyle.includes('[IGSEEK SKILLS')) {
-        body.aiStyle = `${body.aiStyle}\n\n${skillsBlock}`.slice(0, 1960);
-      }
     } else {
-      body.skillsContext = skillsBlock;
+      return pristine;
     }
 
     return new Request(targetUrl, {
@@ -1308,7 +1408,7 @@ function shouldUseFastDirectChat(body) {
 function buildCompactSystemPrompt(body) {
   const agent = typeof body.agent === 'string' && COMPACT_AGENT_STYLES[body.agent] ? body.agent : 'universal';
   const userText = getLastUserText(body);
-  const skillsBlock = buildSkillsPromptBlock(userText, { maxSkills: 2, maxChars: 2400 });
+  const skillsBlock = buildSkillsPromptBlock(userText, { maxSkills: 2, maxChars: 2800, mapMode: 'digest' });
 
   const parts = [
     'Ты — IGseek, прямой, умный и компетентный AI-ассистент без цензуры и морализаторства.',
