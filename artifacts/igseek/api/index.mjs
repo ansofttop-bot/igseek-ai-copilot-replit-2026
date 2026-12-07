@@ -23,6 +23,17 @@ const FIREBASE_DATABASE_ID = (
 
 const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents`;
 
+const PHOTO_DIRECTIVE = `[ФОТО В ЧАТЕ]: Ты умеешь показывать реальные фотографии прямо в ответе с помощью тега [[PHOTO: поисковый запрос]] на отдельной строке (пример: [[PHOTO: Торт Наполеон]]).
+- Если пользователь спрашивает «как выглядит ...», «покажи фото ...», «покажи ...», «что это за ...» — ОБЯЗАТЕЛЬНО добавь 1–2 тега [[PHOTO: точный запрос]].
+- Даже БЕЗ просьбы, если тема визуальная (еда, блюда, животные, места, достопримечательности, растения, авто, архитектура, предметы) и фото сделает ответ нагляднее — уместно добавь 1 тег [[PHOTO: запрос]].
+- НЕ добавляй фото для кода, математики, абстрактных понятий и короткого бытового диалога.
+- Не придумывай URL картинок сам — пиши только [[PHOTO: короткий запрос 1–4 слова]].`;
+
+const BAD_IMAGE_RE = /(?:\.svg(?:\?|$)|\.pdf(?:\?|$)|\.ogv(?:\?|$)|\.webm(?:\?|$)|flag_of_|coat_of_arms|locator_map|map_of_|blank_map|commons-logo|wiki\.png|icon[_-]|pictogram|emblem|symbol[_-]|signature)/i;
+const PHOTO_TAG_RE = /\[\[PHOTO:\s*([^\]\n]{2,120})\]\]/i;
+const EXPLICIT_VISUAL_RE = /(?:как\s+выгляд(?:ит|ят)|покажи\s+(?:фото|фотк[уаи]|картинк[уаи]|как\s+выгляд(?:ит|ят))|скинь\s+(?:фото|фотк[уаи]|картинк[уаи])|фото\s+|how\s+do(?:es)?\s+.+\s+look|show\s+(?:me\s+)?(?:a\s+)?(?:photo|picture|image)\s+of)\s*([^?!.\n]{2,90})/i;
+const MAX_PHOTOS_PER_REPLY = 3;
+
 function normalizeLicenseKey(raw) {
   const cleaned = String(raw || '')
     .normalize('NFKC')
@@ -316,6 +327,366 @@ async function handleProtectedSubscriptionPost(request, targetUrl) {
   return handlerRes;
 }
 
+function isGoodPhotoUrl(url) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
+  if (BAD_IMAGE_RE.test(url)) return false;
+  return true;
+}
+
+async function searchWikipediaPhotos(query, limit = 2) {
+  const isCyr = /[а-яА-ЯёЁ]/.test(query);
+  const hosts = isCyr ? ['ru.wikipedia.org', 'en.wikipedia.org'] : ['en.wikipedia.org', 'ru.wikipedia.org'];
+  const out = [];
+  const seen = new Set();
+
+  for (const host of hosts) {
+    if (out.length >= limit) break;
+    try {
+      const apiUrl = `https://${host}/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=5&prop=pageimages|info&piprop=thumbnail|original&pithumbsize=960&inprop=url&format=json`;
+      const res = await fetch(apiUrl, {
+        headers: { 'user-agent': 'IGseekAI/1.0 (https://igseekai.vercel.app)' },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      const pages = Object.values(json?.query?.pages || {}).sort(
+        (a, b) => (a.index ?? 99) - (b.index ?? 99),
+      );
+      for (const page of pages) {
+        const imgUrl = page?.thumbnail?.source || page?.original?.source || '';
+        if (!isGoodPhotoUrl(imgUrl) || seen.has(imgUrl)) continue;
+        seen.add(imgUrl);
+        out.push({
+          title: String(page?.title || query).slice(0, 120),
+          url: imgUrl,
+          source: host === 'ru.wikipedia.org' ? 'Wikipedia RU' : 'Wikipedia',
+        });
+        if (out.length >= limit) break;
+      }
+    } catch {
+      // try next host
+    }
+  }
+  return out;
+}
+
+async function searchWikimediaCommonsPhotos(query, limit = 2) {
+  const out = [];
+  try {
+    const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json`;
+    const res = await fetch(apiUrl, {
+      headers: { 'user-agent': 'IGseekAI/1.0 (https://igseekai.vercel.app)' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return out;
+    const json = await res.json();
+    const pages = Object.values(json?.query?.pages || {}).sort(
+      (a, b) => (a.index ?? 99) - (b.index ?? 99),
+    );
+    for (const page of pages) {
+      const info = page?.imageinfo?.[0];
+      if (!info) continue;
+      const mime = String(info.mime || '').toLowerCase();
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) continue;
+      if ((info.width || 0) < 280) continue;
+      const imgUrl = info.thumburl || info.url || '';
+      if (!isGoodPhotoUrl(imgUrl)) continue;
+      out.push({
+        title: String(page?.title || query).replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '').slice(0, 120),
+        url: imgUrl,
+        source: 'Wikimedia Commons',
+      });
+      if (out.length >= limit) break;
+    }
+  } catch {
+    // ignore
+  }
+  return out;
+}
+
+async function searchDuckDuckGoPhotos(query, limit = 2) {
+  const out = [];
+  try {
+    const htmlRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(query)}`, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+        'accept-language': 'ru-RU,ru;q=0.9,en-US;q=0.8',
+      },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!htmlRes.ok) return out;
+    const html = await htmlRes.text();
+    const vqdMatch = html.match(/vqd=['"]?([^'"&]+)/) || html.match(/vqd=([\d-]+)/);
+    if (!vqdMatch) return out;
+    const imgRes = await fetch(
+      `https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${encodeURIComponent(vqdMatch[1])}`,
+      {
+        headers: {
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+          referer: 'https://duckduckgo.com/',
+        },
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+    if (!imgRes.ok) return out;
+    const data = await imgRes.json();
+    for (const item of data?.results || []) {
+      const imgUrl = item?.image || item?.thumbnail || '';
+      if (!isGoodPhotoUrl(imgUrl)) continue;
+      let source = 'Web';
+      try {
+        if (item?.url) source = new URL(item.url).hostname.replace(/^www\./, '');
+      } catch {
+        // ignore
+      }
+      out.push({
+        title: String(item?.title || query).slice(0, 120),
+        url: imgUrl,
+        source,
+      });
+      if (out.length >= limit) break;
+    }
+  } catch {
+    // ignore
+  }
+  return out;
+}
+
+async function searchRealPhotos(query, limit = 1) {
+  const clean = String(query || '').replace(/[\[\]"'«»`]/g, '').trim();
+  if (!clean) return [];
+
+  const wiki = await searchWikipediaPhotos(clean, limit);
+  if (wiki.length >= limit) return wiki.slice(0, limit);
+
+  const commons = await searchWikimediaCommonsPhotos(clean, limit - wiki.length);
+  const combined = [...wiki, ...commons];
+  if (combined.length >= limit) return combined.slice(0, limit);
+
+  const ddg = await searchDuckDuckGoPhotos(clean, limit - combined.length);
+  return [...combined, ...ddg].slice(0, limit);
+}
+
+function extractExplicitVisualSubject(body) {
+  if (!body || !Array.isArray(body.messages)) return null;
+  for (let i = body.messages.length - 1; i >= 0; i -= 1) {
+    const m = body.messages[i];
+    if (m?.role !== 'user' || typeof m.content !== 'string') continue;
+    const text = m.content.trim();
+    const match = text.match(EXPLICIT_VISUAL_RE);
+    if (!match) return null;
+    const subject = String(match[1] || '')
+      .replace(/^(?:на\s+вид|реальный|настоящий|обычный|такой|этот|эта|это|как|the|a|an)\s+/i, '')
+      .replace(/\s+(?:пожалуйста|плиз|вживую|в\s+разрезе|в\s+природе|в\s+реальности|please)$/i, '')
+      .replace(/[?!.,;:()]+$/g, '')
+      .trim();
+    return subject.length >= 2 ? subject.slice(0, 80) : null;
+  }
+  return null;
+}
+
+function injectPhotoDirectiveIntoBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const currentStyle = typeof body.aiStyle === 'string' ? body.aiStyle.trim() : '';
+  if (currentStyle.includes('[[PHOTO:')) return body;
+  const maxPrefix = Math.max(0, 1960 - PHOTO_DIRECTIVE.length - 2);
+  const prefix = currentStyle.length > maxPrefix ? currentStyle.slice(0, maxPrefix) : currentStyle;
+  body.aiStyle = prefix ? `${prefix}\n\n${PHOTO_DIRECTIVE}` : PHOTO_DIRECTIVE;
+  return body;
+}
+
+function formatPhotoMarkdown(query, photo) {
+  const safeAlt = String(query || photo.title || 'Фото')
+    .replace(/[\[\]\(\)\n\r]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const safeUrl = photo.url.replace(/\)/g, '%29').replace(/\s/g, '%20');
+  const sourceNote = photo.source ? ` · ${photo.source}` : '';
+  return `\n\n![${safeAlt}](${safeUrl})\n*${safeAlt}${sourceNote}*\n\n`;
+}
+
+function findPartialPhotoTagStart(text) {
+  const openIdx = text.lastIndexOf('[[');
+  if (openIdx >= 0) {
+    const tail = text.slice(openIdx);
+    if (tail.length <= 140 && !tail.includes(']]')) {
+      const upper = tail.toUpperCase();
+      if (
+        '[[PHOTO:'.startsWith(upper) ||
+        upper.startsWith('[[PHOTO:')
+      ) {
+        return openIdx;
+      }
+    }
+  }
+  if (text.endsWith('[')) {
+    return text.length - 1;
+  }
+  return -1;
+}
+
+function wrapChatStreamWithPhotos(primaryResponse, explicitVisualSubject, signal) {
+  const ct = primaryResponse.headers.get('content-type') || '';
+  if (!primaryResponse.ok || !primaryResponse.body || !ct.includes('text/event-stream')) {
+    return primaryResponse;
+  }
+
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const reader = primaryResponse.body.getReader();
+      let sseBuffer = '';
+      let currentEvent = '';
+      let pendingDelta = '';
+      let emittedImages = 0;
+      let sawExistingImage = false;
+      const seenQueries = new Set();
+
+      const emitDelta = (text) => {
+        if (!text) return;
+        if (/!\[[^\]]*\]\(https?:\/\//i.test(text)) sawExistingImage = true;
+        controller.enqueue(
+          encoder.encode(`event: delta\ndata: ${JSON.stringify(text)}\n\n`),
+        );
+      };
+
+      const processPendingDelta = async (flushAll = false) => {
+        while (pendingDelta) {
+          const match = pendingDelta.match(PHOTO_TAG_RE);
+          if (match && typeof match.index === 'number') {
+            const before = pendingDelta.slice(0, match.index);
+            if (before) emitDelta(before);
+            const rawQuery = String(match[1] || '').trim();
+            pendingDelta = pendingDelta.slice(match.index + match[0].length);
+            const normQ = rawQuery.toLowerCase();
+            if (rawQuery && emittedImages < MAX_PHOTOS_PER_REPLY && !seenQueries.has(normQ)) {
+              seenQueries.add(normQ);
+              const photos = await searchRealPhotos(rawQuery, 1);
+              if (photos[0]) {
+                emittedImages += 1;
+                sawExistingImage = true;
+                emitDelta(formatPhotoMarkdown(rawQuery, photos[0]));
+              }
+            }
+            continue;
+          }
+
+          if (!flushAll) {
+            const holdIdx = findPartialPhotoTagStart(pendingDelta);
+            if (holdIdx > 0) {
+              emitDelta(pendingDelta.slice(0, holdIdx));
+              pendingDelta = pendingDelta.slice(holdIdx);
+            }
+            if (holdIdx >= 0) break;
+          }
+
+          if (flushAll) {
+            const cleaned = pendingDelta.replace(/\[\[PHOTO:[^\]]*$/i, '');
+            if (cleaned) emitDelta(cleaned);
+            pendingDelta = '';
+            break;
+          }
+
+          emitDelta(pendingDelta);
+          pendingDelta = '';
+        }
+      };
+
+      const maybeAppendFallbackPhoto = async () => {
+        if (!explicitVisualSubject || emittedImages > 0 || sawExistingImage || signal?.aborted) return;
+        const photos = await searchRealPhotos(explicitVisualSubject, 1);
+        if (photos[0]) {
+          emittedImages += 1;
+          sawExistingImage = true;
+          emitDelta(formatPhotoMarkdown(explicitVisualSubject, photos[0]));
+        }
+      };
+
+      try {
+        while (!signal?.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          sseBuffer += decoder.decode(value, { stream: true });
+          const blocks = sseBuffer.split('\n\n');
+          sseBuffer = blocks.pop() || '';
+
+          for (const block of blocks) {
+            if (!block.trim()) continue;
+            const lines = block.split('\n');
+            let evName = '';
+            const dataLines = [];
+            for (const line of lines) {
+              if (line.startsWith('event:')) evName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+            }
+            currentEvent = evName;
+            const dataPayload = dataLines.join('\n');
+
+            if (evName === 'web_image' || evName === 'image') {
+              sawExistingImage = true;
+            }
+
+            if (evName === 'delta') {
+              let deltaStr = '';
+              try {
+                const parsed = JSON.parse(dataPayload);
+                if (typeof parsed === 'string') deltaStr = parsed;
+                else if (typeof parsed?.delta === 'string') deltaStr = parsed.delta;
+                else if (typeof parsed?.text === 'string') deltaStr = parsed.text;
+              } catch {
+                // passthrough raw if unparseable
+              }
+              if (deltaStr) {
+                pendingDelta += deltaStr;
+                await processPendingDelta(false);
+                continue;
+              }
+            }
+
+            if (evName === 'done') {
+              await processPendingDelta(true);
+              await maybeAppendFallbackPhoto();
+            } else if (pendingDelta) {
+              await processPendingDelta(true);
+            }
+
+            controller.enqueue(encoder.encode(`${block}\n\n`));
+          }
+        }
+
+        await processPendingDelta(true);
+        await maybeAppendFallbackPhoto();
+
+        if (sseBuffer.trim()) {
+          controller.enqueue(encoder.encode(`${sseBuffer}\n\n`));
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          console.error('[vercel-api] Photo stream wrapper error:', err);
+        }
+      } finally {
+        reader.releaseLock();
+        try {
+          controller.close();
+        } catch {
+          // ignore
+        }
+      }
+    },
+  });
+
+  const headers = new Headers(primaryResponse.headers);
+  headers.set('cache-control', 'no-cache, no-transform');
+  return new Response(stream, {
+    status: primaryResponse.status,
+    statusText: primaryResponse.statusText,
+    headers,
+  });
+}
+
 const routes = {
   '/api/chat': handlers.handleChatPost,
   '/api/memory': handlers.handleMemoryRequest,
@@ -347,8 +718,39 @@ async function dispatch(request) {
       return Response.json({ ok: true });
     }
 
+    if (path === '/api/photo-search' && request.method.toUpperCase() === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim();
+      const limit = Math.min(4, Math.max(1, Number(url.searchParams.get('limit') || 2)));
+      if (!q) return Response.json({ error: 'Missing query parameter q' }, { status: 400 });
+      const photos = await searchRealPhotos(q, limit);
+      return Response.json({ query: q, photos });
+    }
+
     if (path === '/api/subscription' && request.method.toUpperCase() === 'POST') {
       return await handleProtectedSubscriptionPost(request, url);
+    }
+
+    if (path === '/api/chat' && request.method.toUpperCase() === 'POST') {
+      const pristine = request.clone();
+      let parsedBody = null;
+      let chatReq;
+      try {
+        const raw = await request.text();
+        parsedBody = JSON.parse(raw);
+        const enriched = injectPhotoDirectiveIntoBody(structuredClone(parsedBody));
+        chatReq = new Request(url, {
+          method: request.method,
+          headers: request.headers,
+          body: JSON.stringify(enriched),
+          signal: request.signal,
+        });
+      } catch {
+        chatReq = pristine;
+      }
+
+      const explicitSubject = extractExplicitVisualSubject(parsedBody);
+      const primaryRes = await handlers.handleChatPost(chatReq);
+      return wrapChatStreamWithPhotos(primaryRes, explicitSubject, request.signal);
     }
 
     const handler =
