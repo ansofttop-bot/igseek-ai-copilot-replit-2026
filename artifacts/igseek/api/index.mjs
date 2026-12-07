@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import * as handlers from '../../api-server/src/imported/_handlers.mjs';
 
 export const config = { maxDuration: 60 };
@@ -20,112 +19,51 @@ const routes = {
     : {}),
 };
 
-function resolveApiUrl(req) {
-  const host = req.headers.host || 'localhost';
-  const rawUrl = new URL(req.url || '/', `https://${host}`);
-  const rewrittenPath = rawUrl.searchParams.get('__path');
-  if (rewrittenPath) {
-    rawUrl.searchParams.delete('__path');
-    const clean = rewrittenPath.replace(/^\/+/, '');
-    rawUrl.pathname = `/api/${clean}`;
-  }
-  const path = rawUrl.pathname.replace(/\/+$/, '');
-  return { url: rawUrl, path };
-}
-
-export default async function api(req, res) {
-  const abort = new AbortController();
-  const onClose = () => {
-    if (!res.writableEnded) abort.abort();
-  };
-  res.on('close', onClose);
-  let reader;
-
+async function dispatch(request) {
   try {
-    const { url, path } = resolveApiUrl(req);
+    const url = new URL(request.url);
+    const rewrittenPath = url.searchParams.get('__path');
+    if (rewrittenPath) {
+      url.searchParams.delete('__path');
+      url.pathname = `/api/${rewrittenPath.replace(/^\/+/, '')}`;
+    }
+    const path = url.pathname.replace(/\/+$/, '');
+
+    if (path === '/api/health') {
+      return Response.json({ ok: true });
+    }
+
     const handler =
       routes[path] ||
       (path.startsWith('/api/auth/github') ? handlers.handleGitHubAuth : undefined);
 
     if (typeof handler !== 'function') {
-      res.writeHead(404, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: `Unknown API route: ${path}` }));
-      return;
+      return Response.json({ error: `Unknown API route: ${path}` }, { status: 404 });
     }
 
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(', ') : value);
-    }
+    const forwarded = rewrittenPath
+      ? new Request(url, {
+          method: request.method,
+          headers: request.headers,
+          body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+          duplex: request.method === 'GET' || request.method === 'HEAD' ? undefined : 'half',
+          signal: request.signal,
+        })
+      : request;
 
-    const method = (req.method || 'GET').toUpperCase();
-    let body;
-    if (method !== 'GET' && method !== 'HEAD') {
-      if (req.body !== undefined) {
-        body = Buffer.isBuffer(req.body)
-          ? req.body
-          : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
-      } else {
-        const chunks = [];
-        let size = 0;
-        for await (const chunk of req) {
-          const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-          size += bytes.length;
-          if (size > 20 * 1024 * 1024) {
-            res.writeHead(413);
-            res.end();
-            return;
-          }
-          chunks.push(bytes);
-        }
-        if (chunks.length) body = Buffer.concat(chunks);
-      }
-    }
-
-    const response = await handler(
-      new Request(url, { method, headers, body, signal: abort.signal }),
+    return await handler(forwarded);
+  } catch (err) {
+    console.error('[vercel-api] Error:', err);
+    return Response.json(
+      { error: err?.message || 'Internal server error' },
+      { status: 500 },
     );
-    res.statusCode = response.status;
-    response.headers.forEach((value, key) => {
-      if (!['connection', 'transfer-encoding'].includes(key.toLowerCase())) {
-        res.setHeader(key, value);
-      }
-    });
-    if (response.headers.get('content-type')?.includes('text/event-stream')) {
-      res.setHeader('cache-control', 'no-cache, no-transform');
-      res.setHeader('x-accel-buffering', 'no');
-    }
-    res.flushHeaders();
-
-    if (!response.body || method === 'HEAD') {
-      res.end();
-      return;
-    }
-
-    reader = response.body.getReader();
-    while (!abort.signal.aborted) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!res.write(Buffer.from(value))) {
-        await once(res, 'drain', { signal: abort.signal });
-      }
-    }
-    if (!res.writableEnded && !res.destroyed) res.end();
-  } catch (error) {
-    if (!abort.signal.aborted) {
-      console.error('[vercel-api] Handler failed', error);
-      if (!res.headersSent) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'API temporarily unavailable' }));
-      } else if (!res.writableEnded) {
-        res.end();
-      }
-    }
-  } finally {
-    res.off('close', onClose);
-    if (reader) {
-      await reader.cancel().catch(() => undefined);
-      reader.releaseLock();
-    }
   }
 }
+
+export const GET = dispatch;
+export const POST = dispatch;
+export const PUT = dispatch;
+export const PATCH = dispatch;
+export const DELETE = dispatch;
+export const OPTIONS = dispatch;
