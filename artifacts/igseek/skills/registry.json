@@ -1,13 +1,21 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "skills": [
+    {
+      "id": "project-map",
+      "title": "IGseek Project Map",
+      "category": "project",
+      "source": "IGseek internal",
+      "license": "MIT",
+      "keywords": ["файл", "где находится", "структур", "архитектур", "репозитор", "проект", "папк", "роут", "endpoint", "карта", "project", "repo", "path", "where", "route", "vercel", "деплой", "api/", "lib/", "компонент", "скилл", "skills", "под капотом", "handlers", "index.mjs", "chat.ts"]
+    },
     {
       "id": "frontend-design",
       "title": "Frontend Design",
       "category": "design",
       "source": "https://github.com/anthropics/skills/tree/main/skills/frontend-design",
       "license": "Apache-2.0",
-      "keywords": ["дизайн", "ui", "ux", "интерфейс", "лендинг", "верстка", "вёрстка", "css", "tailwind", "сайт", "кнопк", "шрифт", "типографик", "макет", "design", "landing", "frontend", "layout", "theme", "style", "styling", "dashboard", "компонент"]
+      "keywords": ["дизайн", "ui", "ux", "интерфейс", "лендинг", "верстка", "вёрстка", "css", "tailwind", "сайт", "кнопк", "шрифт", "типографик", "макет", "design", "landing", "frontend", "layout", "theme", "style", "styling", "dashboard"]
     },
     {
       "id": "systematic-debugging",
@@ -23,7 +31,7 @@
       "category": "quality",
       "source": "https://github.com/obra/superpowers/tree/main/skills/verification-before-completion",
       "license": "MIT",
-      "keywords": ["провер", "тест", "ревью", "аудит", "деплой", "релиз", "продакшн", "verify", "test", "review", "audit", "deploy", "release", "production", "qa", "чек-лист"]
+      "keywords": ["провер", "тест", "ревью", "аудит", "релиз", "продакшн", "verify", "test", "review", "audit", "deploy", "release", "production", "qa", "чек-лист"]
     },
     {
       "id": "clean-architecture-code",
@@ -31,7 +39,7 @@
       "category": "code",
       "source": "adapted from obra/superpowers (MIT)",
       "license": "MIT",
-      "keywords": ["код", "напиши", "функц", "класс", "api", "бэкенд", "backend", "архитектур", "рефактор", "typescript", "javascript", "python", "react", "next", "sql", "база", "endpoint", "code", "implement", "refactor", "architecture", "module", "script"]
+      "keywords": ["код", "напиши", "функц", "класс", "api", "бэкенд", "backend", "рефактор", "typescript", "javascript", "python", "react", "next", "sql", "база", "code", "implement", "refactor", "module", "script"]
     },
     {
       "id": "automation-workflows",

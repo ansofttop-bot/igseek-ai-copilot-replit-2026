@@ -72,20 +72,35 @@ export function listSkillsSummary() {
   }));
 }
 
+const MAP_POINTER =
+  '[IGSEEK PROJECT MAP] Репозиторий ansofttop-bot/igseek-ai-copilot-replit-2026 (main), деплой Vercel, корень artifacts/igseek. ' +
+  'Веб: artifacts/igseek/src (routes/api/*, lib/*, components/*). Прод-API: api/[...path].mjs → artifacts/igseek/api/index.mjs → artifacts/api-server/src/imported/_handlers.mjs (бандл 2,4 МБ). ' +
+  'Скиллы: artifacts/igseek/skills. Лимиты /api/chat: messages ≤50, aiStyle ≤2000. ' +
+  'При сомнении в путях и файлах опирайся на скилл project-map и не выдумывай: лучше скажи, что нужно проверить код.';
+
+export function getProjectMapPointer() {
+  return getSkillById('project-map') ? MAP_POINTER : '';
+}
+
+export function getProjectMapDigest() {
+  const skill = getSkillById('project-map');
+  if (!skill) return '';
+  const m = skill.content.match(/<!-- DIGEST -->([\s\S]*?)<!-- \/DIGEST -->/);
+  return m ? `[IGSEEK PROJECT MAP]\n${m[1].trim()}` : MAP_POINTER;
+}
+
 export function selectSkillsForText(text, maxSkills = 2) {
   const catalog = loadSkillsCatalog();
   if (!catalog.items.length) return [];
   const lower = String(text || '').toLowerCase();
   if (!lower.trim()) return [];
 
-  // 1. Explicit mention of skill id (e.g. "используй скилл frontend-design")
   const explicit = [];
   for (const item of catalog.items) {
     if (lower.includes(item.id)) explicit.push(item);
   }
   if (explicit.length > 0) return explicit.slice(0, maxSkills);
 
-  // 2. Keyword relevance scoring
   const scored = [];
   for (const item of catalog.items) {
     let score = 0;
@@ -100,30 +115,39 @@ export function selectSkillsForText(text, maxSkills = 2) {
   return scored.slice(0, maxSkills).map((s) => s.item);
 }
 
-export function buildSkillsPromptBlock(userText, { maxSkills = 2, maxChars = 2800 } = {}) {
+// mapMode: 'pointer' (короткая подсказка), 'digest' (краткая карта), 'none'
+export function buildSkillsPromptBlock(userText, { maxSkills = 2, maxChars = 2800, mapMode = 'pointer' } = {}) {
   const catalog = loadSkillsCatalog();
   if (!catalog.items.length) return '';
 
-  const selected = selectSkillsForText(userText, maxSkills);
-  const availableIds = catalog.items.map((i) => i.id).join(', ');
-  if (selected.length === 0) {
-    return `[IGSEEK SKILLS]: Доступны внутренние скиллы (${availableIds}). Если задача не требует спец-скилла, отвечай максимально чётко и без воды.`;
-  }
+  const head =
+    mapMode === 'digest' ? getProjectMapDigest() : mapMode === 'pointer' ? getProjectMapPointer() : '';
 
-  const chunks = [
-    `[IGSEEK SKILLS ACTIVE: ${selected.map((s) => s.id).join(', ')}] (всего в библиотеке: ${availableIds}). Применяй эти инструкции только в той части, где они реально улучшают результат:`,
-  ];
-  let used = chunks[0].length;
+  let selected = selectSkillsForText(userText, maxSkills);
+  if (mapMode === 'digest') selected = selected.filter((s) => s.id !== 'project-map');
+
+  const parts = [];
+  let used = 0;
+  if (head) {
+    parts.push(head);
+    used += head.length;
+  }
+  if (selected.length === 0) return parts.join('\n\n');
+
+  const header = `[IGSEEK SKILLS ACTIVE: ${selected.map((s) => s.id).join(', ')}] Применяй эти инструкции только там, где они реально улучшают результат:`;
+  if (used + header.length + 300 > maxChars) return parts.join('\n\n');
+  parts.push(header);
+  used += header.length;
 
   for (const skill of selected) {
-    const body = skill.content.replace(/^---[\s\S]*?---\s*/, '').trim();
-    const budget = Math.max(300, maxChars - used - 40);
+    const body = skill.content.replace(/^---[\s\S]*?---\s*/, '').replace(/<!--[\s\S]*?-->/g, '').trim();
+    const budget = maxChars - used - 20;
+    if (budget < 200) break;
     const snippet = body.length > budget ? `${body.slice(0, budget)}...` : body;
-    const block = `\n### Skill: ${skill.id}\n${snippet}`;
-    if (used + block.length > maxChars + 200) break;
-    chunks.push(block);
+    const block = `### Skill: ${skill.id}\n${snippet}`;
+    parts.push(block);
     used += block.length;
   }
 
-  return chunks.join('\n');
+  return parts.join('\n\n');
 }
