@@ -19,6 +19,27 @@ export function sanitizeErrorForUser(raw: unknown, fallback = "IGseek AI request
   let cleaned = input.trim();
   if (!cleaned) return fallback;
 
+  // Provider-side 402 responses must never be presented as an IGseek subscription
+  // or billing problem. KeyVault24's key check and its chat API quota are separate.
+  try {
+    const parsed = JSON.parse(cleaned);
+    const providerError = parsed?.error ?? parsed;
+    const code = String(providerError?.code ?? providerError?.type ?? "").toLowerCase();
+    const message = String(providerError?.message ?? "").toLowerCase();
+    if (
+      code === "insufficient_balance" ||
+      code === "insufficient_quota" ||
+      /your balance is empty|insufficient.*balance|top it up.*billing/i.test(message)
+    ) {
+      return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the API key and quota at the provider.";
+    }
+  } catch {
+    // The upstream error may be plain text rather than JSON.
+    if (/your balance is empty|insufficient.*balance|top it up.*\/app\/billing/i.test(cleaned)) {
+      return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the API key and quota at the provider.";
+    }
+  }
+
   for (const [pattern, replacement] of THIRD_PARTY_PATTERNS) {
     cleaned = cleaned.replace(pattern, replacement);
   }

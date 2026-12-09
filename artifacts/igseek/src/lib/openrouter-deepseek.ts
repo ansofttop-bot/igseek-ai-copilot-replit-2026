@@ -370,7 +370,7 @@ function formatOpenRouterError(status: number, rawBody: string): string {
     return "IGseek AI authentication failed. Please try again later.";
   }
   if (status === 402 || /insufficient|credits|balance/i.test(msg)) {
-    return "IGseek AI is temporarily overloaded. Please try again shortly.";
+    return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the KeyVault24 API key and quota.";
   }
   if (status === 429 || /rate_limit|Too Many Requests/i.test(msg)) {
     return "IGseek AI temporary rate limit reached. Please retry in a few seconds.";
