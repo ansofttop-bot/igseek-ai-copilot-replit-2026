@@ -160,10 +160,14 @@ export function buildPersonalizationDirective(opts: {
 
 const BALANCE_COOLDOWN_MS = 30 * 60_000;
 
-export function shouldTryDirectDeepSeek(deepseekKey: string, keyvault24Key: string): boolean {
-  if (!deepseekKey) return false;
-  if (!keyvault24Key) return true;
-  return Date.now() >= getHealthStore().directBalanceCooldownUntil;
+/**
+ * Direct DeepSeek aliases such as "deepseek-chat" can move to a newer
+ * generation without changing their ID. Keep them disabled so every
+ * DeepSeek-backed IGseek model is pinned to a versioned KeyVault24 model
+ * that passes the V4.0 budget guard.
+ */
+export function shouldTryDirectDeepSeek(_deepseekKey: string, _keyvault24Key: string): boolean {
+  return false;
 }
 
 export function markDirectDeepSeekUnavailable(status: number): void {
