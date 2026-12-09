@@ -4,7 +4,7 @@ export type AiLength = "short" | "medium" | "long" | "unlimited";
 
 /**
  * DeepSeek model mapping (capped at V4.0 to keep costs low):
- *   ApiMira:         deepseek/deepseek-v4-flash for every IGseek model and reasoning mode
+ *   KeyVault24:         deepseek/deepseek-v4-flash for every IGseek model and reasoning mode
  *   Direct DeepSeek: deepseek-chat / deepseek-reasoner
  */
 export const DEEPSEEK_DIRECT_INSTINCT = "deepseek-chat";
@@ -12,14 +12,14 @@ export const DEEPSEEK_DIRECT_CHAT = "deepseek-chat";
 export const DEEPSEEK_DIRECT_F1 = "deepseek-chat";
 export const DEEPSEEK_DIRECT_REASONER = "deepseek-reasoner";
 
-export const APIMIRA_DEEPSEEK_INSTINCT = "deepseek/deepseek-v4-flash";
-export const APIMIRA_DEEPSEEK_CHAT = "deepseek/deepseek-v4-flash";
-export const APIMIRA_DEEPSEEK_F1 = "deepseek/deepseek-v4-flash";
-export const APIMIRA_DEEPSEEK_REASONER = "deepseek/deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek/deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek/deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_F1 = "deepseek/deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek/deepseek-v4-flash";
 
 export interface ModelProfile {
   directModel: string;
-  apimiraModel: string;
+  keyvault24Model: string;
   temperature: number;
   top_p: number;
 }
@@ -27,19 +27,19 @@ export interface ModelProfile {
 export const MODEL_PROFILES: Record<UiModel, ModelProfile> = {
   instinct: {
     directModel: DEEPSEEK_DIRECT_INSTINCT,
-    apimiraModel: APIMIRA_DEEPSEEK_INSTINCT,
+    keyvault24Model: KEYVAULT24_DEEPSEEK_INSTINCT,
     temperature: 0.5,
     top_p: 0.9,
   },
   chat: {
     directModel: DEEPSEEK_DIRECT_CHAT,
-    apimiraModel: APIMIRA_DEEPSEEK_CHAT,
+    keyvault24Model: KEYVAULT24_DEEPSEEK_CHAT,
     temperature: 0.55,
     top_p: 0.9,
   },
   f1: {
     directModel: DEEPSEEK_DIRECT_F1,
-    apimiraModel: APIMIRA_DEEPSEEK_F1,
+    keyvault24Model: KEYVAULT24_DEEPSEEK_F1,
     temperature: 0.35,
     top_p: 0.85,
   },
@@ -50,13 +50,13 @@ export function resolveDirectDeepSeekModel(model: UiModel = "instinct", reasonin
   return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).directModel;
 }
 
-export function resolveApimiraDeepSeekModel(model: UiModel = "instinct", reasoning = false): string {
-  if (reasoning) return APIMIRA_DEEPSEEK_REASONER;
-  return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).apimiraModel;
+export function resolveKeyVault24DeepSeekModel(model: UiModel = "instinct", reasoning = false): string {
+  if (reasoning) return KEYVAULT24_DEEPSEEK_REASONER;
+  return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).keyvault24Model;
 }
 
 interface DeepSeekHealthStore {
-  apimiraShardCooldownUntil: Map<string, number>;
+  keyvault24ShardCooldownUntil: Map<string, number>;
   directBalanceCooldownUntil: number;
   prewarmLastAt: number;
   prewarmInFlight: Promise<void> | null;
@@ -66,7 +66,7 @@ function getHealthStore(): DeepSeekHealthStore {
   const g = globalThis as typeof globalThis & { __igseekDeepSeekHealth?: DeepSeekHealthStore };
   if (!g.__igseekDeepSeekHealth) {
     g.__igseekDeepSeekHealth = {
-      apimiraShardCooldownUntil: new Map<string, number>(),
+      keyvault24ShardCooldownUntil: new Map<string, number>(),
       directBalanceCooldownUntil: 0,
       prewarmLastAt: 0,
       prewarmInFlight: null,
@@ -75,36 +75,36 @@ function getHealthStore(): DeepSeekHealthStore {
   return g.__igseekDeepSeekHealth;
 }
 
-const APIMIRA_SHARD_COOLDOWN_MS = 15 * 60_000;
+const KEYVAULT24_SHARD_COOLDOWN_MS = 15 * 60_000;
 
-export const APIMIRA_NO_REASONING_PARAMS = {
+export const KEYVAULT24_NO_REASONING_PARAMS = {
   enable_thinking: false,
   thinking: { type: "disabled", budget_tokens: 0 },
   reasoning: { enabled: false, max_tokens: 0 },
 } as const;
 
-export function markApimiraModelUnhealthy(modelId: string, status: number): void {
+export function markKeyVault24ModelUnhealthy(modelId: string, status: number): void {
   if (status === 502 || status === 503 || status === 504 || status === 429) {
-    getHealthStore().apimiraShardCooldownUntil.set(modelId, Date.now() + APIMIRA_SHARD_COOLDOWN_MS);
+    getHealthStore().keyvault24ShardCooldownUntil.set(modelId, Date.now() + KEYVAULT24_SHARD_COOLDOWN_MS);
   }
 }
 
-export function markApimiraModelHealthy(modelId: string): void {
-  getHealthStore().apimiraShardCooldownUntil.delete(modelId);
+export function markKeyVault24ModelHealthy(modelId: string): void {
+  getHealthStore().keyvault24ShardCooldownUntil.delete(modelId);
 }
 
-export function getApimiraFallbackChain(model: UiModel = "instinct", reasoning = false): string[] {
-  const primary = resolveApimiraDeepSeekModel(model, reasoning);
+export function getKeyVault24FallbackChain(model: UiModel = "instinct", reasoning = false): string[] {
+  const primary = resolveKeyVault24DeepSeekModel(model, reasoning);
   const all = Array.from(
     new Set([
       primary,
-      APIMIRA_DEEPSEEK_CHAT,
-      APIMIRA_DEEPSEEK_INSTINCT,
-      APIMIRA_DEEPSEEK_F1,
+      KEYVAULT24_DEEPSEEK_CHAT,
+      KEYVAULT24_DEEPSEEK_INSTINCT,
+      KEYVAULT24_DEEPSEEK_F1,
     ]),
   );
   const now = Date.now();
-  const cooldowns = getHealthStore().apimiraShardCooldownUntil;
+  const cooldowns = getHealthStore().keyvault24ShardCooldownUntil;
   const healthy: string[] = [];
   const cooling: string[] = [];
   for (const m of all) {
@@ -160,9 +160,9 @@ export function buildPersonalizationDirective(opts: {
 
 const BALANCE_COOLDOWN_MS = 30 * 60_000;
 
-export function shouldTryDirectDeepSeek(deepseekKey: string, apimiraKey: string): boolean {
+export function shouldTryDirectDeepSeek(deepseekKey: string, keyvault24Key: string): boolean {
   if (!deepseekKey) return false;
-  if (!apimiraKey) return true;
+  if (!keyvault24Key) return true;
   return Date.now() >= getHealthStore().directBalanceCooldownUntil;
 }
 
@@ -174,8 +174,8 @@ export function markDirectDeepSeekUnavailable(status: number): void {
 
 export function prewarmDeepSeekProviderHealth(
   deepseekKey: string,
-  apimiraKey: string,
-  apimiraBaseUrl: string,
+  keyvault24Key: string,
+  keyvault24BaseUrl: string,
 ): Promise<void> {
   const store = getHealthStore();
   const now = Date.now();
@@ -183,10 +183,10 @@ export function prewarmDeepSeekProviderHealth(
   if (now - store.prewarmLastAt < 10 * 60_000) return Promise.resolve();
   store.prewarmLastAt = now;
 
-  const base = apimiraBaseUrl.trim().replace(/\/+$/, "");
+  const base = keyvault24BaseUrl.trim().replace(/\/+$/, "");
   const tasks: Promise<void>[] = [];
 
-  if (deepseekKey && apimiraKey && shouldTryDirectDeepSeek(deepseekKey, apimiraKey)) {
+  if (deepseekKey && keyvault24Key && shouldTryDirectDeepSeek(deepseekKey, keyvault24Key)) {
     tasks.push(
       fetch("https://api.deepseek.com/chat/completions", {
         method: "POST",
@@ -211,26 +211,26 @@ export function prewarmDeepSeekProviderHealth(
     );
   }
 
-  if (apimiraKey && base) {
-    for (const modelId of [APIMIRA_DEEPSEEK_INSTINCT, APIMIRA_DEEPSEEK_F1]) {
+  if (keyvault24Key && base) {
+    for (const modelId of [KEYVAULT24_DEEPSEEK_INSTINCT, KEYVAULT24_DEEPSEEK_F1]) {
       tasks.push(
         fetch(`${base}/chat/completions`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: `Bearer ${apimiraKey}`,
+            authorization: `Bearer ${keyvault24Key}`,
           },
           body: JSON.stringify({
             model: modelId,
             max_tokens: 1,
-            ...APIMIRA_NO_REASONING_PARAMS,
+            ...KEYVAULT24_NO_REASONING_PARAMS,
             messages: [{ role: "user", content: "hi" }],
           }),
           signal: AbortSignal.timeout(3500),
         })
           .then(async (res) => {
-            if (res.ok) markApimiraModelHealthy(modelId);
-            else markApimiraModelUnhealthy(modelId, res.status);
+            if (res.ok) markKeyVault24ModelHealthy(modelId);
+            else markKeyVault24ModelUnhealthy(modelId, res.status);
             try {
               await res.body?.cancel();
             } catch {}
