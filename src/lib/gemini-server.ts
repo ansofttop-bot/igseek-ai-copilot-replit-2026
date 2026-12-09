@@ -233,6 +233,7 @@ export async function transcribeAudioWithGemini(params: {
 export async function synthesizeWaveSpeechWithGemini(params: {
   text: string;
   voiceName?: string;
+  timeoutMs?: number;
 }): Promise<{ audioBase64: string; mimeType: string; sampleRate: number }> {
   const ai = createGeminiClient("v1beta");
   const cleanText = String(params.text || "").trim().slice(0, 2000);
@@ -240,20 +241,31 @@ export async function synthesizeWaveSpeechWithGemini(params: {
     throw new Error("Empty TTS text.");
   }
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_TTS_MODEL,
-    contents: cleanText,
-    config: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: {
-            voiceName: params.voiceName || "Kore",
+  // Keep this call fast and bounded: Wave's live-call UX depends on quickly
+  // falling back to the browser's built-in speechSynthesis when the server TTS
+  // model/key is unavailable or slow, instead of hanging the call.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 8_000);
+  let response;
+  try {
+    response = await ai.models.generateContent({
+      model: GEMINI_TTS_MODEL,
+      contents: cleanText,
+      config: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName: params.voiceName || "Kore",
+            },
           },
         },
+        abortSignal: controller.signal,
       },
-    },
-  });
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   const parts = response.candidates?.[0]?.content?.parts || [];
   const audioPart = parts.find((p: any) => p?.inlineData?.data);

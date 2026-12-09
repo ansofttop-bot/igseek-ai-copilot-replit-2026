@@ -355,7 +355,7 @@ const SEARCH_AND_READ_LIBRARY_TOOL = {
   type: "function" as const,
   function: {
     name: "search_and_read_library",
-    description: "Search and read files, reports, documents, code, artifacts, or images from user's Library.",
+    description: "Search and read the TEXT content of files, reports, documents, code, artifacts, or images already stored in the user's Library tab (not Memory, not chat attachments). For binary/Office formats (Word/PPT/Excel/PDF/.d/archives) that need internal content extraction, use translate_file_with_deepseek instead.",
     parameters: {
       type: "object",
       properties: {
@@ -371,7 +371,7 @@ const FILE_TRANSLATOR_TOOL = {
   type: "function" as const,
   function: {
     name: "translate_file_with_deepseek",
-    description: "DeepSeek file internals reader/translator for Word, PowerPoint, Excel, PDF, .d, fb2/epub, zip, and binary files from attachments, chat history, Library, or memory.",
+    description: "Binary/Office document content extractor (Word, PowerPoint, Excel, PDF, .d, fb2/epub, zip, and other binary files) from a user upload attachment, chat history, Library, or memory. Use this — not search_and_read_library — whenever the file is a binary/Office format that needs internal content extraction rather than plain text search.",
     parameters: {
       type: "object",
       properties: {
@@ -390,7 +390,7 @@ const MEMORY_TOOL = {
   type: "function" as const,
   function: {
     name: "search_and_read_memory",
-    description: "Search and read user's long-term memory and saved attachments (contacts like mom/boss, preferences, notes, documents).",
+    description: "Read-only lookup in the user's long-term Memory module (saved contacts like mom/boss, personal facts, preferences, notes, and attachments saved into memory). NOT for files stored in the Library — use search_and_read_library for those. NOT for saving/forgetting new facts — use manage_memory for that.",
     parameters: {
       type: "object",
       properties: {
@@ -405,7 +405,7 @@ const MANAGE_MEMORY_TOOL = {
   type: "function" as const,
   function: {
     name: "manage_memory",
-    description: "Save, update, delete, or list durable facts/files in user's long-term memory (Memory HUD) when user asks to remember/forget or shares lasting personal facts.",
+    description: "Write access to the user's long-term Memory module: save, update, delete, or list durable personal facts (not Library files) when the user asks to remember/forget something or shares a lasting personal fact. To look up what is already remembered, use search_and_read_memory instead; this tool does not read/search memory.",
     parameters: {
       type: "object",
       properties: {
@@ -1217,16 +1217,16 @@ export async function handleChatPost(request: Request): Promise<Response> {
               : lastUserMessage;
 
             const wantsImageGen =
-              /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration))/i.test(
+              /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|paint\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,20}(image|picture|photo|pic|art|logo))/i.test(
                 intentProbeText,
               );
             const wantsImageEdit =
               hasEditableImageContext &&
-              /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|в стиле|на фото|эту картин|это фото|изображен)/i.test(
+              /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|подправ|исправ|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|fix.{0,16}(photo|image|picture)|в стиле|на фото|эту картин|это фото|изображен)/i.test(
                 intentProbeText,
               );
             const wantsWebImage =
-              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
+              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|поищи.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture)|search.{0,14}(photo|image|picture)|pic(ture)?.{0,10}of\b)/i.test(
                 intentProbeText,
               );
             const wantsGmail =
@@ -1254,7 +1254,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsRefusalCheck =
-              /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
+              /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|переведи.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi|пароль)|вызови такси|закажи еду|заказать доставку|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|wire.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone|password|into)|post to (instagram|tiktok|vk|telegram))/i.test(
                 intentProbeText,
               );
             const wantsNotification =
@@ -1262,7 +1262,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsTabTransition =
-              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|github|гитхаб|git push|ci\/cd|терминал|bash|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
+              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|github|гитхаб|git push|ci\/cd|терминал|bash|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|switch.{0,14}(tab|to engine|to library|to flow)|перейди.{0,14}(вкладк|во флоу|в энжин|в библиотек)|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
                 intentProbeText,
               );
 
@@ -1677,7 +1677,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 ? `\n\nCRITICAL TOOL EXECUTION RULES (${gmailStatusInfo}):
 YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image/photo, push notification/reminder/timer, memory save/lookup, library file, email, calendar event, task, or code artifact, YOU MUST CALL THE CORRESPONDING TOOL FUNCTION IMMEDIATELY via tool_calls. NEVER say "in this chat I cannot send push notifications" or "I cannot generate photos/images".
 - Push Notifications & Reminders: ALWAYS call send_push_notification whenever the user asks to send a push notification ("отправь пуш", "тестовый пуш", "пришли уведомление") or set a reminder/timer ("напомни в 18:30", "напомни через 10 минут", "поставь таймер") — it dispatches a real immediate or scheduled push notification on their device (Web/PWA & Android AlarmManager).
-- Photo & Image Generation / Editing: ALWAYS call generate_image to generate any requested photo, picture, art, or illustration; call edit_image whenever asked to modify/edit/restyle an attached or previously generated image (${isProUser ? "Pro tier: native reference-image editing model enabled" : "Free tier: fast text-to-image model; mention Pro unlocks reference-image conditioning when user asks to edit a photo"}); call find_web_image ONLY when asked how a real-world object looks ("покажи реальное фото", "как выглядит").
+- Photo & Image Generation / Editing: ALWAYS call generate_image to generate any requested photo, picture, art, or illustration; call edit_image (when present in this turn's tools) whenever asked to modify/edit/restyle an attached or previously generated image (${isProUser ? "Pro tier: native reference-image editing model enabled" : "Free tier: fast text-to-image model; mention Pro unlocks reference-image conditioning when user asks to edit a photo"}); call find_web_image ONLY when asked how a real-world object looks ("покажи реальное фото", "как выглядит").
 - Files/Docs: call translate_file_with_deepseek for Word/PPT/Excel/PDF/.d/archive/binary interpretation; call search_and_read_library for files stored in Library.
 - Memory: call manage_memory (save/update/delete) when asked to remember/forget or given durable personal facts (for Library files: search_and_read_library first, then manage_memory with library_id/library_filename); call search_and_read_memory for contacts ("мама", "босс") or saved docs.
 - Email, Calendar & Tasks: call manage_gmail, manage_calendar_event, or manage_google_task autonomously; they create an interactive confirmation card in the UI. NEVER claim the email is already sent or the event/task is already saved in Google — tell the user to click Confirm on the card.

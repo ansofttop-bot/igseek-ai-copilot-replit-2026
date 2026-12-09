@@ -90,6 +90,36 @@ async function sendWebResponse(res: express.Response, webRes: Response): Promise
   nodeStream.pipe(res);
 }
 
+// Wraps raw 16-bit PCM audio bytes in a minimal WAV (RIFF) container so the
+// browser's <audio>/Audio() element can decode and play it directly. Gemini's
+// TTS response is raw PCM with no container, which is not independently
+// playable by the HTML audio pipeline used in WaveLiveCall.tsx.
+function pcmToWav(
+  pcmData: Buffer,
+  opts: { sampleRate: number; numChannels: number; bitDepth: number },
+): Buffer {
+  const { sampleRate, numChannels, bitDepth } = opts;
+  const byteRate = (sampleRate * numChannels * bitDepth) / 8;
+  const blockAlign = (numChannels * bitDepth) / 8;
+  const header = Buffer.alloc(44);
+
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + pcmData.length, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16); // fmt chunk size
+  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitDepth, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(pcmData.length, 40);
+
+  return Buffer.concat([header, pcmData]);
+}
+
 function adaptHandler(handler: (request: Request) => Promise<Response>): express.RequestHandler {
   return async (req, res, next) => {
     try {
@@ -179,7 +209,17 @@ export async function createAppServer() {
     }
     try {
       const result = await synthesizeWaveSpeechWithGemini({ text, voiceName });
-      res.json(result);
+      // The client expects to play the response directly via `new Audio(url)` from
+      // a Blob (res.blob()), so this MUST be a raw binary audio body, not JSON.
+      // Gemini TTS returns raw PCM (e.g. "audio/pcm;rate=24000"), which <audio>
+      // elements cannot play without a container, so wrap it in a minimal WAV header.
+      const pcmBuffer = Buffer.from(result.audioBase64, "base64");
+      const rateMatch = /rate=(\d+)/i.exec(result.mimeType || "");
+      const sampleRate = rateMatch ? Number(rateMatch[1]) : result.sampleRate || 24000;
+      const wavBuffer = pcmToWav(pcmBuffer, { sampleRate, numChannels: 1, bitDepth: 16 });
+      res.setHeader("content-type", "audio/wav");
+      res.setHeader("cache-control", "no-store");
+      res.end(wavBuffer);
     } catch (err: any) {
       res.status(500).json({ error: sanitizeErrorForUser(err?.message, "Wave TTS synthesis failed.") });
     }

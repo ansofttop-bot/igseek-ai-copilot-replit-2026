@@ -5,7 +5,37 @@ import fsSync from "fs";
 import fs from "fs/promises";
 import type { TerminalExecutionResult } from "../types/flow";
 
-const SANDBOX_SHELL = fsSync.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
+// Cross-platform sandbox shell detection. On Linux/macOS deployments (Replit, prod)
+// /bin/bash or /bin/sh are present. On a Windows dev machine neither path exists,
+// so previously SANDBOX_SHELL silently fell back to the literal string "/bin/sh",
+// which Node then tried to spawn as a real executable and failed with ENOENT,
+// surfacing as a confusing crash for every Flow terminal step. We now probe a
+// small set of known Windows bash locations (WSL, Git for Windows) and otherwise
+// leave SANDBOX_SHELL as null so the caller can report a clear error instead of
+// letting child_process throw ENOENT.
+const WINDOWS_BASH_CANDIDATES = [
+  "C:\\Windows\\System32\\bash.exe", // WSL (wsl.exe-backed bash shim)
+  "C:\\Program Files\\Git\\bin\\bash.exe", // Git for Windows
+  "C:\\Program Files\\Git\\usr\\bin\\bash.exe",
+  "C:\\Program Files (x86)\\Git\\bin\\bash.exe",
+];
+
+function detectSandboxShell(): string | null {
+  if (process.platform === "win32") {
+    for (const candidate of WINDOWS_BASH_CANDIDATES) {
+      try {
+        if (fsSync.existsSync(candidate)) return candidate;
+      } catch {
+      }
+    }
+    return null;
+  }
+  if (fsSync.existsSync("/bin/bash")) return "/bin/bash";
+  if (fsSync.existsSync("/bin/sh")) return "/bin/sh";
+  return null;
+}
+
+const SANDBOX_SHELL = detectSandboxShell();
 import {
   extractDocumentTextFromBytes,
   isRichDocumentExtension,
@@ -611,6 +641,19 @@ HOME_URL="https://archlinux.org/"`,
         durationMs: Date.now() - start,
       };
     }
+  }
+
+  if (!SANDBOX_SHELL) {
+    return {
+      command,
+      exitCode: 127,
+      stdout: "",
+      stderr:
+        process.platform === "win32"
+          ? "Terminal sandbox unavailable: no bash-compatible shell found on this Windows machine (checked WSL bash.exe and Git for Windows bash.exe). Install Git for Windows or enable WSL to use the Flow terminal tool. / Песочница терминала недоступна: на этой Windows-машине не найден совместимый с bash интерпретатор (проверены WSL bash.exe и Git for Windows bash.exe). Установите Git for Windows или включите WSL, чтобы использовать инструмент terminal во Flow.",
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - start,
+    };
   }
 
   const beforeSnap = await snapshotLibMtimes(libraryDir);

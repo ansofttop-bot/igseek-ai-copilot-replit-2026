@@ -74,6 +74,7 @@ export function WaveLiveCall({
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const transcriptRef = useRef<WaveTranscriptEntry[]>([]);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voicesPrimedRef = useRef(false);
 
   useEffect(() => {
     mutedRef.current = isMuted;
@@ -255,15 +256,53 @@ export function WaveLiveCall({
 
     // 2. Fallback to browser SpeechSynthesis API
     if (typeof window !== "undefined" && "speechSynthesis" in window && callActiveRef.current) {
+      // Chromium on Windows: getVoices() can return an empty list on the very first
+      // speak() call right after page load, which makes the utterance play silently
+      // or not at all. Prime the voice list once per call session before speaking.
+      if (!voicesPrimedRef.current) {
+        voicesPrimedRef.current = true;
+        if (window.speechSynthesis.getVoices().length === 0) {
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            const onVoices = () => {
+              if (settled) return;
+              settled = true;
+              window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
+              resolve();
+            };
+            window.speechSynthesis.addEventListener("voiceschanged", onVoices);
+            setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
+              resolve();
+            }, 1500);
+          });
+        }
+      }
+
       await new Promise<void>((resolve) => {
         try {
+          const wasSpeaking = window.speechSynthesis.speaking || window.speechSynthesis.pending;
           window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(clean);
-          utter.lang = voiceLangRef.current;
-          utter.rate = 1.03;
-          utter.onend = () => resolve();
-          utter.onerror = () => resolve();
-          window.speechSynthesis.speak(utter);
+
+          const doSpeak = () => {
+            const utter = new SpeechSynthesisUtterance(clean);
+            utter.lang = voiceLangRef.current;
+            utter.rate = 1.03;
+            utter.onend = () => resolve();
+            utter.onerror = () => resolve();
+            window.speechSynthesis.speak(utter);
+          };
+
+          // Known Chrome bug: cancel() followed immediately by speak() in fast
+          // succession can silently drop the first utterance. Give the engine a
+          // brief moment to settle only when it was actually speaking/queued.
+          if (wasSpeaking) {
+            setTimeout(doSpeak, 80);
+          } else {
+            doSpeak();
+          }
         } catch {
           resolve();
         }
@@ -479,7 +518,17 @@ export function WaveLiveCall({
         return;
       }
       if (ev?.error === "not-allowed") {
-        setErrorBanner(isEn ? "Microphone permission denied." : "Доступ к микрофону запрещён браузером.");
+        // If getUserMedia never produced a stream either, the real problem is a
+        // browser/OS-level permission block, not something this app's code did.
+        if (!mediaStreamRef.current) {
+          setErrorBanner(
+            isEn
+              ? "Microphone access is blocked at the browser/OS level (no audio stream was ever obtained). Check your browser site settings and OS privacy settings for microphone access, then retry."
+              : "Доступ к микрофону заблокирован на уровне браузера или ОС (аудиопоток не был получен вообще). Проверьте настройки сайта в браузере и настройки приватности ОС, затем повторите попытку.",
+          );
+        } else {
+          setErrorBanner(isEn ? "Microphone permission denied." : "Доступ к микрофону запрещён браузером.");
+        }
         setCallState("error");
         return;
       }
@@ -518,22 +567,54 @@ export function WaveLiveCall({
     setIsCallActive(true);
     setCallState("listening");
 
-    if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!callActiveRef.current) {
-          for (const t of stream.getTracks()) t.stop();
-          return;
-        }
-        mediaStreamRef.current = stream;
-        setupAnalyser(stream);
-      } catch {
+    const hasGetUserMedia = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+
+    if (!hasGetUserMedia) {
+      // This is NOT the same as the user denying permission: the browser never even
+      // showed a permission prompt because navigator.mediaDevices is unavailable,
+      // which almost always means the page is not running in a secure context
+      // (HTTPS or localhost) or the browser is too old to support getUserMedia.
+      setErrorBanner(
+        isEn
+          ? "Microphone is unavailable: this site must be opened over HTTPS or localhost (a secure browser context) for microphone access to work. The browser never showed a permission prompt — this is not a denied permission."
+          : "Микрофон недоступен: сайт должен открываться через HTTPS или localhost (защищённый контекст браузера), чтобы запрос доступа к микрофону работал. Браузер даже не показал запрос разрешения — это не отказ пользователя.",
+      );
+      startListeningTurn();
+      return;
+    }
+
+    // Proactively check the Permissions API (not supported by every browser, hence
+    // the try/catch) so we can give a clear, actionable message BEFORE calling
+    // getUserMedia if the permission is already blocked at the browser level.
+    try {
+      const status = await navigator.permissions?.query?.({ name: "microphone" as PermissionName });
+      if (status?.state === "denied") {
         setErrorBanner(
           isEn
-            ? "Microphone access was denied or unavailable. You can still test Wave via the text input below."
-            : "Микрофон недоступен или доступ отклонён. Вы всё равно можете вести живой Wave-диалог через поле ниже.",
+            ? "Microphone access is blocked in your browser settings. Open the site settings (click the icon near the address bar) and allow microphone access manually, then retry the call."
+            : "Доступ к микрофону заблокирован в настройках браузера. Откройте настройки сайта (иконка рядом с адресной строкой) и разрешите доступ к микрофону вручную, затем повторите попытку.",
         );
+        setCallState("error");
+        return;
       }
+    } catch {
+      // Permissions API / "microphone" name not supported in this browser — ignore and fall through to getUserMedia.
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!callActiveRef.current) {
+        for (const t of stream.getTracks()) t.stop();
+        return;
+      }
+      mediaStreamRef.current = stream;
+      setupAnalyser(stream);
+    } catch {
+      setErrorBanner(
+        isEn
+          ? "Microphone access was denied by you or is unavailable. You can still test Wave via the text input below."
+          : "Доступ к микрофону был отклонён вами или недоступен. Вы всё равно можете вести живой Wave-диалог через поле ниже.",
+      );
     }
 
     startListeningTurn();
