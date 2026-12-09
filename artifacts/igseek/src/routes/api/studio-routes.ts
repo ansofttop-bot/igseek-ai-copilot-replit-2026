@@ -70,7 +70,36 @@ export async function handleWaveTtsPost(request: Request): Promise<Response> {
   }
   try {
     const result = await synthesizeWaveSpeechWithGemini({ text, voiceName });
-    return Response.json(result);
+    // Gemini returns raw 16-bit PCM, not a browser-playable audio file.
+    // Wrap it in a WAV container before returning it to HTMLAudioElement.
+    const pcm = Buffer.from(result.audioBase64, "base64");
+    const sampleRate = Number(result.sampleRate) > 0 ? Number(result.sampleRate) : 24_000;
+    const channels = 1;
+    const bitsPerSample = 16;
+    const blockAlign = channels * bitsPerSample / 8;
+    const byteRate = sampleRate * blockAlign;
+    const wavHeader = Buffer.alloc(44);
+    wavHeader.write("RIFF", 0);
+    wavHeader.writeUInt32LE(36 + pcm.length, 4);
+    wavHeader.write("WAVE", 8);
+    wavHeader.write("fmt ", 12);
+    wavHeader.writeUInt32LE(16, 16);
+    wavHeader.writeUInt16LE(1, 20);
+    wavHeader.writeUInt16LE(channels, 22);
+    wavHeader.writeUInt32LE(sampleRate, 24);
+    wavHeader.writeUInt32LE(byteRate, 28);
+    wavHeader.writeUInt16LE(blockAlign, 32);
+    wavHeader.writeUInt16LE(bitsPerSample, 34);
+    wavHeader.write("data", 36);
+    wavHeader.writeUInt32LE(pcm.length, 40);
+    return new Response(Buffer.concat([wavHeader, pcm]), {
+      status: 200,
+      headers: {
+        "content-type": "audio/wav",
+        "content-length": String(44 + pcm.length),
+        "cache-control": "no-store",
+      },
+    });
   } catch (err: any) {
     return Response.json(
       { error: sanitizeErrorForUser(err?.message, "Wave TTS synthesis failed.") },
