@@ -1,0 +1,90 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+paths:
+  /assistant:
+    post:
+      operationId: assistantAction
+      tags: [assistant]
+      summary: Authenticated Pro personal assistant
+      description: All operations require a verified Firebase bearer token. Mutations require an explicit confirmation and a saved plan. Google credentials never appear in responses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssistantInput"
+      responses:
+        "200":
+          description: Validated operation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantOutput"
+        "400": { description: Invalid input }
+        "401": { description: Sign in required }
+        "403": { description: Pro required }
+        "409": { description: Confirmation required or operation outcome uncertain }
+        "429": { description: Too many requests }
+        "503": { description: Provider or background configuration missing }
+  /assistant/oauth/callback:
+    get:
+      operationId: assistantGoogleCallback
+      summary: Complete offline Google OAuth using one-time state
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Close-window status page }
+        "400": { description: Invalid or expired authorization state }
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+components:
+  schemas:
+    AssistantInput:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [status, briefing, inbox, draft, plan, savePlan, execute, settings, connect, disconnect, push]
+        data:
+          type: object
+          additionalProperties: true
+    AssistantOutput:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: { type: boolean }
+        data:
+          type: object
+          additionalProperties: true
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+

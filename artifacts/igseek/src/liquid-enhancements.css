@@ -1,0 +1,1096 @@
+/* ============================================================================
+   IGseek Visual System: ShaderGradient Backdrop + Liquid Glass UI + Liquid Metal Logo
+   Works across both Desktop and Mobile, in both Light and Dark themes.
+
+   Stage 5 (user feedback): liquid glass is now RESERVED to the composer and
+   the chips. Sidebar, header, cards, dialogs, menus, buttons and docks are
+   calm, opaque "quiet chrome" surfaces (minimalist solid panels, hairline
+   edges, soft depth). The logo mark is untouched. The background detail layer
+   is tuned to stay restrained but actually perceptible, and the no-WebGL CSS
+   fallback is desaturated so it no longer reads as a red glow.
+
+   Stage 6 (user feedback): the film-grain noise reads as a field of dots /
+   ripple on the LIGHT theme, so the grain layer is removed there entirely —
+   the light backdrop keeps only smooth layers (soft brand bloom, vignette,
+   diagonal sheen). The dark theme keeps a softened grain (0.045 alpha) for
+   depth. Logo untouched.
+
+   Stage 7 (user feedback): the hero aura froze in power saving mode and on
+   low-end devices ("аура лого не двигается"). Two causes fixed: the aura
+   keyframes animated background-position (paint-heavy, dropped by throttled
+   GPUs), and Android Battery Saver auto-enables prefers-reduced-motion which
+   set animation: none. The aura now animates compositor-driven transform
+   only and keeps a quiet 18s drift under reduced motion. The logo MARK
+   itself still respects motion preferences and is otherwise untouched.
+   ============================================================================ */
+
+.igseek-visual-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.igseek-shader-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+
+/* No-WebGL fallback (reduced motion, missing WebGL2, lazy-chunk failure).
+   Previously this mixed raw brand tints — on the dark theme it painted the
+   very red glow users reported. It now mixes the accent toward neutral so the
+   static fallback matches the calm WebGL palette. */
+.igseek-shader-fallback {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 15%, color-mix(in srgb, var(--brand-soft) 42%, transparent), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 85% 80%, color-mix(in srgb, var(--brand-border) 28%, transparent), transparent 62%),
+    var(--background);
+}
+
+.igseek-app-layer {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Make full-screen page containers translucent so the live WebGL ShaderGradient glows through */
+.igseek-app-layer > div.bg-background,
+.igseek-app-layer main.bg-background,
+.igseek-app-layer .h-screen.bg-background,
+.igseek-app-layer .min-h-screen.bg-background {
+  background-color: color-mix(in srgb, var(--background) 44%, transparent) !important;
+}
+
+.dark .igseek-app-layer > div.bg-background,
+.dark .igseek-app-layer main.bg-background,
+.dark .igseek-app-layer .h-screen.bg-background,
+.dark .igseek-app-layer .min-h-screen.bg-background {
+  background-color: color-mix(in srgb, var(--background) 52%, transparent) !important;
+}
+
+/* ==================== Stage 5: quiet chrome (solid app surfaces) ==================== */
+
+/* Shared tokens for the de-glassed chrome. Minimalist solid panels: a subtle
+   vertical value shift for depth, hairline borders, one soft ambient shadow.
+   No backdrop blur anywhere in this section. */
+:root {
+  --igseek-chrome-surface: linear-gradient(180deg, #ffffff 0%, oklch(0.985 0.002 20) 100%);
+  --igseek-chrome-card: #ffffff;
+  --igseek-chrome-border: oklch(0 0 0 / 0.08);
+  --igseek-chrome-shadow: 0 1px 2px oklch(0 0 0 / 0.04), 0 12px 32px -24px oklch(0 0 0 / 0.28);
+  --igseek-control-surface: oklch(1 0 0 / 0.6);
+  --igseek-control-hover: oklch(1 0 0 / 0.85);
+}
+
+html.dark {
+  --igseek-chrome-surface: linear-gradient(180deg, oklch(0.16 0.008 20) 0%, oklch(0.135 0.006 20) 100%);
+  --igseek-chrome-card: oklch(0.155 0.007 20);
+  --igseek-chrome-border: oklch(1 0 0 / 0.08);
+  --igseek-chrome-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 16px 40px -28px oklch(0 0 0 / 0.65);
+  --igseek-control-surface: oklch(1 0 0 / 0.06);
+  --igseek-control-hover: oklch(1 0 0 / 0.11);
+}
+
+/* Sidebar, header, cards and the dock panel: opaque surfaces over the gradient. */
+html.apk-shell .igseek-visual-shell :is(aside, main > header, .glass-card, .apk-dock-panel) {
+  background: var(--igseek-chrome-surface) !important;
+  border: 1px solid var(--igseek-chrome-border) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: var(--igseek-chrome-shadow) !important;
+}
+
+/* Header: bottom hairline only — no double lines against the sidebar. */
+html.apk-shell .igseek-visual-shell main > header {
+  border-top: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Sidebar: right hairline only; the mobile drawer keeps a clean edge. */
+html.apk-shell .igseek-visual-shell aside {
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Dialog panels (profile, confirm, library picker, long-text, pro offer):
+   fully solid, slightly elevated, zero blur — chat must never bleed through. */
+html.apk-shell .igseek-visual-shell .fixed .glass-card,
+html.apk-shell .igseek-visual-shell .fixed.glass-card {
+  background: var(--igseek-chrome-card) !important;
+  border: 1px solid var(--igseek-chrome-border) !important;
+  box-shadow: 0 24px 70px -28px oklch(0 0 0 / 0.5) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.apk-shell.dark .igseek-visual-shell .fixed .glass-card,
+html.apk-shell.dark .igseek-visual-shell .fixed.glass-card {
+  background: var(--igseek-chrome-card) !important;
+}
+
+/* Tailwind frosted utilities (backdrop-blur-*) are scattered across app.tsx
+   (sidebar, plus-menu, floating toolbars, dialog scrims, dropdowns). Glass is
+   reserved for the composer and the chips, so every stray utility is killed
+   here first; the composer/chips rules below re-grant blur afterwards and win
+   by cascade order. */
+html.apk-shell .igseek-visual-shell [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* The "+" tools popover is a menu, not scenery: solid surface, no frost. */
+html.apk-shell .igseek-visual-shell .apk-tools-menu-content {
+  background: color-mix(in srgb, var(--background) 98%, transparent) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* The dock wrapper <nav> only positions the panel — it must not paint its own
+   strip behind (and around) the .apk-dock-panel. */
+html.apk-shell .igseek-visual-shell nav:has(> .apk-dock-panel),
+html.apk-shell.dark .igseek-visual-shell nav:has(> .apk-dock-panel) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Navigation lists inside the sidebar are layout, not chrome. */
+html.apk-shell .igseek-visual-shell .igseek-app-layer aside nav,
+html.apk-shell.dark .igseek-visual-shell .igseek-app-layer aside nav {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ==================== Liquid Glass: composer + chips only ==================== */
+
+/* The two surviving glass surfaces, tuned to the glassmorphism checklist
+   (blur 10-20px, translucent layer, 1px light border, inset highlight). */
+
+/* Composer */
+html.apk-shell .igseek-visual-shell :is(.glass-composer, .igseek-chat-composer) {
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.55) 0%,
+    rgb(255 255 255 / 0.35) 55%,
+    rgb(255 255 255 / 0.45) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(170%) !important;
+  backdrop-filter: blur(20px) saturate(170%) !important;
+  border: 1px solid rgb(255 255 255 / 0.65) !important;
+  box-shadow:
+    inset 0 1px 1.5px rgb(255 255 255 / 0.85),
+    0 18px 44px -22px oklch(0 0 0 / 0.3) !important;
+}
+
+html.apk-shell.dark .igseek-visual-shell :is(.glass-composer, .igseek-chat-composer) {
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.1) 0%,
+    rgb(20 20 26 / 0.5) 50%,
+    rgb(255 255 255 / 0.05) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  border: 1px solid rgb(255 255 255 / 0.14) !important;
+  box-shadow:
+    inset 0 1px 1.5px rgb(255 255 255 / 0.22),
+    0 20px 46px -20px oklch(0 0 0 / 0.65) !important;
+}
+
+/* Composer focus glow */
+html.apk-shell .igseek-visual-shell :is(.glass-composer, .igseek-chat-composer):focus-within {
+  border-color: color-mix(in srgb, var(--brand) 55%, rgb(255 255 255 / 0.85)) !important;
+  box-shadow:
+    inset 0 1px 2px rgb(255 255 255 / 0.95),
+    0 0 0 3px var(--brand-soft),
+    0 22px 48px -20px var(--brand-glow-shadow) !important;
+}
+
+html.apk-shell.dark .igseek-visual-shell :is(.glass-composer, .igseek-chat-composer):focus-within {
+  border-color: color-mix(in srgb, var(--brand) 65%, rgb(255 255 255 / 0.35)) !important;
+  box-shadow:
+    inset 0 1px 2px rgb(255 255 255 / 0.36),
+    0 0 0 3px var(--brand-soft),
+    0 22px 52px -18px var(--brand-glow-shadow) !important;
+}
+
+/* Chips: welcome suggestion cards (.apk-native-prompt) and .glass-chip */
+html.apk-shell .igseek-visual-shell :is(.glass-chip, .apk-native-prompt) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.62) 0%, rgb(255 255 255 / 0.38) 100%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(165%) !important;
+  backdrop-filter: blur(14px) saturate(165%) !important;
+  border: 1px solid rgb(255 255 255 / 0.7) !important;
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.8),
+    0 6px 18px -12px oklch(0 0 0 / 0.28) !important;
+  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease !important;
+}
+
+html.apk-shell.dark .igseek-visual-shell :is(.glass-chip, .apk-native-prompt) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.1) 0%, rgb(255 255 255 / 0.045) 100%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(165%) !important;
+  backdrop-filter: blur(14px) saturate(165%) !important;
+  border: 1px solid rgb(255 255 255 / 0.13) !important;
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.2),
+    0 8px 20px -12px oklch(0 0 0 / 0.55) !important;
+}
+
+html.apk-shell .igseek-visual-shell :is(.glass-chip, .apk-native-prompt):hover {
+  border-color: color-mix(in srgb, var(--brand) 42%, rgb(255 255 255 / 0.7)) !important;
+  box-shadow:
+    inset 0 1px 1.5px rgb(255 255 255 / 0.85),
+    0 10px 24px -12px var(--brand-glow-shadow) !important;
+}
+
+html.apk-shell.dark .igseek-visual-shell :is(.glass-chip, .apk-native-prompt):hover {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0.07) 100%) !important;
+  border-color: color-mix(in srgb, var(--brand) 52%, rgb(255 255 255 / 0.3)) !important;
+}
+
+/* ==================== Quiet controls (solid buttons) ==================== */
+
+/* Regular controls are matte: flat fill, hairline border, quiet hover.
+   No backdrop blur, no lift-jumps — interaction feedback comes from surface
+   and border tints (minimalist checklist: subtle hover, 180-200ms). */
+html.apk-shell .igseek-visual-shell :is(.glass-button, .glass-sidebar-btn, .apk-model-selector) {
+  background: var(--igseek-control-surface) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--igseek-chrome-border) !important;
+  box-shadow: none !important;
+  transition: background 170ms ease, border-color 170ms ease, color 170ms ease !important;
+}
+
+html.apk-shell .igseek-visual-shell :is(.glass-button, .glass-sidebar-btn, .apk-model-selector):hover {
+  background: var(--igseek-control-hover) !important;
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--igseek-chrome-border)) !important;
+}
+
+html.apk-shell .igseek-visual-shell :is(.glass-button, .glass-sidebar-btn, .apk-model-selector):active {
+  transform: none !important;
+}
+
+/* Active sidebar entry keeps a quiet brand tint. */
+html.apk-shell .igseek-visual-shell .glass-sidebar-btn[data-active="true"] {
+  background: color-mix(in srgb, var(--brand) 12%, var(--igseek-control-surface)) !important;
+  border-color: color-mix(in srgb, var(--brand) 45%, transparent) !important;
+  color: var(--color-foreground) !important;
+}
+
+/* Primary brand action stays a solid brand gradient (no blur). */
+html.apk-shell .igseek-visual-shell .glass-button-brand {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--brand) 92%, #ffffff) 0%,
+    var(--brand) 55%,
+    color-mix(in srgb, var(--brand) 82%, #000000) 100%
+  ) !important;
+  border: 1px solid rgb(255 255 255 / 0.35) !important;
+  box-shadow:
+    inset 0 1px 1.5px rgb(255 255 255 / 0.55),
+    0 10px 26px -8px var(--brand-glow-shadow) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ==================== Liquid Metal Logo (Light + Dark, Desktop + Mobile) ==================== */
+
+/* Softened chrome: the original stops hit #f4f4f5/#d4d4d8 full-white flashes
+   against near-black — a blown-out specular that read as glare ("едкие
+   отражения"). The sweep now stays in the mid-gray band (#a1a1aa ceiling),
+   moves slower and drops a lighter shadow, so the mark still reads as liquid
+   metal without hurting the eyes. */
+.igseek-visual-shell .logo-mark {
+  background-color: transparent !important;
+  background-image: linear-gradient(
+    120deg,
+    #18181b 0%,
+    #52525b 22%,
+    #a1a1aa 40%,
+    #3f3f46 54%,
+    #8e8e96 70%,
+    #3f3f46 86%,
+    #18181b 100%
+  ) !important;
+  background-size: 260% 260% !important;
+  background-position: 0% 50%;
+  filter: drop-shadow(0 4px 10px rgb(15 23 42 / 0.12));
+  animation: igseek-liquid-chrome 10s ease-in-out infinite alternate;
+}
+
+.dark .igseek-visual-shell .logo-mark {
+  background-image: linear-gradient(
+    120deg,
+    #d8dde3 0%,
+    var(--brand) 22%,
+    #c9ced4 38%,
+    #3f3f46 52%,
+    var(--brand-glow) 68%,
+    #a8adb5 84%,
+    #d8dde3 100%
+  ) !important;
+  filter: drop-shadow(0 5px 14px var(--brand-glow-shadow));
+}
+
+/* Keep tiny inline nav/button icons crisp, readable and calm */
+.igseek-visual-shell nav .logo-mark,
+.igseek-visual-shell button .logo-mark,
+.igseek-visual-shell a .logo-mark {
+  filter: none;
+  animation-duration: 14s;
+}
+
+/* Hero atmospheric aura visible in both Light and Dark themes.
+   Stage 7: animated properties are compositor-only (transform) — the old
+   background-position animation forced full repaints every frame, which
+   power-saving modes and weak GPUs skip, freezing the aura. The element is
+   promoted to its own layer so the drift survives throttled frame rates. */
+.igseek-visual-shell .hero-logo-glow {
+  opacity: 0.38 !important;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at 30% 35%, var(--brand-soft), transparent 62%),
+    radial-gradient(ellipse at 70% 65%, var(--brand-border), transparent 65%) !important;
+  background-size: 160% 160%;
+  animation: igseek-liquid-atmosphere 12s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes igseek-liquid-chrome {
+  0% { background-position: 0% 45%; }
+  50% { background-position: 100% 55%; }
+  100% { background-position: 20% 48%; }
+}
+
+@keyframes igseek-liquid-atmosphere {
+  from { transform: translate3d(-1.8%, -1.4%, 0) scale(1.005); }
+  to { transform: translate3d(2%, 1.6%, 0) scale(1.075); }
+}
+
+/* Reduced-motion variant: shorter travel, slower cadence, same single
+   composited layer. Android Battery Saver flips prefers-reduced-motion on
+   automatically, so this keeps the hero alive without ignoring the request
+   for less motion. */
+@keyframes igseek-liquid-atmosphere-quiet {
+  from { transform: translate3d(-0.8%, -0.6%, 0) scale(1.01); }
+  to { transform: translate3d(0.9%, 0.7%, 0) scale(1.04); }
+}
+
+/* ==================== Accessibility & Motion Preferences ==================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .igseek-visual-shell .logo-mark {
+    animation: none !important;
+  }
+  /* The aura keeps breathing via the quiet keyframes above: power saving
+     turns prefers-reduced-motion on implicitly, and a fully frozen hero
+     read as a broken page (user report). Tiny 0.9% drift, 18s, no repaints. */
+  .igseek-visual-shell .hero-logo-glow {
+    animation-name: igseek-liquid-atmosphere-quiet !important;
+    animation-duration: 18s !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .igseek-visual-shell :is(
+    .glass-card,
+    .glass-composer,
+    .igseek-chat-composer,
+    .glass-chip,
+    .apk-native-prompt,
+    aside,
+    main > header
+  )  {
+    background: var(--background) !important;
+    border-color: var(--foreground) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .igseek-visual-shell .logo-mark {
+    background: CanvasText !important;
+    forced-color-adjust: none;
+    animation: none !important;
+  }
+  .igseek-shader-backdrop {
+    display: none;
+  }
+  .igseek-visual-shell::after {
+    display: none;
+  }
+}
+
+/* ==================== Stage-3: readability & glare polish (CSS-only) ==================== */
+
+/* All stage-3 fixes are pure CSS: app.tsx is ~630 KB and cannot travel through
+   the GitHub API tooling in one payload, so the DOM stays on the remote HEAD
+   and every adjustment hooks existing classes. */
+
+/* --- Welcome wordmark ------------------------------------------------------ */
+/* The stage-3 ::after "IGseek" lockup under the hero logo — and the
+   column/gap wrapper rule that positioned it — were removed on request
+   (text only; the logo mark itself was never touched). The hero wrapper
+   keeps its original layout, and no wordmark rule remains. */
+
+/* --- Pale text: one zinc step darker where the glass washes contrast out --- */
+
+/* Composer placeholders (were zinc-400 light / zinc-500 dark). */
+.igseek-app-layer .igseek-chat-composer textarea::placeholder {
+  color: #71717a !important;
+}
+html.dark .igseek-app-layer .igseek-chat-composer textarea::placeholder {
+  color: #a1a1aa !important;
+}
+
+/* Welcome subtitle (the <p> after the font-display hero heading). */
+.igseek-app-layer h1.font-display + p {
+  color: #3f3f46 !important;
+}
+html.dark .igseek-app-layer h1.font-display + p {
+  color: #d4d4d8 !important;
+}
+
+/* Suggestion card label (zinc-800 -> zinc-900) and hint (zinc-500 -> zinc-600). */
+.igseek-app-layer .apk-native-suggestions .apk-native-prompt > span:last-child > span:first-child {
+  color: #18181b !important;
+}
+.igseek-app-layer .apk-native-suggestions .apk-native-prompt > span:last-child > span + span {
+  color: #52525b !important;
+}
+html.dark .igseek-app-layer .apk-native-suggestions .apk-native-prompt > span:last-child > span:first-child {
+  color: #f4f4f5 !important;
+}
+html.dark .igseek-app-layer .apk-native-suggestions .apk-native-prompt > span:last-child > span + span {
+  color: #a1a1aa !important;
+}
+
+/* Message meta rows: timestamp/action footers under bubbles (both variants,
+   zinc-400/500 -> zinc-600) and the "Thinking" reasoning header
+   (zinc-600 -> zinc-700). */
+.igseek-app-layer .apk-chat-feed [class*="pl-1"][class*="text-[11px]"] {
+  color: #52525b !important;
+}
+html.dark .igseek-app-layer .apk-chat-feed [class*="pl-1"][class*="text-[11px]"] {
+  color: #d4d4d8 !important;
+}
+.igseek-app-layer .apk-chat-feed button[class*="text-[12px]"][class*="font-medium"] {
+  color: #3f3f46 !important;
+}
+html.dark .igseek-app-layer .apk-chat-feed button[class*="text-[12px]"][class*="font-medium"] {
+  color: #e4e4e7 !important;
+}
+
+/* APK tools sheet: raise the dark panel opacity so the WebView sheet fully
+   masks the page behind it (faint headline bleed-through read as a broken,
+   see-through popover). Overrides the --apk-panel-bg tokens from
+   apk-shell.css — this file loads after it, so the later definition wins. */
+html.apk-shell {
+  --apk-panel-bg: rgba(19, 19, 23, 0.97);
+}
+html.apk-shell.dark {
+  --apk-panel-bg: rgba(19, 19, 23, 0.97);
+}
+
+/* ==================== Stage-4/5/6: calm, detailed backdrop ==================== */
+
+/* The WebGL scene peaked with saturated brand-red patches and blown 3d-light
+   hotspots on the dark theme. The palette itself is muted in
+   ShaderGradientScene.tsx (desaturated brand mix, no bright third color,
+   lower brightness/strength). CSS finishes the job on the background only:
+     - a gentle saturate/brightness tone-down on the backdrop (canvas AND the
+       no-WebGL fallback both carry .igseek-shader-backdrop),
+     - a restrained detail layer on the shell (::after). Stage 6: the film
+       grain (feTurbulence) is GONE from the light theme — at 6.5% alpha over
+       near-white surfaces it read as a field of dots / ripple — and the light
+       ::after now uses only smooth layers: an ultra-faint brand-tinted bloom,
+       the soft vignette and the diagonal sheen. The dark theme keeps a
+       softened grain (5.5% -> 4.5%) where it reads as depth, not noise.
+   The ::after paints inside the shell's stacking context above the backdrop
+   (z-index 0, later in tree order) and below the app layer (z-index 1), is
+   pointer-transparent and never touches app chrome. Static by design: the
+   live WebGL gradient already carries the motion. */
+
+.igseek-visual-shell .igseek-shader-backdrop {
+  filter: saturate(0.78) brightness(0.97) contrast(0.98);
+}
+
+html.dark .igseek-visual-shell .igseek-shader-backdrop {
+  filter: saturate(0.55) brightness(0.88) contrast(0.97);
+}
+
+.igseek-visual-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* Light theme: NO grain and NO black vignette — a black radial overlay is
+     what read as an "eclipse"/shadow over the content below the header. Keep
+     only the ultra-faint brand bloom and the diagonal sheen. */
+  background-image:
+    radial-gradient(55% 42% at 84% 10%, color-mix(in srgb, var(--brand) 5%, transparent), transparent 72%),
+    linear-gradient(115deg, rgb(255 255 255 / 0.02) 0%, transparent 42%, transparent 62%, rgb(255 255 255 / 0.014) 100%);
+  background-size: 100% 100%, 100% 100%;
+  background-repeat: no-repeat, no-repeat;
+}
+
+html.dark .igseek-visual-shell::after {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.045' intercept='0'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+    radial-gradient(115% 85% at 50% 44%, transparent 56%, rgb(0 0 0 / 0.2) 100%),
+    linear-gradient(115deg, rgb(216 222 230 / 0.016) 0%, transparent 42%, transparent 62%, rgb(216 222 230 / 0.012) 100%);
+  background-size: 180px 180px, 100% 100%, 100% 100%;
+  background-repeat: repeat, no-repeat, no-repeat;
+}
+
+/* The dark hero aura is part of the page glow: keep it barely visible and
+   desaturated toward gray (the logo mark itself stays untouched). */
+html.dark .igseek-visual-shell .hero-logo-glow {
+  opacity: 0.24 !important;
+  background-image:
+    radial-gradient(ellipse at 30% 35%, color-mix(in srgb, var(--brand-soft) 62%, transparent), transparent 62%),
+    radial-gradient(ellipse at 70% 65%, color-mix(in srgb, var(--brand-border) 55%, transparent), transparent 65%) !important;
+}
+
+
+/* ==================== Mobile layout + unified matte surfaces ====================
+   December 2026: remove the accidental glass/shadow mismatch between the
+   composer, starter cards and other panels. Keep the visual language flat and
+   consistent; geometry is handled here without changing chat behavior.
+*/
+html.apk-shell .igseek-visual-shell {
+  --igseek-flat-surface: #f4f4f5;
+  --igseek-flat-border: rgb(24 24 27 / 0.12);
+  --igseek-chrome-surface: #f4f4f5;
+  --igseek-chrome-card: #f4f4f5;
+  --igseek-control-surface: #f4f4f5;
+  --igseek-control-hover: #eeeeef;
+}
+html.apk-shell.dark .igseek-visual-shell {
+  --igseek-flat-surface: #18181b;
+  --igseek-flat-border: rgb(255 255 255 / 0.1);
+  --igseek-chrome-surface: #18181b;
+  --igseek-chrome-card: #18181b;
+  --igseek-control-surface: #18181b;
+  --igseek-control-hover: #202024;
+}
+
+/* One opaque fill for the main interactive surfaces in both themes. */
+html.apk-shell .igseek-visual-shell :is(
+  .glass-card,
+  .glass-composer,
+  .igseek-chat-composer,
+  .glass-chip,
+  .apk-native-prompt,
+  .apk-model-selector,
+  .apk-appbar
+) {
+  background: var(--igseek-flat-surface) !important;
+  background-image: none !important;
+  border-color: var(--igseek-flat-border) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+/* No special lighting or size jump on focus/hover. Keep only a quiet border
+   cue so the interface does not look like each component has a different tint. */
+html.apk-shell .igseek-visual-shell :is(
+  .glass-composer,
+  .igseek-chat-composer,
+  .glass-chip,
+  .apk-native-prompt
+):is(:hover, :focus-within) {
+  background: var(--igseek-flat-surface) !important;
+  background-image: none !important;
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--igseek-flat-border)) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+html.apk-shell .igseek-visual-shell :is(.glass-button, .glass-sidebar-btn, .apk-model-selector) {
+  box-shadow: none !important;
+}
+
+/* Text must never be vertically cropped by tight line boxes or flex shrink. */
+.igseek-app-layer :is(h1, h2, h3, p, button, label, span) {
+  text-rendering: optimizeLegibility;
+}
+.igseek-app-layer h1 {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.16 !important;
+  padding-block: 0.04em;
+  overflow: visible;
+  text-wrap: balance;
+}
+.igseek-app-layer .apk-chat-welcome-title {
+  line-height: 1.24 !important;
+  padding-block: 0.06em;
+  overflow: visible;
+}
+.igseek-app-layer .igseek-chat-composer textarea {
+  box-sizing: border-box;
+  line-height: 1.5 !important;
+  padding-top: 0.8rem;
+  padding-bottom: 0.65rem;
+}
+
+/* The previous auto top-margin on the starter cards consumed all free vertical
+   space, leaving a huge empty canyon between the composer and suggestions. */
+.igseek-app-layer .apk-chat-welcome {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.igseek-app-layer .apk-chat-welcome > div.mt-8 {
+  width: 100%;
+  min-width: 0;
+  margin-top: clamp(14px, 2.2vh, 22px) !important;
+}
+.igseek-app-layer .apk-chat-welcome .apk-chat-welcome-title,
+.igseek-app-layer .apk-chat-welcome > p {
+  width: 100%;
+  max-width: 100%;
+}
+.igseek-app-layer .apk-chat-welcome .apk-native-suggestions {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 16px 0 0 !important;
+  gap: 10px;
+  align-self: stretch;
+}
+.igseek-app-layer .apk-chat-welcome .apk-native-prompt {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 96px;
+  height: auto;
+  padding: 12px;
+  gap: 8px;
+  overflow: visible;
+}
+.igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:last-child {
+  min-width: 0;
+  width: 100%;
+}
+.igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:last-child > span {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+/* Keep the welcome area balanced on short and narrow screens. */
+@media (max-width: 420px) {
+  .igseek-app-layer .apk-chat-welcome {
+    padding-inline: 0;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-native-suggestions {
+    gap: 8px;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-native-prompt {
+    min-height: 88px;
+    padding: 10px;
+    border-radius: 15px;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:first-child {
+    width: 30px;
+    height: 30px;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:last-child > span:first-child {
+    font-size: 11.5px;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:last-child > span + span {
+    font-size: 10px;
+  }
+}
+@media (max-height: 760px) {
+  .igseek-app-layer .apk-chat-welcome > .relative.mb-5 {
+    margin-bottom: 8px !important;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-chat-welcome-title {
+    font-size: clamp(22px, 4vh, 27px) !important;
+  }
+  .igseek-app-layer .apk-chat-welcome > div.mt-8 {
+    margin-top: 12px !important;
+  }
+  .igseek-app-layer .apk-chat-welcome .apk-native-suggestions {
+    margin-top: 12px !important;
+  }
+}
+
+
+/* The browser welcome screen shares the same DOM structure but intentionally
+   does not carry APK-only class names. Apply the same spacing repair to it. */
+.igseek-app-layer main div:has(> h1 + p) {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.igseek-app-layer main div:has(> h1 + p) > div.mt-8 {
+  width: 100%;
+  min-width: 0;
+  margin-top: clamp(14px, 2.2vh, 22px) !important;
+}
+.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 16px 0 0 !important;
+  gap: 10px;
+}
+.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt {
+  min-width: 0;
+  height: auto;
+  min-height: 88px;
+  overflow: visible;
+}
+@media (max-width: 420px) {
+  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+    gap: 8px;
+  }
+}
+@media (max-height: 760px) {
+  .igseek-app-layer main div:has(> h1 + p) > div.mt-8 {
+    margin-top: 12px !important;
+  }
+  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+    margin-top: 12px !important;
+  }
+}
+
+
+/* ============================================================================
+   Stage 9 — welcome screen cleanup (December 2026)
+
+   The mobile welcome screen was still a patchwork: the decorative grid and the
+   live shader gradient painted different brightness bands behind the content,
+   the model badge wrapped ("FR EE"), the starter icon tiles used four unrelated
+   tints, and the disabled send button looked like a different surface than the
+   "+" button. This section is deliberately last in the cascade: it flattens the
+   welcome surface, removes the uneven background layers and keeps every control
+   on one quiet neutral tone.
+   ========================================================================== */
+
+html.apk-shell .igseek-visual-shell {
+  --igseek-welcome-icon: #e7e7ea;
+  --igseek-welcome-icon-fg: #18181b;
+}
+
+html.apk-shell.dark .igseek-visual-shell {
+  --igseek-welcome-icon: #26262b;
+  --igseek-welcome-icon-fg: #f4f4f5;
+}
+
+/* No grid / shader bands on phones: one calm background behind every element. */
+@media (max-width: 767px) {
+  html.apk-shell .igseek-shader-backdrop {
+    display: none !important;
+  }
+
+  /* The shell's detail layer carries the vignette; drop it on phones so no
+     surface can read as "in shadow". */
+  html.apk-shell .igseek-visual-shell::after {
+    display: none !important;
+  }
+
+  html.apk-shell .igseek-app-layer > div.bg-background,
+  html.apk-shell .igseek-app-layer main.bg-background,
+  html.apk-shell .igseek-app-layer .h-screen.bg-background,
+  html.apk-shell .igseek-app-layer .min-h-screen.bg-background {
+    background-color: var(--background) !important;
+  }
+}
+
+/* The APK shell is always flat, independent of viewport width (landscape
+   phones can exceed the 767px breakpoint). No shader, no vignette, no
+   translucent page container that could reveal a darker layer. */
+html.apk-shell .igseek-shader-backdrop,
+html.apk-shell .igseek-visual-shell::after {
+  display: none !important;
+}
+
+html.apk-shell .igseek-app-layer > div.bg-background,
+html.apk-shell .igseek-app-layer main.bg-background,
+html.apk-shell .igseek-app-layer .h-screen.bg-background,
+html.apk-shell .igseek-app-layer .min-h-screen.bg-background {
+  background-color: var(--background) !important;
+}
+
+html.apk-shell .igseek-app-layer main > .apk-native-canvas {
+  display: none !important;
+}
+
+/* Welcome surfaces share exactly one fill, border and shadow state. */
+html.apk-shell .igseek-app-layer .apk-chat-welcome :is(.igseek-chat-composer, .apk-native-prompt),
+html.apk-shell .igseek-app-layer main div:has(> h1 + p) :is(.igseek-chat-composer, .apk-native-prompt) {
+  background: var(--igseek-flat-surface) !important;
+  background-image: none !important;
+  border-color: var(--igseek-flat-border) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Starter icons: one quiet base tile with a soft gloss, plus a per-chip tone.
+   The tone lives in custom properties so the light/dark variants never fight
+   over specificity. */
+.igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:first-child {
+  background-color: var(--chip-tile-bg, var(--igseek-welcome-icon));
+  background-image: var(--chip-tile-gradient, linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 62%));
+  color: var(--chip-tile-fg, var(--igseek-welcome-icon-fg));
+  border: 1px solid var(--chip-tile-border, var(--igseek-flat-border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(24, 24, 27, 0.05);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+/* Browser welcome keeps each chip's own pastel tint; add the same gloss. The
+   tone variables let the native APK chips keep their gradient even when this
+   more-specific rule also matches them. */
+.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
+  border: 1px solid var(--chip-tile-border, var(--igseek-flat-border));
+  background-image: var(--chip-tile-gradient, linear-gradient(155deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 62%));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 1px 2px rgba(24, 24, 27, 0.05);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+html.dark .igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:first-child,
+html.dark .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
+  background-image: var(--chip-tile-gradient, linear-gradient(155deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 62%));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* The card surface stays flat; only the little icon tile lifts on hover. */
+.igseek-app-layer .apk-chat-welcome .apk-native-prompt:hover > span:first-child,
+.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt:hover > span:first-child {
+  transform: translateY(-1px) scale(1.03);
+}
+
+/* Per-chip tones (light). */
+.apk-chip-icon--trends {
+  --chip-tile-bg: #d1fae5;
+  --chip-tile-fg: #047857;
+  --chip-tile-border: rgba(4, 120, 87, 0.18);
+  --chip-tile-gradient: linear-gradient(150deg, #f0fdf4 0%, #d1fae5 100%);
+}
+.apk-chip-icon--code {
+  --chip-tile-bg: #dbeafe;
+  --chip-tile-fg: #1d4ed8;
+  --chip-tile-border: rgba(29, 78, 216, 0.16);
+  --chip-tile-gradient: linear-gradient(150deg, #eff6ff 0%, #dbeafe 100%);
+}
+.apk-chip-icon--plan {
+  --chip-tile-bg: #ffedd5;
+  --chip-tile-fg: #c2410c;
+  --chip-tile-border: rgba(194, 65, 12, 0.16);
+  --chip-tile-gradient: linear-gradient(150deg, #fff7ed 0%, #ffedd5 100%);
+}
+.apk-chip-icon--ideas {
+  --chip-tile-bg: #ede9fe;
+  --chip-tile-fg: #6d28d9;
+  --chip-tile-border: rgba(109, 40, 217, 0.16);
+  --chip-tile-gradient: linear-gradient(150deg, #f5f3ff 0%, #ede9fe 100%);
+}
+
+/* Per-chip tones (dark). */
+html.dark .apk-chip-icon--trends {
+  --chip-tile-bg: rgba(16, 185, 129, 0.16);
+  --chip-tile-fg: #6ee7b7;
+  --chip-tile-border: rgba(110, 231, 183, 0.22);
+  --chip-tile-gradient: linear-gradient(150deg, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0.06) 100%);
+}
+html.dark .apk-chip-icon--code {
+  --chip-tile-bg: rgba(59, 130, 246, 0.16);
+  --chip-tile-fg: #93c5fd;
+  --chip-tile-border: rgba(147, 197, 253, 0.22);
+  --chip-tile-gradient: linear-gradient(150deg, rgba(59, 130, 246, 0.22) 0%, rgba(59, 130, 246, 0.06) 100%);
+}
+html.dark .apk-chip-icon--plan {
+  --chip-tile-bg: rgba(249, 115, 22, 0.16);
+  --chip-tile-fg: #fdba74;
+  --chip-tile-border: rgba(253, 186, 116, 0.22);
+  --chip-tile-gradient: linear-gradient(150deg, rgba(249, 115, 22, 0.22) 0%, rgba(249, 115, 22, 0.06) 100%);
+}
+html.dark .apk-chip-icon--ideas {
+  --chip-tile-bg: rgba(139, 92, 246, 0.18);
+  --chip-tile-fg: #c4b5fd;
+  --chip-tile-border: rgba(196, 181, 253, 0.22);
+  --chip-tile-gradient: linear-gradient(150deg, rgba(139, 92, 246, 0.24) 0%, rgba(139, 92, 246, 0.07) 100%);
+}
+
+/* "+" launcher matches the composer surface in both shells. */
+.igseek-app-layer .apk-chat-welcome .apk-tools-details > summary,
+.igseek-app-layer main div:has(> h1 + p) .apk-tools-details > summary {
+  background: var(--igseek-flat-surface) !important;
+  background-image: none !important;
+  border-color: var(--igseek-flat-border) !important;
+  color: var(--foreground) !important;
+  box-shadow: none !important;
+}
+
+/* Disabled send is the same neutral circle as "+" — not a dark, shadowed dot. */
+.igseek-app-layer .apk-chat-welcome form.igseek-chat-composer button[type="submit"]:disabled,
+.igseek-app-layer main div:has(> h1 + p) form.igseek-chat-composer button[type="submit"]:disabled {
+  background: var(--igseek-flat-surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--igseek-flat-border) !important;
+  color: var(--muted-foreground) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+
+/* Header controls: same fill as the cards, no stray white/dark islands. */
+.igseek-visual-shell .apk-appbar-leading > button,
+.igseek-visual-shell .apk-appbar-actions > button,
+.igseek-visual-shell .apk-model-selector {
+  background: var(--igseek-flat-surface) !important;
+  background-image: none !important;
+  border-color: var(--igseek-flat-border) !important;
+  box-shadow: none !important;
+}
+
+/* Give the model name room and never let the plan badge wrap. */
+html.apk-shell .apk-model-selector {
+  max-width: min(62vw, 230px) !important;
+  gap: 6px;
+  padding-inline: 9px;
+  font-size: 11.5px;
+}
+
+html.apk-shell .apk-model-selector > span.truncate {
+  min-width: 0;
+  max-width: none;
+}
+
+html.apk-shell .apk-model-selector > span[class*="rounded-full"] {
+  white-space: nowrap !important;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 360px) {
+  html.apk-shell .apk-model-selector {
+    max-width: min(58vw, 205px) !important;
+    gap: 4px;
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+}
+
+/* Text: enough leading for ascenders/descenders, never clipped at the top. */
+.igseek-app-layer .apk-chat-welcome-title {
+  line-height: 1.3 !important;
+  padding-block: 0.12em !important;
+  overflow: visible !important;
+  text-wrap: balance;
+}
+
+.igseek-app-layer main div:has(> h1 + p) > h1 {
+  line-height: 1.2 !important;
+  padding-block: 0.1em !important;
+  overflow: visible !important;
+}
+
+@media (max-width: 639px) {
+  .igseek-app-layer main div:has(> h1 + p) > h1 {
+    font-size: clamp(28px, 8.4vw, 34px) !important;
+  }
+}
+
+/* APK welcome order: title, composer, then the four starter cards — with a
+   fixed small gap instead of an auto margin that could open a canyon. */
+html.apk-shell .igseek-app-layer .apk-chat-welcome > div.mt-8 {
+  order: 2;
+  width: 100%;
+  min-width: 0;
+  margin-top: 18px !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-chat-welcome .apk-native-suggestions {
+  order: 3;
+  margin: 14px auto 0 !important;
+  gap: 10px !important;
+}
+
+/* Browser welcome: two starter columns on phones instead of one giant column. */
+@media (max-width: 639px) {
+  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt {
+    min-height: 72px !important;
+    height: auto !important;
+    padding: 10px !important;
+    gap: 8px !important;
+  }
+
+  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
+    width: 30px !important;
+    height: 30px !important;
+  }
+
+  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:last-child > span:first-child {
+    display: -webkit-box !important;
+    overflow: hidden !important;
+    white-space: normal !important;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 11.5px !important;
+    line-height: 1.25 !important;
+  }
+}
+
+/* ============================================================================
+   Stage 11 — calm welcome backdrop grid (December 2026)
+
+   The flat mobile background is intentional, but a completely empty field
+   reads as unfinished. This adds a two-scale technical grid that is only
+   visible behind the empty-chat welcome, fades out radially, and never
+   darkens the header, composer or cards.
+   ========================================================================== */
+
+.igseek-visual-shell {
+  --igseek-grid-line: rgba(24, 24, 27, 0.05);
+  --igseek-grid-line-fine: rgba(24, 24, 27, 0.018);
+}
+
+html.dark .igseek-visual-shell {
+  --igseek-grid-line: rgba(255, 255, 255, 0.06);
+  --igseek-grid-line-fine: rgba(255, 255, 255, 0.022);
+}
+
+.igseek-app-layer .igseek-chat-welcome::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--igseek-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--igseek-grid-line) 1px, transparent 1px),
+    linear-gradient(to right, var(--igseek-grid-line-fine) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--igseek-grid-line-fine) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 8px 8px, 8px 8px;
+  background-position: center top;
+  -webkit-mask-image: radial-gradient(ellipse 72% 62% at 50% 34%, #000 0%, #000 34%, transparent 82%);
+  mask-image: radial-gradient(ellipse 72% 62% at 50% 34%, #000 0%, #000 34%, transparent 82%);
+}
