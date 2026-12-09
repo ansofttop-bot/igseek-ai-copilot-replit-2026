@@ -8,7 +8,8 @@
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:assistant": "node scripts/test-assistant.mjs"
+    "test:assistant": "node scripts/test-assistant.mjs",
+    "test:features": "node --experimental-strip-types --test scripts/feature-regression.test.mjs scripts/local-model.test.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -96,6 +97,8 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@noble/hashes": "^2.5.0",
     "pg": "^8.23.1",
     "web-push": "^4.0.0"
   }

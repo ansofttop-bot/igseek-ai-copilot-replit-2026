@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import * as handlers from '../../api-server/src/imported/_handlers.mjs';
 import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skills.mjs';
+import {
+  canUseFastChatWorkspace,
+  getVideoApiCredentials,
+  normalizeCodeVideoSpec,
+  resolveVideoModel,
+} from './generation-policy.mjs';
 
 export const config = { maxDuration: 60 };
 
@@ -46,7 +52,6 @@ const MAX_PHOTOS_PER_REPLY = 3;
 
 const CODE_VIDEO_INTENT_RE = /(?:(?:сгенерируй|создай|сделай|собери|отрендери|generate|create|make|render)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|кинетическ\w*\s+|программн\w*\s+|рекламн\w*\s+)?(?:видео|видеоролик|ролик|трейлер|клип|video|trailer|reel)\s+(?:через\s+код|кодом|на\s+коде|via\s+code|with\s+code)|(?:программн\w*|кинетическ\w*)\s+(?:видео|ролик|трейлер))/i;
 const VIDEO_INTENT_RE = /(?:сгенерируй|создай|сделай|сними|оживи|generate|create|make)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|a\s+|short\s+)?(?:видео|видеоролик|ролик|клип|video|clip)\b/i;
-const VIDEO_MODELS_DEFAULT = ['alibaba/wan-2.6', 'google/veo-3.1-fast', 'bytedance/seedance-2.0-fast'];
 const videoCooldownByUid = new Map();
 
 const TOOL_INTENT_RE = /(?:gmail|почт[уаеы]|письм[оа]|отправь\s+email|календар[ьяе]|встреч[уаи]|событи[ея]\s+в\s+календар|google\s*tasks?|задач[уаи]\s+в\s+google|напомн(?:и|ить)|уведомлен(?:ие|ия)|push|нарисуй|сгенерируй\s+(?:картинк|фото|изображен|арт)|создай\s+(?:картинк|фото|изображен)|отредактируй\s+(?:фото|картинк|изображен)|запомни(?:\s|,|$)|удали\s+из\s+памяти|что\s+ты\s+помнишь|в\s+(?:моей\s+)?памяти|из\s+библиотек|в\s+библиотек|переведи\s+файл|создай\s+(?:файл|артефакт)|вкладк[уаи]\s+(?:engine|flow|library)|запуш(?:ь|и)\s+в\s+github)/i;
@@ -442,9 +447,7 @@ async function handleProtectedSubscriptionPost(request, targetUrl) {
 
 // --- ApiMira Video Generation + Code-Video Studio Helpers ---
 function getApimiraCredentials() {
-  const apiKey = (process.env.APIMIRA_API_KEY || process.env.OPENROUTER_API_KEY || '').trim();
-  const baseUrl = (process.env.APIMIRA_BASE_URL || 'https://apimira.com/v1').trim().replace(/\/+$/, '');
-  return { apiKey, baseUrl };
+  return getVideoApiCredentials(process.env);
 }
 
 function extractVideoUrlFromJob(job) {
@@ -478,49 +481,37 @@ async function createApimiraVideoJob({ prompt, seconds = 5, model }) {
   const dur = Math.min(10, Math.max(2, Math.round(Number(seconds) || 5)));
   const cleanPrompt = String(prompt || '').trim().slice(0, 2000);
   if (!cleanPrompt) throw new Error('Пустой промпт для генерации видео.');
+  const selectedModel = resolveVideoModel(model);
+  const res = await fetch(`${baseUrl}/videos/generations`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({ model: selectedModel, prompt: cleanPrompt, seconds: dur }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const text = await res.text().catch(() => '');
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* invalid provider response is surfaced below */ }
 
-  const modelChain = model
-    ? [model, ...VIDEO_MODELS_DEFAULT.filter((m) => m !== model)]
-    : VIDEO_MODELS_DEFAULT;
-
-  let lastErr = 'Не удалось запустить генерацию видео.';
-  for (const m of modelChain) {
-    try {
-      const res = await fetch(`${baseUrl}/videos/generations`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({ model: m, prompt: cleanPrompt, seconds: dur }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      const text = await res.text().catch(() => '');
-      let data = null;
-      try { data = JSON.parse(text); } catch { /* ignore */ }
-
-      if (res.ok && data) {
-        const jobId = String(data.id || data.job_id || data.task_id || '').trim();
-        const immediateUrl = extractVideoUrlFromJob(data);
-        if (jobId || immediateUrl) {
-          return {
-            id: jobId || `direct_${Date.now()}`,
-            status: String(data.status || (immediateUrl ? 'succeeded' : 'processing')),
-            model: m,
-            seconds: dur,
-            videoUrl: immediateUrl,
-          };
-        }
-      }
-      const errMsg = data?.error?.message || text.slice(0, 220) || `HTTP ${res.status}`;
-      lastErr = `${m}: ${errMsg}`;
-      if (res.status === 401 || res.status === 402 || res.status === 403) throw new Error(errMsg);
-    } catch (err) {
-      lastErr = err?.message || lastErr;
-      if (/401|402|403|balance|credits|insufficient/i.test(lastErr)) throw err;
-    }
+  if (!res.ok) {
+    throw new Error(data?.error?.message || text.slice(0, 220) || `${selectedModel}: HTTP ${res.status}`);
   }
-  throw new Error(lastErr);
+
+  const jobId = String(data?.id || data?.job_id || data?.task_id || '').trim();
+  const immediateUrl = extractVideoUrlFromJob(data);
+  if (!jobId && !immediateUrl) {
+    throw new Error(`${selectedModel}: provider returned neither a job ID nor a video URL.`);
+  }
+
+  return {
+    id: jobId || `direct_${Date.now()}`,
+    status: String(data?.status || (immediateUrl ? 'succeeded' : 'processing')),
+    model: selectedModel,
+    seconds: dur,
+    videoUrl: immediateUrl,
+  };
 }
 
 async function pollApimiraVideoJob(jobId) {
@@ -582,80 +573,56 @@ function parseChatVideoRequest(body) {
 
 async function generateCodeVideoSpec(prompt, seconds = 12) {
   const { apiKey, baseUrl } = getApimiraCredentials();
-  const fallback = {
-    title: prompt.slice(0, 42) || 'IGSEEK MOTION',
-    bpm: 128,
-    accent: '#e6192e',
-    scenes: [
-      { bg: '#08080b', fg: '#f6f4ef', accent: '#e6192e', duration: 2.5, headline: 'НОВОЕ ПОКОЛЕНИЕ', sub: prompt.slice(0, 64), style: 'slash' },
-      { bg: '#f6f4ef', fg: '#08080b', accent: '#e6192e', duration: 2.8, headline: 'СКОРОСТЬ', sub: 'МГНОВЕННЫЙ РЕЗУЛЬТАТ', style: 'counter', metric: '0.8 СЕК' },
-      { bg: '#e6192e', fg: '#f6f4ef', accent: '#08080b', duration: 2.8, headline: 'БЕЗ ГРАНИЦ', sub: 'ДИЗАЙН · КОД · АВТОМАТИЗАЦИЯ', style: 'strobe' },
-      { bg: '#08080b', fg: '#f6f4ef', accent: '#e6192e', duration: 3.4, headline: 'IGSEEK', sub: 'ПОПРОБУЙ СЕЙЧАС', style: 'shutter' },
-    ],
-  };
-  if (!apiKey) return fallback;
+  if (!apiKey) throw new Error('APIMIRA_API_KEY не настроен на сервере; генерация сценария code-video недоступна.');
 
   const skillText = buildSkillsPromptBlock('видео ролик трейлер motion', { maxSkills: 1, maxChars: 1400, mapMode: 'none' });
   const sys = `${skillText}\n\nТы режиссёр кинетических видео. Верни ТОЛЬКО валидный JSON без markdown-обёрток формата:
 {"title":"короткое название","bpm":128,"accent":"#e6192e","scenes":[{"bg":"#08080b","fg":"#f6f4ef","accent":"#e6192e","duration":2.6,"headline":"2-4 СЛОВА","sub":"КОРОТКИЙ ПОДЗАГОЛОВОК","style":"slash|counter|strobe|shutter","metric":"опционально 128K"}]}
 Сделай 4-5 сцен суммарно на ~${seconds} секунд на языке запроса пользователя.`;
 
-  try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: 'deepseek/deepseek-v4-flash',
-        temperature: 0.5,
-        max_tokens: 900,
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user', content: `Сделай сценарий кинетического видео: ${prompt}` },
-        ],
-        ...APIMIRA_NO_REASONING_PARAMS,
-      }),
-      signal: AbortSignal.timeout(14_000),
-    });
-    if (!res.ok) return fallback;
-    const data = await res.json();
-    const raw = String(data?.choices?.[0]?.message?.content || '').trim();
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return fallback;
-    const parsed = JSON.parse(jsonMatch[0]);
-    if (!Array.isArray(parsed?.scenes) || parsed.scenes.length < 2) return fallback;
-    return {
-      title: String(parsed.title || fallback.title).slice(0, 60),
-      bpm: Math.min(150, Math.max(96, Number(parsed.bpm) || 128)),
-      accent: /^#[0-9a-fA-F]{6}$/.test(parsed.accent || '') ? parsed.accent : '#e6192e',
-      scenes: parsed.scenes.slice(0, 6).map((s) => ({
-        bg: /^#[0-9a-fA-F]{6}$/.test(s?.bg || '') ? s.bg : '#08080b',
-        fg: /^#[0-9a-fA-F]{6}$/.test(s?.fg || '') ? s.fg : '#f6f4ef',
-        accent: /^#[0-9a-fA-F]{6}$/.test(s?.accent || '') ? s.accent : '#e6192e',
-        duration: Math.min(5, Math.max(1.5, Number(s?.duration) || 2.6)),
-        headline: String(s?.headline || 'IGSEEK').slice(0, 40),
-        sub: String(s?.sub || '').slice(0, 90),
-        style: ['slash', 'counter', 'strobe', 'shutter'].includes(s?.style) ? s.style : 'slash',
-        metric: s?.metric ? String(s.metric).slice(0, 20) : '',
-      })),
-    };
-  } catch {
-    return fallback;
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: 'deepseek/deepseek-v4-flash',
+      temperature: 0.5,
+      max_tokens: 900,
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user', content: `Сделай сценарий кинетического видео: ${prompt}` },
+      ],
+      ...APIMIRA_NO_REASONING_PARAMS,
+    }),
+    signal: AbortSignal.timeout(14_000),
+  });
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => '')).slice(0, 220);
+    throw new Error(detail || `Провайдер code-video вернул HTTP ${res.status}.`);
   }
+  const data = await res.json();
+  const raw = String(data?.choices?.[0]?.message?.content || '').trim();
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error('Провайдер code-video вернул сценарий не в JSON.');
+
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonMatch[0]);
+  } catch {
+    throw new Error('Провайдер code-video вернул некорректный JSON-сценарий.');
+  }
+  const spec = normalizeCodeVideoSpec(parsed);
+  if (!spec) throw new Error('Провайдер code-video вернул неполный или неподдерживаемый сценарий.');
+  return spec;
 }
 
 function renderCodeVideoStudioHtml(specBase64) {
-  let spec = null;
+  let value = null;
   try {
-    spec = JSON.parse(Buffer.from(String(specBase64 || ''), 'base64url').toString('utf8'));
-  } catch {
-    spec = {
-      title: 'IGSEEK MOTION',
-      bpm: 128,
-      accent: '#e6192e',
-      scenes: [
-        { bg: '#08080b', fg: '#f6f4ef', accent: '#e6192e', duration: 3, headline: 'IGSEEK STUDIO', sub: 'KINETIC CODE VIDEO', style: 'shutter' },
-      ],
-    };
+    value = JSON.parse(Buffer.from(String(specBase64 || ''), 'base64url').toString('utf8'));
+  } catch { /* Invalid specs are handled by the explicit error page below. */ }
+  const spec = normalizeCodeVideoSpec(value);
+  if (!spec) {
+    return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video unavailable</title><body style="font:16px system-ui;background:#08080b;color:#f6f4ef;padding:40px"><h1>Video render unavailable</h1><p>The video specification is invalid or incomplete. Return to Chat and generate it again.</p><a href="/" style="color:#e6192e">Back to IGseek</a></body></html>`;
   }
 
   return `<!doctype html>
@@ -1392,6 +1359,7 @@ function shouldUseFastDirectChat(body) {
   const apiKey = (process.env.APIMIRA_API_KEY || '').trim();
   if (!apiKey) return false;
   if (!body || typeof body !== 'object' || !Array.isArray(body.messages) || body.messages.length === 0) return false;
+  if (!canUseFastChatWorkspace(body.workspace)) return false;
   if (body.imageMode || body.webSearch || body.councilMode || body.enhancePrompt) return false;
   if (Array.isArray(body.userAttachments) && body.userAttachments.length > 0) return false;
   if (body.previousGeneratedImage) return false;

@@ -21,6 +21,7 @@ import {
 } from "./deepseek-models";
 import { routeTextCompletion } from "./ai-router";
 import { isOpenRouterConfigured } from "./openrouter-deepseek";
+import { FlowPlanUnavailableError, getFlowAttemptTimeout, parseGeneratedFlowPlan } from "./flow-plan-validation";
 
 export type FlowModelId = "instinct" | "chat" | "f1";
 
@@ -195,7 +196,7 @@ async function generateTextWithDeepSeek(
               { role: "user", content: prompt },
             ],
           }),
-          signal: AbortSignal.timeout(45000),
+          signal: AbortSignal.timeout(18000),
         });
         if (res.ok) {
           markApimiraModelHealthy(modelId);
@@ -269,9 +270,12 @@ Rules:
   const userPrompt = `GOAL: ${goal}\nAUTONOMY MODE: ${autonomy}`;
 
   const temperature = modelTemperatureFor(context.model);
+  const deadlineAt = Date.now() + 30_000;
 
   if (context.useFreeModel || isOpenRouterConfigured()) {
+    const timeoutMs = getFlowAttemptTimeout(deadlineAt, 18_000);
     try {
+      if (timeoutMs <= 0) throw new FlowPlanUnavailableError();
       const routed = await routeTextCompletion({
         tier: context.useFreeModel ? "free" : "pro",
         modelId: context.model,
@@ -282,53 +286,26 @@ Rules:
         maxTokens: 2048,
         temperature: temperature ?? 0.3,
         jsonMode: true,
-        timeoutMs: 28_000,
+        timeoutMs,
       });
       if (routed?.text) {
-        const clean = routed.text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
-        const jsonMatch = clean.match(/\{[\s\S]*\}/);
-        const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : clean);
-        if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+        const parsed = parseGeneratedFlowPlan(routed.text);
+        if (parsed) {
           return parsed;
         }
       }
     } catch (e) {
       console.warn("OpenRouter DeepSeek Flow planning failed:", e);
     }
-    const slug = sanitizeLibraryFilename(goal.slice(0, 28)).replace(/\.[^.]+$/, "") || "flow_report";
-    return {
-      title: goal.slice(0, 50),
-      steps: [
-        {
-          title: "Web search & data gathering",
-          description: "Search for up-to-date information and sources for the goal",
-          tool: "web_search",
-          toolParams: { query: goal },
-          requiresApproval: false,
-        },
-        {
-          title: "Inspect workspace in terminal",
-          description: "Check sandbox files and ./library directory",
-          tool: "terminal",
-          toolParams: { command: "pwd && ls -la library" },
-          requiresApproval: false,
-        },
-        {
-          title: "Save final report to Library",
-          description: "Compile findings into a structured markdown report",
-          tool: "library",
-          toolParams: { action: "create", filename: `${slug}.md`, title: goal.slice(0, 50), type: "report" },
-          requiresApproval: false,
-        },
-      ],
-    };
+    if (context.useFreeModel) throw new FlowPlanUnavailableError();
   }
 
   const apiKey = (process.env.DEEPSEEK_API_KEY || "").trim();
   const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
   const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
 
-  if (shouldTryDirectDeepSeek(apiKey, apimiraKey)) {
+  const directTimeout = getFlowAttemptTimeout(deadlineAt, 18_000);
+  if (directTimeout > 0 && shouldTryDirectDeepSeek(apiKey, apimiraKey)) {
     try {
       const res = await fetch("https://api.deepseek.com/chat/completions", {
         method: "POST",
@@ -338,6 +315,7 @@ Rules:
         },
         body: JSON.stringify({
           model: deepseekModelFor(context.model),
+          max_tokens: 2048,
           ...(temperature !== undefined ? { temperature } : {}),
           response_format: { type: "json_object" },
           messages: [
@@ -345,14 +323,13 @@ Rules:
             { role: "user", content: userPrompt },
           ],
         }),
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.timeout(directTimeout),
       });
       if (res.ok) {
         const json = (await res.json()) as any;
         const text = json.choices?.[0]?.message?.content || "";
-        const clean = text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
-        const parsed = JSON.parse(clean);
-        if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+        const parsed = parseGeneratedFlowPlan(text);
+        if (parsed) {
           return parsed;
         }
       } else {
@@ -365,6 +342,8 @@ Rules:
 
   if (apimiraKey) {
     for (const modelId of getApimiraFallbackChain(context.model ?? "instinct", false)) {
+      const timeoutMs = getFlowAttemptTimeout(deadlineAt, 18_000);
+      if (timeoutMs <= 0) break;
       try {
         const res = await fetch(`${apimiraBase}/chat/completions`, {
           method: "POST",
@@ -375,22 +354,22 @@ Rules:
           body: JSON.stringify({
             model: modelId,
             ...APIMIRA_NO_REASONING_PARAMS,
+            max_tokens: 2048,
+            response_format: { type: "json_object" },
             ...(temperature !== undefined ? { temperature } : {}),
             messages: [
               { role: "system", content: systemPrompt },
               { role: "user", content: userPrompt },
             ],
           }),
-          signal: AbortSignal.timeout(45000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (res.ok) {
           markApimiraModelHealthy(modelId);
           const json = (await res.json()) as any;
           const text = json.choices?.[0]?.message?.content || "";
-          const clean = text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
-          const jsonMatch = clean.match(/\{[\s\S]*\}/);
-          const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : clean);
-          if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+          const parsed = parseGeneratedFlowPlan(text);
+          if (parsed) {
             return parsed;
           }
         } else {
@@ -405,40 +384,7 @@ Rules:
     }
   }
 
-  const slug = sanitizeLibraryFilename(goal.slice(0, 28)).replace(/\.[^.]+$/, "") || "flow_report";
-  return {
-    title: goal.slice(0, 50),
-    steps: [
-      {
-        title: "Web search & data gathering",
-        description: "Search for up-to-date information and sources for the goal",
-        tool: "web_search",
-        toolParams: { query: goal },
-        requiresApproval: false,
-      },
-      {
-        title: "Inspect workspace in terminal",
-        description: "Check sandbox files and ./library directory",
-        tool: "terminal",
-        toolParams: { command: "pwd && ls -la library" },
-        requiresApproval: false,
-      },
-      {
-        title: "Save report to Library",
-        description: "Synthesize previous step results and write file to Library",
-        tool: "library",
-        toolParams: { action: "create", filename: `${slug}.md`, title: `Report: ${goal.slice(0, 40)}`, type: "report" },
-        requiresApproval: autonomy === "assist",
-      },
-      {
-        title: "Verify saved Library files",
-        description: "Verify presence and integrity of the created file on disk",
-        tool: "library",
-        toolParams: { action: "check", filename: `${slug}.md` },
-        requiresApproval: false,
-      },
-    ],
-  };
+  throw new FlowPlanUnavailableError();
 }
 
 async function resolveTerminalCommand(step: FlowStep, taskContext: StepExecutionContext): Promise<string> {
