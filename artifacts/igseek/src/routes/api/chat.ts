@@ -59,17 +59,17 @@ import {
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
 import {
-  APIMIRA_NO_REASONING_PARAMS,
+  KEYVAULT24_NO_REASONING_PARAMS,
   DEEPSEEK_DIRECT_CHAT,
   DEEPSEEK_DIRECT_INSTINCT,
   DEEPSEEK_DIRECT_REASONER,
   buildPersonalizationDirective,
-  getApimiraFallbackChain,
-  markApimiraModelHealthy,
-  markApimiraModelUnhealthy,
+  getKeyVault24FallbackChain,
+  markKeyVault24ModelHealthy,
+  markKeyVault24ModelUnhealthy,
   markDirectDeepSeekUnavailable,
   MODEL_PROFILES,
-  resolveApimiraDeepSeekModel,
+  resolveKeyVault24DeepSeekModel,
   resolveDirectDeepSeekModel,
   resolveEffectiveTemperature,
   shouldTryDirectDeepSeek,
@@ -750,11 +750,11 @@ async function streamFallbackToClient(
 
   if (!upstream && !useFreeModels) {
     const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim() || "";
-    const apimiraKey = process.env.APIMIRA_API_KEY?.trim() || "";
-    const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
+    const keyvault24Key = process.env.KEYVAULT24_API_KEY?.trim() || "";
+    const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
 
     const endpoints: Array<{ url: string; apiKey: string; model: string; isDirect: boolean }> = [];
-    if (shouldTryDirectDeepSeek(deepseekKey, apimiraKey)) {
+    if (shouldTryDirectDeepSeek(deepseekKey, keyvault24Key)) {
       endpoints.push({
         url: "https://api.deepseek.com/chat/completions",
         apiKey: deepseekKey,
@@ -762,9 +762,9 @@ async function streamFallbackToClient(
         isDirect: true,
       });
     }
-    if (apimiraKey) {
-      for (const modelId of getApimiraFallbackChain(uiModel, false)) {
-        endpoints.push({ url: `${apimiraBase}/chat/completions`, apiKey: apimiraKey, model: modelId, isDirect: false });
+    if (keyvault24Key) {
+      for (const modelId of getKeyVault24FallbackChain(uiModel, false)) {
+        endpoints.push({ url: `${keyvault24Base}/chat/completions`, apiKey: keyvault24Key, model: modelId, isDirect: false });
       }
     }
     if (endpoints.length === 0) throw new Error("IGseek AI service is temporarily unavailable.");
@@ -781,18 +781,18 @@ async function streamFallbackToClient(
           body: JSON.stringify({
             model: ep.model,
             stream: true,
-            ...(!ep.isDirect ? APIMIRA_NO_REASONING_PARAMS : {}),
+            ...(!ep.isDirect ? KEYVAULT24_NO_REASONING_PARAMS : {}),
             messages,
           }),
           signal: signal ?? AbortSignal.timeout(60000),
         });
         if (r.ok && r.body) {
-          if (!ep.isDirect) markApimiraModelHealthy(ep.model);
+          if (!ep.isDirect) markKeyVault24ModelHealthy(ep.model);
           upstream = r;
           break;
         }
         if (ep.isDirect) markDirectDeepSeekUnavailable(r.status);
-        else markApimiraModelUnhealthy(ep.model, r.status);
+        else markKeyVault24ModelUnhealthy(ep.model, r.status);
         lastStatus = r.status;
       } catch {
       }
@@ -917,7 +917,7 @@ async function callPrimary(
   }
 }
 
-async function callApimiraDeepSeek(
+async function callKeyVault24DeepSeek(
   apiKey: string,
   baseUrl: string,
   messages: ChatMessage[],
@@ -931,7 +931,7 @@ async function callApimiraDeepSeek(
   options?: { signal?: AbortSignal; headerTimeoutMs?: number },
 ) {
   const profile = MODEL_PROFILES[uiModel];
-  const targetModel = modelOverride || resolveApimiraDeepSeekModel(uiModel, reasoning);
+  const targetModel = modelOverride || resolveKeyVault24DeepSeekModel(uiModel, reasoning);
   const normalizedMessages = stripImages
     ? messages.map((m) =>
         m.role === "user" && typeof m.content === "string"
@@ -949,7 +949,7 @@ async function callApimiraDeepSeek(
     bodyPayload.temperature = temperature;
     bodyPayload.top_p = profile.top_p;
     if (!omitNoReasoningParams) {
-      Object.assign(bodyPayload, APIMIRA_NO_REASONING_PARAMS);
+      Object.assign(bodyPayload, KEYVAULT24_NO_REASONING_PARAMS);
     }
   }
   const ac = new AbortController();
@@ -963,7 +963,7 @@ async function callApimiraDeepSeek(
     }
   }
   const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 90_000 : 18_000);
-  const timer = setTimeout(() => ac.abort(new Error("apimira_header_timeout")), headerTimeoutMs);
+  const timer = setTimeout(() => ac.abort(new Error("keyvault24_header_timeout")), headerTimeoutMs);
   try {
     return await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -985,8 +985,8 @@ async function callApimiraDeepSeek(
 
 export async function handleChatPost(request: Request): Promise<Response> {
   const deepseekKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  const apimiraBaseUrl = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
+  const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
+  const keyvault24BaseUrl = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
 
         let parsed: z.infer<typeof BodySchema>;
         try {
@@ -2012,23 +2012,23 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
             }
 
             /**
-             * TTFT Hedged Racing for ApiMira DeepSeek <= 4.0:
-             * ApiMira workers occasionally stall 15-30s+ on a single connection while another worker
+             * TTFT Hedged Racing for KeyVault24 DeepSeek <= 4.0:
+             * KeyVault24 workers occasionally stall 15-30s+ on a single connection while another worker
              * for the exact same DeepSeek <= 4.0 model responds in ~4.5-6s.
              * When reasoning is OFF, if attempt 1 has not returned HTTP headers after 4.2s, we launch
              * a hedged parallel request to the SAME model, take whichever returns HTTP 200 first,
              * and immediately abort the slower connection.
              */
-            async function fetchApimiraWithHedge(att: {
+            async function fetchKeyVault24WithHedge(att: {
               msgs: ChatMessage[];
               useTools: typeof activeTools | null;
               modelOverride: string;
               stripImages?: boolean;
             }): Promise<Response> {
               if (effectiveReasoning) {
-                return callApimiraDeepSeek(
-                  apimiraKey,
-                  apimiraBaseUrl,
+                return callKeyVault24DeepSeek(
+                  keyvault24Key,
+                  keyvault24BaseUrl,
                   att.msgs,
                   att.useTools,
                   parsed.model,
@@ -2097,7 +2097,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   if (fallbackNonOk) {
                     resolve(fallbackNonOk);
                   } else {
-                    reject(lastError ?? new Error("apimira_hedged_failed"));
+                    reject(lastError ?? new Error("keyvault24_hedged_failed"));
                   }
                 };
 
@@ -2106,9 +2106,9 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   launchedCount = Math.max(launchedCount, idx + 1);
                   pending += 1;
                   const ac = controllers[idx];
-                  void callApimiraDeepSeek(
-                    apimiraKey,
-                    apimiraBaseUrl,
+                  void callKeyVault24DeepSeek(
+                    keyvault24Key,
+                    keyvault24BaseUrl,
                     att.msgs,
                     att.useTools,
                     parsed.model,
@@ -2176,13 +2176,13 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               });
             }
 
-            async function runApimiraDeepSeek(
+            async function runKeyVault24DeepSeek(
               messages: ChatMessage[],
               tools: typeof activeTools,
               forwardText: boolean,
             ): Promise<{ outcome: StreamOutcome | null; error?: unknown }> {
-              if (!apimiraKey) return { outcome: null };
-              const modelChain = getApimiraFallbackChain(parsed.model, effectiveReasoning);
+              if (!keyvault24Key) return { outcome: null };
+              const modelChain = getKeyVault24FallbackChain(parsed.model, effectiveReasoning);
               const attempts: Array<{
                 msgs: ChatMessage[];
                 useTools: typeof activeTools | null;
@@ -2205,11 +2205,11 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               for (const att of attempts) {
                 if (streamClosed || streamAbort.signal.aborted) break;
                 try {
-                  let upstream = await fetchApimiraWithHedge(att);
+                  let upstream = await fetchKeyVault24WithHedge(att);
                   if (upstream.status === 400 && !effectiveReasoning) {
-                    upstream = await callApimiraDeepSeek(
-                      apimiraKey,
-                      apimiraBaseUrl,
+                    upstream = await callKeyVault24DeepSeek(
+                      keyvault24Key,
+                      keyvault24BaseUrl,
                       att.msgs,
                       att.useTools,
                       parsed.model,
@@ -2222,14 +2222,14 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                     );
                   }
                   if (upstream.ok && upstream.body) {
-                    markApimiraModelHealthy(att.modelOverride);
+                    markKeyVault24ModelHealthy(att.modelOverride);
                     const outcome = await consumeOpenAiSse(upstream, forwardText);
                     if (outcome.assistantText || outcome.toolCalls.length > 0) {
                       return { outcome };
                     }
                     lastErr = new Error("IGseek AI returned an empty response");
                   } else {
-                    markApimiraModelUnhealthy(att.modelOverride, upstream.status);
+                    markKeyVault24ModelUnhealthy(att.modelOverride, upstream.status);
                     const text = await upstream.text().catch(() => "");
                     lastErr = new Error(sanitizeErrorForUser(text.slice(0, 160), `IGseek AI error (${upstream.status})`));
                     if (upstream.status === 401 || upstream.status === 402 || upstream.status === 403) {
@@ -2330,7 +2330,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 throw lastErr instanceof Error ? lastErr : new Error("IGseek AI is temporarily unavailable. Please try again.");
               }
 
-              if (isOpenRouterConfigured() || (!deepseekKey && !apimiraKey)) {
+              if (isOpenRouterConfigured() || (!deepseekKey && !keyvault24Key)) {
                 try {
                   const routedPro = await routeChatStream({
                     tier: "pro",
@@ -2353,13 +2353,13 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   }
                   lastErr = proOpenRouterErr;
                   console.warn("[chat] Pro OpenRouter attempt failed, trying fallback:", (proOpenRouterErr as Error)?.message || proOpenRouterErr);
-                  if (!deepseekKey && !apimiraKey) {
+                  if (!deepseekKey && !keyvault24Key) {
                     throw proOpenRouterErr;
                   }
                 }
               }
 
-              if (shouldTryDirectDeepSeek(deepseekKey, apimiraKey)) {
+              if (shouldTryDirectDeepSeek(deepseekKey, keyvault24Key)) {
                 const dsAttempts: Array<{
                   msgs: ChatMessage[];
                   useTools: typeof activeTools | null;
@@ -2393,7 +2393,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                     } else {
                       markDirectDeepSeekUnavailable(upstream.status);
                       const text = await upstream.text().catch(() => "");
-                      if (!apimiraKey || (upstream.status !== 401 && upstream.status !== 402 && upstream.status !== 403)) {
+                      if (!keyvault24Key || (upstream.status !== 401 && upstream.status !== 402 && upstream.status !== 403)) {
                         console.warn("DeepSeek primary fallback status", upstream.status, text.slice(0, 200));
                       }
                       lastErr = new Error(`IGseek AI error (${upstream.status})`);
@@ -2405,7 +2405,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                     if (streamAbort.signal.aborted || (primaryErr as Error)?.name === "AbortError") {
                       throw primaryErr;
                     }
-                    if (!apimiraKey) {
+                    if (!keyvault24Key) {
                       console.warn("DeepSeek primary stream failed, retrying:", (primaryErr as Error)?.message || primaryErr);
                     }
                     lastErr = primaryErr;
@@ -2417,12 +2417,12 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 return { finishReason: "stop", toolCalls: [], assistantText: "", reasoningText: "" };
               }
 
-              const dsGateway = await runApimiraDeepSeek(messages, tools, forwardText);
+              const dsGateway = await runKeyVault24DeepSeek(messages, tools, forwardText);
               if (dsGateway.outcome) return dsGateway.outcome;
               if (dsGateway.error) lastErr = dsGateway.error;
 
               // Final safety net via unified router (Groq -> Gemini -> Universal Gateway)
-              if (!isOpenRouterConfigured() && (deepseekKey || apimiraKey)) {
+              if (!isOpenRouterConfigured() && (deepseekKey || keyvault24Key)) {
                 try {
                   const routedFallback = await routeChatStream({
                     tier: "pro",
@@ -3173,8 +3173,8 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                       };
                       const res = await translateFileWithDeepSeek(parsedArgs, {
                         deepseekKey,
-                        apimiraKey,
-                        apimiraBaseUrl,
+                        keyvault24Key,
+                        keyvault24BaseUrl,
                         useFreeModel: useFreeModels,
                         userAttachments: parsed.userAttachments,
                         libraryItems,
@@ -3722,7 +3722,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               console.error("stream error", err);
               if (!lastGeneratedImageDataUrl && !finalAssistantText) {
                 // Last resort: answer without tools through the plain fallback
-                // chain (ApiMira → direct DeepSeek → Groq) before showing an error.
+                // chain (KeyVault24 → direct DeepSeek → Groq) before showing an error.
                 try {
                   const recovered = await streamFallbackToClient(
                     toPlainRecoveryMessages(baseMessages),

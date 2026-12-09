@@ -6,7 +6,7 @@ export type SourceImageInput = {
   mimeType?: string;
 };
 
-const DEFAULT_APIMIRA_BASE_URL = "https://apimira.com/v1";
+const DEFAULT_KEYVAULT24_BASE_URL = "https://app.keyvault24.com/v1";
 export const GPT_IMAGE_MODEL = "openai/gpt-image-2";
 const MAX_EDIT_FILES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -14,12 +14,12 @@ const MAX_PROMPT_LENGTH = 15_000;
 const IMAGE_TIMEOUT_MS = 600_000;
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 
-function getApimiraConfig(): { apiKey: string; baseUrl: string } {
-  const apiKey = (process.env.APIMIRA_API_KEY || process.env.OPENROUTER_API_KEY || "").trim();
+function getKeyVault24Config(): { apiKey: string; baseUrl: string } {
+  const apiKey = (process.env.KEYVAULT24_API_KEY || "").trim();
   if (!apiKey) {
     throw new Error("IGseek image service is temporarily unavailable.");
   }
-  const baseUrl = (process.env.APIMIRA_BASE_URL?.trim() || DEFAULT_APIMIRA_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = (process.env.KEYVAULT24_BASE_URL?.trim() || DEFAULT_KEYVAULT24_BASE_URL).replace(/\/+$/, "");
   return { apiKey, baseUrl };
 }
 
@@ -87,7 +87,7 @@ function buildMultipartPayload(
   fields: Array<[string, string]>,
   files: MultipartFilePart[],
 ): { body: Buffer; contentType: string } {
-  const boundary = `----ApimiraForm${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const boundary = `----KeyVault24Form${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
   const chunks: Buffer[] = [];
 
   for (const [name, value] of fields) {
@@ -118,7 +118,7 @@ function buildMultipartPayload(
   };
 }
 
-async function parseApimiraError(res: Response): Promise<string> {
+async function parseKeyVault24Error(res: Response): Promise<string> {
   const raw = await res.text().catch(() => "");
   try {
     const parsed = JSON.parse(raw) as { error?: { message?: string; code?: string } };
@@ -174,8 +174,8 @@ function composeSignal(externalSignal?: AbortSignal): { signal: AbortSignal; cle
 export async function generateImageWithGptImage2(
   prompt: string,
   options?: { signal?: AbortSignal },
-): Promise<{ dataUrl: string; source: "apimira-gpt-image-2" }> {
-  const { apiKey, baseUrl } = getApimiraConfig();
+): Promise<{ dataUrl: string; source: "keyvault24-gpt-image-2" }> {
+  const { apiKey, baseUrl } = getKeyVault24Config();
   const cleanPrompt = prompt.trim().slice(0, MAX_PROMPT_LENGTH);
   if (!cleanPrompt) {
     throw new Error("Image generation prompt is empty");
@@ -201,13 +201,13 @@ export async function generateImageWithGptImage2(
     }));
 
     if (!res.ok) {
-      throw new Error(await parseApimiraError(res));
+      throw new Error(await parseKeyVault24Error(res));
     }
 
     const dataUrl = await extractDataUrlFromResponse(res);
     return {
       dataUrl,
-      source: "apimira-gpt-image-2",
+      source: "keyvault24-gpt-image-2",
     };
   } finally {
     cleanup();
@@ -218,8 +218,8 @@ export async function editImageWithGptImage2(
   prompt: string,
   sourceImages: SourceImageInput[],
   options?: { signal?: AbortSignal },
-): Promise<{ dataUrl: string; source: "apimira-gpt-image-2" }> {
-  const { apiKey, baseUrl } = getApimiraConfig();
+): Promise<{ dataUrl: string; source: "keyvault24-gpt-image-2" }> {
+  const { apiKey, baseUrl } = getKeyVault24Config();
   const cleanPrompt = prompt.trim().slice(0, MAX_PROMPT_LENGTH);
   if (!cleanPrompt) {
     throw new Error("Image edit prompt is empty");
@@ -265,13 +265,13 @@ export async function editImageWithGptImage2(
     }));
 
     if (!res.ok) {
-      throw new Error(await parseApimiraError(res));
+      throw new Error(await parseKeyVault24Error(res));
     }
 
     const dataUrl = await extractDataUrlFromResponse(res);
     return {
       dataUrl,
-      source: "apimira-gpt-image-2",
+      source: "keyvault24-gpt-image-2",
     };
   } finally {
     cleanup();

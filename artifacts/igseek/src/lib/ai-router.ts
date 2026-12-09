@@ -1,10 +1,10 @@
 import {
-  APIMIRA_NO_REASONING_PARAMS,
+  KEYVAULT24_NO_REASONING_PARAMS,
   DEEPSEEK_DIRECT_CHAT,
   DEEPSEEK_DIRECT_REASONER,
-  getApimiraFallbackChain,
-  markApimiraModelHealthy,
-  markApimiraModelUnhealthy,
+  getKeyVault24FallbackChain,
+  markKeyVault24ModelHealthy,
+  markKeyVault24ModelUnhealthy,
   markDirectDeepSeekUnavailable,
   shouldTryDirectDeepSeek,
   type UiModel,
@@ -16,7 +16,7 @@ import {
   callOpenRouterDeepSeekStream,
   callOpenRouterDeepSeekText,
   isOpenRouterConfigured,
-  isUsingApimiraAsOpenRouter,
+  isUsingKeyVault24AsOpenRouter,
 } from "./openrouter-deepseek";
 import {
   GEMINI_TEXT_MODEL,
@@ -87,8 +87,8 @@ export interface RouteChatStreamParams {
   temperature?: number;
   maxTokens?: number;
   directDeepSeekKey?: string;
-  apimiraKey?: string;
-  apimiraBaseUrl?: string;
+  keyvault24Key?: string;
+  keyvault24BaseUrl?: string;
   signal?: AbortSignal;
 }
 
@@ -238,8 +238,7 @@ async function tryUniversalGatewayStreamFallback(params: {
 export function hasAnyConfiguredAiProvider(): boolean {
   return Boolean(
     isOpenRouterConfigured() ||
-      (process.env.DEEPSEEK_API_KEY || "").trim() ||
-      (process.env.APIMIRA_API_KEY || "").trim() ||
+      (process.env.KEYVAULT24_API_KEY || "").trim() ||
       (process.env.GROQ_API_KEY || "").trim() ||
       (process.env.POLLINATIONS_API_KEY || "").trim() ||
       isGeminiConfigured(),
@@ -248,7 +247,7 @@ export function hasAnyConfiguredAiProvider(): boolean {
 
 /**
  * Multi-provider AI streaming router with circuit breakers & fast fail-over:
- * OpenRouter / ApiMira -> Direct DeepSeek -> Groq -> Gemini (when GEMINI_API_KEY is configured) -> Universal Gateway.
+ * KeyVault24 with version-pinned DeepSeek models (V4.0 or earlier) -> Groq -> Gemini -> Universal Gateway.
  */
 export async function routeChatStream(params: RouteChatStreamParams): Promise<RoutedStreamResult> {
   const temperature = params.temperature ?? 0.65;
@@ -257,19 +256,19 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
   const uiModel: UiModel =
     resolvedModelId === "chat" || resolvedModelId === "f1" ? resolvedModelId : "instinct";
 
-  const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
+  const providerSlot = params.tier === "free" ? "keyvault24-free" : "keyvault24-pro";
   const errors: string[] = [];
-  let primaryTriedApimira = false;
+  let primaryTriedKeyVault24 = false;
 
   const directKey = (params.directDeepSeekKey ?? process.env.DEEPSEEK_API_KEY ?? "").trim();
-  const apimiraKey = (params.apimiraKey ?? process.env.APIMIRA_API_KEY ?? "").trim();
-  const apimiraBase = (params.apimiraBaseUrl ?? process.env.APIMIRA_BASE_URL ?? "https://apimira.com/v1")
+  const keyvault24Key = (params.keyvault24Key ?? process.env.KEYVAULT24_API_KEY ?? "").trim();
+  const keyvault24Base = (params.keyvault24BaseUrl ?? process.env.KEYVAULT24_BASE_URL ?? "https://app.keyvault24.com/v1")
     .trim()
     .replace(/\/+$/, "");
 
-  // 1. Primary OpenRouter / ApiMira DeepSeek
+  // 1. Primary KeyVault24 DeepSeek
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
-    primaryTriedApimira = isUsingApimiraAsOpenRouter(apimiraBase, apimiraKey);
+    primaryTriedKeyVault24 = isUsingKeyVault24AsOpenRouter(keyvault24Base, keyvault24Key);
     try {
       const res = await callOpenRouterDeepSeekStream({
         tier: params.tier,
@@ -301,7 +300,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
   // 2. Direct DeepSeek API
   if (
     directKey &&
-    shouldTryDirectDeepSeek(directKey, apimiraKey) &&
+    shouldTryDirectDeepSeek(directKey, keyvault24Key) &&
     !isProviderCircuitOpen("deepseek-direct")
   ) {
     const directModel = params.reasoning ? DEEPSEEK_DIRECT_REASONER : DEEPSEEK_DIRECT_CHAT;
@@ -336,23 +335,23 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     }
   }
 
-  // 3. ApiMira DeepSeek Gateway
-  if (apimiraKey && !primaryTriedApimira) {
-    const chain = getApimiraFallbackChain(uiModel, Boolean(params.reasoning));
+  // 3. KeyVault24 DeepSeek Gateway
+  if (keyvault24Key && !primaryTriedKeyVault24) {
+    const chain = getKeyVault24FallbackChain(uiModel, Boolean(params.reasoning));
     for (const modelName of chain) {
-      const pid = `apimira:${modelName}`;
+      const pid = `keyvault24:${modelName}`;
       if (isProviderCircuitOpen(pid)) continue;
       try {
-        const res = await fetch(`${apimiraBase}/chat/completions`, {
+        const res = await fetch(`${keyvault24Base}/chat/completions`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: `Bearer ${apimiraKey}`,
+            authorization: `Bearer ${keyvault24Key}`,
           },
           body: JSON.stringify({
             model: modelName,
             stream: true,
-            ...(!params.reasoning ? { temperature, ...APIMIRA_NO_REASONING_PARAMS } : {}),
+            ...(!params.reasoning ? { temperature, ...KEYVAULT24_NO_REASONING_PARAMS } : {}),
             max_tokens: maxTokens,
             ...(params.tools && params.tools.length ? { tools: params.tools } : {}),
             messages: params.messages,
@@ -360,11 +359,11 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
           signal: params.signal ?? AbortSignal.timeout(12_000),
         });
         if (res.ok && res.body) {
-          markApimiraModelHealthy(modelName);
+          markKeyVault24ModelHealthy(modelName);
           recordProviderSuccess(pid);
           return { response: res, providerId: pid, modelUsed: modelName, tier: params.tier };
         }
-        markApimiraModelUnhealthy(modelName, res.status);
+        markKeyVault24ModelUnhealthy(modelName, res.status);
         recordProviderFailure(pid, res.status);
         errors.push(`${pid}:${res.status}`);
         if (res.status === 401 || res.status === 402 || res.status === 403) break;
@@ -438,7 +437,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
 
   if (!hasAnyConfiguredAiProvider()) {
     throw new Error(
-      "AI-провайдеры не настроены на сервере: добавьте GEMINI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, APIMIRA_API_KEY или GROQ_API_KEY в переменные окружения.",
+      "AI-провайдеры не настроены на сервере: добавьте GEMINI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, KEYVAULT24_API_KEY или GROQ_API_KEY в переменные окружения.",
     );
   }
   throw new Error(`IGseek AI временно недоступен (${errors.slice(0, 2).join("; ") || "provider error"}).`);
@@ -458,16 +457,16 @@ export async function routeTextCompletion(params: {
   const timeoutMs = Math.min(params.timeoutMs ?? 12_000, 18_000);
   const uiModel: UiModel =
     params.modelId === "chat" || params.modelId === "f1" ? params.modelId : "instinct";
-  const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
+  const providerSlot = params.tier === "free" ? "keyvault24-free" : "keyvault24-pro";
 
   const directKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
-  let primaryTriedApimira = false;
+  const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
+  const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
+  let primaryTriedKeyVault24 = false;
 
-  // 1. OpenRouter / ApiMira DeepSeek
+  // 1. KeyVault24 DeepSeek
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
-    primaryTriedApimira = isUsingApimiraAsOpenRouter(apimiraBase, apimiraKey);
+    primaryTriedKeyVault24 = isUsingKeyVault24AsOpenRouter(keyvault24Base, keyvault24Key);
     const text = await callOpenRouterDeepSeekText({
       tier: params.tier,
       uiModel,
@@ -486,7 +485,7 @@ export async function routeTextCompletion(params: {
   // 2. Direct DeepSeek
   if (
     directKey &&
-    shouldTryDirectDeepSeek(directKey, apimiraKey) &&
+    shouldTryDirectDeepSeek(directKey, keyvault24Key) &&
     !isProviderCircuitOpen("deepseek-direct")
   ) {
     try {
@@ -520,25 +519,25 @@ export async function routeTextCompletion(params: {
     }
   }
 
-  // 3. ApiMira DeepSeek
-  if (apimiraKey && !primaryTriedApimira) {
-    const apimiraModel: UiModel =
+  // 3. KeyVault24 DeepSeek
+  if (keyvault24Key && !primaryTriedKeyVault24) {
+    const keyvault24Model: UiModel =
       params.modelId === "chat" || params.modelId === "instinct" ? params.modelId : "f1";
-    for (const modelName of getApimiraFallbackChain(apimiraModel, false)) {
-      const pid = `apimira:${modelName}`;
+    for (const modelName of getKeyVault24FallbackChain(keyvault24Model, false)) {
+      const pid = `keyvault24:${modelName}`;
       if (isProviderCircuitOpen(pid)) continue;
       try {
-        const res = await fetch(`${apimiraBase}/chat/completions`, {
+        const res = await fetch(`${keyvault24Base}/chat/completions`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: `Bearer ${apimiraKey}`,
+            authorization: `Bearer ${keyvault24Key}`,
           },
           body: JSON.stringify({
             model: modelName,
             temperature,
             max_tokens: maxTokens,
-            ...APIMIRA_NO_REASONING_PARAMS,
+            ...KEYVAULT24_NO_REASONING_PARAMS,
             messages: params.messages,
           }),
           signal: AbortSignal.timeout(timeoutMs),
@@ -547,12 +546,12 @@ export async function routeTextCompletion(params: {
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
           const text = json.choices?.[0]?.message?.content?.trim() || "";
           if (text) {
-            markApimiraModelHealthy(modelName);
+            markKeyVault24ModelHealthy(modelName);
             recordProviderSuccess(pid);
             return { text, providerId: pid };
           }
         }
-        markApimiraModelUnhealthy(modelName, res.status);
+        markKeyVault24ModelUnhealthy(modelName, res.status);
         recordProviderFailure(pid, res.status);
         if (res.status === 401 || res.status === 402 || res.status === 403) break;
       } catch (err: any) {
@@ -652,7 +651,7 @@ export async function routeTextCompletion(params: {
   throw new Error(
     hasAnyConfiguredAiProvider()
       ? "IGseek AI providers temporarily unavailable."
-      : "No AI API keys configured (GEMINI_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / APIMIRA_API_KEY / GROQ_API_KEY).",
+      : "No AI API keys configured (GEMINI_API_KEY / KEYVAULT24_API_KEY / GROQ_API_KEY).",
   );
 }
 
@@ -671,21 +670,19 @@ export function getAiRouterHealthSummary() {
   return {
     configuredProviders: {
       gemini: isGeminiConfigured(),
-      openrouter: isOpenRouterConfigured(),
-      deepseek: Boolean((process.env.DEEPSEEK_API_KEY || "").trim()),
-      apimira: Boolean((process.env.APIMIRA_API_KEY || "").trim()),
+      keyvault24: Boolean((process.env.KEYVAULT24_API_KEY || "").trim()),
       groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
     },
     freeProvider: isGeminiConfigured()
       ? `gemini (${GEMINI_TEXT_MODEL})`
       : isOpenRouterConfigured()
-        ? `openrouter-free (${OPENROUTER_FREE_INSTINCT})`
+        ? `keyvault24-free (${OPENROUTER_FREE_INSTINCT})`
         : "unconfigured",
     proProvider: isOpenRouterConfigured()
-      ? `openrouter-pro (${OPENROUTER_PRO_INSTINCT}, ${OPENROUTER_PRO_REASONER})`
+      ? `keyvault24-pro (${OPENROUTER_PRO_INSTINCT}, ${OPENROUTER_PRO_REASONER})`
       : isGeminiConfigured()
         ? `gemini (${GEMINI_TEXT_MODEL})`
-        : "deepseek / apimira",
+        : "keyvault24 / gemini fallback",
     openCircuits,
   };
 }
