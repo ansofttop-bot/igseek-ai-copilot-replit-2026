@@ -247,7 +247,7 @@ export function hasAnyConfiguredAiProvider(): boolean {
 
 /**
  * Multi-provider AI streaming router with circuit breakers & fast fail-over:
- * OpenRouter / KeyVault24 -> Direct DeepSeek -> Groq -> Gemini (when GEMINI_API_KEY is configured) -> Universal Gateway.
+ * KeyVault24 with version-pinned DeepSeek models (V4.0 or earlier) -> Groq -> Gemini -> Universal Gateway.
  */
 export async function routeChatStream(params: RouteChatStreamParams): Promise<RoutedStreamResult> {
   const temperature = params.temperature ?? 0.65;
@@ -256,7 +256,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
   const uiModel: UiModel =
     resolvedModelId === "chat" || resolvedModelId === "f1" ? resolvedModelId : "instinct";
 
-  const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
+  const providerSlot = params.tier === "free" ? "keyvault24-free" : "keyvault24-pro";
   const errors: string[] = [];
   let primaryTriedKeyVault24 = false;
 
@@ -266,7 +266,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     .trim()
     .replace(/\/+$/, "");
 
-  // 1. Primary OpenRouter / KeyVault24 DeepSeek
+  // 1. Primary KeyVault24 DeepSeek
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
     primaryTriedKeyVault24 = isUsingKeyVault24AsOpenRouter(keyvault24Base, keyvault24Key);
     try {
@@ -457,7 +457,7 @@ export async function routeTextCompletion(params: {
   const timeoutMs = Math.min(params.timeoutMs ?? 12_000, 18_000);
   const uiModel: UiModel =
     params.modelId === "chat" || params.modelId === "f1" ? params.modelId : "instinct";
-  const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
+  const providerSlot = params.tier === "free" ? "keyvault24-free" : "keyvault24-pro";
 
   const directKey = (process.env.DEEPSEEK_API_KEY || "").trim();
   const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
@@ -670,21 +670,20 @@ export function getAiRouterHealthSummary() {
   return {
     configuredProviders: {
       gemini: isGeminiConfigured(),
-      openrouter: isOpenRouterConfigured(),
-      deepseek: Boolean((process.env.DEEPSEEK_API_KEY || "").trim()),
+      keyvault24: isOpenRouterConfigured(),
       keyvault24: Boolean((process.env.KEYVAULT24_API_KEY || "").trim()),
       groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
     },
     freeProvider: isGeminiConfigured()
       ? `gemini (${GEMINI_TEXT_MODEL})`
       : isOpenRouterConfigured()
-        ? `openrouter-free (${OPENROUTER_FREE_INSTINCT})`
+        ? `keyvault24-free (${OPENROUTER_FREE_INSTINCT})`
         : "unconfigured",
     proProvider: isOpenRouterConfigured()
-      ? `openrouter-pro (${OPENROUTER_PRO_INSTINCT}, ${OPENROUTER_PRO_REASONER})`
+      ? `keyvault24-pro (${OPENROUTER_PRO_INSTINCT}, ${OPENROUTER_PRO_REASONER})`
       : isGeminiConfigured()
         ? `gemini (${GEMINI_TEXT_MODEL})`
-        : "deepseek / keyvault24",
+        : "keyvault24 / gemini fallback",
     openCircuits,
   };
 }
