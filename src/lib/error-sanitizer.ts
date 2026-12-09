@@ -29,7 +29,8 @@ export function sanitizeErrorForUser(raw: unknown, fallback = "IGseek AI request
     if (
       code === "insufficient_balance" ||
       code === "insufficient_quota" ||
-      /your balance is empty|insufficient.*balance|top it up.*billing/i.test(message)
+      code === "quota_exhausted" ||
+      /your balance is empty|insufficient.*balance|top it up.*billing|quota_exhausted/i.test(message)
     ) {
       return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the API key and quota at the provider.";
     }
