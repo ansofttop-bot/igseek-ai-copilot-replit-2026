@@ -126,6 +126,14 @@ test("Video: honest capabilities, intent parsing, and Code Video Studio renderin
       messages: [{ role: "user", content: "Сделай видео про локальные нейросети" }],
     });
     assert.ok(parsedVideo !== null);
+
+    // Verify explicit code video intents
+    const codeIntent1 = parseChatVideoRequest({ messages: [{ role: "user", content: "видео кодом про стартап" }] });
+    const codeIntent2 = parseChatVideoRequest({ messages: [{ role: "user", content: "генерация видео кодом" }] });
+    const codeIntent3 = parseChatVideoRequest({ messages: [{ role: "user", content: "кинетическое видео на 8 сек" }] });
+    assert.equal(codeIntent1?.mode, "code");
+    assert.equal(codeIntent2?.mode, "code");
+    assert.equal(codeIntent3?.mode, "code");
     assert.equal(
       parseChatVideoRequest({ messages: [{ role: "user", content: "Сколько будет 2+2?" }] }),
       null,
@@ -140,6 +148,7 @@ test("Video: honest capabilities, intent parsing, and Code Video Studio renderin
     const html = renderCodeVideoStudioHtml(encoded);
     assert.ok(html.includes("<canvas"));
     assert.ok(html.includes("MediaRecorder"));
+    assert.ok(html.includes("codeEditor"));
     assert.ok(html.includes(spec.title));
   } finally {
     if (origApimira !== undefined) process.env.APIMIRA_API_KEY = origApimira;

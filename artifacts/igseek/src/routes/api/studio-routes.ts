@@ -90,10 +90,20 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
 
   if (pathname.endsWith("/code-studio") && method === "POST") {
     try {
-      const body = (await request.json().catch(() => null)) as { prompt?: string; seconds?: number; durationSec?: number } | null;
-      const prompt = String(body?.prompt || "").trim() || "IGseek Motion Promo";
-      const seconds = Number(body?.seconds ?? body?.durationSec ?? 10);
-      const spec = await generateCodeVideoSpec(prompt, seconds);
+      const body = (await request.json().catch(() => null)) as {
+        prompt?: string;
+        seconds?: number;
+        durationSec?: number;
+        spec?: any;
+      } | null;
+      let spec: any;
+      if (body?.spec && typeof body.spec === "object" && Array.isArray(body.spec.scenes) && body.spec.scenes.length > 0) {
+        spec = body.spec;
+      } else {
+        const prompt = String(body?.prompt || "").trim() || "IGseek Motion Promo";
+        const seconds = Number(body?.seconds ?? body?.durationSec ?? 10);
+        spec = await generateCodeVideoSpec(prompt, seconds);
+      }
       const encoded = Buffer.from(JSON.stringify(spec), "utf8").toString("base64url");
       return Response.json({
         spec,

@@ -42,9 +42,9 @@ export const APIMIRA_VIDEO_MODELS = [
 ] as const;
 
 const CODE_VIDEO_INTENT_RE =
-  /(?:(?:сгенерируй|создай|сделай|собери|отрендери|generate|create|make|render)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|кинетическ\w*\s+|программн\w*\s+|рекламн\w*\s+)?(?:видео|видеоролик|ролик|трейлер|клип|video|trailer|reel)\s+(?:через\s+код|кодом|на\s+коде|via\s+code|with\s+code)|(?:программн\w*|кинетическ\w*)\s+(?:видео|ролик|трейлер))/i;
+  /(?:(?:через\s+код|кодом|на\s+коде|с\s+помощью\s+кода|via\s+code|with\s+code|by\s+code|code\s*video|видео\s*код[\p{L}\p{N}_]*)|(?:кинетическ[\p{L}\p{N}_]*|программн[\p{L}\p{N}_]*)\s+(?:видео|ролик|клип|трейлер|video)|(?:видео|видеоролик|ролик|клип|video|reel|trailer)\s*(?:через\s+код|кодом|на\s+коде|с\s+помощью\s+кода|via\s+code|with\s+code)|(?:способ\s+)?генераци[\p{L}\p{N}_]*\s+видео\s+код[\p{L}\p{N}_]*|(?:сгенерируй|создай|сделай|собери|отрендери|generate|create|make|render)\s+(?:мне\s+)?(?:коротк[\p{L}\p{N}_]*\s+|крут[\p{L}\p{N}_]*\s+|красив[\p{L}\p{N}_]*\s+)?(?:видео|видеоролик|ролик|клип|video)\s+(?:через\s+код|кодом|на\s+коде|via\s+code|with\s+code))/iu;
 const VIDEO_INTENT_RE =
-  /(?:сгенерируй|создай|сделай|сними|оживи|generate|create|make)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|a\s+|short\s+)?(?:видео|видеоролик|ролик|клип|video|clip)(?=$|\s|[.,!?:;])/i;
+  /(?:сгенерируй|создай|сделай|сними|оживи|генерация|generate|create|make)\s+(?:мне\s+)?(?:коротк[\p{L}\p{N}_]*\s+|крут[\p{L}\p{N}_]*\s+|красив[\p{L}\p{N}_]*\s+|a\s+|short\s+)?(?:видео|видеоролик|ролик|клип|video|clip)(?=$|\s|[.,!?:;])/iu;
 
 const videoCooldownByUid = new Map<string, number>();
 
@@ -64,12 +64,12 @@ export function getVideoCapabilities(): {
   const methods: VideoMethodCapability[] = [
     {
       id: "code-studio",
-      name: "Kinetic Code Video Studio",
-      provider: "Local Canvas + WebAudio + MediaRecorder",
+      name: "Генерация видео кодом (Code Video Studio)",
+      provider: "Браузерный код: Canvas + WebAudio + MediaRecorder",
       enabled: true,
       requiresKey: null,
-      reason: "Доступно бесплатно в браузере (1280×720, 30 fps, WebM/MP4 экспорт).",
-      models: [{ id: "code-video-motion", label: "Kinetic Motion Engine v2", maxSeconds: 15 }],
+      reason: "Генерация видео через код прямо в браузере (1280×720, 30 fps, WebM/MP4 экспорт). Доступно бесплатно без API-ключей.",
+      models: [{ id: "code-video-motion", label: "Kinetic Motion Engine v2 (JS/Canvas)", maxSeconds: 15 }],
     },
     {
       id: "apimira-cloud",
@@ -89,7 +89,7 @@ export function getVideoCapabilities(): {
       enabled: false,
       requiresKey: "GEMINI_API_KEY (Paid Interactions Tier)",
       reason: geminiReady
-        ? "Отключено: модель gemini-omni-1.2-flash требует платного тарифа Interactions API в AI Studio. Используйте Kinetic Code Video Studio."
+        ? "Отключено: модель gemini-omni-1.2-flash требует платного тарифа Interactions API в AI Studio. Используйте генерацию видео кодом (Code Video Studio)."
         : "Отключено: не задан GEMINI_API_KEY и требуется платный тариф Interactions API.",
       models: [{ id: "gemini-omni-1.2-flash", label: "Gemini Omni 1.2 Flash", maxSeconds: 10 }],
     },
@@ -420,16 +420,19 @@ export function renderCodeVideoStudioHtml(specBase64?: string): string {
   canvas, video { width:100%; aspect-ratio:16/9; border-radius:14px; background:#000; display:block; }
   video { display:none; }
   .bar { margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-  button, a.btn { background:#e6192e; color:#fff; border:none; padding:11px 18px; border-radius:10px; font-weight:700; font-size:14px; cursor:pointer; text-decoration:none; }
+  button, a.btn { background:#e6192e; color:#fff; border:none; padding:11px 18px; border-radius:10px; font-weight:700; font-size:14px; cursor:pointer; text-decoration:none; transition:opacity .15s; }
   button.sec { background:#1e1f29; color:#f6f4ef; border:1px solid rgba(255,255,255,.12); }
   button:disabled { opacity:.5; cursor:not-allowed; }
   .err { margin-top:10px; color:#fca5a5; font-size:13px; display:none; }
+  .code-box { margin-top:14px; background:#0c0c12; border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:14px; display:none; }
+  .code-box textarea { width:100%; box-sizing:border-box; background:#050508; color:#a5f3fc; font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace; font-size:12px; border:1px solid rgba(255,255,255,.14); border-radius:8px; padding:10px; line-height:1.45; outline:none; }
+  .code-actions { display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <span class="brand">IGSEEK · CODE VIDEO STUDIO (1280×720 · 30 FPS)</span>
+    <span class="brand">IGSEEK · GENERATION VIDEO BY CODE (1280×720 · 30 FPS)</span>
     <span class="st" id="st">Готово к рендеру</span>
   </div>
   <canvas id="cv" width="1280" height="720"></canvas>
@@ -437,13 +440,26 @@ export function renderCodeVideoStudioHtml(specBase64?: string): string {
   <div class="bar">
     <button id="previewBtn" class="sec">▶ Предпросмотр анимации</button>
     <button id="renderBtn">● Собрать и скачать видео</button>
+    <button id="codeToggleBtn" class="sec">{ } Код анимации (JSON / JS)</button>
     <a class="btn" id="dl" style="display:none" download="igseek-kinetic-video.webm">⬇ Скачать готовое видео</a>
     <button class="sec" id="replayBtn" style="display:none">↻ Перерендерить</button>
+  </div>
+  <div class="code-box" id="codePanel">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <span style="font-size:12px; font-weight:700; color:#e6192e; letter-spacing:.08em;">СПЕЦИФИКАЦИЯ СЦЕН ВИДЕО (КОД)</span>
+      <span style="font-size:11px; color:#888;">Можно менять текст, стили, цвета и BPM прямо в коде</span>
+    </div>
+    <textarea id="codeEditor" rows="9" spellcheck="false"></textarea>
+    <div class="code-actions">
+      <button id="applyCodeBtn" style="padding:8px 14px; font-size:12px;">✓ Применить код к видео</button>
+      <button id="copyFullHtmlBtn" class="sec" style="padding:8px 14px; font-size:12px;">Копировать автономный HTML/JS</button>
+      <span id="codeStatus" style="font-size:12px; color:#86efac;"></span>
+    </div>
   </div>
   <div class="err" id="errBox"></div>
 </div>
 <script>
-const SPEC = ${JSON.stringify(spec)};
+let SPEC = ${JSON.stringify(spec)};
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 const st = document.getElementById('st');
@@ -452,9 +468,52 @@ const dl = document.getElementById('dl');
 const previewBtn = document.getElementById('previewBtn');
 const renderBtn = document.getElementById('renderBtn');
 const replayBtn = document.getElementById('replayBtn');
+const codeToggleBtn = document.getElementById('codeToggleBtn');
+const codePanel = document.getElementById('codePanel');
+const codeEditor = document.getElementById('codeEditor');
+const applyCodeBtn = document.getElementById('applyCodeBtn');
+const copyFullHtmlBtn = document.getElementById('copyFullHtmlBtn');
+const codeStatus = document.getElementById('codeStatus');
 const errBox = document.getElementById('errBox');
 const W = 1280, H = 720;
-const totalDur = Math.max(2, SPEC.scenes.reduce((a, s) => a + (Number(s.duration) || 2.5), 0));
+let totalDur = Math.max(2, SPEC.scenes.reduce((a, s) => a + (Number(s.duration) || 2.5), 0));
+
+codeEditor.value = JSON.stringify(SPEC, null, 2);
+
+codeToggleBtn.onclick = () => {
+  const isHidden = codePanel.style.display === 'none' || !codePanel.style.display;
+  codePanel.style.display = isHidden ? 'block' : 'none';
+  if (isHidden) codeEditor.focus();
+};
+
+applyCodeBtn.onclick = () => {
+  try {
+    const updated = JSON.parse(codeEditor.value);
+    if (!Array.isArray(updated.scenes) || updated.scenes.length === 0) {
+      throw new Error('Код должен содержать массив scenes.');
+    }
+    SPEC = updated;
+    totalDur = Math.max(2, SPEC.scenes.reduce((a, s) => a + (Number(s.duration) || 2.5), 0));
+    drawFrame(0.35);
+    codeStatus.textContent = 'Код применён! Длительность: ' + totalDur.toFixed(1) + 'с';
+    st.textContent = 'Обновлено по коду (' + totalDur.toFixed(1) + ' сек)';
+    setTimeout(() => { codeStatus.textContent = ''; }, 3000);
+  } catch (err) {
+    codeStatus.style.color = '#fca5a5';
+    codeStatus.textContent = 'Ошибка синтаксиса: ' + (err && err.message ? err.message : 'Invalid JSON');
+    setTimeout(() => { codeStatus.style.color = '#86efac'; codeStatus.textContent = ''; }, 4000);
+  }
+};
+
+copyFullHtmlBtn.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(document.documentElement.outerHTML);
+    codeStatus.textContent = 'Автономный HTML/JS код скопирован в буфер обмена!';
+    setTimeout(() => { codeStatus.textContent = ''; }, 3500);
+  } catch {
+    codeStatus.textContent = 'Выделите и скопируйте исходный код страницы вручную.';
+  }
+};
 
 function easeOutExpo(t) { t = Math.max(0, Math.min(1, t)); return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t); }
 function drawViewfinder(col) {
@@ -549,7 +608,8 @@ async function renderVideo() {
     }
     st.textContent = 'Рендерю видео + синт-бит (' + totalDur.toFixed(1) + ' сек)...';
     let audioCtx = null;
-    const tracks = [...cv.captureStream(30).getVideoTracks()];
+    const canvasTracks = cv.captureStream(30).getVideoTracks();
+    const tracks = [...canvasTracks];
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
@@ -572,11 +632,21 @@ async function renderVideo() {
       }
     } catch {}
 
-    const stream = new MediaStream(tracks);
     const mime = pickMimeType();
-    const rec = mime
-      ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 })
-      : new MediaRecorder(stream);
+    let stream;
+    let rec;
+    try {
+      stream = new MediaStream(tracks);
+      rec = mime
+        ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 })
+        : new MediaRecorder(stream);
+    } catch {
+      stream = new MediaStream(canvasTracks);
+      rec = mime
+        ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 })
+        : new MediaRecorder(stream);
+    }
+
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const donePromise = new Promise((resolve) => {
