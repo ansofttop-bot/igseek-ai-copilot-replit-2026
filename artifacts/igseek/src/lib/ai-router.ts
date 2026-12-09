@@ -238,7 +238,6 @@ async function tryUniversalGatewayStreamFallback(params: {
 export function hasAnyConfiguredAiProvider(): boolean {
   return Boolean(
     isOpenRouterConfigured() ||
-      (process.env.DEEPSEEK_API_KEY || "").trim() ||
       (process.env.KEYVAULT24_API_KEY || "").trim() ||
       (process.env.GROQ_API_KEY || "").trim() ||
       (process.env.POLLINATIONS_API_KEY || "").trim() ||
@@ -652,7 +651,7 @@ export async function routeTextCompletion(params: {
   throw new Error(
     hasAnyConfiguredAiProvider()
       ? "IGseek AI providers temporarily unavailable."
-      : "No AI API keys configured (GEMINI_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / KEYVAULT24_API_KEY / GROQ_API_KEY).",
+      : "No AI API keys configured (GEMINI_API_KEY / KEYVAULT24_API_KEY / GROQ_API_KEY).",
   );
 }
 
