@@ -65,9 +65,8 @@ export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvau
 
 /**
  * Budget guard: IGseek may only call DeepSeek models up to V4.0 in their
- * cheapest "flash"/base variants. Anything newer (v4.1+, v5…) or premium
- * ("pro", "max", "ultra") is rejected — including env overrides — so a
- * $2 balance lasts at least a week.
+ * Public-catalog V4 variants are accepted; V4.1+ and newer generations are
+ * rejected — including env overrides. V4 Pro is used only for reasoning/tool calls.
  */
 export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
   // KeyVault24 model IDs are case-sensitive. Do not normalize or rewrite them.
@@ -239,9 +238,9 @@ function normalizeMessagesForOpenRouter(
   return out;
 }
 
-function modelSupportsToolsOnOpenRouter(_modelId: string): boolean {
-  // KeyVault24's catalog identifies DeepSeek V4 Pro as supporting tools; only send tool calls when the selected catalog model supports them
-  return true;
+function modelSupportsToolsOnOpenRouter(modelId: string): boolean {
+  // The KeyVault24 catalog marks DeepSeek V4 Pro as the model with tool support.
+  return modelId === OPENROUTER_PRO_REASONER;
 }
 
 function buildOpenRouterPayload(params: {
@@ -371,8 +370,8 @@ function formatOpenRouterError(status: number, rawBody: string): string {
   if (status === 401 || status === 403) {
     return "IGseek AI authentication failed. Please try again later.";
   }
-  if (status === 402 || /insufficient|credits|balance/i.test(msg)) {
-    return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the KeyVault24 API key and quota.";
+  if (status === 402 || /quota_exhausted|insufficient|credits|balance/i.test(msg)) {
+    return "The configured KeyVault24 API key was rejected because its provider balance or quota is insufficient (HTTP 402). This is not an IGseek account subscription or billing error. Check the key and remaining quota in KeyVault24.";
   }
   if (status === 429 || /rate_limit|Too Many Requests/i.test(msg)) {
     return "IGseek AI temporary rate limit reached. Please retry in a few seconds.";
@@ -401,11 +400,17 @@ export async function callOpenRouterDeepSeekStream(params: {
   if (params.signal?.aborted) throw createAbortError();
 
   const baseUrl = getOpenRouterBaseUrl();
-  const rawCandidates = getOpenRouterFallbackChain(
-    params.tier,
-    params.uiModel ?? "instinct",
-    Boolean(params.reasoning),
-  );
+  // KeyVault24's public catalog marks V4 Pro as supporting reasoning and tools.
+  // Route those requests to that exact catalog model instead of sending unsupported
+  // tool payloads to V4 Flash.
+  const needsProCapabilities = Boolean(params.reasoning || params.tools?.length);
+  const rawCandidates = needsProCapabilities
+    ? [OPENROUTER_PRO_REASONER]
+    : getOpenRouterFallbackChain(
+        params.tier,
+        params.uiModel ?? "instinct",
+        Boolean(params.reasoning),
+      );
   const healthyCandidates = rawCandidates.filter((m) => !isOpenRouterModelCoolingDown(m));
   const candidates = healthyCandidates.length > 0 ? healthyCandidates : rawCandidates;
 
