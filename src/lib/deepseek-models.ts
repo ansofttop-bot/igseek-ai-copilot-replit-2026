@@ -4,7 +4,7 @@ export type AiLength = "short" | "medium" | "long" | "unlimited";
 
 /**
  * DeepSeek model mapping (capped at V4.0 to keep costs low):
- *   KeyVault24:         deepseek/deepseek-v4-flash for every IGseek model and reasoning mode
+ *   KeyVault24:         deepseek-v4-flash for every IGseek model and reasoning mode
  *   Direct DeepSeek: deepseek-chat / deepseek-reasoner
  */
 export const DEEPSEEK_DIRECT_INSTINCT = "deepseek-chat";
@@ -12,10 +12,10 @@ export const DEEPSEEK_DIRECT_CHAT = "deepseek-chat";
 export const DEEPSEEK_DIRECT_F1 = "deepseek-chat";
 export const DEEPSEEK_DIRECT_REASONER = "deepseek-reasoner";
 
-export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek/deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek/deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_F1 = "deepseek/deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek/deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-pro";
 
 export interface ModelProfile {
   directModel: string;
@@ -98,9 +98,9 @@ export function getKeyVault24FallbackChain(model: UiModel = "instinct", reasonin
   const all = Array.from(
     new Set([
       primary,
-      KEYVAULT24_DEEPSEEK_CHAT,
+      // Public KeyVault24 catalog exposes V4 Flash and V4 Pro; both remain within V4.0.
       KEYVAULT24_DEEPSEEK_INSTINCT,
-      KEYVAULT24_DEEPSEEK_F1,
+      KEYVAULT24_DEEPSEEK_REASONER,
     ]),
   );
   const now = Date.now();
