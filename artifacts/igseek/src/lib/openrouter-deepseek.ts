@@ -73,7 +73,9 @@ export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
   if (!/^deepseek\//.test(id) || /latest$/.test(id)) return false;
   if (/(^|[-/])(pro|max|ultra|plus)([-.]|$)/.test(id)) return false;
   const m = id.match(/deepseek-v(\d+)(?:\.(\d+))?/);
-  if (!m) return /deepseek-(chat|r1)/.test(id);
+  // Reject unversioned aliases (for example deepseek-chat), which may silently
+  // point to a newer generation after a provider-side alias update.
+  if (!m) return false;
   const major = Number(m[1]);
   const minor = Number(m[2] || 0);
   return major < 4 || (major === 4 && minor === 0);
