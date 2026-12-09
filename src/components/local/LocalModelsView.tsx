@@ -150,6 +150,42 @@ export function LocalModelsView() {
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [verifyingFilename, setVerifyingFilename] = useState<string | null>(null);
 
+  // Android / Termux Ollama Local Bridge State
+  const [ollamaEndpoint, setOllamaEndpoint] = useState<string>(() => localStorage.getItem("igseek_ollama_endpoint") || "http://127.0.0.1:11434");
+  const [ollamaConnected, setOllamaConnected] = useState<boolean | null>(null);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [checkingOllama, setCheckingOllama] = useState(false);
+
+  const checkOllamaBridge = async () => {
+    setCheckingOllama(true);
+    try {
+      const res = await fetch(`${ollamaEndpoint.trim().replace(/\/+$/, "")}/api/tags`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const list = Array.isArray(json?.models) ? json.models.map((m: any) => m.name || m.model) : [];
+        setOllamaModels(list);
+        setOllamaConnected(true);
+        localStorage.setItem("igseek_ollama_endpoint", ollamaEndpoint.trim());
+        toast.success(`Подключено к локальному мосту Ollama (${list.length} моделей доступно)`);
+      } else {
+        setOllamaConnected(false);
+        toast.error("Сервер ответил с ошибкой");
+      }
+    } catch {
+      setOllamaConnected(false);
+      toast.error("Не удалось подключиться к Ollama (убедитесь, что запущен Termux с ollama serve)");
+    } finally {
+      setCheckingOllama(false);
+    }
+  };
+
+  useEffect(() => {
+    // Quick probe on load
+    void checkOllamaBridge();
+  }, []);
+
   const loadCatalogAndDownloads = async () => {
     try {
       const [catRes, dlRes] = await Promise.all([
@@ -372,6 +408,106 @@ export function LocalModelsView() {
           <span>Обновить</span>
         </button>
       </div>
+
+      {/* Android / Termux Ollama Local Bridge Card */}
+      <section className="rounded-2xl border border-border bg-gradient-to-br from-surface to-surface-elevated p-4 sm:p-5 space-y-3.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+              <Cpu className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-foreground">Запуск моделей на телефоне (Android WebView / Termux)</h2>
+              <p className="text-xs text-muted-foreground">
+                В APK-версии WebView имеет ограниченный доступ к железу. Для полноценного инференса GGUF на смартфоне поднимите Ollama в Termux и подключитесь по локальному API.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {ollamaConnected === true ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-500">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Ollama активна ({ollamaModels.length} мод.)</span>
+              </span>
+            ) : ollamaConnected === false ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-3 py-1 text-xs font-semibold text-red-500">
+                <AlertCircle className="h-3.5 w-3.5" />
+                <span>Не подключено</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Проверка...</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+          <div className="md:col-span-2 flex items-center gap-2">
+            <div className="relative flex-1">
+              <Terminal className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={ollamaEndpoint}
+                onChange={(e) => setOllamaEndpoint(e.target.value)}
+                placeholder="http://127.0.0.1:11434"
+                className="w-full rounded-xl border border-border bg-background pl-8 pr-3 py-2 text-xs font-mono text-foreground outline-none focus:border-brand/50"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={checkingOllama}
+              onClick={() => void checkOllamaBridge()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-foreground px-4 py-2 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              {checkingOllama && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Проверить мост</span>
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-border/70 bg-background/50 px-3 py-2 text-[11px] text-muted-foreground space-y-1">
+            <div className="font-semibold text-foreground">Инструкция для Termux:</div>
+            <div className="font-mono text-[10px]">pkg install ollama && ollama serve</div>
+          </div>
+        </div>
+
+        {ollamaModels.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] font-semibold text-muted-foreground">Доступные модели Ollama:</span>
+            {ollamaModels.map((om) => (
+              <span key={om} className="rounded-lg border border-border bg-surface px-2 py-0.5 text-[11px] font-mono text-foreground">
+                {om}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Detailed Step-by-Step Instructions for Mobile APK / Termux */}
+        <div className="rounded-xl border border-border/80 bg-background/80 p-3.5 space-y-2 text-xs">
+          <div className="font-bold text-foreground flex items-center gap-1.5">
+            <ShieldCheck className="h-4 w-4 text-brand" />
+            <span>Как запустить локальные модели на смартфоне (APK / WebView)</span>
+          </div>
+          <ol className="list-decimal list-inside space-y-1 text-muted-foreground leading-relaxed">
+            <li>
+              Установите терминал <strong className="text-foreground">Termux</strong> (из F-Droid или GitHub, не из Google Play ввиду устаревших версий).
+            </li>
+            <li>
+              В Termux установите Ollama и инструменты: <code className="rounded bg-surface-elevated px-1 py-0.5 font-mono text-foreground">pkg update && pkg install ollama</code>
+            </li>
+            <li>
+              Запустите локальный фоновый сервер: <code className="rounded bg-surface-elevated px-1 py-0.5 font-mono text-foreground">ollama serve &</code>
+            </li>
+            <li>
+              Загрузите нужную модель в Termux: <code className="rounded bg-surface-elevated px-1 py-0.5 font-mono text-foreground">ollama pull qwen2.5:3b</code>
+            </li>
+            <li>
+              Откройте это APK-приложение, убедитесь, что адрес <code className="font-mono text-foreground">http://127.0.0.1:11434</code> указан в поле выше, и нажмите <strong className="text-foreground">«Проверить мост»</strong>. Приложение автоматически переключит чат на работу с вашим локальным смартфоном!
+            </li>
+          </ol>
+        </div>
+      </section>
 
       {/* Active Downloads & Stored Disk Files */}
       {(jobs.length > 0 || orphanStoredFiles.length > 0) && (
