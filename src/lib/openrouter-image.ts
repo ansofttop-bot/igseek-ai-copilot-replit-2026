@@ -10,10 +10,10 @@ export interface OpenRouterImageResult {
 }
 
 /**
- * Tiered ApiMira image generation & reference-editing models (verified live via https://apimira.com/models):
+ * Tiered KeyVault24 image generation & reference-editing models (candidate model IDs retained from the previous provider; availability must be confirmed against KeyVault24):
  *
- * - Free Plan (cheapest image models on ApiMira via /v1/images/generations):
- *     1. google/gemini-3.1-flash-image-preview (1.06 ₽ / frame — cheapest on ApiMira!)
+ * - Free Plan (cheapest image models on KeyVault24 via /v1/images/generations):
+ *     1. google/gemini-3.1-flash-image-preview (1.06 ₽ / frame — cheapest on KeyVault24!)
  *     2. tongyi-mai/z-image-base               (1.42 ₽ / frame)
  *     3. openai/gpt-image-2                    (1.42 ₽ / frame)
  *
@@ -109,7 +109,7 @@ function buildMultipartPayload(
   fields: Array<[string, string]>,
   files: MultipartFilePart[],
 ): { body: Buffer; contentType: string } {
-  const boundary = `----ApimiraForm${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const boundary = `----KeyVault24Form${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
   const chunks: Buffer[] = [];
 
   for (const [name, value] of fields) {
@@ -202,7 +202,7 @@ function stripJpegBloatSegments(buffer: Buffer): Buffer {
   return strippedAny ? Buffer.concat(chunks) : buffer;
 }
 
-async function extractDataUrlFromApimiraImageResponse(
+async function extractDataUrlFromKeyVault24ImageResponse(
   res: Response,
   signal?: AbortSignal,
 ): Promise<{ dataUrl: string; mimeType: string }> {
@@ -293,8 +293,8 @@ export async function generateImageWithOpenRouter(params: {
   // Reference image conditioning (/v1/images/edits) is unlocked on Pro tier when reference images are attached
   const useReferences = isPro && decodedRefs.length > 0;
   const cheapOnly = (id: string) => (CHEAP_IMAGE_MODELS.has(id) ? id : "");
-  const freeOverride = cheapOnly((process.env.APIMIRA_FREE_IMAGE_MODEL || process.env.OPENROUTER_FREE_IMAGE_MODEL || "").trim());
-  const proOverride = cheapOnly((process.env.APIMIRA_PRO_IMAGE_MODEL || process.env.OPENROUTER_PRO_IMAGE_MODEL || "").trim());
+  const freeOverride = cheapOnly((process.env.KEYVAULT24_FREE_IMAGE_MODEL || "").trim());
+  const proOverride = cheapOnly((process.env.KEYVAULT24_PRO_IMAGE_MODEL || "").trim());
 
   const models: string[] = useReferences
     ? Array.from(new Set([proOverride, ...OPENROUTER_PRO_REFERENCE_IMAGE_MODELS].filter(Boolean)))
@@ -376,14 +376,14 @@ export async function generateImageWithOpenRouter(params: {
             // keep default
           }
           lastError = new Error(errMsg);
-          console.warn(`[apimira-image] ${modelId} failed:`, errMsg);
+          console.warn(`[keyvault24-image] ${modelId} failed:`, errMsg);
           if (res.status === 401 || res.status === 403) {
             break;
           }
           continue;
         }
 
-        const extracted = await extractDataUrlFromApimiraImageResponse(res, controller.signal);
+        const extracted = await extractDataUrlFromKeyVault24ImageResponse(res, controller.signal);
         return {
           dataUrl: extracted.dataUrl,
           mimeType: extracted.mimeType,
@@ -395,7 +395,7 @@ export async function generateImageWithOpenRouter(params: {
           throw err;
         }
         lastError = err instanceof Error ? err : new Error(String(err));
-        console.warn(`[apimira-image] ${modelId} exception:`, lastError.message);
+        console.warn(`[keyvault24-image] ${modelId} exception:`, lastError.message);
       } finally {
         clearTimeout(timer);
         if (params.signal) {
@@ -405,7 +405,7 @@ export async function generateImageWithOpenRouter(params: {
     }
   }
 
-  // Fallback to Pollinations text-to-image if ApiMira fails or is temporarily unavailable
+  // Fallback to Pollinations text-to-image if KeyVault24 fails or is temporarily unavailable
   try {
     return await generateImageWithPollinationsBackup(cleanPrompt, params.tier, params.signal);
   } catch {
