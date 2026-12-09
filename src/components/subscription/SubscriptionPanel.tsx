@@ -1,0 +1,379 @@
+import { useState, type FormEvent } from "react";
+import {
+  AlertCircle,
+  Check,
+  Crown,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  fetchSubscriptionStatus,
+  redeemLicenseKey,
+  syncSubscriptionProofToProfileFallback,
+  type ClientSubscriptionState,
+} from "@/lib/subscription-client";
+import { localeFor, type LangCode } from "@/lib/i18n";
+
+/**
+ * Subscription settings tab rendered inside ProfileModal ("Subscription" tab).
+ * Displays Free vs Pro tier capabilities and provides one-time license key activation
+ * (each valid key grants 30/45 days of IGseek Pro and is permanently burned upon use).
+ */
+interface SubscriptionPanelProps {
+  uid: string;
+  email?: string;
+  isGuest: boolean;
+  lang: LangCode;
+  t: (key: string) => string;
+  subscription: ClientSubscriptionState;
+  getToken: () => Promise<string>;
+  onSubscriptionChange: (next: ClientSubscriptionState) => void;
+  onRequestAuth?: () => void;
+}
+
+function formatKeyInput(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, "")
+    .slice(0, 24);
+}
+
+export function SubscriptionPanel({
+  uid,
+  isGuest,
+  lang,
+  t,
+  subscription,
+  getToken,
+  onSubscriptionChange,
+  onRequestAuth,
+}: SubscriptionPanelProps) {
+  const [licenseKey, setLicenseKey] = useState("");
+  const [activating, setActivating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const isRu = lang === "ru";
+
+  const handleSyncAccount = async () => {
+    if (isGuest) {
+      onRequestAuth?.();
+      return;
+    }
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const token = await getToken();
+      if (!token) {
+        onRequestAuth?.();
+        return;
+      }
+      const next = await fetchSubscriptionStatus(token, uid);
+      onSubscriptionChange(next);
+      if (next.isPro && next.proof) {
+        await syncSubscriptionProofToProfileFallback(uid, next, { force: true, retries: 2 });
+      }
+      toast.success(
+        next.isPro
+          ? isRu
+            ? "Подписка IGseek Pro синхронизирована с аккаунтом!"
+            : "IGseek Pro synced with your account!"
+          : isRu
+            ? "Аккаунт проверен: активен план Free."
+            : "Account checked: Free plan active.",
+      );
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          (isRu ? "Не удалось синхронизировать подписку." : "Failed to sync subscription."),
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleRedeem = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setErrorText(null);
+    if (isGuest) {
+      onRequestAuth?.();
+      return;
+    }
+    const clean = licenseKey.trim();
+    if (!clean) {
+      setErrorText(
+        isRu
+          ? "Введите ключ активации формата IGSK-XXXX-XXXX-XXXX."
+          : "Enter a license key in format IGSK-XXXX-XXXX-XXXX.",
+      );
+      return;
+    }
+    if (activating) return;
+    setActivating(true);
+    try {
+      const token = await getToken();
+      if (!token) {
+        const msg = isRu
+          ? "Войдите в аккаунт IGseek (через Google), чтобы активировать ключ Pro."
+          : "Sign in to your IGseek account to activate a Pro key.";
+        setErrorText(msg);
+        toast.error(msg);
+        onRequestAuth?.();
+        return;
+      }
+      const res = await redeemLicenseKey(token, clean, uid);
+      onSubscriptionChange(res.subscription);
+      setLicenseKey("");
+      setErrorText(null);
+      const grantedDays = res.subscription.durationDays || 30;
+      toast.success(
+        res.recovered
+          ? isRu
+            ? "Подписка IGseek Pro по этому ключу успешно восстановлена!"
+            : "Your IGseek Pro subscription for this key has been restored!"
+          : isRu
+            ? `Ключ активирован — IGseek Pro подключён на ${grantedDays} дней!`
+            : `Key redeemed — IGseek Pro is active for ${grantedDays} days!`,
+      );
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        (isRu ? "Не удалось активировать ключ." : "Failed to activate license key.");
+      setErrorText(msg);
+      toast.error(msg);
+    } finally {
+      setActivating(false);
+    }
+  };
+
+  const isLifetime = subscription.isPro && subscription.daysLeft > 3650;
+  const formattedExpiry = subscription.expiresAt
+    ? new Date(subscription.expiresAt).toLocaleDateString(localeFor(lang), {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : null;
+
+  return (
+    <div className="space-y-4">
+      {/* Current Plan Status Card */}
+      <div
+        className={`rounded-2xl border p-4 space-y-3 ${
+          subscription.isPro
+            ? "border-brand/40 bg-brand/10"
+            : "border-border/80 bg-surface-elevated/40"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Crown
+                className={`h-4 w-4 ${subscription.isPro ? "text-brand" : "text-muted-foreground"}`}
+              />
+              <span className="text-sm font-semibold text-foreground">
+                {subscription.isPro ? "IGseek Pro" : t("Free plan")}
+              </span>
+              {subscription.isPro && (
+                <span className="rounded-md bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  {t("Active plan")}
+                </span>
+              )}
+              {!subscription.isPro && subscription.status === "expired" && (
+                <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                  {t("Expired")}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {subscription.isPro
+                ? isLifetime
+                  ? isRu
+                    ? "Активна бессрочно · синхронизирована с аккаунтом"
+                    : "Active permanently · synced with account"
+                  : `${t("Valid until")} ${formattedExpiry || "—"} · ${subscription.daysLeft} ${t("d. left")}`
+                : t("Unlimited Chat, Engine, Flow & Photos on standard models.")}
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-sm font-bold text-foreground">
+              {isLifetime
+                ? isRu
+                  ? "Бессрочно"
+                  : "Lifetime"
+                : isRu
+                  ? `${subscription.durationDays || 30} дней`
+                  : `${subscription.durationDays || 30} days`}
+            </div>
+            <div className="text-[10px] text-muted-foreground">
+              {isLifetime ? "Pro" : isRu ? "по ключу" : "by key"}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
+          {subscription.isPro && subscription.lastKeyId ? (
+            <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium truncate">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                #{subscription.lastKeyId.slice(0, 14)}
+              </span>
+            </span>
+          ) : (
+            <span className="truncate">
+              {isRu ? "Облачная синхронизация аккаунта" : "Cloud account sync"}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleSyncAccount()}
+            disabled={syncing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 hover:bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
+            {isRu ? "Синхронизировать" : "Sync"}
+          </button>
+        </div>
+      </div>
+
+      {/* Plan Comparison */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="rounded-xl border border-border/70 bg-surface-elevated/30 p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-foreground">{t("Free")}</span>
+            <span className="text-[11px] font-mono text-muted-foreground">
+              {isRu ? "Базовый" : "Base"}
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-[11px] text-muted-foreground">
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+              <span>{isRu ? "Безлимитный AI-чат и веб-поиск" : "Unlimited AI Chat & web search"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+              <span>{isRu ? "5 фото в сутки (базовая модель)" : "5 photo generations / 24h (fast model)"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+              <span>{isRu ? "4 запуска Flow и 4 сборки Engine / 12ч" : "4 Flow runs & 4 Engine builds / 12h"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+              <span>{isRu ? "До 12 фактов в облачной памяти" : "Up to 12 saved Cloud Memories"}</span>
+            </li>
+          </ul>
+        </div>
+
+        <div className="rounded-xl border border-brand/45 bg-brand/5 p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-1">
+              <Sparkles className="h-3.5 w-3.5 text-brand" />
+              Pro
+            </span>
+            <span className="text-[11px] font-mono font-semibold text-brand">
+              {isRu ? "30 дней" : "30 days"}
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-[11px] text-foreground/90">
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
+              <span>{isRu ? "⚔️ Совет ИИ (синтез ответа из 2 независимых экспертов)" : "⚔️ AI Council (2-expert parallel synthesis)"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
+              <span>{isRu ? "Усиление промпта в 1 клик · озвучка ответов ИИ" : "1-click Prompt Enhancer · Voice Read-Aloud"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
+              <span>{isRu ? "Безлимит Фото, Flow, Engine, Память + Deep Reasoning" : "Unlimited Photos, Flow, Engine, Memory + Deep Reasoning"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
+              <span>{isRu ? "История вариантов ответа — зажатие «Ещё раз»" : "Reply version history — long-press Retry"}</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
+              <span>{isRu ? "Редактирование фото по референсу, Autopilot, экспорт .md" : "Reference photo editing, Autopilot & .md export"}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      {/* License Key Redemption Form */}
+      <form
+        onSubmit={(e) => void handleRedeem(e)}
+        className="rounded-xl border border-border/80 bg-surface-elevated/40 p-3.5 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <KeyRound className="h-3.5 w-3.5 text-brand" />
+            <span>
+              {subscription.isPro
+                ? isRu
+                  ? "Продлить подписку ключом"
+                  : "Extend Pro with a key"
+                : isRu
+                  ? "Активация подписки по ключу"
+                  : "Activate Pro with a license key"}
+            </span>
+          </div>
+          <span className="text-[10px] font-mono text-muted-foreground">
+            {isRu ? "Срок указан в ключе" : "Duration in key"}
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <input
+            type="text"
+            value={licenseKey}
+            onChange={(e) => {
+              setLicenseKey(formatKeyInput(e.target.value));
+              if (errorText) setErrorText(null);
+            }}
+            placeholder="IGSK-XXXX-XXXX-XXXX"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={activating}
+            className="w-full rounded-xl border border-border/80 bg-background/80 px-3.5 py-2.5 text-xs font-mono tracking-wider text-foreground placeholder:text-muted-foreground/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-all"
+          />
+
+          {errorText && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500 dark:text-red-400">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>{errorText}</span>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          disabled={activating}
+          className="w-full rounded-xl bg-[var(--brand)] hover:brightness-110 text-white py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 shadow-sm"
+        >
+          {activating ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {isRu ? "Активация ключа…" : "Activating key…"}
+            </>
+          ) : isGuest ? (
+            isRu ? "Войти для активации ключа" : "Sign in to activate key"
+          ) : subscription.isPro ? (
+            isRu ? "Продлить IGseek Pro" : "Extend IGseek Pro"
+          ) : (
+            isRu ? "Активировать ключ" : "Activate key"
+          )}
+        </button>
+
+        <p className="text-[10px] text-center text-muted-foreground leading-relaxed">
+          {isRu
+            ? "Каждый ключ одноразовый; срок Pro указан в самом ключе. После активации повторно использовать его нельзя."
+            : "Each key is single-use; its Pro duration is encoded in the key. It cannot be reused after activation."}
+        </p>
+      </form>
+    </div>
+  );
+}

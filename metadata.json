@@ -1,0 +1,6 @@
+{
+  "name": "IGseek — AI Copilot Studio",
+  "description": "IGseek — AI copilot for creators & builders: multi-model chat, Engine code studio, Flow autonomous pipelines, Wave live voice calls, video studio, and local model downloads.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

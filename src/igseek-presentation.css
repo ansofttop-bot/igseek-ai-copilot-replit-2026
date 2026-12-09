@@ -1,0 +1,689 @@
+/* IGseek presentation layer: original monochrome/red palette, crisp surfaces. */
+:root {
+  --ig-line: color-mix(in srgb, var(--brand) 18%, var(--border));
+  --ig-glass: color-mix(in srgb, var(--surface) 74%, transparent);
+  --ig-ease: var(--ig-motion-ease);
+}
+
+html.web-shell {
+  background: var(--background);
+}
+
+html.web-shell body {
+  background:
+    radial-gradient(ellipse at 18% 2%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 38rem),
+    var(--background);
+}
+
+.igseek-visual-shell {
+  min-height: 100dvh;
+  isolation: isolate;
+}
+
+.igseek-app-layer {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+}
+
+@layer base {
+html.web-shell .igseek-app-layer :is(input, textarea, select) {
+  border-color: color-mix(in srgb, var(--border) 86%, transparent);
+  background-color: color-mix(in srgb, var(--surface) 82%, transparent);
+  transition: border-color .18s var(--ig-ease), background-color .18s var(--ig-ease), box-shadow .18s var(--ig-ease);
+}
+
+html.web-shell .igseek-app-layer :is(input, textarea, select):focus {
+  border-color: color-mix(in srgb, var(--brand) 58%, var(--border));
+  background-color: color-mix(in srgb, var(--surface-elevated) 92%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 11%, transparent);
+}
+}
+
+html.web-shell .igseek-app-layer .igseek-button {
+  border-radius: var(--ig-radius-control);
+  transition: transform var(--ig-motion-fast) var(--ig-ease), background-color var(--ig-motion-fast) var(--ig-ease), border-color var(--ig-motion-fast) var(--ig-ease), box-shadow var(--ig-motion-fast) var(--ig-ease);
+}
+
+html.web-shell .igseek-app-layer .igseek-button:not(:disabled):active { transform: translateY(1px) scale(.99); }
+
+html.web-shell .glass-button-brand {
+  color: var(--primary-foreground);
+}
+
+html.web-shell .igseek-app-layer .igseek-input {
+  border-radius: var(--ig-radius-control);
+  min-height: 2.8rem;
+}
+
+html.web-shell .igseek-app-layer :is(button, [role="button"], a) {
+  touch-action: manipulation;
+}
+
+html.web-shell .igseek-app-layer :is(button, [role="button"]):disabled {
+  cursor: not-allowed;
+  filter: saturate(.45);
+}
+
+html.web-shell .igseek-app-layer .igseek-sidebar {
+  background: color-mix(in srgb, var(--surface) 85%, var(--background));
+  border-color: color-mix(in srgb, var(--brand) 13%, var(--border));
+}
+
+html.web-shell .igseek-app-layer .igseek-sidebar a,
+html.web-shell .igseek-app-layer .igseek-sidebar button {
+  transition: background-color var(--ig-motion-fast) var(--ig-ease), color var(--ig-motion-fast) var(--ig-ease), border-color var(--ig-motion-fast) var(--ig-ease);
+}
+
+html.web-shell .igseek-app-layer .igseek-chat-composer {
+  border-radius: var(--ig-radius-panel);
+  border-color: color-mix(in srgb, var(--brand) 20%, var(--border));
+  background: color-mix(in srgb, var(--surface-elevated) 82%, transparent);
+  box-shadow: var(--ig-shadow-card);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: border-color var(--ig-motion-base) var(--ig-ease), box-shadow var(--ig-motion-base) var(--ig-ease), background-color var(--ig-motion-base) var(--ig-ease);
+}
+
+html.web-shell .igseek-app-layer .igseek-chat-composer:focus-within {
+  border-color: color-mix(in srgb, var(--brand) 56%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 9%, transparent), var(--ig-shadow-card);
+}
+
+html.web-shell .igseek-app-layer .igseek-chat-welcome {
+  border-radius: var(--ig-radius-panel);
+}
+
+html.web-shell .igseek-app-layer .igseek-chat-welcome__intro {
+  max-width: 44rem;
+  text-wrap: balance;
+}
+
+html.web-shell .igseek-app-layer .igseek-error {
+  border: 1px solid color-mix(in srgb, var(--destructive) 42%, var(--border));
+  border-radius: var(--ig-radius-control);
+  background: color-mix(in srgb, var(--destructive) 12%, var(--surface));
+  color: color-mix(in srgb, var(--destructive) 68%, var(--foreground));
+}
+
+html.web-shell .igseek-login-page {
+  background:
+    radial-gradient(ellipse 52% 42% at 50% 24%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 74%),
+    radial-gradient(ellipse 80% 70% at 50% 100%, color-mix(in srgb, var(--brand) 5%, transparent), transparent 65%),
+    var(--background);
+}
+
+html.web-shell .igseek-auth-card {
+  padding: var(--ig-space-6);
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--border));
+  border-radius: var(--ig-radius-panel);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--ig-shadow-float), inset 0 1px rgb(255 255 255 / .045);
+}
+
+html.web-shell .igseek-reset-page {
+  background:
+    radial-gradient(ellipse 56% 42% at 50% 24%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 74%),
+    var(--background);
+}
+
+html.web-shell .igseek-app-layer .igseek-empty-state {
+  border: 1px dashed color-mix(in srgb, var(--brand) 24%, var(--border));
+  border-radius: var(--ig-radius-card);
+  background: color-mix(in srgb, var(--surface) 68%, transparent);
+}
+
+/* Radix Dialog portals mount at document.body, outside the app layer. Keep
+   these treatment hooks on the shared primitives themselves. */
+html.web-shell body .igseek-dialog-overlay { background: rgb(9 9 11 / .62); }
+html.web-shell body .igseek-dialog-content {
+  max-height: min(88dvh, 56rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: max(var(--ig-space-6), env(safe-area-inset-bottom));
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--border));
+  border-radius: var(--ig-radius-panel);
+  background: color-mix(in srgb, var(--surface) 96%, var(--background));
+  box-shadow: var(--ig-shadow-float);
+}
+
+@media (max-width: 639px) {
+  html.web-shell body .igseek-dialog-content {
+    top: auto;
+    bottom: max(var(--ig-space-3), env(safe-area-inset-bottom));
+    left: var(--ig-space-3);
+    width: calc(100vw - var(--ig-space-3) - var(--ig-space-3));
+    max-width: none;
+    max-height: calc(100dvh - var(--ig-space-3) - max(var(--ig-space-3), env(safe-area-inset-top)));
+    padding: var(--ig-space-5);
+    transform: none;
+    border-radius: var(--ig-radius-panel);
+  }
+}
+
+/* Landing: clean surface, soft brand glow, live product preview as the hero. */
+html:is(.web-shell, .apk-shell) .igseek-landing {
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse 60% 45% at 72% 30%, color-mix(in srgb, var(--brand) 9%, transparent), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 10% 0%, color-mix(in srgb, var(--foreground) 4%, transparent), transparent 70%),
+    var(--background);
+}
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-nav {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+  box-shadow: var(--ig-shadow-card);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Hero field (MotionSites-inspired): rounded tiles whose seams catch a slow light beam. */
+.landing-field {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: min(110vh, 1000px);
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: paint;
+}
+/* Edge fade as a static overlay: masking an element with an animated child
+   forces a re-mask every frame, an overlay does not. */
+.landing-field::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 70% at 50% 0%, transparent 30%, var(--background) 85%);
+}
+.landing-field__glow {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(ellipse 22% 60% at 50% 50%, color-mix(in srgb, var(--brand) 70%, transparent), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 30% 20%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%);
+  transform: rotate(28deg) translate3d(-18%, 0, 0);
+  animation: igseek-field-sweep 14s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes igseek-field-sweep {
+  from { transform: rotate(28deg) translate3d(-22%, -4%, 0); }
+  to { transform: rotate(28deg) translate3d(24%, 6%, 0); }
+}
+.landing-field__tiles {
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72'%3E%3Crect x='3' y='3' width='66' height='66' rx='12' fill='%230c0c0e' fill-opacity='.93' stroke='%23ffffff' stroke-opacity='.05'/%3E%3C/svg%3E");
+  background-size: 72px 72px;
+  background-position: center top;
+}
+.light .landing-field__tiles { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72'%3E%3Crect x='3' y='3' width='66' height='66' rx='12' fill='%23ffffff' fill-opacity='.97' stroke='%23000000' stroke-opacity='.04'/%3E%3C/svg%3E"); }
+.light .landing-field__glow { opacity: .14; }
+.light .landing-field { opacity: .7; }
+
+/* Eyebrow: Dotmira-style mono label. */
+html:is(.web-shell, .apk-shell) .landing-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .45rem .9rem .45rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--background) 70%, transparent);
+  color: var(--muted-foreground);
+  font: 500 11px/1.2 var(--font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* Primary CTA: luminous pill (light in dark mode, ink in light mode). */
+html:is(.web-shell, .apk-shell) .landing-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: .9rem;
+  min-height: 3.25rem;
+  padding: .4rem .45rem .4rem 1.6rem;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / .7);
+  background: linear-gradient(180deg, #ffffff 0%, #e4e4e7 100%);
+  color: #09090b;
+  font-size: .95rem;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 14px 40px -12px color-mix(in srgb, var(--brand) 55%, transparent), inset 0 -2px 0 rgb(0 0 0 / .08);
+  transition: transform .25s var(--ig-ease), box-shadow .25s var(--ig-ease);
+}
+html:is(.web-shell, .apk-shell) .landing-primary-cta:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 20px 50px -12px color-mix(in srgb, var(--brand) 70%, transparent), inset 0 -2px 0 rgb(0 0 0 / .08);
+}
+.landing-primary-cta__icon {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  transition: transform .25s var(--ig-ease);
+}
+html:is(.web-shell, .apk-shell) .landing-primary-cta:hover .landing-primary-cta__icon { transform: rotate(45deg); }
+html:is(.light.web-shell, .light.apk-shell) .landing-primary-cta {
+  border-color: #09090b;
+  background: linear-gradient(180deg, #27272a 0%, #09090b 100%);
+  color: #fafafa;
+  box-shadow: 0 14px 34px -14px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .12);
+}
+html:is(.light.web-shell, .light.apk-shell) .landing-primary-cta .landing-primary-cta__icon { background: #fafafa; color: #09090b; }
+
+/* Spec strip: hairline-divided mono counters. */
+.landing-spec {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, auto));
+  width: fit-content;
+  max-width: 100%;
+  margin: 2rem 0 0;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.landing-spec > div {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  padding: .75rem 1.25rem;
+  text-align: left;
+}
+.landing-spec > div + div { border-left: 1px solid var(--border); }
+.landing-spec dt {
+  color: var(--muted-foreground);
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.landing-spec dd {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin: 0;
+  color: var(--foreground);
+  font: 700 1.15rem/1.1 var(--font-display);
+  white-space: nowrap;
+}
+.landing-spec dd svg { color: var(--brand); }
+
+html:is(.web-shell, .apk-shell) .landing-hero {
+  width: min(100%, 1120px);
+  padding-top: clamp(2rem, 5vw, 4.5rem);
+}
+
+.landing-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+  animation: igseek-pulse 2.4s ease-in-out infinite;
+}
+@keyframes igseek-pulse { 50% { box-shadow: 0 0 0 6px transparent; } }
+
+html:is(.web-shell, .apk-shell) .igseek-landing h1 {
+  max-width: 12ch;
+  font-family: var(--font-display);
+  font-size: var(--ig-text-hero);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: .95;
+  text-wrap: balance;
+}
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-copy__body {
+  max-width: 560px;
+  color: var(--muted-foreground);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+html:is(.web-shell, .apk-shell) .landing-intro-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 500px);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 4.5rem);
+  width: 100%;
+  min-height: min(68vh, 640px);
+  text-align: left;
+}
+
+html:is(.web-shell, .apk-shell) .landing-copy { position: relative; z-index: 2; min-width: 0; text-align: left; }
+html:is(.web-shell, .apk-shell) .landing-copy h1 { padding-inline: 0; margin: 0; }
+html:is(.web-shell, .apk-shell) .landing-heading-line { display: block; }
+html:is(.web-shell, .apk-shell) .landing-heading-line--accent {
+  color: var(--brand);
+  text-shadow: 0 0 42px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+html:is(.light.web-shell, .light.apk-shell) .landing-heading-line--accent { text-shadow: none; color: color-mix(in srgb, var(--foreground) 45%, transparent); }
+.igseek-headline-reveal__word { display: inline-block; white-space: pre; }
+html:is(.web-shell, .apk-shell) .landing-copy .landing-copy__body { padding-inline: 0; }
+html:is(.web-shell, .apk-shell) .landing-actions { justify-content: flex-start; }
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-feature-card {
+  border-color: var(--border);
+  background: var(--surface);
+  transition: border-color .2s var(--ig-ease), transform .2s var(--ig-ease);
+}
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-feature-card:hover {
+  border-color: var(--brand-border);
+  transform: translateY(-2px);
+}
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-panel-shell {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: var(--ig-shadow-float);
+}
+
+/* Frame with a single travelling highlight on the top edge. */
+.igseek-beam-frame {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--ig-radius-panel);
+  background: var(--surface);
+  box-shadow: var(--ig-shadow-float);
+}
+.igseek-beam-frame__beam {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  width: 30%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--brand), transparent);
+  animation: igseek-beam-traverse 7s linear infinite;
+}
+@keyframes igseek-beam-traverse {
+  from { transform: translate3d(-120%, 0, 0); }
+  to { transform: translate3d(420%, 0, 0); }
+}
+
+/* ---------- Hero chat preview ---------- */
+.hero-preview {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  text-align: left;
+}
+.hero-preview__bar {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .7rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+.hero-preview__dots { display: flex; gap: 5px; }
+.hero-preview__dots i { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, var(--foreground) 14%, transparent); }
+.hero-preview__dots i:first-child { background: var(--brand); }
+.hero-preview__title { flex: 1; color: var(--muted-foreground); font: 500 11px/1 var(--font-mono); text-align: center; }
+.hero-preview__status {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .25rem .55rem; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand);
+  font-size: 10.5px; font-weight: 600;
+}
+.light .hero-preview__status { color: var(--foreground); }
+
+.hero-preview__agents {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  gap: .3rem;
+  padding: .65rem .8rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.hero-preview__agents::-webkit-scrollbar { display: none; }
+.hero-preview__agent {
+  flex: 0 0 auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .32rem .6rem;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color .3s var(--ig-ease);
+}
+.hero-preview__agent > :not(.hero-preview__agent-bg) { position: relative; z-index: 1; }
+.hero-preview__agent[data-active] { color: var(--primary-foreground); }
+.hero-preview__agent-bg { position: absolute; inset: 0; border-radius: inherit; background: var(--brand); }
+
+.hero-preview__body {
+  position: relative;
+  height: 300px;
+  padding: 1.1rem 1rem .5rem;
+  overflow: hidden;
+}
+.hero-preview__thread { display: flex; flex-direction: column; gap: .9rem; }
+.hero-preview__user {
+  align-self: flex-end;
+  min-width: 0;
+  max-width: 82%;
+  padding: .6rem .85rem;
+  border-radius: 1rem 1rem .3rem 1rem;
+  background: var(--brand-bubble-bg);
+  color: #fff;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hero-preview__reply { display: flex; gap: .65rem; align-items: flex-start; }
+.hero-preview__avatar {
+  flex: none; display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 9px;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.light .hero-preview__avatar { color: var(--foreground); }
+.hero-preview__reply-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: .5rem; }
+.hero-preview__agent-label { font-size: 11px; font-weight: 600; color: var(--muted-foreground); letter-spacing: .02em; }
+.hero-preview__steps { display: flex; flex-direction: column; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.hero-preview__steps li {
+  display: inline-flex; align-items: center; gap: .4rem;
+  color: var(--muted-foreground); font: 500 11px/1.3 var(--font-mono);
+}
+.hero-preview__steps li svg { color: var(--brand); }
+.light .hero-preview__steps li svg { color: #16a34a; }
+.hero-preview__answer { margin: 0; color: var(--foreground); line-height: 1.55; }
+.hero-preview__artifact {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: .7rem;
+  background: var(--background);
+}
+.hero-preview__artifact-head {
+  display: flex; align-items: center; gap: .4rem;
+  padding: .4rem .65rem;
+  border-bottom: 1px solid var(--border);
+  font: 500 10.5px/1.2 var(--font-mono);
+  color: var(--foreground);
+}
+.hero-preview__artifact-head em {
+  margin-left: auto; font-style: normal; font-size: 9.5px;
+  padding: .12rem .4rem; border-radius: 999px;
+  background: var(--brand-soft); color: var(--muted-foreground);
+}
+.hero-preview__artifact pre {
+  margin: 0; padding: .55rem .7rem;
+  overflow: hidden;
+  font: 400 10.5px/1.6 var(--font-mono);
+  color: var(--muted-foreground);
+  white-space: pre;
+}
+
+.hero-preview__composer {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: .4rem .8rem .8rem;
+  padding: .45rem .45rem .45rem .9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+}
+.hero-preview__placeholder { display: inline-flex; align-items: center; color: var(--muted-foreground); }
+.hero-preview__caret { width: 1px; height: 14px; margin-left: 2px; background: var(--foreground); animation: igseek-caret 1s steps(1) infinite; }
+@keyframes igseek-caret { 50% { opacity: 0; } }
+.hero-preview__send {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--brand); color: var(--primary-foreground);
+}
+.hero-preview__progress { display: flex; gap: 4px; padding: 0 1rem .8rem; }
+.hero-preview__progress span { flex: 1; height: 2px; border-radius: 2px; background: var(--border); transition: background-color .4s var(--ig-ease); }
+.hero-preview__progress span[data-active] { background: var(--brand); }
+
+@media (max-width: 767px) {
+  html:is(.web-shell, .apk-shell) .landing-hero { padding-top: 1.35rem; }
+  html:is(.web-shell, .apk-shell) .igseek-landing .landing-nav { border-radius: 999px; }
+  html:is(.web-shell, .apk-shell) .landing-intro-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.75rem;
+    min-height: 0;
+    text-align: center;
+  }
+  html:is(.web-shell, .apk-shell) .landing-copy { text-align: center; }
+  html:is(.web-shell, .apk-shell) .landing-copy h1 { max-width: 11ch; margin-inline: auto; font-size: clamp(2.8rem, 12.5vw, 4.5rem); }
+  html:is(.web-shell, .apk-shell) .landing-copy .landing-copy__body { margin-inline: auto; }
+  html:is(.web-shell, .apk-shell) .landing-actions { justify-content: center; }
+  .landing-spec { margin-inline: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .landing-spec > div:nth-child(3) { border-left: 0; }
+  .landing-spec > div:nth-child(n+3) { border-top: 1px solid var(--border); }
+  .hero-preview { justify-self: center; max-width: 460px; }
+  .hero-preview__body { height: 290px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.web-shell .igseek-app-layer *,
+  html.web-shell .igseek-app-layer *::before,
+  html.web-shell .igseek-app-layer *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+  .igseek-beam-frame__beam, .landing-status-dot, .hero-preview__caret, .landing-field__glow { animation: none; }
+  .igseek-beam-frame__beam { opacity: 0; }
+}
+
+/* ==========================================================================
+   Signed-in web polish. The flat-surface tokens were only defined for the
+   APK shell, so on the web every control that used them fell back to a
+   black currentColor border and a transparent fill (header buttons, "+",
+   disabled send). Define them for the web and tune the main surfaces.
+   ========================================================================== */
+html.web-shell .igseek-visual-shell {
+  --igseek-flat-surface: #ffffff;
+  --igseek-flat-border: rgb(24 24 27 / .1);
+  --igseek-welcome-icon: #f1f1f3;
+  --igseek-welcome-icon-fg: #18181b;
+  --ig-composer-bg: #ffffff;
+  --ig-composer-border: rgb(24 24 27 / .1);
+  --ig-composer-shadow: 0 1px 2px rgb(24 24 27 / .04), 0 18px 40px -24px rgb(24 24 27 / .28);
+}
+html.web-shell.dark .igseek-visual-shell {
+  --igseek-flat-surface: #151517;
+  --igseek-flat-border: rgb(255 255 255 / .09);
+  --igseek-welcome-icon: #222226;
+  --igseek-welcome-icon-fg: #f4f4f5;
+  --ig-composer-bg: #141416;
+  --ig-composer-border: rgb(255 255 255 / .09);
+  --ig-composer-shadow: 0 1px 0 rgb(255 255 255 / .04) inset, 0 22px 50px -26px rgb(0 0 0 / .8);
+}
+
+/* Composer: one crisp opaque card, no tinted blur. */
+html.web-shell .igseek-app-layer .igseek-chat-composer {
+  border: 1px solid var(--ig-composer-border);
+  border-radius: 24px;
+  background: var(--ig-composer-bg);
+  box-shadow: var(--ig-composer-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.web-shell .igseek-app-layer .igseek-chat-composer:focus-within {
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--ig-composer-border));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 8%, transparent), var(--ig-composer-shadow);
+}
+
+/* "+" launcher and its popover: solid, legible, aligned. */
+html.web-shell .apk-tools-details--web > summary {
+  width: 36px;
+  height: 36px;
+  border-color: var(--igseek-flat-border);
+  background: color-mix(in srgb, var(--foreground) 4%, var(--ig-composer-bg));
+  color: var(--foreground);
+}
+html.web-shell .apk-tools-details--web:has(> summary) > .apk-tools-menu-content {
+  z-index: 90;
+  border-color: var(--igseek-flat-border);
+  background: var(--ig-composer-bg, var(--background));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 24px 56px -20px rgb(0 0 0 / .38);
+}
+html.web-shell .apk-tools-details--web:has(> summary) .apk-tools-menu-content > button {
+  min-height: 40px;
+  padding: 8px 10px;
+}
+html.web-shell .apk-tools-details--web:has(> summary) .apk-tools-menu-content > button:hover {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+/* Starter cards: compact, evenly padded, quiet hover lift. */
+html.web-shell .igseek-app-layer .apk-native-suggestions .apk-native-prompt {
+  min-height: 60px !important;
+  height: auto !important;
+  padding: 12px 14px !important;
+  gap: 12px !important;
+  border-color: var(--igseek-flat-border) !important;
+  border-radius: 16px !important;
+  background: var(--igseek-flat-surface) !important;
+  box-shadow: 0 1px 2px rgb(24 24 27 / .03);
+  transition: transform .2s var(--ig-ease), border-color .2s var(--ig-ease), box-shadow .2s var(--ig-ease) !important;
+}
+html.web-shell .igseek-app-layer .apk-native-suggestions .apk-native-prompt:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--foreground) 18%, transparent) !important;
+  box-shadow: 0 12px 28px -18px rgb(24 24 27 / .35);
+}
+html.web-shell .igseek-app-layer .apk-native-suggestions .apk-native-prompt > span:first-child {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+/* Header controls: hairline rings instead of heavy black outlines. */
+html.web-shell .igseek-visual-shell :is(.apk-appbar-leading > button, .apk-appbar-actions > button, .apk-model-selector) {
+  border: 1px solid var(--igseek-flat-border) !important;
+  background: var(--igseek-flat-surface) !important;
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(24 24 27 / .04) !important;
+}
+html.web-shell .igseek-visual-shell :is(.apk-appbar-leading > button, .apk-appbar-actions > button, .apk-model-selector):hover {
+  border-color: color-mix(in srgb, var(--foreground) 20%, transparent) !important;
+}
