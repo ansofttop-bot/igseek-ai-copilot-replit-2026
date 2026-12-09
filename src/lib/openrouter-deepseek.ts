@@ -6,20 +6,20 @@ export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
 
 /**
  * DeepSeek models on KeyVault24 — capped at V4.0 for cost control:
- *   Free & Pro: deepseek/deepseek-v4-flash (3.38 ₽ in / 6.75 ₽ out per 1M tokens)
- *   Fallback:   deepseek/deepseek-v3.2
+ *   Free & Pro: deepseek-v4-flash (KeyVault24 catalog ID)
+ *   Fallback:   deepseek-v4-flash
  * Pro differs from Free by limits / context size, not by a pricier model.
  * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
  */
-export const OPENROUTER_FREE_INSTINCT = "deepseek/deepseek-v4-flash";
-export const OPENROUTER_FREE_CHAT = "deepseek/deepseek-v4-flash";
-export const OPENROUTER_FREE_F1 = "deepseek/deepseek-v4-flash";
-export const OPENROUTER_FREE_FALLBACK = "deepseek/deepseek-v3.2";
+export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
+export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
+export const OPENROUTER_FREE_F1 = "deepseek-v4-flash";
+export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
 
-export const OPENROUTER_PRO_INSTINCT = "deepseek/deepseek-v4-flash";
-export const OPENROUTER_PRO_CHAT = "deepseek/deepseek-v4-flash";
-export const OPENROUTER_PRO_F1 = "deepseek/deepseek-v4-flash";
-export const OPENROUTER_PRO_REASONER = "deepseek/deepseek-v4-flash";
+export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
+export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
+export const OPENROUTER_PRO_F1 = "deepseek-v4-flash";
+export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
 
 export const FREE_TIER_MAX_OUTPUT_TOKENS = 1400;
 export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
@@ -70,9 +70,10 @@ export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvau
  */
 export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
   const id = String(modelId || "").toLowerCase();
-  if (!/^deepseek\//.test(id) || /latest$/.test(id)) return false;
-  if (/(^|[-/])(pro|max|ultra|plus)([-.]|$)/.test(id)) return false;
-  const m = id.match(/deepseek-v(\d+)(?:\.(\d+))?/);
+  const canonicalId = id.startsWith("deepseek/") ? id.slice("deepseek/".length) : id;
+  if (!/^deepseek-v/.test(canonicalId) || /latest$/.test(canonicalId)) return false;
+  if (/(^|[-/])(pro|max|ultra|plus)([-.]|$)/.test(canonicalId)) return false;
+  const m = canonicalId.match(/deepseek-v(\d+)(?:\.(\d+))?/);
   // Reject unversioned aliases that may silently point to newer generations.
   if (!m) return false;
   const major = Number(m[1]);
