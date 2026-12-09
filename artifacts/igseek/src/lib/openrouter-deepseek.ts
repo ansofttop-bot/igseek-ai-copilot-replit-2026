@@ -6,20 +6,21 @@ export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
 
 /**
  * DeepSeek models on KeyVault24 — capped at V4.0 for cost control:
- *   Free & Pro: deepseek-v4-flash (KeyVault24 catalog ID)
- *   Fallback:   deepseek-v4-flash
+ *   Free & Pro: deepseek-v4-flash
+ *   Reasoning/fallback: deepseek-v4-pro
+ *   These are the exact, case-sensitive model IDs in KeyVault24's public catalog.
  * Pro differs from Free by limits / context size, not by a pricier model.
  * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
  */
 export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
 export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
 export const OPENROUTER_FREE_F1 = "deepseek-v4-flash";
-export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
+export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-pro";
 
 export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
 export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
 export const OPENROUTER_PRO_F1 = "deepseek-v4-flash";
-export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
+export const OPENROUTER_PRO_REASONER = "deepseek-v4-pro";
 
 export const FREE_TIER_MAX_OUTPUT_TOKENS = 1400;
 export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
@@ -64,22 +65,14 @@ export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvau
 
 /**
  * Budget guard: IGseek may only call DeepSeek models up to V4.0 in their
- * cheapest "flash"/base variants. Anything newer (v4.1+, v5…) or premium
- * ("pro", "max", "ultra") is rejected — including env overrides — so a
- * $2 balance lasts at least a week.
+ * Public-catalog V4 variants are accepted; V4.1+ and newer generations are
+ * rejected — including env overrides. V4 Pro is used only for reasoning/tool calls.
  */
 export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
-  const id = String(modelId || "").toLowerCase();
-  const canonicalId = id.startsWith("deepseek/") ? id.slice("deepseek/".length) : id;
-  if (!/^deepseek-v/.test(canonicalId) || /latest$/.test(canonicalId)) return false;
-  if (/(^|[-/])(pro|max|ultra|plus)([-.]|$)/.test(canonicalId)) return false;
-  const m = canonicalId.match(/deepseek-v(\d+)(?:\.(\d+))?/);
-  // Reject unversioned aliases (for example deepseek-chat), which may silently
-  // point to a newer generation after a provider-side alias update.
-  if (!m) return false;
-  const major = Number(m[1]);
-  const minor = Number(m[2] || 0);
-  return major < 4 || (major === 4 && minor === 0);
+  // Accept only exact, case-sensitive IDs currently listed in KeyVault24's catalog.
+  // Both listed choices are V4; reject provider aliases, renamed IDs, and >V4 models.
+  const id = String(modelId || "").trim();
+  return id === "deepseek-v4-flash" || id === "deepseek-v4-pro";
 }
 
 function isValidDeepSeekModelId(modelId: string): boolean {
@@ -370,8 +363,8 @@ function formatOpenRouterError(status: number, rawBody: string): string {
   if (status === 401 || status === 403) {
     return "IGseek AI authentication failed. Please try again later.";
   }
-  if (status === 402 || /insufficient|credits|balance/i.test(msg)) {
-    return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the KeyVault24 API key and quota.";
+  if (status === 402 || /quota_exhausted|insufficient|credits|balance/i.test(msg)) {
+    return "The configured KeyVault24 API key was rejected because its provider balance or quota is insufficient (HTTP 402). This is not an IGseek account subscription or billing error. Check the key and remaining quota in KeyVault24.";
   }
   if (status === 429 || /rate_limit|Too Many Requests/i.test(msg)) {
     return "IGseek AI temporary rate limit reached. Please retry in a few seconds.";
@@ -400,11 +393,17 @@ export async function callOpenRouterDeepSeekStream(params: {
   if (params.signal?.aborted) throw createAbortError();
 
   const baseUrl = getOpenRouterBaseUrl();
-  const rawCandidates = getOpenRouterFallbackChain(
-    params.tier,
-    params.uiModel ?? "instinct",
-    Boolean(params.reasoning),
-  );
+  // KeyVault24's public catalog marks V4 Pro as supporting reasoning and tools.
+  // Route those requests to that exact catalog model instead of sending unsupported
+  // tool payloads to V4 Flash.
+  const needsProCapabilities = Boolean(params.reasoning || params.tools?.length);
+  const rawCandidates = needsProCapabilities
+    ? [OPENROUTER_PRO_REASONER]
+    : getOpenRouterFallbackChain(
+        params.tier,
+        params.uiModel ?? "instinct",
+        Boolean(params.reasoning),
+      );
   const healthyCandidates = rawCandidates.filter((m) => !isOpenRouterModelCoolingDown(m));
   const candidates = healthyCandidates.length > 0 ? healthyCandidates : rawCandidates;
 

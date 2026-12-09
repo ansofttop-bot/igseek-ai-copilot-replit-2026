@@ -2202,7 +2202,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               forwardText: boolean,
             ): Promise<{ outcome: StreamOutcome | null; error?: unknown }> {
               if (!keyvault24Key) return { outcome: null };
-              const modelChain = getKeyVault24FallbackChain(parsed.model, effectiveReasoning);
+              const modelChain = getKeyVault24FallbackChain(parsed.model, effectiveReasoning, Boolean(tools?.length));
               const attempts: Array<{
                 msgs: ChatMessage[];
                 useTools: typeof activeTools | null;
