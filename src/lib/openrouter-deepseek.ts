@@ -69,17 +69,10 @@ export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvau
  * rejected — including env overrides. V4 Pro is used only for reasoning/tool calls.
  */
 export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
-  // KeyVault24 model IDs are case-sensitive. Do not normalize or rewrite them.
+  // Accept only exact, case-sensitive IDs currently listed in KeyVault24's catalog.
+  // Both listed choices are V4; reject provider aliases, renamed IDs, and >V4 models.
   const id = String(modelId || "").trim();
-  if (!id || id !== id.toLowerCase() || /(?:^|-)latest$/.test(id)) return false;
-
-  // The documented public catalog currently exposes these DeepSeek IDs.
-  // Keep the accepted generation capped at V4.0; reject V4.1+ and floating aliases.
-  const m = id.match(/^deepseek-v(\d+)(?:\.(\d+))?(?:-[a-z0-9]+)*$/);
-  if (!m) return false;
-  const major = Number(m[1]);
-  const minor = Number(m[2] || 0);
-  return major < 4 || (major === 4 && minor === 0);
+  return id === "deepseek-v4-flash" || id === "deepseek-v4-pro";
 }
 
 function isValidDeepSeekModelId(modelId: string): boolean {
