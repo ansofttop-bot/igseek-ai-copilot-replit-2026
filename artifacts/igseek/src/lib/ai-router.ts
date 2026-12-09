@@ -464,7 +464,7 @@ export async function routeTextCompletion(params: {
   const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
   let primaryTriedKeyVault24 = false;
 
-  // 1. OpenRouter / KeyVault24 DeepSeek
+  // 1. KeyVault24 DeepSeek
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
     primaryTriedKeyVault24 = isUsingKeyVault24AsOpenRouter(keyvault24Base, keyvault24Key);
     const text = await callOpenRouterDeepSeekText({
@@ -670,7 +670,6 @@ export function getAiRouterHealthSummary() {
   return {
     configuredProviders: {
       gemini: isGeminiConfigured(),
-      keyvault24: isOpenRouterConfigured(),
       keyvault24: Boolean((process.env.KEYVAULT24_API_KEY || "").trim()),
       groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
     },
