@@ -75,6 +75,10 @@ export function WaveLiveCall({
   const transcriptRef = useRef<WaveTranscriptEntry[]>([]);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voicesPrimedRef = useRef(false);
+  // Lets stopPlayback() unblock a speakResponse() that is awaiting audio playback,
+  // and records that the user interrupted so no fallback voice kicks in afterwards.
+  const ttsSettleRef = useRef<((played: boolean) => void) | null>(null);
+  const playbackInterruptedRef = useRef(false);
 
   useEffect(() => {
     mutedRef.current = isMuted;
@@ -117,6 +121,10 @@ export function WaveLiveCall({
       } catch {}
       ttsAudioRef.current = null;
     }
+    // Unblock speakResponse() if it is awaiting playback; otherwise an interrupted
+    // reply would hang forever and the call could never resume listening.
+    playbackInterruptedRef.current = true;
+    if (ttsSettleRef.current) ttsSettleRef.current(false);
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -220,38 +228,60 @@ export function WaveLiveCall({
     }
 
     setCallState("speaking");
+    playbackInterruptedRef.current = false;
 
-    // 1. Try server Gemini TTS endpoint first
+    // 1. Try server Gemini TTS endpoint first. A 200 response is not proof that
+    // audio actually played: the browser can reject the blob (unsupported codec,
+    // decode error) or block playback. Only skip the SpeechSynthesis fallback when
+    // sound really was produced, otherwise Wave goes silent for the whole reply.
+    let serverAudioPlayed = false;
     try {
       const ttsRes = await fetch("/api/wave/tts", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: clean, voiceName: "Kore" }),
       });
-      if (ttsRes.ok && callActiveRef.current) {
+      if (ttsRes.ok && callActiveRef.current && !playbackInterruptedRef.current) {
         const blob = await ttsRes.blob();
-        const url = URL.createObjectURL(blob);
-        await new Promise<void>((resolve) => {
-          const audio = new Audio(url);
-          ttsAudioRef.current = audio;
-          audio.onended = () => {
-            URL.revokeObjectURL(url);
-            resolve();
-          };
-          audio.onerror = () => {
-            URL.revokeObjectURL(url);
-            resolve();
-          };
-          void audio.play().catch(() => resolve());
-        });
-        ttsAudioRef.current = null;
-        if (callActiveRef.current && autoListenRef.current && !mutedRef.current) {
-          startListeningTurn();
+        // 44 bytes is a bare WAV header with no samples — treat it as "no audio".
+        if (blob.size > 44) {
+          const url = URL.createObjectURL(blob);
+          serverAudioPlayed = await new Promise<boolean>((resolve) => {
+            const audio = new Audio(url);
+            ttsAudioRef.current = audio;
+            let settled = false;
+            const finish = (played: boolean) => {
+              if (settled) return;
+              settled = true;
+              if (ttsSettleRef.current === finish) ttsSettleRef.current = null;
+              URL.revokeObjectURL(url);
+              resolve(played);
+            };
+            ttsSettleRef.current = finish;
+            audio.onended = () => finish(true);
+            audio.onerror = () => finish(false);
+            void audio.play().catch(() => finish(false));
+          });
+          ttsAudioRef.current = null;
         }
-        return;
       }
     } catch {
       // Fall through cleanly to browser SpeechSynthesis
+    }
+
+    // An interrupted reply must stop here: playing the same text through the
+    // browser voice right after the user hit Interrupt would talk over them.
+    if (playbackInterruptedRef.current || !callActiveRef.current) return;
+
+    if (serverAudioPlayed) {
+      if (callActiveRef.current) {
+        if (autoListenRef.current && !mutedRef.current) {
+          startListeningTurn();
+        } else {
+          setCallState("idle");
+        }
+      }
+      return;
     }
 
     // 2. Fallback to browser SpeechSynthesis API
