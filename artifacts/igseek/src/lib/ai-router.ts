@@ -337,7 +337,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
 
   // 3. KeyVault24 DeepSeek Gateway
   if (keyvault24Key && !primaryTriedKeyVault24) {
-    const chain = getKeyVault24FallbackChain(uiModel, Boolean(params.reasoning));
+    const chain = getKeyVault24FallbackChain(uiModel, Boolean(params.reasoning), Boolean(params.tools?.length));
     for (const modelName of chain) {
       const pid = `keyvault24:${modelName}`;
       if (isProviderCircuitOpen(pid)) continue;
