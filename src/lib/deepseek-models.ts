@@ -4,7 +4,7 @@ export type AiLength = "short" | "medium" | "long" | "unlimited";
 
 /**
  * DeepSeek model mapping (capped at V4.0 to keep costs low):
- *   KeyVault24:         deepseek-v4-flash for every IGseek model and reasoning mode
+ *   KeyVault24:         deepseek-v4-flash for normal chat; deepseek-v4-pro for reasoning/tools
  *   Direct DeepSeek: deepseek-chat / deepseek-reasoner
  */
 export const DEEPSEEK_DIRECT_INSTINCT = "deepseek-chat";
@@ -93,12 +93,21 @@ export function markKeyVault24ModelHealthy(modelId: string): void {
   getHealthStore().keyvault24ShardCooldownUntil.delete(modelId);
 }
 
-export function getKeyVault24FallbackChain(model: UiModel = "instinct", reasoning = false): string[] {
-  const primary = resolveKeyVault24DeepSeekModel(model, reasoning);
+export function getKeyVault24FallbackChain(
+  model: UiModel = "instinct",
+  reasoning = false,
+  requiresTools = false,
+): string[] {
+  // The public catalog marks V4 Pro as supporting reasoning and tools.
+  // V4 Flash remains the default chat model and the safe fallback for ordinary chat.
+  if (reasoning || requiresTools) {
+    return [KEYVAULT24_DEEPSEEK_REASONER];
+  }
+
+  const primary = resolveKeyVault24DeepSeekModel(model, false);
   const all = Array.from(
     new Set([
       primary,
-      // Public KeyVault24 catalog exposes V4 Flash and V4 Pro; both remain within V4.0.
       KEYVAULT24_DEEPSEEK_INSTINCT,
       KEYVAULT24_DEEPSEEK_REASONER,
     ]),
