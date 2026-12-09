@@ -1,8 +1,11 @@
 import { exec } from "child_process";
 import { promisify } from "util";
 import path from "path";
+import fsSync from "fs";
 import fs from "fs/promises";
 import type { TerminalExecutionResult } from "../types/flow";
+
+const SANDBOX_SHELL = fsSync.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
 import {
   extractDocumentTextFromBytes,
   isRichDocumentExtension,
@@ -622,7 +625,7 @@ HOME_URL="https://archlinux.org/"`,
       killSignal: "SIGKILL",
       maxBuffer: 5 * 1024 * 1024,
       env: buildSanitizedSandboxEnv(process.env, workspaceDir, libraryDir, options.env),
-      shell: "/bin/bash",
+      shell: SANDBOX_SHELL,
     });
 
     let cleanStdout = stdout || "";

@@ -45,7 +45,7 @@ const EXPLICIT_VISUAL_RE = /(?:как\s+выгляд(?:ит|ят)|покажи\s
 const MAX_PHOTOS_PER_REPLY = 3;
 
 const CODE_VIDEO_INTENT_RE = /(?:(?:сгенерируй|создай|сделай|собери|отрендери|generate|create|make|render)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|кинетическ\w*\s+|программн\w*\s+|рекламн\w*\s+)?(?:видео|видеоролик|ролик|трейлер|клип|video|trailer|reel)\s+(?:через\s+код|кодом|на\s+коде|via\s+code|with\s+code)|(?:программн\w*|кинетическ\w*)\s+(?:видео|ролик|трейлер))/i;
-const VIDEO_INTENT_RE = /(?:сгенерируй|создай|сделай|сними|оживи|generate|create|make)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|a\s+|short\s+)?(?:видео|видеоролик|ролик|клип|video|clip)\b/i;
+const VIDEO_INTENT_RE = /(?:сгенерируй|создай|сделай|сними|оживи|generate|create|make)\s+(?:мне\s+)?(?:короткое\s+|крутое\s+|красивое\s+|a\s+|short\s+)?(?:видео|видеоролик|ролик|клип|video|clip)(?=$|\s|[.,!?:;])/i;
 const VIDEO_MODELS_DEFAULT = ['alibaba/wan-2.6', 'google/veo-3.1-fast', 'bytedance/seedance-2.0-fast'];
 const videoCooldownByUid = new Map();
 
@@ -1717,6 +1717,15 @@ async function dispatch(request) {
       return Response.json({ query: q, photos });
     }
 
+    if (path.startsWith('/api/video/') && typeof handlers.handleVideoRequest === 'function') {
+      return await handlers.handleVideoRequest(request);
+    }
+    if (path === '/api/wave/tts' && typeof handlers.handleWaveTtsPost === 'function') {
+      return await handlers.handleWaveTtsPost(request);
+    }
+    if (path.startsWith('/api/local-models/') && typeof handlers.handleLocalModelsRequest === 'function') {
+      return await handlers.handleLocalModelsRequest(request);
+    }
     if (path === '/api/video/generate' && request.method.toUpperCase() === 'POST') {
       const uid = getRequestUid(request);
       if (!uid) return Response.json({ error: 'Требуется вход в аккаунт IGseek.' }, { status: 401 });

@@ -106,9 +106,9 @@ export const Route = createFileRoute("/")({
 
 type TabKey = "engine" | "wave" | "models";
 
-const NAV: { label: string; key: TabKey; soon?: boolean }[] = [
+const NAV: { label: string; key: TabKey }[] = [
   { label: "ENGINE", key: "engine" },
-  { label: "WAVE", key: "wave", soon: true },
+  { label: "WAVE", key: "wave" },
   { label: "MODELS", key: "models" },
 ];
 
@@ -303,17 +303,17 @@ function WavePanel() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2.5">
-            <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Wave · soon")}</p>
-            <span className="rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
-              {t("SOON")}
+            <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Wave · Live Voice")}</p>
+            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+              LIVE
             </span>
           </div>
           <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Real-time AI voice conversation.")}</h2>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            {t("In the future, IGseek will receive a real-time voice communication feature with AI — a dedicated mode focused on live voice conversation, just like a regular phone call.")}
+            {t("IGseek Wave lets you speak directly with AI in a two-way real-time voice conversation, just like a regular phone call.")}
           </p>
         </div>
-        <GoToChatButton label={t("Go to chat")} />
+        <GoToChatButton label={t("Open Wave")} />
       </div>
       <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {WAVE_FEATURES.map((f) => (
@@ -331,9 +331,6 @@ function WavePanel() {
           </motion.div>
         ))}
       </motion.div>
-      <div className="mt-6 rounded-xl border border-dashed border-border bg-surface-elevated/30 px-4 py-3 text-xs text-muted-foreground">
-        {t("Status: SOON. This feature is planned for one of the upcoming IGseek updates and is not yet implemented.")}
-      </div>
     </PanelShell>
   );
 }
@@ -692,11 +689,6 @@ function Landing() {
                   }`}
                 >
                   <span>{n.label}</span>
-                  {n.soon && (
-                    <span className="rounded-full border border-border bg-surface-elevated px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none tracking-wider text-muted-foreground">
-                      {t("SOON")}
-                    </span>
-                  )}
                   {active && (
                     <motion.span
                       layoutId="nav-underline"
@@ -926,11 +918,6 @@ function Landing() {
               style={{ transitionDelay: menuOpen ? `${100 + i * 60}ms` : "0ms" }}
             >
               <span>{n.label}</span>
-              {n.soon && (
-                <span className="rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  {t("SOON")}
-                </span>
-              )}
             </button>
           ))}
           <Link

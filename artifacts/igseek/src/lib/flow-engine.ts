@@ -9,18 +9,10 @@ import { searchWebLive } from "./web-search";
 import { buildFlowSystemDirective, type AgentId } from "./system-prompts";
 import type { FlowStep, FlowAutonomyLevel } from "../types/flow";
 import {
-  APIMIRA_NO_REASONING_PARAMS,
-  getApimiraFallbackChain,
   isSafePublicHttpUrl,
-  markApimiraModelHealthy,
-  markApimiraModelUnhealthy,
-  markDirectDeepSeekUnavailable,
-  resolveDirectDeepSeekModel,
   resolveEffectiveTemperature,
-  shouldTryDirectDeepSeek,
 } from "./deepseek-models";
 import { routeTextCompletion } from "./ai-router";
-import { isOpenRouterConfigured } from "./openrouter-deepseek";
 
 export type FlowModelId = "instinct" | "chat" | "f1";
 
@@ -105,12 +97,7 @@ function formatPreviousContext(previousSteps?: StepExecutionContext["previousSte
 }
 
 function modelTemperatureFor(model?: FlowModelId): number | undefined {
-  if (!model) return undefined;
-  return resolveEffectiveTemperature(model);
-}
-
-function deepseekModelFor(model?: FlowModelId): string {
-  return resolveDirectDeepSeekModel(model ?? "instinct", false);
+  return model ? resolveEffectiveTemperature(model) : undefined;
 }
 
 async function generateTextWithDeepSeek(
@@ -119,101 +106,136 @@ async function generateTextWithDeepSeek(
 ): Promise<string | null> {
   const directive = buildFlowSystemDirective(opts?.agent || "universal");
   const temperature = modelTemperatureFor(opts?.model);
-
-  if (opts?.useFreeModel || isOpenRouterConfigured()) {
-    try {
-      const routed = await routeTextCompletion({
-        tier: opts?.useFreeModel ? "free" : "pro",
-        modelId: opts?.model,
-        messages: [
-          { role: "system", content: directive },
-          { role: "user", content: prompt },
-        ],
-        temperature: temperature ?? 0.5,
-        maxTokens: 3000,
-        timeoutMs: 30_000,
-      });
-      if (routed?.text) {
-        return routed.text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-      }
-    } catch (e) {
-      if (opts?.useFreeModel) return null;
-      console.warn("Flow OpenRouter generation failed, trying fallback:", (e as Error)?.message || e);
+  try {
+    const routed = await routeTextCompletion({
+      tier: opts?.useFreeModel ? "free" : "pro",
+      modelId: opts?.model,
+      messages: [
+        { role: "system", content: directive },
+        { role: "user", content: prompt },
+      ],
+      temperature: temperature ?? 0.45,
+      maxTokens: 2500,
+      timeoutMs: 15_000,
+    });
+    if (routed?.text) {
+      return routed.text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     }
-    if (opts?.useFreeModel) return null;
-  }
-
-  const apiKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
-
-  if (shouldTryDirectDeepSeek(apiKey, apimiraKey)) {
-    try {
-      const res = await fetch("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: deepseekModelFor(opts?.model),
-          ...(temperature !== undefined ? { temperature } : {}),
-          messages: [
-            { role: "system", content: directive },
-            { role: "user", content: prompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(20000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as any;
-        const text = json.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-        if (text) return text;
-      } else {
-        markDirectDeepSeekUnavailable(res.status);
-      }
-    } catch (e) {
-      console.warn("DeepSeek text generation failed:", e);
-    }
-  }
-
-  if (apimiraKey) {
-    for (const modelId of getApimiraFallbackChain(opts?.model ?? "instinct", false)) {
-      try {
-        const res = await fetch(`${apimiraBase}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${apimiraKey}`,
-          },
-          body: JSON.stringify({
-            model: modelId,
-            ...APIMIRA_NO_REASONING_PARAMS,
-            ...(temperature !== undefined ? { temperature } : {}),
-            messages: [
-              { role: "system", content: directive },
-              { role: "user", content: prompt },
-            ],
-          }),
-          signal: AbortSignal.timeout(45000),
-        });
-        if (res.ok) {
-          markApimiraModelHealthy(modelId);
-          const json = (await res.json()) as any;
-          const text = json.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-          if (text) return text;
-        } else {
-          markApimiraModelUnhealthy(modelId, res.status);
-          if (res.status === 401 || res.status === 402 || res.status === 403) {
-            break;
-          }
-        }
-      } catch (e) {
-        console.warn(`DeepSeek gateway (${modelId}) text generation failed:`, e);
-      }
-    }
+  } catch (e) {
+    console.warn("Flow routed text generation skipped:", (e as Error)?.message || e);
   }
   return null;
+}
+
+export function buildHeuristicFlowPlan(
+  goal: string,
+  autonomy: FlowAutonomyLevel,
+  combinedFileNames: string[] = [],
+): PlanResult & { fallbackUsed?: boolean } {
+  const slug = sanitizeLibraryFilename(goal.slice(0, 28)).replace(/\.[^.]+$/, "") || "flow_report";
+  const steps: PlanResult["steps"] = [];
+
+  const urlMatch = goal.match(/https?:\/\/[^\s)"'<>]+/i);
+  const ghMatch =
+    goal.match(/github\.com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)/i) ||
+    (/(?:github|repo|репоз|коммит|issues?)/i.test(goal)
+      ? goal.match(/\b([a-z0-9_.-]+\/[a-z0-9_.-]+)\b/i)
+      : null);
+  const emailMatch = goal.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  const wantsTerminal = /(terminal|bash|shell|script|python|node|disk|files|directory|ls|cat|audit|код|скрипт|терминал|файл|директ)/i.test(
+    goal,
+  );
+  const wantsCalendar = /(calendar|schedule|meeting|reminder|event|встреч|календар|напомин|событ)/i.test(goal);
+  const wantsEmail = Boolean(emailMatch) || /(email|mail|gmail|letter|draft|письм|почт|отправ)/i.test(goal);
+
+  if (urlMatch && !urlMatch[0].includes("example.com")) {
+    steps.push({
+      title: `Fetch & inspect ${urlMatch[0].replace(/^https?:\/\//, "").slice(0, 32)}`,
+      description: `Run live HTTP check and extract text from ${urlMatch[0]}`,
+      tool: "web_monitor",
+      toolParams: { url: urlMatch[0].replace(/[.,;!?]+$/, "") },
+      requiresApproval: false,
+    });
+  } else if (!ghMatch && !wantsTerminal) {
+    steps.push({
+      title: "Web search & data gathering",
+      description: "Search for up-to-date information and sources for the goal",
+      tool: "web_search",
+      toolParams: { query: goal },
+      requiresApproval: false,
+    });
+  }
+
+  if (ghMatch) {
+    const repo = ghMatch[1].replace(/\.git$/i, "");
+    steps.push({
+      title: `Inspect GitHub repo ${repo}`,
+      description: `Fetch repository metadata, recent commits, root files, and open issues for ${repo}`,
+      tool: "github",
+      toolParams: { action: "inspect_repo", repo },
+      requiresApproval: false,
+    });
+  }
+
+  if (wantsTerminal || combinedFileNames.length > 0) {
+    steps.push({
+      title: "Inspect workspace in terminal",
+      description: "Check sandbox workspace and existing ./library files",
+      tool: "terminal",
+      toolParams: { command: "pwd && ls -la library" },
+      requiresApproval: false,
+    });
+  }
+
+  if (wantsEmail) {
+    steps.push({
+      title: emailMatch ? `Prepare email to ${emailMatch[0]}` : "Prepare email draft",
+      description: "Compose email draft from gathered data (sends only if Gmail is connected)",
+      tool: "email",
+      toolParams: {
+        to: emailMatch ? emailMatch[0] : "",
+        subject: `Flow: ${goal.slice(0, 50)}`,
+      },
+      requiresApproval: autonomy === "assist",
+    });
+  }
+
+  if (wantsCalendar) {
+    steps.push({
+      title: "Schedule reminder / event",
+      description: "Create Google Calendar event or exportable .ics reminder in Library",
+      tool: "calendar",
+      toolParams: { title: goal.slice(0, 60) },
+      requiresApproval: autonomy === "assist",
+    });
+  }
+
+  steps.push({
+    title: "Save report to Library",
+    description: "Compile previous step outputs into a verified file in ./library",
+    tool: "library",
+    toolParams: {
+      action: "create",
+      filename: `${slug}.md`,
+      title: `Report: ${goal.slice(0, 40)}`,
+      type: "report",
+    },
+    requiresApproval: autonomy === "assist",
+  });
+
+  steps.push({
+    title: "Verify saved Library file",
+    description: "Confirm file presence and non-empty size on disk",
+    tool: "library",
+    toolParams: { action: "check", filename: `${slug}.md` },
+    requiresApproval: false,
+  });
+
+  return {
+    title: goal.slice(0, 50),
+    steps: steps.slice(0, 6),
+    fallbackUsed: true,
+  };
 }
 
 export async function planFlowTask(
@@ -267,178 +289,34 @@ Rules:
 }`;
 
   const userPrompt = `GOAL: ${goal}\nAUTONOMY MODE: ${autonomy}`;
-
   const temperature = modelTemperatureFor(context.model);
 
-  if (context.useFreeModel || isOpenRouterConfigured()) {
-    try {
-      const routed = await routeTextCompletion({
-        tier: context.useFreeModel ? "free" : "pro",
-        modelId: context.model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        maxTokens: 2048,
-        temperature: temperature ?? 0.3,
-        jsonMode: true,
-        timeoutMs: 28_000,
-      });
-      if (routed?.text) {
-        const clean = routed.text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
-        const jsonMatch = clean.match(/\{[\s\S]*\}/);
-        const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : clean);
-        if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn("OpenRouter DeepSeek Flow planning failed:", e);
-    }
-    const slug = sanitizeLibraryFilename(goal.slice(0, 28)).replace(/\.[^.]+$/, "") || "flow_report";
-    return {
-      title: goal.slice(0, 50),
-      steps: [
-        {
-          title: "Web search & data gathering",
-          description: "Search for up-to-date information and sources for the goal",
-          tool: "web_search",
-          toolParams: { query: goal },
-          requiresApproval: false,
-        },
-        {
-          title: "Inspect workspace in terminal",
-          description: "Check sandbox files and ./library directory",
-          tool: "terminal",
-          toolParams: { command: "pwd && ls -la library" },
-          requiresApproval: false,
-        },
-        {
-          title: "Save final report to Library",
-          description: "Compile findings into a structured markdown report",
-          tool: "library",
-          toolParams: { action: "create", filename: `${slug}.md`, title: goal.slice(0, 50), type: "report" },
-          requiresApproval: false,
-        },
+  try {
+    const routed = await routeTextCompletion({
+      tier: context.useFreeModel ? "free" : "pro",
+      modelId: context.model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
       ],
-    };
-  }
-
-  const apiKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
-
-  if (shouldTryDirectDeepSeek(apiKey, apimiraKey)) {
-    try {
-      const res = await fetch("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: deepseekModelFor(context.model),
-          ...(temperature !== undefined ? { temperature } : {}),
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(18000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as any;
-        const text = json.choices?.[0]?.message?.content || "";
-        const clean = text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
-        const parsed = JSON.parse(clean);
-        if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-          return parsed;
-        }
-      } else {
-        markDirectDeepSeekUnavailable(res.status);
-      }
-    } catch (e) {
-      console.warn("DeepSeek planning failed:", e);
-    }
-  }
-
-  if (apimiraKey) {
-    for (const modelId of getApimiraFallbackChain(context.model ?? "instinct", false)) {
-      try {
-        const res = await fetch(`${apimiraBase}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${apimiraKey}`,
-          },
-          body: JSON.stringify({
-            model: modelId,
-            ...APIMIRA_NO_REASONING_PARAMS,
-            ...(temperature !== undefined ? { temperature } : {}),
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userPrompt },
-            ],
-          }),
-          signal: AbortSignal.timeout(45000),
-        });
-        if (res.ok) {
-          markApimiraModelHealthy(modelId);
-          const json = (await res.json()) as any;
-          const text = json.choices?.[0]?.message?.content || "";
-          const clean = text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
-          const jsonMatch = clean.match(/\{[\s\S]*\}/);
-          const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : clean);
-          if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-            return parsed;
-          }
-        } else {
-          markApimiraModelUnhealthy(modelId, res.status);
-          if (res.status === 401 || res.status === 402 || res.status === 403) {
-            break;
-          }
-        }
-      } catch (e) {
-        console.warn(`DeepSeek gateway (${modelId}) planning failed:`, e);
+      maxTokens: 2048,
+      temperature: temperature ?? 0.3,
+      jsonMode: true,
+      timeoutMs: 16_000,
+    });
+    if (routed?.text) {
+      const clean = routed.text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
+      const jsonMatch = clean.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : clean);
+      if (parsed.steps && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+        return parsed;
       }
     }
+  } catch (e) {
+    console.warn("Flow routed planning failed, using goal-aware fallback:", (e as Error)?.message || e);
   }
 
-  const slug = sanitizeLibraryFilename(goal.slice(0, 28)).replace(/\.[^.]+$/, "") || "flow_report";
-  return {
-    title: goal.slice(0, 50),
-    steps: [
-      {
-        title: "Web search & data gathering",
-        description: "Search for up-to-date information and sources for the goal",
-        tool: "web_search",
-        toolParams: { query: goal },
-        requiresApproval: false,
-      },
-      {
-        title: "Inspect workspace in terminal",
-        description: "Check sandbox files and ./library directory",
-        tool: "terminal",
-        toolParams: { command: "pwd && ls -la library" },
-        requiresApproval: false,
-      },
-      {
-        title: "Save report to Library",
-        description: "Synthesize previous step results and write file to Library",
-        tool: "library",
-        toolParams: { action: "create", filename: `${slug}.md`, title: `Report: ${goal.slice(0, 40)}`, type: "report" },
-        requiresApproval: autonomy === "assist",
-      },
-      {
-        title: "Verify saved Library files",
-        description: "Verify presence and integrity of the created file on disk",
-        tool: "library",
-        toolParams: { action: "check", filename: `${slug}.md` },
-        requiresApproval: false,
-      },
-    ],
-  };
+  return buildHeuristicFlowPlan(goal, autonomy, combinedFileNames);
 }
 
 async function resolveTerminalCommand(step: FlowStep, taskContext: StepExecutionContext): Promise<string> {

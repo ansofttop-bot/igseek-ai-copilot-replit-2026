@@ -307,6 +307,15 @@ const DICT: Record<string, Dict> = {
     fr: "Code généré avec succès ! Fichiers disponibles dans l'onglet Fichiers.",
     ar: "تم إنشاء الشيفرة بنجاح! الملفات المحدثة متاحة في تبويب الملفات.",
   },
+  "Local": { ru: "Local", es: "Local", fr: "Local", ar: "محلي" },
+  "Wave · Live Voice": { ru: "Wave · Живой голос", es: "Wave · Voz en vivo", fr: "Wave · Voix en direct", ar: "Wave · صوت مباشر" },
+  "Open Wave": { ru: "Открыть Wave", es: "Abrir Wave", fr: "Ouvrir Wave", ar: "افتح Wave" },
+  "IGseek Wave lets you speak directly with AI in a two-way real-time voice conversation, just like a regular phone call.": {
+    ru: "IGseek Wave позволяет вести живой двусторонний голосовой разговор с ИИ в реальном времени — как обычный телефонный звонок.",
+    es: "IGseek Wave te permite hablar directamente con la IA en tiempo real como en una llamada.",
+    fr: "IGseek Wave vous permet de parler directement avec l'IA en temps réel comme un appel.",
+    ar: "يتيح لك IGseek Wave التحدث مباشرة مع الذكاء الاصطناعي في مكالمة صوتية مباشرة.",
+  },
   "Coming · in the next update": { ru: "Скоро · в следующем обновлении", es: "Próximamente · en la próxima actualización", fr: "Bientôt · dans la prochaine mise à jour", ar: "قريبًا · في التحديث القادم" },
   "A tool for building projects right inside IGseek. Describe an idea — the AI writes real code, shows a live preview and lets you download everything you vibe-coded as a single archive.": {
     ru: "Инструмент для разработки проектов прямо внутри IGseek. Опишите идею — ИИ соберёт настоящий код, покажет живой предпросмотр и позволит скачать всё, что вы навайбкодили, одним архивом.",

@@ -1,4 +1,5 @@
 import { GROQ_BASE_URL, getGroqApiKey } from "../../lib/groq-free";
+import { isGeminiConfigured, transcribeAudioWithGemini } from "../../lib/gemini-server";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 
 const MAX_AUDIO_BASE64_LEN = 12 * 1024 * 1024; // ~9 MB raw audio
@@ -39,7 +40,7 @@ function normalizeAudioMimeType(raw?: string): { mimeType: string; ext: string }
 
 const DEFAULT_GROQ_TRANSCRIBE_MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"];
 const TRANSCRIBE_WINDOW_MS = 5 * 60_000;
-const TRANSCRIBE_MAX_REQ_PER_WINDOW = 25;
+const TRANSCRIBE_MAX_REQ_PER_WINDOW = 40;
 const transcribeRateBuckets = new Map<string, number[]>();
 
 function isTranscribeRateLimited(req: Request): boolean {
@@ -60,10 +61,11 @@ export async function handleTranscribePost(req: Request): Promise<Response> {
   try {
     if (isTranscribeRateLimited(req)) {
       return Response.json(
-        { error: "Too many voice transcription requests. Please try again in a few minutes." },
+        { error: "Слишком много запросов распознавания речи. Повторите через пару минут." },
         { status: 429 },
       );
     }
+
     const body = (await req.json().catch(() => null)) as {
       audioBase64?: string;
       mimeType?: string;
@@ -78,10 +80,14 @@ export async function handleTranscribePost(req: Request): Promise<Response> {
       return Response.json({ error: "Audio recording is too large" }, { status: 413 });
     }
 
-    const apiKey = getGroqApiKey();
-    if (!apiKey) {
+    const groqKey = getGroqApiKey();
+    const geminiReady = isGeminiConfigured();
+    if (!groqKey && !geminiReady) {
       return Response.json(
-        { error: "IGseek voice transcription is temporarily unavailable." },
+        {
+          error:
+            "Серверное распознавание речи недоступно: не настроены GROQ_API_KEY или GEMINI_API_KEY. В браузере Chrome/Edge работает встроенный Web Speech API.",
+        },
         { status: 503 },
       );
     }
@@ -91,46 +97,58 @@ export async function handleTranscribePost(req: Request): Promise<Response> {
     const langHint = typeof body?.lang === "string" ? body.lang.trim().split("-")[0].slice(0, 8) : "";
     const audioBytes = Buffer.from(base64Data, "base64");
 
-    const configuredModel = (process.env.GROQ_TRANSCRIBE_MODEL || "").trim();
-    const candidateModels = configuredModel
-      ? [configuredModel, ...DEFAULT_GROQ_TRANSCRIBE_MODELS.filter((m) => m !== configuredModel)]
-      : DEFAULT_GROQ_TRANSCRIBE_MODELS;
-
     let lastErr: Error | null = null;
-    for (let i = 0; i < candidateModels.length; i++) {
-      const model = candidateModels[i];
+
+    if (groqKey) {
+      const configuredModel = (process.env.GROQ_TRANSCRIBE_MODEL || "").trim();
+      const candidateModels = configuredModel
+        ? [configuredModel, ...DEFAULT_GROQ_TRANSCRIBE_MODELS.filter((m) => m !== configuredModel)]
+        : DEFAULT_GROQ_TRANSCRIBE_MODELS;
+
+      for (const model of candidateModels) {
+        try {
+          const form = new FormData();
+          const blob = new Blob([audioBytes], { type: mimeType });
+          form.append("file", blob, `voice.${ext}`);
+          form.append("model", model);
+          form.append("response_format", "json");
+          if (langHint && /^[a-z]{2}$/i.test(langHint)) {
+            form.append("language", langHint.toLowerCase());
+          }
+
+          const res = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${groqKey}`,
+            },
+            body: form,
+            signal: AbortSignal.timeout(25_000),
+          });
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            throw new Error(sanitizeErrorForUser(errText, `Groq STT HTTP ${res.status}`));
+          }
+
+          const data = (await res.json()) as { text?: string };
+          const text = (data?.text ?? "").trim();
+          return Response.json({ text, provider: "groq" });
+        } catch (err: any) {
+          lastErr = err instanceof Error ? err : new Error(String(err));
+        }
+      }
+    }
+
+    if (geminiReady) {
       try {
-        const form = new FormData();
-        const blob = new Blob([audioBytes], { type: mimeType });
-        form.append("file", blob, `voice.${ext}`);
-        form.append("model", model);
-        form.append("response_format", "json");
-        if (langHint && /^[a-z]{2}$/i.test(langHint)) {
-          form.append("language", langHint.toLowerCase());
-        }
-
-        const res = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${apiKey}`,
-          },
-          body: form,
-          signal: AbortSignal.timeout(30_000),
+        const text = await transcribeAudioWithGemini({
+          audioBytes,
+          mimeType,
+          langHint: /^[a-z]{2}$/i.test(langHint) ? langHint.toLowerCase() : undefined,
         });
-
-        if (!res.ok) {
-          const errText = await res.text().catch(() => "");
-          throw new Error(sanitizeErrorForUser(errText, `IGseek voice transcription failed (HTTP ${res.status})`));
-        }
-
-        const data = (await res.json()) as { text?: string };
-        const text = (data?.text ?? "").trim();
-        return Response.json({ text });
+        return Response.json({ text, provider: "gemini" });
       } catch (err: any) {
         lastErr = err instanceof Error ? err : new Error(String(err));
-        if (i === candidateModels.length - 1) {
-          throw lastErr;
-        }
       }
     }
 

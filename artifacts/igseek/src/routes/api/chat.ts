@@ -25,6 +25,7 @@ import {
 } from "../../lib/openrouter-deepseek";
 import { callGroqFreeText } from "../../lib/groq-free";
 import { routeChatStream } from "../../lib/ai-router";
+import { callGeminiChatStream, isGeminiConfigured } from "../../lib/gemini-server";
 import { generateImageWithOpenRouter } from "../../lib/openrouter-image";
 import {
   DAILY_PHOTO_LIMIT,
@@ -799,7 +800,7 @@ async function streamFallbackToClient(
   }
 
   if (!upstream || !upstream.body) {
-    // Final safety net: Groq free tier (non-streaming) so the user still gets an answer.
+    // Safety net 1: Groq free tier
     const groqText = await callGroqFreeText({
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
       maxTokens: 1500,
@@ -809,6 +810,22 @@ async function streamFallbackToClient(
       send("delta", JSON.stringify(groqText));
       return groqText;
     }
+    // Safety net 2: Gemini API
+    if (isGeminiConfigured()) {
+      try {
+        const gem = await callGeminiChatStream({
+          messages: messages.map((m) => ({ role: m.role, content: m.content })),
+          maxTokens: 2048,
+          signal,
+        });
+        upstream = gem.response;
+      } catch {
+        upstream = null;
+      }
+    }
+  }
+
+  if (!upstream || !upstream.body) {
     throw new Error(`fallback ${lastStatus || "failed"}`);
   }
 
@@ -2403,6 +2420,32 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               const dsGateway = await runApimiraDeepSeek(messages, tools, forwardText);
               if (dsGateway.outcome) return dsGateway.outcome;
               if (dsGateway.error) lastErr = dsGateway.error;
+
+              // Final safety net via unified router (Groq -> Gemini -> Universal Gateway)
+              if (!isOpenRouterConfigured() && (deepseekKey || apimiraKey)) {
+                try {
+                  const routedFallback = await routeChatStream({
+                    tier: "pro",
+                    model: parsed.model,
+                    reasoning: effectiveReasoning,
+                    messages: toApiMessages(messages),
+                    tools: tools.length ? tools : undefined,
+                    temperature: effectiveTemperature,
+                    maxTokens: 4096,
+                    hasVisionInput: hasEditableImageContext,
+                    signal: streamAbort.signal,
+                  });
+                  const outcome = await consumeOpenAiSse(routedFallback.response, forwardText);
+                  if (outcome.assistantText || outcome.toolCalls.length > 0 || streamAbort.signal.aborted) {
+                    return outcome;
+                  }
+                } catch (routerFallbackErr) {
+                  if (streamAbort.signal.aborted || (routerFallbackErr as Error)?.name === "AbortError") {
+                    throw routerFallbackErr;
+                  }
+                  lastErr = routerFallbackErr;
+                }
+              }
 
               throw lastErr instanceof Error ? lastErr : new Error("IGseek AI is temporarily unavailable. Please try again.");
             }

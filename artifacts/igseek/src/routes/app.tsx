@@ -173,6 +173,8 @@ import {
   Crown,
   Bell,
   History as HistoryIcon,
+  Film,
+  HardDriveDownload,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -245,6 +247,10 @@ import {
 } from "@/components/ui/LongTextModal";
 import { AmbientMist, FogSweep, PortalRings } from "@/components/fx/FogSweep";
 import { BlurWord, LetterReveal } from "@/components/fx/TextReveal";
+import { VideoStudioModal } from "@/components/video/VideoStudioModal";
+import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
+import { LocalModelsView } from "@/components/local/LocalModelsView";
+import { parseEngineFileBlocks, buildEnginePreviewHtml } from "@/lib/engine-preview";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -260,7 +266,7 @@ export const Route = createFileRoute("/app")({
   component: Index,
 });
 
-type TabId = "chat" | "flow" | "library" | "saved" | "engine" | "wave" | "docs";
+type TabId = "chat" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs";
 
 const suggestions = [
   { icon: TrendingUp, label: "Analyze trends", hint: "in your niche this week", tag: "Trends" },
@@ -269,13 +275,14 @@ const suggestions = [
   { icon: ImageIcon, label: "Weekly plan", hint: "across formats and channels", tag: "Content" },
 ];
 
-const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string; soon?: boolean }[] = [
+const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string }[] = [
   { id: "chat", icon: MessageSquare, label: "Chat" },
   { id: "flow", icon: Workflow, label: "Flow" },
   { id: "library", icon: Library, label: "Library" },
   { id: "saved", icon: Bookmark, label: "Saved" },
   { id: "engine", icon: Code2, label: "Engine" },
-  { id: "wave", icon: AudioLines, label: "Wave", soon: true },
+  { id: "wave", icon: AudioLines, label: "Wave" },
+  { id: "local", icon: HardDriveDownload, label: "Local" },
   { id: "docs", icon: FileCode, label: "Docs" },
 ];
 
@@ -576,6 +583,7 @@ function Index() {
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [videoStudioOpen, setVideoStudioOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(() => new URLSearchParams(window.location.search).get("assistant") === "1");
   const [profileInitialTab, setProfileInitialTab] = useState<"settings" | "personalization" | "subscription" | "account">("settings");
   const openProfileTab = (nextTab: "settings" | "personalization" | "subscription" | "account" = "settings") => {
@@ -3495,10 +3503,10 @@ function Index() {
             <nav className="fx-assemble mt-1 flex flex-col gap-0.5 w-full">
               {[...navPrimary]
                 .sort((a, b) => apkRuntime
-                  ? ["chat", "flow", "library", "engine", "saved", "wave", "docs"].indexOf(a.id) -
-                    ["chat", "flow", "library", "engine", "saved", "wave", "docs"].indexOf(b.id)
+                  ? ["chat", "flow", "library", "engine", "saved", "wave", "local", "docs"].indexOf(a.id) -
+                    ["chat", "flow", "library", "engine", "saved", "wave", "local", "docs"].indexOf(b.id)
                   : 0)
-                .map(({ id, icon: Icon, label, soon }) => {
+                .map(({ id, icon: Icon, label }) => {
                 const active = tab === id;
                 return (
                   <button
@@ -3520,11 +3528,6 @@ function Index() {
                     )}
                     <Icon className={`h-4 w-4 shrink-0 ${active ? "text-zinc-950 dark:text-white" : "text-zinc-500 dark:text-zinc-400"}`} strokeWidth={active ? 2 : 1.75} />
                     <span className="text-left whitespace-nowrap">{t(label)}</span>
-                    {soon && (
-                      <span className="ml-auto rounded-md bg-zinc-200/75 dark:bg-white/[0.08] px-1.5 py-0.5 text-[9px] uppercase tracking-wider font-semibold text-zinc-600 dark:text-zinc-300">
-                        SOON
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -3850,24 +3853,23 @@ function Index() {
                     <div key={tab} className="ig-topbar-title flex min-w-0 flex-1 items-center gap-2">
                       <CurrentIcon className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
                       <span className="truncate text-[14px] font-medium tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
-                        {tab === "wave" ? "IGseek Wave" : t(current?.label ?? "Chat")}
+                        {tab === "wave" ? "IGseek Wave" : tab === "local" ? "Local Models" : t(current?.label ?? "Chat")}
                       </span>
-                      {current?.soon && (
-                        <span className="rounded-md bg-zinc-200/75 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-600 dark:bg-white/[0.08] dark:text-zinc-300">
-                          SOON
-                        </span>
-                      )}
                     </div>
                   );
                 })()
               ) : apkRuntime && tab !== "chat" ? (
                 <div className="apk-appbar-section-title min-w-0 flex-1">
                   <div className="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
-                    {tab === "wave" ? "IGseek Wave" : t(tab === "library" ? "Library" : tab === "saved" ? "Saved" : tab === "engine" ? "Engine" : tab === "docs" ? "Docs" : "Flow")}
+                    {tab === "wave"
+                      ? "IGseek Wave"
+                      : tab === "local"
+                        ? "Local Models"
+                        : t(tab === "library" ? "Library" : tab === "saved" ? "Saved" : tab === "engine" ? "Engine" : tab === "docs" ? "Docs" : "Flow")}
                   </div>
                   {tab === "wave" && (
                     <div className="mt-0.5 truncate text-[10px] text-zinc-500 dark:text-zinc-400">
-                      {lang === "ru" ? "Голосовая студия · Голосовые звонки скоро" : "Voice Studio · Live calls coming soon"}
+                      {lang === "ru" ? "Живой голосовой диалог · Live Voice" : "Live Voice Studio · Real-time call"}
                     </div>
                   )}
                 </div>
@@ -4225,6 +4227,11 @@ function Index() {
                       if (isLocked) { setProfileOpen(true); return; }
                       setWebSearch((v) => !v);
                     }}
+                    onOpenVideoStudio={() => {
+                      if (!isAuthed) { setAuthOpen(true); return; }
+                      if (isLocked) { setProfileOpen(true); return; }
+                      setVideoStudioOpen(true);
+                    }}
                     isVoiceRecording={chatVoice.isRecording}
                     isVoiceTranscribing={chatVoice.isTranscribing}
                     onToggleVoice={() => {
@@ -4408,7 +4415,19 @@ function Index() {
                   />
                 </TabWrap>
               )}
-              {tab === "wave" && <TabWrap key="wave"><WaveView onGoToChat={() => setTab("chat")} onOpenLibrary={() => setTab("library")} nativeLayout={apkRuntime} isVoiceRecording={chatVoice.isRecording} isVoiceTranscribing={chatVoice.isTranscribing} onToggleVoice={() => { if (!chatVoice.isRecording && !chatVoice.isTranscribing) waveDictationDraftRef.current = input; chatVoice.toggle(); }} /></TabWrap>}
+              {tab === "wave" && (
+                <TabWrap key="wave">
+                  <WaveLiveCall
+                    onGoToChat={() => setTab("chat")}
+                    onOpenLibrary={() => setTab("library")}
+                    nativeLayout={apkRuntime}
+                    lang={lang}
+                    model={model}
+                    agent={agent}
+                  />
+                </TabWrap>
+              )}
+              {tab === "local" && <TabWrap key="local"><LocalModelsView /></TabWrap>}
               {tab === "docs" && <TabWrap key="docs"><DocsView onOpenLibrary={() => setTab("library")} /></TabWrap>}
             </AnimatePresence>
           </div>
@@ -4700,6 +4719,20 @@ function Index() {
                     >
                       <Globe className="h-4 w-4" />
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isAuthed) { setAuthOpen(true); return; }
+                        if (isLocked) { setProfileOpen(true); return; }
+                        setVideoStudioOpen(true);
+                      }}
+                      title="Video Studio"
+                      aria-label="Video Studio"
+                      className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    >
+                      <Film className="h-4 w-4" />
+                    </button>
                     </div>
                   </ComposerToolsWrap>
 
@@ -4907,6 +4940,11 @@ function Index() {
         }}
       />
       <ConfirmModal config={confirmConfig} onClose={() => setConfirmConfig(null)} />
+      <VideoStudioModal
+        isOpen={videoStudioOpen}
+        onClose={() => setVideoStudioOpen(false)}
+        initialPrompt={input}
+      />
       <AnimatePresence>
         {user && !isGuest && needsAccentOnboarding && (
           <AccentOnboardingModal
@@ -5093,6 +5131,7 @@ function ChatView({
   onEnhancePrompt,
   webSearch = false,
   onToggleWebSearch,
+  onOpenVideoStudio,
   isVoiceRecording = false,
   isVoiceTranscribing = false,
   onToggleVoice,
@@ -5132,6 +5171,7 @@ function ChatView({
   onEnhancePrompt?: () => void;
   webSearch?: boolean;
   onToggleWebSearch?: () => void;
+  onOpenVideoStudio?: () => void;
   isVoiceRecording?: boolean;
   isVoiceTranscribing?: boolean;
   onToggleVoice?: () => void;
@@ -5521,6 +5561,17 @@ function ChatView({
                     }`}
                   >
                     <Globe className="h-4 w-4" />
+                  </button>
+                )}
+                {onOpenVideoStudio && (
+                  <button
+                    type="button"
+                    onClick={() => { if (guard()) onOpenVideoStudio(); }}
+                    title="Video Studio"
+                    aria-label="Video Studio"
+                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  >
+                    <Film className="h-4 w-4" />
                   </button>
                 )}
                 </div>
@@ -8648,88 +8699,7 @@ function LockedShell({
   );
 }
 
-type DiscoverItem = { tag: string; title: string; url: string; source: string };
-const DISCOVER_ITEMS: DiscoverItem[] = [
-  { tag: "Trends", title: "Google Trends — real-time search trends", url: "https://trends.google.com/trends/", source: "trends.google.com" },
-  { tag: "Trends", title: "Exploding Topics — emerging niches", url: "https://explodingtopics.com/", source: "explodingtopics.com" },
-  { tag: "Social", title: "TikTok Creative Center — trending hashtags", url: "https://ads.tiktok.com/business/creativecenter/pc/en", source: "tiktok.com" },
-  { tag: "Video", title: "YouTube Trending", url: "https://www.youtube.com/feed/trending", source: "youtube.com" },
-  { tag: "News", title: "Hacker News — tech front page", url: "https://news.ycombinator.com/", source: "news.ycombinator.com" },
-  { tag: "News", title: "Reddit — r/popular", url: "https://www.reddit.com/r/popular/", source: "reddit.com" },
-  { tag: "Design", title: "Dribbble — visual inspiration", url: "https://dribbble.com/shots/popular", source: "dribbble.com" },
-  { tag: "Design", title: "Behance — creative work", url: "https://www.behance.net/", source: "behance.net" },
-  { tag: "Product", title: "Product Hunt — new launches", url: "https://www.producthunt.com/", source: "producthunt.com" },
-];
 
-function DiscoverView() {
-  const t = useT();
-  return (
-    <div>
-      <PageHeader
-        title={t("Discover")}
-        description={t("Curated links to the live web — trends, launches and inspiration. Opens in a new tab.")}
-      />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {DISCOVER_ITEMS.map((i) => (
-          <a
-            key={i.url}
-            href={i.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group rounded-xl border border-border p-4 transition-colors hover:border-brand/40 hover:bg-accent/40"
-          >
-            <div className="flex items-center justify-between">
-              <span className="rounded-md bg-accent/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{t(i.tag)}</span>
-              <ArrowUpRight className="h-4 w-4 text-muted-foreground group-hover:text-brand transition-colors" />
-            </div>
-            <div className="mt-3 text-sm font-medium">{t(i.title)}</div>
-            <div className="mt-1 text-[11px] text-muted-foreground">{i.source}</div>
-          </a>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function AnalyticsView({ isAuthed, onRequireAuth }: { isAuthed: boolean; onRequireAuth: () => void }) {
-  const t = useT();
-  const bars = [42, 58, 36, 74, 66, 88, 71];
-  const days = [t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat"), t("Sun")];
-  return (
-    <LockedShell
-      title={t("Analytics")}
-      description={t("Track performance metrics and engagement patterns across your content.")}
-      icon={BarChart3}
-      isAuthed={isAuthed}
-      onRequireAuth={onRequireAuth}
-    >
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { l: t("Followers"), v: "48,204", d: "+2.1%" },
-          { l: t("Reach (7d)"), v: "312K", d: "+14%" },
-          { l: t("Engagement"), v: "6.8%", d: "+0.4%" },
-        ].map((k) => (
-          <div key={k.l} className="rounded-xl border border-border p-4">
-            <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{k.l}</div>
-            <div className="mt-1 text-xl font-semibold">{k.v}</div>
-            <div className="mt-0.5 text-[11px] text-brand">{k.d}</div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-4 rounded-xl border border-border p-4">
-        <div className="text-sm font-medium">{t("Weekly reach")}</div>
-        <div className="mt-4 flex h-32 items-end gap-3">
-          {bars.map((h, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
-              <div className="w-full rounded-t bg-brand/70" style={{ height: `${h}%` }} />
-              <div className="text-[10px] text-muted-foreground">{days[i]}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </LockedShell>
-  );
-}
 
 type ChatRow = { id: string; title: string; updated_at: string; is_saved: boolean; project_id: string | null };
 type ProjectRow = { id: string; name: string; updated_at: string };
@@ -10311,6 +10281,10 @@ function EngineView({
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
+  const filesRef = useRef<Record<string, string>>(files);
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
 
   const scheduleCloudEngineSave = (
     chatId: string,
@@ -10727,6 +10701,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
       let streamDone = false;
       const ENGINE_STREAM_STALL_MS = 45_000;
 
+      const collectedArtifacts: Array<{ title?: string; language?: string; content?: string }> = [];
+
       while (!streamDone) {
         let engineStallTimer: ReturnType<typeof setTimeout> | null = null;
         const { done, value } = await Promise.race([
@@ -10769,6 +10745,13 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   reasoningText += JSON.parse(raw) as string;
                   pushStreamingBubble(false);
                 } catch {}
+              } else if (currentEvent === "artifact") {
+                try {
+                  const art = JSON.parse(raw);
+                  if (art && typeof art.content === "string") {
+                    collectedArtifacts.push(art);
+                  }
+                } catch {}
               } else if (currentEvent === "error") {
                 if (!fullText.trim()) {
                   let errMsg = "IGseek Engine stream error";
@@ -10786,35 +10769,16 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       }
 
-      if (!fullText.trim()) {
+      if (!fullText.trim() && collectedArtifacts.length === 0) {
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
-      const fileRegex = /```file:(.+?)\n([\s\S]*?)```/g;
-      const updatedFilesList: string[] = [];
-      const newFilesMap: Record<string, string> = {};
-      let match;
+      const parsedEngine = parseEngineFileBlocks(fullText, collectedArtifacts);
+      const updatedFilesList = parsedEngine.updatedList;
+      const newFilesMap = parsedEngine.filesMap;
+      const nextFiles = { ...filesRef.current, ...newFilesMap };
 
-      while ((match = fileRegex.exec(fullText)) !== null) {
-        const filePath = match[1].trim();
-        const fileContent = match[2].trim();
-        if (filePath && fileContent) {
-          newFilesMap[filePath] = fileContent;
-          updatedFilesList.push(filePath);
-        }
-      }
-
-      if (!updatedFilesList.length) {
-        const tsxMatch = /```(?:tsx|jsx|html)?\s*([\s\S]*?)```/.exec(fullText);
-        if (tsxMatch && tsxMatch[1]) {
-          newFilesMap["src/App.tsx"] = tsxMatch[1].trim();
-          updatedFilesList.push("src/App.tsx");
-        }
-      }
-
-      const nextFiles = { ...files, ...newFilesMap };
-
-      let cleanText = fullText.replace(/```file:[\s\S]*?```/g, "").trim();
+      let cleanText = parsedEngine.cleanChatText;
       if (!cleanText) {
         cleanText = "✅ " + t("Code generated successfully! Updated files available in Files tab.");
       }
@@ -10890,48 +10854,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
     }
   };
 
-  const previewHtml = useMemo(() => {
-    const appCode = files["src/App.tsx"] || "";
-    const css = files["styles.css"] || "";
-    return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      background: #09090b;
-      color: #fff;
-    }
-    ${css}
-  </style>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-</head>
-<body>
-  <div id="root"></div>
-  <script type="text/babel">
-    try {
-      ${appCode.replace(/import\s+.*?from\s+['"].*?['"];?/g, "")}
-      if (typeof App !== 'undefined') {
-        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
-      } else {
-        document.getElementById('root').innerHTML = ${JSON.stringify(appCode)};
-      }
-    } catch (e) {
-      document.getElementById('root').innerHTML = '<div style="padding:1rem;color:#ef4444;font-family:monospace;">Render Error: ' + e.message + '</div>';
-    }
-  </script>
-</body>
-</html>`;
-  }, [files]);
+  const previewHtml = useMemo(() => buildEnginePreviewHtml(files), [files]);
 
   const renderProjectSelector = () => {
     const currentProj = projects.find((p) => p.id === selectedProjectId);
@@ -11764,213 +11687,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
   );
 }
 
-function WaveView({ onGoToChat, onOpenLibrary, nativeLayout = false, isVoiceRecording = false, isVoiceTranscribing = false, onToggleVoice }: { onGoToChat: () => void; onOpenLibrary?: () => void; nativeLayout?: boolean; isVoiceRecording?: boolean; isVoiceTranscribing?: boolean; onToggleVoice?: () => void }) {
-  const t = useT();
-  const lang = useLang();
-  const isEn = lang === "en";
-  const capabilities = [
-    {
-      icon: Mic,
-      title: t("Voice without typing"),
-      desc: t("Talk to AI by voice without having to type messages."),
-    },
-    {
-      icon: Volume2,
-      title: t("AI voice replies"),
-      desc: t("Receive live spoken responses directly from the AI."),
-    },
-    {
-      icon: Radio,
-      title: t("Real-time dialogues"),
-      desc: t("Have full two-way conversations in real time."),
-    },
-    {
-      icon: AudioLines,
-      title: t("Natural interruptions"),
-      desc: t("Interrupt the AI and continue the conversation naturally."),
-    },
-    {
-      icon: Sparkles,
-      title: t("Microphone access"),
-      desc: t("Use your microphone to talk directly with the assistant."),
-    },
-    {
-      icon: PhoneCall,
-      title: t("Like a phone call"),
-      desc: t("Communicate more naturally, almost like on a regular phone call."),
-    },
-  ];
 
-  if (nativeLayout) {
-    const nativeCapabilities = isEn
-      ? [
-          { icon: Mic, title: "Hands-free voice", desc: "Speak naturally without typing a single word." },
-          { icon: Volume2, title: "Spoken AI replies", desc: "Live audio answers crafted for listening on the go." },
-          { icon: Radio, title: "Real-time duplex", desc: "Full two-way conversation with low latency." },
-          { icon: AudioLines, title: "Natural interrupts", desc: "Jump in mid-sentence and steer the dialogue." },
-        ]
-      : [
-          { icon: Mic, title: "Голос без печати", desc: "Общайтесь свободно, не набирая текст руками." },
-          { icon: Volume2, title: "Живые ответы ИИ", desc: "Озвучка ответов в реальном времени на ходу." },
-          { icon: Radio, title: "Диалог как звонок", desc: "Двусторонняя сессия с минимальной задержкой." },
-          { icon: AudioLines, title: "Естественный ритм", desc: "Перебивайте и уточняйте мысли на лету." },
-        ];
-
-    const waveBarHeights = [14, 18, 23, 29, 35, 42, 48, 54, 49, 44, 58, 50, 44, 37, 31, 26, 21, 18, 15, 12, 10];
-
-    return (
-      <div className="apk-wave-view">
-        <section className="apk-wave-studio">
-          <h2>{isEn ? "Live voice studio" : "Живой голос с IGseek"}</h2>
-          <p>{isEn
-            ? "Full real-time AI calls are arriving soon. Right now you can tap the microphone below for instant voice-to-chat."
-            : "Полноценные голосовые звонки с ИИ появятся в ближайших обновлениях. Уже сейчас можно надиктовать запрос в одно касание."}</p>
-
-          <div className={`apk-wave-equalizer ${isVoiceRecording ? "is-listening" : ""} ${isVoiceTranscribing ? "is-processing" : ""}`} aria-hidden="true">
-            {waveBarHeights.map((height, index) => (
-              <span key={index} style={{ "--bar-index": index, "--bar-height": `${height}px` } as React.CSSProperties} />
-            ))}
-          </div>
-
-          <button
-            type="button"
-            className={`apk-wave-mic ${isVoiceRecording ? "is-recording" : ""} ${isVoiceTranscribing ? "is-processing" : ""}`}
-            onClick={() => onToggleVoice?.()}
-            disabled={isVoiceTranscribing}
-            aria-pressed={isVoiceRecording}
-            aria-label={isVoiceRecording ? (isEn ? "Stop dictation" : "Остановить диктовку") : (isEn ? "Speak now" : "Говорить")}
-          >
-            {isVoiceTranscribing
-              ? <Loader2 className="h-6 w-6 animate-spin" />
-              : isVoiceRecording
-                ? <MicOff className="h-6 w-6" />
-                : <Mic className="h-6 w-6" />}
-          </button>
-          <span className="apk-wave-mic-hint">
-            {isVoiceTranscribing
-              ? (isEn ? "Transcribing…" : "Распознаю речь…")
-              : isVoiceRecording
-                ? (isEn ? "Listening · tap to finish" : "Слушаю · нажмите, чтобы закончить")
-                : (isEn ? "Tap microphone to dictate into Chat" : "Нажмите микрофон, чтобы надиктовать в чат")}
-          </span>
-        </section>
-
-        <div className="apk-wave-section-heading">
-          <h2>{isEn ? "Coming in Wave Live" : "Что появится в Wave Live"}</h2>
-          <span>{isEn ? "In progress" : "В разработке"}</span>
-        </div>
-        <div className="apk-wave-capabilities">
-          {nativeCapabilities.map((cap) => (
-            <article className="apk-wave-capability" key={cap.title}>
-              <span><cap.icon className="h-4 w-4" /></span>
-              <h3>{cap.title}</h3>
-              <p>{cap.desc}</p>
-            </article>
-          ))}
-        </div>
-
-        <div className="apk-wave-actions">
-          {onOpenLibrary && (
-            <button type="button" className="apk-wave-library" onClick={onOpenLibrary}>
-              <BookOpen className="h-4 w-4" />Library
-            </button>
-          )}
-          <button type="button" className="apk-wave-chat" onClick={onGoToChat}>
-            <MessageSquare className="h-4 w-4" />{isEn ? "Open Chat" : "В чат"}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4 pb-8">
-      <PageHeader
-        title="IGseek Wave"
-        badge={
-          <span className="inline-flex items-center rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-            SOON
-          </span>
-        }
-        description={t("In the future, IGseek will receive a real-time voice communication feature with AI — a dedicated mode focused on live voice conversation, just like a regular phone call.")}
-      />
-
-      <div className="ig-page-card fx-rise fx-rise-1 rounded-2xl border border-border bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-brand/30 bg-brand/10 text-brand">
-              <PhoneCall className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-foreground">
-                {t("Dedicated live voice mode")}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {t("Real-time AI voice conversation.")}
-              </div>
-            </div>
-          </div>
-          <span className="rounded-full border border-border bg-surface-elevated px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            SOON
-          </span>
-        </div>
-
-        <div className="mt-5 flex h-12 items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-surface-elevated/40 px-4">
-          {[22, 42, 65, 38, 80, 52, 92, 60, 44, 76, 36, 54, 28].map((h, idx) => (
-            <span
-              key={idx}
-              className="fx-wave-bar w-1.5 rounded-full bg-brand/45"
-              style={{ height: `${Math.round((h / 100) * 32)}px`, animationDelay: `${idx * 0.09}s` }}
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="fx-assemble grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {capabilities.map((cap) => (
-          <div
-            key={cap.title}
-            className="ig-page-card rounded-xl border border-border bg-surface p-4 transition-colors hover:border-brand/40"
-          >
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-brand">
-                <cap.icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-foreground">{cap.title}</div>
-                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{cap.desc}</p>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex flex-col gap-4 rounded-xl border border-dashed border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-xs leading-relaxed text-muted-foreground">
-          {t("Status: SOON. This feature is planned for one of the upcoming IGseek updates and is not yet implemented.")}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onOpenLibrary && (
-            <button
-              onClick={onOpenLibrary}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:border-brand/50 cursor-pointer"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-brand" />
-              <span>{t("Library")}</span>
-            </button>
-          )}
-          <button
-            onClick={onGoToChat}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2 text-xs font-semibold text-background transition-opacity hover:opacity-90 cursor-pointer"
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>{t("Back to Chat")}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function DocsView({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
   const t = useT();

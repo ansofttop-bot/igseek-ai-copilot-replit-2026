@@ -703,7 +703,12 @@ export function FlowView({
     return files;
   };
 
-  const syncLibraryFiles = async (targetProjectId?: string | null, signal?: AbortSignal) => {
+  const lastSyncedLibRef = useRef<{ sig: string; files: Array<{ name: string; type?: string; dataUrl?: string; content?: string }> }>({
+    sig: "",
+    files: [],
+  });
+
+  const syncLibraryFiles = async (targetProjectId?: string | null, signal?: AbortSignal, force = false) => {
     try {
       const proj = targetProjectId !== undefined ? targetProjectId : selectedProjectId;
       const localFiles = collectLocalLibraryFiles(proj);
@@ -720,6 +725,10 @@ export function FlowView({
           ...(ui.dataUrl ? { dataUrl: toBase64DataUrlFromItem(ui) || ui.dataUrl } : {}),
         });
       }
+      const sig = `${proj || "global"}::${files.map((f) => `${f.name}:${(f.content || f.dataUrl || "").length}`).join("|")}`;
+      if (!force && lastSyncedLibRef.current.sig === sig) {
+        return lastSyncedLibRef.current.files;
+      }
       if (files.length > 0) {
         const headers = await getFlowHeaders();
         await fetch("/api/flow", {
@@ -729,6 +738,7 @@ export function FlowView({
           body: JSON.stringify({ action: "sync_library", projectId: proj || null, files: files.slice(0, 40) }),
         });
       }
+      lastSyncedLibRef.current = { sig, files };
       return files;
     } catch (e) {
       if ((e as any)?.name !== "AbortError") {
@@ -952,7 +962,7 @@ export function FlowView({
     abortControllerRef.current = controller;
     const timeoutId = setTimeout(() => {
       controller.abort();
-    }, 45000);
+    }, 60000);
 
     try {
       const previousSteps = currentTask.steps
@@ -1107,7 +1117,7 @@ export function FlowView({
       clearTimeout(timeoutId);
       const isAborted = controller.signal.aborted;
       const errorMsg = isAborted
-        ? t("Step timed out (45s) or execution was stopped.")
+        ? t("Step timed out (60s) or execution was stopped.")
         : (err.message || t("Execution error"));
 
       const latestTask = tasksRef.current.find((t) => t.id === taskId) || taskUpdated;
@@ -1244,10 +1254,7 @@ export function FlowView({
     };
 
     updateTaskInState(resetTask);
-
-    setTimeout(() => {
-      void runSequentialPipeline(selectedTaskId);
-    }, 60);
+    await runSequentialPipeline(resetTask.id);
   };
 
   const handleDeleteTask = (taskId: string) => {

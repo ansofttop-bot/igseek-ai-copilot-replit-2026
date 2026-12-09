@@ -1,0 +1,308 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  buildEnginePreviewHtml,
+  parseEngineFileBlocks,
+  transformModuleCodeForBrowserPreview,
+} from "../src/lib/engine-preview";
+import { buildHeuristicFlowPlan, executeFlowStep } from "../src/lib/flow-engine";
+import {
+  CURATED_LOCAL_MODELS,
+  isAllowedDownloadUrl,
+  LocalModelDownloadManager,
+} from "../src/lib/local-models";
+import {
+  generateCodeVideoSpec,
+  getVideoCapabilities,
+  parseChatVideoRequest,
+  renderCodeVideoStudioHtml,
+} from "../src/lib/video-service";
+
+test("Engine: parses multi-file blocks + artifacts and builds TypeScript React preview", () => {
+  const raw = `Создал приложение.\n\`\`\`file: src/components/Header.tsx\nimport React from "react";\nexport function Header({ title }: { title: string }) {\n  return <header>{title}</header>;\n}\n\`\`\`\n\`\`\`file:src/App.tsx\nimport React, {\n  useState\n} from 'react';\nimport { Header } from './components/Header';\nexport default function App() {\n  const [count, setCount] = useState<number>(1);\n  return <div><Header title="Test" /><span>{count}</span></div>;\n}\n\`\`\`\n\`\`\`file:styles.css\nbody { color: #111; }\n\`\`\``;
+
+  const parsed = parseEngineFileBlocks(raw);
+  assert.deepEqual(parsed.updatedList, [
+    "src/components/Header.tsx",
+    "src/App.tsx",
+    "styles.css",
+  ]);
+  assert.equal(parsed.cleanChatText, "Создал приложение.");
+
+  const transformed = transformModuleCodeForBrowserPreview(parsed.filesMap["src/App.tsx"]);
+  assert.ok(!transformed.includes("import "));
+  assert.ok(!transformed.includes("export default"));
+
+  const html = buildEnginePreviewHtml(parsed.filesMap);
+  assert.ok(html.includes('data-presets="react,typescript"'));
+  assert.ok(html.includes("src/components/Header.tsx"));
+  assert.ok(html.includes("body { color: #111; }"));
+  assert.ok(html.includes("ReactDOM.createRoot"));
+});
+
+test("Flow: goal-aware planner and real terminal + library execution", async () => {
+  const urlPlan = buildHeuristicFlowPlan("Check https://nodejs.org status and email ops@nodejs.org", "autopilot");
+  assert.ok(urlPlan.steps.some((s) => s.tool === "web_monitor"));
+  assert.ok(urlPlan.steps.some((s) => s.tool === "email"));
+  assert.ok(urlPlan.steps.some((s) => s.tool === "library"));
+
+  const termRes = await executeFlowStep(
+    {
+      id: "s1",
+      title: "Echo sandbox check",
+      description: "Verify terminal execution",
+      tool: "terminal",
+      toolParams: { command: "echo flow-smoke-ok" },
+      status: "pending",
+      requiresApproval: false,
+    },
+    { goal: "smoke test", autonomy: "autopilot" },
+  );
+  assert.equal(termRes.error, undefined);
+  assert.ok(termRes.output.includes("flow-smoke-ok"));
+
+  const scope = `test_scope_${Date.now()}`;
+  const libCreate = await executeFlowStep(
+    {
+      id: "s2",
+      title: "Create report",
+      description: "Write test markdown",
+      tool: "library",
+      toolParams: {
+        action: "create",
+        filename: "smoke_report.md",
+        title: "Smoke Report",
+        content: "# Smoke Report\n\nVerified real Flow library creation and persistence on disk cleanly.",
+      },
+      status: "pending",
+      requiresApproval: false,
+    },
+    { goal: "smoke test", autonomy: "autopilot", userScope: scope },
+  );
+  assert.equal(libCreate.error, undefined);
+  assert.ok(libCreate.artifact?.name === "smoke_report.md");
+
+  const libCheck = await executeFlowStep(
+    {
+      id: "s3",
+      title: "Verify report",
+      description: "Verify disk file",
+      tool: "library",
+      toolParams: { action: "check", filename: "smoke_report.md" },
+      status: "pending",
+      requiresApproval: false,
+    },
+    { goal: "smoke test", autonomy: "autopilot", userScope: scope },
+  );
+  assert.equal(libCheck.error, undefined);
+  assert.ok(libCheck.output.includes("verified on disk"));
+});
+
+test("Video: honest capabilities, intent parsing, and Code Video Studio rendering", async () => {
+  const origApimira = process.env.APIMIRA_API_KEY;
+  const origGemini = process.env.GEMINI_API_KEY;
+  delete process.env.APIMIRA_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  try {
+    const caps = getVideoCapabilities();
+    assert.equal(caps.defaultMethod, "code-studio");
+    const codeCap = caps.methods.find((c) => c.id === "code-studio");
+    const apimiraCap = caps.methods.find((c) => c.id === "apimira-cloud");
+    const geminiCap = caps.methods.find((c) => c.id === "gemini-omni");
+
+    assert.equal(codeCap?.enabled, true);
+    assert.equal(apimiraCap?.enabled, false);
+    assert.ok(apimiraCap?.reason && apimiraCap.reason.length > 5);
+    assert.equal(geminiCap?.enabled, false);
+
+    const parsedVideo = parseChatVideoRequest({
+      messages: [{ role: "user", content: "Сделай видео про локальные нейросети" }],
+    });
+    assert.ok(parsedVideo !== null);
+    assert.equal(
+      parseChatVideoRequest({ messages: [{ role: "user", content: "Сколько будет 2+2?" }] }),
+      null,
+    );
+
+    const spec = await generateCodeVideoSpec("Local AI launch trailer", 6);
+    assert.ok(spec.scenes.length >= 3);
+    const totalDur = spec.scenes.reduce((sum, s) => sum + s.duration, 0);
+    assert.ok(totalDur >= 4 && totalDur <= 15);
+
+    const encoded = Buffer.from(JSON.stringify(spec), "utf8").toString("base64url");
+    const html = renderCodeVideoStudioHtml(encoded);
+    assert.ok(html.includes("<canvas"));
+    assert.ok(html.includes("MediaRecorder"));
+    assert.ok(html.includes(spec.title));
+  } finally {
+    if (origApimira !== undefined) process.env.APIMIRA_API_KEY = origApimira;
+    if (origGemini !== undefined) process.env.GEMINI_API_KEY = origGemini;
+  }
+});
+
+test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 verification, error mapping", async () => {
+  assert.ok(CURATED_LOCAL_MODELS.length >= 5);
+  for (const m of CURATED_LOCAL_MODELS) {
+    assert.ok(m.license.length > 0);
+    assert.ok(m.minRamGb > 0);
+    assert.ok(m.downloadUrl.startsWith("https://"));
+  }
+  assert.equal(isAllowedDownloadUrl("https://huggingface.co/test/model.gguf"), true);
+  assert.equal(isAllowedDownloadUrl("http://evil.example.com/model.gguf"), false);
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "igseek-local-dl-test-"));
+  const payload = Buffer.alloc(512 * 1024, "A"); // 512 KB deterministic test weights
+  for (let i = 0; i < payload.length; i += 4096) {
+    payload[i] = i % 251;
+  }
+  const expectedHash = crypto.createHash("sha256").update(payload).digest("hex");
+  let throttleFirstRequest = true;
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/forbidden.gguf") {
+      res.writeHead(403);
+      res.end("Gated model");
+      return;
+    }
+    if (req.url === "/missing.gguf") {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+    if (req.url === "/model.gguf") {
+      const rangeHeader = req.headers.range;
+      if (rangeHeader && rangeHeader.startsWith("bytes=")) {
+        const start = Number(rangeHeader.replace("bytes=", "").split("-")[0] || 0);
+        const end = payload.length - 1;
+        res.writeHead(206, {
+          "content-length": String(payload.length - start),
+          "content-range": `bytes ${start}-${end}/${payload.length}`,
+        });
+        res.end(payload.subarray(start));
+        return;
+      }
+
+      res.writeHead(200, {
+        "content-length": String(payload.length),
+        "accept-ranges": "bytes",
+      });
+
+      if (throttleFirstRequest) {
+        throttleFirstRequest = false;
+        // Send first 128 KB immediately, then delay the rest so test can cancel cleanly
+        res.write(payload.subarray(0, 128 * 1024));
+        const timer = setTimeout(() => {
+          if (!res.destroyed) res.end(payload.subarray(128 * 1024));
+        }, 1200);
+        res.on("close", () => clearTimeout(timer));
+        return;
+      }
+
+      res.end(payload);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const manager = new LocalModelDownloadManager(tmpRoot);
+
+    // 1. Start and cancel mid-stream to verify .part preservation
+    const job1 = await manager.startOrResumeDownload({
+      modelId: "test-gguf-1",
+      source: "huggingface",
+      repoId: "test/model",
+      filename: "test-model.gguf",
+      downloadUrl: `${baseUrl}/model.gguf`,
+      license: "Apache-2.0",
+      expectedSha256: expectedHash,
+    });
+
+    await new Promise((r) => setTimeout(r, 150));
+    const cancelled = await manager.cancelDownload(job1.id, false);
+    assert.ok(cancelled);
+    await new Promise((r) => setTimeout(r, 100));
+    const afterCancel = manager.getJob(job1.id);
+    assert.ok(afterCancel?.status === "paused" || afterCancel?.status === "cancelled");
+    assert.ok((afterCancel?.bytesDownloaded ?? 0) > 0);
+    assert.ok(fs.existsSync(afterCancel!.partPath));
+
+    // 2. Resume download via HTTP 206 Range and verify SHA-256 completion
+    const resumedJob = await manager.startOrResumeDownload({
+      modelId: "test-gguf-1",
+      source: "huggingface",
+      repoId: "test/model",
+      filename: "test-model.gguf",
+      downloadUrl: `${baseUrl}/model.gguf`,
+      license: "Apache-2.0",
+      expectedSha256: expectedHash,
+    });
+
+    for (let i = 0; i < 40; i++) {
+      const cur = manager.getJob(resumedJob.id);
+      if (cur?.status === "completed" || cur?.status === "error") break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    const doneJob = manager.getJob(resumedJob.id);
+    assert.equal(doneJob?.status, "completed");
+    assert.equal(doneJob?.bytesDownloaded, payload.length);
+    assert.equal(doneJob?.integrityStatus, "verified");
+    assert.equal(doneJob?.actualSha256, expectedHash);
+    assert.ok(fs.existsSync(doneJob!.filePath));
+
+    // 3. Corrupted checksum detection
+    const badJob = await manager.startOrResumeDownload({
+      modelId: "test-gguf-bad",
+      source: "huggingface",
+      repoId: "test/bad",
+      filename: "bad-model.gguf",
+      downloadUrl: `${baseUrl}/model.gguf`,
+      license: "MIT",
+      expectedSha256: "0".repeat(64),
+    });
+    for (let i = 0; i < 40; i++) {
+      const cur = manager.getJob(badJob.id);
+      if (cur?.status === "completed" || cur?.status === "error") break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const failedBad = manager.getJob(badJob.id);
+    assert.equal(failedBad?.status, "error");
+    assert.equal(failedBad?.integrityStatus, "mismatch");
+    assert.equal(failedBad?.errorCode, "CHECKSUM_MISMATCH");
+
+    // 4. HTTP 403 error reporting
+    const gatedJob = await manager.startOrResumeDownload({
+      modelId: "test-gguf-403",
+      source: "huggingface",
+      repoId: "test/gated",
+      filename: "gated-model.gguf",
+      downloadUrl: `${baseUrl}/forbidden.gguf`,
+      license: "Llama-3",
+    });
+    for (let i = 0; i < 30; i++) {
+      const cur = manager.getJob(gatedJob.id);
+      if (cur?.status === "error") break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    const gatedDone = manager.getJob(gatedJob.id);
+    assert.equal(gatedDone?.status, "error");
+    assert.equal(gatedDone?.errorCode, "HTTP_403");
+    assert.ok((gatedDone?.error || "").includes("403"));
+  } finally {
+    server.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

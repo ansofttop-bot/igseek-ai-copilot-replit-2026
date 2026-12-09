@@ -85,7 +85,7 @@ function bridge(handler: Handler) {
   };
 }
 
-router.all("/chat", bridge(handlers.handleChatPost as Handler));
+router.all("/chat", bridge(((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler));
 router.all("/assistant", bridge(async (request) => {
   if (request.method !== "POST") return new Response(JSON.stringify({error:"Method not allowed"}),{status:405,headers:{"content-type":"application/json"}});
   const body = await request.clone().json().catch(() => null);
@@ -103,6 +103,9 @@ router.all("/sync", bridge(handlers.handleSyncRequest as Handler));
 router.all("/legal", bridge(handlers.handleLegalRequest as Handler));
 router.all("/transcribe", bridge(handlers.handleTranscribePost as Handler));
 router.use("/auth/github", bridge(handlers.handleGitHubAuth as Handler));
+router.post("/wave/tts", bridge((handlers as any).handleWaveTtsPost as Handler));
+router.use("/video", bridge((handlers as any).handleVideoRequest as Handler));
+router.use("/local-models", bridge((handlers as any).handleLocalModelsRequest as Handler));
 
 router.post("/create-donation", (_req, res) => {
   res.status(404).json({ error: "Donations are disabled. IGseek is 100% free." });

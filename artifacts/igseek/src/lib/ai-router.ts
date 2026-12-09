@@ -18,6 +18,12 @@ import {
   isOpenRouterConfigured,
   isUsingApimiraAsOpenRouter,
 } from "./openrouter-deepseek";
+import {
+  GEMINI_TEXT_MODEL,
+  callGeminiChatStream,
+  callGeminiTextCompletion,
+  isGeminiConfigured,
+} from "./gemini-server";
 
 export type AiTier = "free" | "pro";
 
@@ -161,7 +167,7 @@ async function tryGroqStreamFallback(params: {
         recordProviderSuccess("groq-backup");
         return { response: res, modelUsed: model };
       }
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401 || res.status === 402 || res.status === 403) {
         recordProviderFailure("groq-backup", res.status);
         return null;
       }
@@ -180,8 +186,11 @@ async function tryUniversalGatewayStreamFallback(params: {
   maxTokens: number;
   signal?: AbortSignal;
 }): Promise<{ response: Response; modelUsed: string } | null> {
-  const cleanMessages = sanitizeMessagesForBackupGateway(params.messages);
   const pollinationsKey = (process.env.POLLINATIONS_API_KEY || "").trim();
+  // Skip open anonymous Pollinations calls if circuit already tripped (402 FREE_LIMIT)
+  if (isProviderCircuitOpen("igseek-universal-gateway")) return null;
+
+  const cleanMessages = sanitizeMessagesForBackupGateway(params.messages);
   const headers: Record<string, string> = {
     "content-type": "application/json",
   };
@@ -209,10 +218,15 @@ async function tryUniversalGatewayStreamFallback(params: {
             : {}),
           messages: cleanMessages,
         }),
-        signal: params.signal ?? AbortSignal.timeout(15_000),
+        signal: params.signal ?? AbortSignal.timeout(8_000),
       });
       if (res.ok && res.body) {
+        recordProviderSuccess("igseek-universal-gateway");
         return { response: res, modelUsed: att.model };
+      }
+      if (res.status === 401 || res.status === 402 || res.status === 403) {
+        recordProviderFailure("igseek-universal-gateway", res.status);
+        return null;
       }
     } catch (err: any) {
       if (params.signal?.aborted || err?.name === "AbortError") throw err;
@@ -221,10 +235,20 @@ async function tryUniversalGatewayStreamFallback(params: {
   return null;
 }
 
+export function hasAnyConfiguredAiProvider(): boolean {
+  return Boolean(
+    isOpenRouterConfigured() ||
+      (process.env.DEEPSEEK_API_KEY || "").trim() ||
+      (process.env.APIMIRA_API_KEY || "").trim() ||
+      (process.env.GROQ_API_KEY || "").trim() ||
+      (process.env.POLLINATIONS_API_KEY || "").trim() ||
+      isGeminiConfigured(),
+  );
+}
+
 /**
- * Tiered DeepSeek (< V4.0) AI streaming router with fast multi-provider failover
- * sized to stay well inside Vercel's 60s function timeout:
- * - Primary OpenRouter / ApiMira -> Direct DeepSeek -> (distinct ApiMira) -> Groq -> Universal Gateway.
+ * Multi-provider AI streaming router with circuit breakers & fast fail-over:
+ * OpenRouter / ApiMira -> Direct DeepSeek -> Groq -> Gemini (when GEMINI_API_KEY is configured) -> Universal Gateway.
  */
 export async function routeChatStream(params: RouteChatStreamParams): Promise<RoutedStreamResult> {
   const temperature = params.temperature ?? 0.65;
@@ -243,7 +267,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     .trim()
     .replace(/\/+$/, "");
 
-  // 1. Primary OpenRouter / ApiMira DeepSeek (< V4.0)
+  // 1. Primary OpenRouter / ApiMira DeepSeek
   if (isOpenRouterConfigured() && !isProviderCircuitOpen(providerSlot)) {
     primaryTriedApimira = isUsingApimiraAsOpenRouter(apimiraBase, apimiraKey);
     try {
@@ -274,7 +298,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     }
   }
 
-  // 2. Direct DeepSeek API (< V4.0)
+  // 2. Direct DeepSeek API
   if (
     directKey &&
     shouldTryDirectDeepSeek(directKey, apimiraKey) &&
@@ -312,7 +336,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     }
   }
 
-  // 3. ApiMira DeepSeek Gateway (< V4.0) — skipped if Step 1 already tried the exact same ApiMira endpoint
+  // 3. ApiMira DeepSeek Gateway
   if (apimiraKey && !primaryTriedApimira) {
     const chain = getApimiraFallbackChain(uiModel, Boolean(params.reasoning));
     for (const modelName of chain) {
@@ -343,6 +367,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
         markApimiraModelUnhealthy(modelName, res.status);
         recordProviderFailure(pid, res.status);
         errors.push(`${pid}:${res.status}`);
+        if (res.status === 401 || res.status === 402 || res.status === 403) break;
       } catch (err: any) {
         if (params.signal?.aborted || err?.name === "AbortError") throw err;
         recordProviderFailure(pid, err?.message || "network");
@@ -351,7 +376,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     }
   }
 
-  // 4. Groq Backup Provider (fast streaming + tool calls)
+  // 4. Groq Backup Provider
   const groqFallback = await tryGroqStreamFallback({
     messages: params.messages,
     tools: params.tools,
@@ -368,7 +393,32 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     };
   }
 
-  // 5. Universal OpenAI-compatible Backup Gateway (supports streaming + reasoning + tool calls)
+  // 5. Gemini API (@google/genai) when GEMINI_API_KEY is configured
+  if (isGeminiConfigured() && !isProviderCircuitOpen("gemini")) {
+    try {
+      const geminiRes = await callGeminiChatStream({
+        messages: params.messages,
+        reasoning: Boolean(params.reasoning),
+        temperature,
+        maxTokens: Math.max(maxTokens, 2048),
+        signal: params.signal,
+      });
+      recordProviderSuccess("gemini");
+      return {
+        response: geminiRes.response,
+        providerId: "gemini",
+        modelUsed: geminiRes.modelUsed,
+        tier: params.tier,
+      };
+    } catch (err: any) {
+      if (params.signal?.aborted || err?.name === "AbortError") throw err;
+      const msg = String(err?.message || "gemini error");
+      recordProviderFailure("gemini", err?.status || msg);
+      errors.push(`gemini:${msg}`);
+    }
+  }
+
+  // 6. Universal Gateway (only when not tripped)
   const universalFallback = await tryUniversalGatewayStreamFallback({
     messages: params.messages,
     tools: params.tools,
@@ -386,7 +436,12 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     };
   }
 
-  throw new Error("IGseek AI is temporarily unavailable. Please try again shortly.");
+  if (!hasAnyConfiguredAiProvider()) {
+    throw new Error(
+      "AI-провайдеры не настроены на сервере: добавьте GEMINI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, APIMIRA_API_KEY или GROQ_API_KEY в переменные окружения.",
+    );
+  }
+  throw new Error(`IGseek AI временно недоступен (${errors.slice(0, 2).join("; ") || "provider error"}).`);
 }
 
 export async function routeTextCompletion(params: {
@@ -400,6 +455,7 @@ export async function routeTextCompletion(params: {
 }): Promise<{ text: string; providerId: string }> {
   const temperature = params.temperature ?? 0.3;
   const maxTokens = params.maxTokens ?? 1500;
+  const timeoutMs = Math.min(params.timeoutMs ?? 12_000, 18_000);
   const uiModel: UiModel =
     params.modelId === "chat" || params.modelId === "f1" ? params.modelId : "instinct";
   const providerSlot = params.tier === "free" ? "openrouter-free" : "openrouter-pro";
@@ -419,7 +475,7 @@ export async function routeTextCompletion(params: {
       maxTokens,
       temperature,
       jsonMode: params.jsonMode,
-      timeoutMs: params.timeoutMs ?? 10_000,
+      timeoutMs: Math.min(timeoutMs, 10_000),
     });
     if (text) {
       recordProviderSuccess(providerSlot);
@@ -447,7 +503,7 @@ export async function routeTextCompletion(params: {
           ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
           messages: params.messages,
         }),
-        signal: AbortSignal.timeout(params.timeoutMs ?? 12_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (res.ok) {
         const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -464,7 +520,7 @@ export async function routeTextCompletion(params: {
     }
   }
 
-  // 3. ApiMira DeepSeek — skipped if Step 1 already tried the exact same ApiMira endpoint
+  // 3. ApiMira DeepSeek
   if (apimiraKey && !primaryTriedApimira) {
     const apimiraModel: UiModel =
       params.modelId === "chat" || params.modelId === "instinct" ? params.modelId : "f1";
@@ -485,7 +541,7 @@ export async function routeTextCompletion(params: {
             ...APIMIRA_NO_REASONING_PARAMS,
             messages: params.messages,
           }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 12_000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (res.ok) {
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -498,6 +554,7 @@ export async function routeTextCompletion(params: {
         }
         markApimiraModelUnhealthy(modelName, res.status);
         recordProviderFailure(pid, res.status);
+        if (res.status === 401 || res.status === 402 || res.status === 403) break;
       } catch (err: any) {
         recordProviderFailure(pid, err?.message || "network");
       }
@@ -522,7 +579,7 @@ export async function routeTextCompletion(params: {
             ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
             messages: params.messages,
           }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 12_000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (res.ok) {
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -531,7 +588,7 @@ export async function routeTextCompletion(params: {
             recordProviderSuccess("groq-backup");
             return { text, providerId: "groq-backup" };
           }
-        } else if (res.status === 401 || res.status === 403) {
+        } else if (res.status === 401 || res.status === 402 || res.status === 403) {
           recordProviderFailure("groq-backup", res.status);
           break;
         }
@@ -540,35 +597,63 @@ export async function routeTextCompletion(params: {
     }
   }
 
-  // 5. Universal OpenAI-compatible Backup Gateway
-  try {
-    const pollinationsKey = (process.env.POLLINATIONS_API_KEY || "").trim();
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    if (pollinationsKey) headers.authorization = `Bearer ${pollinationsKey}`;
-    const res = await fetch(UNIVERSAL_BACKUP_ENDPOINT, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: "openai",
-        stream: false,
-        temperature,
-        max_tokens: Math.min(maxTokens, 4096),
-        ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
+  // 5. Gemini API (@google/genai)
+  if (isGeminiConfigured() && !isProviderCircuitOpen("gemini")) {
+    try {
+      const text = await callGeminiTextCompletion({
         messages: params.messages,
-      }),
-      signal: AbortSignal.timeout(params.timeoutMs ?? 15_000),
-    });
-    if (res.ok) {
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      const text = json.choices?.[0]?.message?.content?.trim() || "";
+        temperature,
+        maxTokens,
+        jsonMode: params.jsonMode,
+        timeoutMs,
+      });
       if (text) {
-        return { text, providerId: "igseek-universal-gateway" };
+        recordProviderSuccess("gemini");
+        return { text, providerId: `gemini (${GEMINI_TEXT_MODEL})` };
       }
+    } catch (err: any) {
+      recordProviderFailure("gemini", err?.status || err?.message || "gemini_err");
     }
-  } catch {
   }
 
-  throw new Error("IGseek AI is temporarily unavailable.");
+  // 6. Universal OpenAI-compatible Backup Gateway (fail-fast & circuit-protected)
+  if (!isProviderCircuitOpen("igseek-universal-gateway")) {
+    try {
+      const pollinationsKey = (process.env.POLLINATIONS_API_KEY || "").trim();
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (pollinationsKey) headers.authorization = `Bearer ${pollinationsKey}`;
+      const res = await fetch(UNIVERSAL_BACKUP_ENDPOINT, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: "openai",
+          stream: false,
+          temperature,
+          max_tokens: Math.min(maxTokens, 4096),
+          ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
+          messages: params.messages,
+        }),
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 8_000)),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const text = json.choices?.[0]?.message?.content?.trim() || "";
+        if (text) {
+          recordProviderSuccess("igseek-universal-gateway");
+          return { text, providerId: "igseek-universal-gateway" };
+        }
+      } else if (res.status === 401 || res.status === 402 || res.status === 403) {
+        recordProviderFailure("igseek-universal-gateway", res.status);
+      }
+    } catch {
+    }
+  }
+
+  throw new Error(
+    hasAnyConfiguredAiProvider()
+      ? "IGseek AI providers temporarily unavailable."
+      : "No AI API keys configured (GEMINI_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / APIMIRA_API_KEY / GROQ_API_KEY).",
+  );
 }
 
 export function getAiRouterHealthSummary() {
@@ -584,12 +669,23 @@ export function getAiRouterHealthSummary() {
     }
   }
   return {
-    freeProvider: isOpenRouterConfigured()
-      ? `openrouter-free (${OPENROUTER_FREE_INSTINCT})`
-      : "openrouter-free (OPENROUTER_API_KEY missing)",
+    configuredProviders: {
+      gemini: isGeminiConfigured(),
+      openrouter: isOpenRouterConfigured(),
+      deepseek: Boolean((process.env.DEEPSEEK_API_KEY || "").trim()),
+      apimira: Boolean((process.env.APIMIRA_API_KEY || "").trim()),
+      groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
+    },
+    freeProvider: isGeminiConfigured()
+      ? `gemini (${GEMINI_TEXT_MODEL})`
+      : isOpenRouterConfigured()
+        ? `openrouter-free (${OPENROUTER_FREE_INSTINCT})`
+        : "unconfigured",
     proProvider: isOpenRouterConfigured()
       ? `openrouter-pro (${OPENROUTER_PRO_INSTINCT}, ${OPENROUTER_PRO_REASONER})`
-      : "deepseek (<4.0) + apimira",
+      : isGeminiConfigured()
+        ? `gemini (${GEMINI_TEXT_MODEL})`
+        : "deepseek / apimira",
     openCircuits,
   };
 }
