@@ -11,11 +11,11 @@ import {
   sanitizeTextForApi,
 } from "./word-parser";
 import {
-  APIMIRA_NO_REASONING_PARAMS,
+  KEYVAULT24_NO_REASONING_PARAMS,
   DEEPSEEK_DIRECT_CHAT,
-  getApimiraFallbackChain,
-  markApimiraModelHealthy,
-  markApimiraModelUnhealthy,
+  getKeyVault24FallbackChain,
+  markKeyVault24ModelHealthy,
+  markKeyVault24ModelUnhealthy,
   markDirectDeepSeekUnavailable,
   shouldTryDirectDeepSeek,
 } from "./deepseek-models";
@@ -33,8 +33,8 @@ export type FileTranslatorArgs = {
 
 export type FileTranslatorContext = {
   deepseekKey: string;
-  apimiraKey: string;
-  apimiraBaseUrl: string;
+  keyvault24Key: string;
+  keyvault24BaseUrl: string;
   useFreeModel?: boolean;
   userAttachments?: Array<{ name: string; dataUrl: string; type?: string }>;
   libraryItems: ServerLibraryItem[];
@@ -290,7 +290,7 @@ ${sanitizeTextForApi(payload.extractedContent).slice(0, 72_000)}`;
     return sanitizeTextForApi(payload.extractedContent).slice(0, 16_000);
   }
 
-  if (shouldTryDirectDeepSeek(ctx.deepseekKey, ctx.apimiraKey)) {
+  if (shouldTryDirectDeepSeek(ctx.deepseekKey, ctx.keyvault24Key)) {
     try {
       const res = await fetch("https://api.deepseek.com/chat/completions", {
         method: "POST",
@@ -320,31 +320,31 @@ ${sanitizeTextForApi(payload.extractedContent).slice(0, 72_000)}`;
     }
   }
 
-  if (ctx.apimiraKey) {
-    for (const dsModel of getApimiraFallbackChain("f1", false)) {
+  if (ctx.keyvault24Key) {
+    for (const dsModel of getKeyVault24FallbackChain("f1", false)) {
       try {
-        const res = await fetch(`${ctx.apimiraBaseUrl}/chat/completions`, {
+        const res = await fetch(`${ctx.keyvault24BaseUrl}/chat/completions`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: `Bearer ${ctx.apimiraKey}`,
+            authorization: `Bearer ${ctx.keyvault24Key}`,
           },
           body: JSON.stringify({
             model: dsModel,
             stream: false,
             temperature: 0.2,
-            ...APIMIRA_NO_REASONING_PARAMS,
+            ...KEYVAULT24_NO_REASONING_PARAMS,
             messages: apiMessages,
           }),
           signal: AbortSignal.timeout(45_000),
         });
         if (res.ok) {
-          markApimiraModelHealthy(dsModel);
+          markKeyVault24ModelHealthy(dsModel);
           const json = (await res.json()) as any;
           const text = String(json?.choices?.[0]?.message?.content || "").trim();
           if (text) return sanitizeTextForApi(text);
         } else {
-          markApimiraModelUnhealthy(dsModel, res.status);
+          markKeyVault24ModelUnhealthy(dsModel, res.status);
           if (res.status === 401 || res.status === 402 || res.status === 403) {
             break;
           }

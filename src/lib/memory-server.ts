@@ -3,11 +3,11 @@ import path from "node:path";
 import firebaseConfig from "../../firebase-applet-config.json";
 import { getWritableDataDir } from "./server-data-dir";
 import {
-  APIMIRA_NO_REASONING_PARAMS,
+  KEYVAULT24_NO_REASONING_PARAMS,
   DEEPSEEK_DIRECT_CHAT,
-  getApimiraFallbackChain,
-  markApimiraModelHealthy,
-  markApimiraModelUnhealthy,
+  getKeyVault24FallbackChain,
+  markKeyVault24ModelHealthy,
+  markKeyVault24ModelUnhealthy,
   markDirectDeepSeekUnavailable,
   shouldTryDirectDeepSeek,
 } from "./deepseek-models";
@@ -703,9 +703,9 @@ export async function analyzeAndUpdateMemory(
   }
   const useFreeModel = Boolean(options?.useFreeModel);
   const key = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const apimiraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  const apimiraBase = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
-  if (!useFreeModel && !key && !apimiraKey) return false;
+  const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
+  const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
+  if (!useFreeModel && !key && !keyvault24Key) return false;
 
   let existing: MemoryRow[] = [];
   try {
@@ -750,12 +750,12 @@ export async function analyzeAndUpdateMemory(
         })) || "";
     }
     const endpoints: Array<{ url: string; apiKey: string; model: string; isDirect: boolean }> = [];
-    if (!useFreeModel && shouldTryDirectDeepSeek(key, apimiraKey)) {
+    if (!useFreeModel && shouldTryDirectDeepSeek(key, keyvault24Key)) {
       endpoints.push({ url: "https://api.deepseek.com/chat/completions", apiKey: key, model: DEEPSEEK_DIRECT_CHAT, isDirect: true });
     }
-    if (!useFreeModel && apimiraKey) {
-      for (const modelId of getApimiraFallbackChain("f1", false)) {
-        endpoints.push({ url: `${apimiraBase}/chat/completions`, apiKey: apimiraKey, model: modelId, isDirect: false });
+    if (!useFreeModel && keyvault24Key) {
+      for (const modelId of getKeyVault24FallbackChain("f1", false)) {
+        endpoints.push({ url: `${keyvault24Base}/chat/completions`, apiKey: keyvault24Key, model: modelId, isDirect: false });
       }
     }
     for (const ep of endpoints) {
@@ -770,7 +770,7 @@ export async function analyzeAndUpdateMemory(
             model: ep.model,
             temperature: 0.2,
             max_tokens: 256,
-            ...(ep.isDirect ? { response_format: { type: "json_object" } } : APIMIRA_NO_REASONING_PARAMS),
+            ...(ep.isDirect ? { response_format: { type: "json_object" } } : KEYVAULT24_NO_REASONING_PARAMS),
             messages: [
               { role: "system", content: ANALYZER_SYSTEM },
               { role: "user", content: analysisPrompt },
@@ -779,14 +779,14 @@ export async function analyzeAndUpdateMemory(
           signal: AbortSignal.timeout(20000),
         });
         if (res.ok) {
-          if (!ep.isDirect) markApimiraModelHealthy(ep.model);
+          if (!ep.isDirect) markKeyVault24ModelHealthy(ep.model);
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
           rawRaw = json.choices?.[0]?.message?.content ?? "";
           if (rawRaw) break;
         } else if (ep.isDirect) {
           markDirectDeepSeekUnavailable(res.status);
         } else {
-          markApimiraModelUnhealthy(ep.model, res.status);
+          markKeyVault24ModelUnhealthy(ep.model, res.status);
         }
       } catch {
       }

@@ -1,9 +1,9 @@
 import {
-  APIMIRA_NO_REASONING_PARAMS,
+  KEYVAULT24_NO_REASONING_PARAMS,
   DEEPSEEK_DIRECT_CHAT,
-  getApimiraFallbackChain,
-  markApimiraModelHealthy,
-  markApimiraModelUnhealthy,
+  getKeyVault24FallbackChain,
+  markKeyVault24ModelHealthy,
+  markKeyVault24ModelUnhealthy,
   markDirectDeepSeekUnavailable,
   shouldTryDirectDeepSeek,
 } from "./deepseek-models";
@@ -811,8 +811,8 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
   extraDescription?: string;
   useDeepSeekSynthesis?: boolean;
   deepseekKey?: string;
-  apimiraKey?: string;
-  apimiraBaseUrl?: string;
+  keyvault24Key?: string;
+  keyvault24BaseUrl?: string;
   signal?: AbortSignal;
 }): Promise<string> {
   const cleanEdit = params.editPrompt.trim();
@@ -904,7 +904,7 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
     }
   }
 
-  // 2. Fallback for Pro / non-Groq synthesis: OpenRouter DeepSeek < V4.0 first, then Direct DeepSeek / ApiMira
+  // 2. Fallback for Pro / non-Groq synthesis: OpenRouter DeepSeek < V4.0 first, then Direct DeepSeek / KeyVault24
   if (!params.signal?.aborted && isOpenRouterConfigured()) {
     const orText = await callOpenRouterDeepSeekText({
       tier: params.useDeepSeekSynthesis ? "pro" : "free",
@@ -928,13 +928,13 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
 
   if (params.useDeepSeekSynthesis && !params.signal?.aborted) {
     const dsKey = (params.deepseekKey || process.env.DEEPSEEK_API_KEY || "").trim();
-    const apimiraKey = (params.apimiraKey || process.env.APIMIRA_API_KEY || "").trim();
-    const apimiraBase = (params.apimiraBaseUrl || process.env.APIMIRA_BASE_URL || "https://apimira.com/v1")
+    const keyvault24Key = (params.keyvault24Key || process.env.KEYVAULT24_API_KEY || "").trim();
+    const keyvault24Base = (params.keyvault24BaseUrl || process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1")
       .trim()
       .replace(/\/+$/, "");
 
     const endpoints: Array<{ url: string; apiKey: string; model: string; isDirect: boolean }> = [];
-    if (shouldTryDirectDeepSeek(dsKey, apimiraKey)) {
+    if (shouldTryDirectDeepSeek(dsKey, keyvault24Key)) {
       endpoints.push({
         url: "https://api.deepseek.com/chat/completions",
         apiKey: dsKey,
@@ -942,11 +942,11 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
         isDirect: true,
       });
     }
-    if (apimiraKey) {
-      for (const modelId of getApimiraFallbackChain("f1", false)) {
+    if (keyvault24Key) {
+      for (const modelId of getKeyVault24FallbackChain("f1", false)) {
         endpoints.push({
-          url: `${apimiraBase}/chat/completions`,
-          apiKey: apimiraKey,
+          url: `${keyvault24Base}/chat/completions`,
+          apiKey: keyvault24Key,
           model: modelId,
           isDirect: false,
         });
@@ -966,7 +966,7 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
             stream: false,
             temperature: 0.4,
             max_tokens: 320,
-            ...(!ep.isDirect ? APIMIRA_NO_REASONING_PARAMS : {}),
+            ...(!ep.isDirect ? KEYVAULT24_NO_REASONING_PARAMS : {}),
             messages: [
               { role: "system", content: systemPrompt },
               { role: "user", content: userDirective },
@@ -975,7 +975,7 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
           signal: params.signal ?? AbortSignal.timeout(20_000),
         });
         if (res.ok) {
-          if (!ep.isDirect) markApimiraModelHealthy(ep.model);
+          if (!ep.isDirect) markKeyVault24ModelHealthy(ep.model);
           const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
           const text = (json.choices?.[0]?.message?.content ?? "")
             .replace(/<think>[\s\S]*?<\/think>/gi, "")
@@ -986,7 +986,7 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
         } else if (ep.isDirect) {
           markDirectDeepSeekUnavailable(res.status);
         } else {
-          markApimiraModelUnhealthy(ep.model, res.status);
+          markKeyVault24ModelUnhealthy(ep.model, res.status);
         }
       } catch {
         // continue fallback
