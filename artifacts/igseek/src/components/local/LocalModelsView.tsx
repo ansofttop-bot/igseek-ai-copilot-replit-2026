@@ -283,6 +283,20 @@ export function LocalModelsView() {
     expectedSha256?: string | null;
     totalBytes?: number;
   }) => {
+    if (storageMode === "ephemeral") {
+      // A Vercel function's /tmp directory is temporary and is not the user's device.
+      // Open the original Hugging Face download instead of showing a fake server-side job.
+      const link = document.createElement("a");
+      link.href = payload.downloadUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.download = payload.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.info("Загрузка открыта в браузере. Для запуска модели внутри IGseek пока нужен отдельный локальный inference-runtime.");
+      return;
+    }
     try {
       const res = await fetch("/api/local-models/start", {
         method: "POST",
@@ -411,7 +425,7 @@ export function LocalModelsView() {
           )}
           {storageMode === "ephemeral" && (
             <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              Сервер работает в бессерверном режиме: скачанные сюда файлы временные и не являются моделями, установленными на вашем устройстве. Для постоянного хранения нужен отдельный сервер с диском.
+              Серверное хранилище временное. Кнопка загрузки откроет исходный файл Hugging Face на устройстве, а не сохранит его на сервере. Запуск GGUF/ONNX-моделей прямо в чате пока требует отдельного локального inference-runtime.
             </div>
           )}
           {loadError && (
@@ -681,7 +695,7 @@ export function LocalModelsView() {
                 <div className="min-w-0">
                   <div className="truncate text-xs font-semibold text-foreground">{result.id}</div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
-                    {formatBytes(result.downloads)} downloads · {result.likes} likes{result.license ? ` · ${result.license}` : ""}
+                    {result.downloads.toLocaleString()} downloads · {result.likes.toLocaleString()} likes{result.license ? ` · ${result.license}` : ""}
                   </div>
                 </div>
                 <button
