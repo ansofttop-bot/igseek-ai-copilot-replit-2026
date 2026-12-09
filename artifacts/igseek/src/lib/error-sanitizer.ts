@@ -46,9 +46,9 @@ export function sanitizeErrorForUser(raw: unknown, fallback = "IGseek AI request
 
   // Collapse duplicated "IGseek IGseek" or "IGseek (IGseek)"
   cleaned = cleaned
-    .replace(/\\bIGseek\\s+IGseek\\b/gi, "IGseek")
-    .replace(/\\(\\s*IGseek\\s*\\)/gi, "")
-    .replace(/\\s{2,}/g, " ")
+    .replace(/\bIGseek\s+IGseek\b/gi, "IGseek")
+    .replace(/\(\s*IGseek\s*\)/gi, "")
+    .replace(/\s{2,}/g, " ")
     .trim();
 
   return (cleaned || fallback).slice(0, 260);
