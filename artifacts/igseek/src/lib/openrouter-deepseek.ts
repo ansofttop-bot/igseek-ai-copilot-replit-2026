@@ -31,7 +31,6 @@ export const FREE_TIER_MAX_LAST_MSG_CHARS = 4500;
 export function getOpenRouterBaseUrl(): string {
   return (
     process.env.KEYVAULT24_BASE_URL ||
-    process.env.OPENROUTER_BASE_URL ||
     KEYVAULT24_BASE_URL
   )
     .trim()
@@ -39,7 +38,7 @@ export function getOpenRouterBaseUrl(): string {
 }
 
 export function getOpenRouterApiKey(): string {
-  return (process.env.KEYVAULT24_API_KEY || process.env.OPENROUTER_API_KEY || "").trim();
+  return (process.env.KEYVAULT24_API_KEY || "").trim();
 }
 
 export function isOpenRouterConfigured(): boolean {
@@ -90,14 +89,14 @@ export function resolveOpenRouterModel(
   reasoning = false,
 ): string {
   if (tier === "free") {
-    const override = (process.env.KEYVAULT24_FREE_MODEL || process.env.OPENROUTER_FREE_MODEL || "").trim();
+    const override = (process.env.KEYVAULT24_FREE_MODEL || "").trim();
     if (override && isValidDeepSeekModelId(override)) return override;
     if (uiModel === "chat") return OPENROUTER_FREE_CHAT;
     if (uiModel === "f1") return OPENROUTER_FREE_F1;
     return OPENROUTER_FREE_INSTINCT;
   }
 
-  const override = (process.env.KEYVAULT24_PRO_MODEL || process.env.OPENROUTER_PRO_MODEL || "").trim();
+  const override = (process.env.KEYVAULT24_PRO_MODEL || "").trim();
   if (override && isValidDeepSeekModelId(override)) return override;
   if (reasoning) return OPENROUTER_PRO_REASONER;
   if (uiModel === "chat") return OPENROUTER_PRO_CHAT;
