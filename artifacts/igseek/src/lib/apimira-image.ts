@@ -15,7 +15,7 @@ const IMAGE_TIMEOUT_MS = 600_000;
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 
 function getKeyVault24Config(): { apiKey: string; baseUrl: string } {
-  const apiKey = (process.env.KEYVAULT24_API_KEY || process.env.OPENROUTER_API_KEY || "").trim();
+  const apiKey = (process.env.KEYVAULT24_API_KEY || "").trim();
   if (!apiKey) {
     throw new Error("IGseek image service is temporarily unavailable.");
   }
