@@ -1,15 +1,15 @@
-import { APIMIRA_NO_REASONING_PARAMS, type UiModel } from "./deepseek-models";
+import { KEYVAULT24_NO_REASONING_PARAMS, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
-export const APIMIRA_BASE_URL = "https://apimira.com/v1";
-export const OPENROUTER_BASE_URL = APIMIRA_BASE_URL;
+export const KEYVAULT24_BASE_URL = "https://app.keyvault24.com/v1";
+export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
 
 /**
- * DeepSeek models on ApiMira — capped at V4.0 for cost control:
+ * DeepSeek models on KeyVault24 — capped at V4.0 for cost control:
  *   Free & Pro: deepseek/deepseek-v4-flash (3.38 ₽ in / 6.75 ₽ out per 1M tokens)
  *   Fallback:   deepseek/deepseek-v3.2
  * Pro differs from Free by limits / context size, not by a pricier model.
- * Env overrides (APIMIRA_*_MODEL) are ignored if they point above V4.0.
+ * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
  */
 export const OPENROUTER_FREE_INSTINCT = "deepseek/deepseek-v4-flash";
 export const OPENROUTER_FREE_CHAT = "deepseek/deepseek-v4-flash";
@@ -30,16 +30,16 @@ export const FREE_TIER_MAX_LAST_MSG_CHARS = 4500;
 
 export function getOpenRouterBaseUrl(): string {
   return (
-    process.env.APIMIRA_BASE_URL ||
+    process.env.KEYVAULT24_BASE_URL ||
     process.env.OPENROUTER_BASE_URL ||
-    APIMIRA_BASE_URL
+    KEYVAULT24_BASE_URL
   )
     .trim()
     .replace(/\/+$/, "");
 }
 
 export function getOpenRouterApiKey(): string {
-  return (process.env.APIMIRA_API_KEY || process.env.OPENROUTER_API_KEY || "").trim();
+  return (process.env.KEYVAULT24_API_KEY || process.env.OPENROUTER_API_KEY || "").trim();
 }
 
 export function isOpenRouterConfigured(): boolean {
@@ -48,15 +48,15 @@ export function isOpenRouterConfigured(): boolean {
 
 /**
  * Returns true when the primary OpenRouter client is actually pointing at the
- * same ApiMira endpoint & key, so ai-router does not duplicate the ApiMira
+ * same KeyVault24 endpoint & key, so ai-router does not duplicate the KeyVault24
  * waterfall and blow past Vercel's 60s function timeout.
  */
-export function isUsingApimiraAsOpenRouter(apimiraBaseUrl?: string, apimiraKey?: string): boolean {
+export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvault24Key?: string): boolean {
   const orKey = getOpenRouterApiKey();
-  const amKey = (apimiraKey ?? process.env.APIMIRA_API_KEY ?? "").trim();
+  const amKey = (keyvault24Key ?? process.env.KEYVAULT24_API_KEY ?? "").trim();
   if (!orKey || !amKey || orKey !== amKey) return false;
   const orBase = getOpenRouterBaseUrl().toLowerCase();
-  const amBase = (apimiraBaseUrl ?? process.env.APIMIRA_BASE_URL ?? APIMIRA_BASE_URL)
+  const amBase = (keyvault24BaseUrl ?? process.env.KEYVAULT24_BASE_URL ?? KEYVAULT24_BASE_URL)
     .trim()
     .replace(/\/+$/, "")
     .toLowerCase();
@@ -90,14 +90,14 @@ export function resolveOpenRouterModel(
   reasoning = false,
 ): string {
   if (tier === "free") {
-    const override = (process.env.APIMIRA_FREE_MODEL || process.env.OPENROUTER_FREE_MODEL || "").trim();
+    const override = (process.env.KEYVAULT24_FREE_MODEL || process.env.OPENROUTER_FREE_MODEL || "").trim();
     if (override && isValidDeepSeekModelId(override)) return override;
     if (uiModel === "chat") return OPENROUTER_FREE_CHAT;
     if (uiModel === "f1") return OPENROUTER_FREE_F1;
     return OPENROUTER_FREE_INSTINCT;
   }
 
-  const override = (process.env.APIMIRA_PRO_MODEL || process.env.OPENROUTER_PRO_MODEL || "").trim();
+  const override = (process.env.KEYVAULT24_PRO_MODEL || process.env.OPENROUTER_PRO_MODEL || "").trim();
   if (override && isValidDeepSeekModelId(override)) return override;
   if (reasoning) return OPENROUTER_PRO_REASONER;
   if (uiModel === "chat") return OPENROUTER_PRO_CHAT;
@@ -237,7 +237,7 @@ function normalizeMessagesForOpenRouter(
 }
 
 function modelSupportsToolsOnOpenRouter(_modelId: string): boolean {
-  // All ApiMira DeepSeek v4/v4.1 models support OpenAI-compatible function calling (tools)
+  // KeyVault24 DeepSeek V4.0 and earlier models are expected to support OpenAI-compatible function calling; verify provider capability before enabling advanced tool flows.
   return true;
 }
 
@@ -276,7 +276,7 @@ function buildOpenRouterPayload(params: {
 
   if (!params.omitReasoningParam) {
     if (!params.reasoning) {
-      Object.assign(payload, APIMIRA_NO_REASONING_PARAMS);
+      Object.assign(payload, KEYVAULT24_NO_REASONING_PARAMS);
     }
   }
 
