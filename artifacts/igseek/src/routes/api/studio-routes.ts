@@ -6,6 +6,7 @@ import {
   CURATED_LOCAL_MODELS,
   getLocalModelManager,
   inspectHuggingFaceRepo,
+  searchHuggingFaceModels,
 } from "../../lib/local-models";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
@@ -216,7 +217,22 @@ export async function handleLocalModelsRequest(request: Request): Promise<Respon
     return Response.json({
       models: CURATED_LOCAL_MODELS,
       modelsDir: manager.getModelsDir(),
+      storageMode: manager.getStorageMode(),
     });
+  }
+
+  if (pathname.endsWith("/search-hf") && method === "GET") {
+    try {
+      const query = String(url.searchParams.get("q") || "").trim();
+      const hfToken = (request.headers.get("x-hf-token") || "").trim() || undefined;
+      const results = await searchHuggingFaceModels(query, hfToken);
+      return Response.json({ results });
+    } catch (err: any) {
+      return Response.json(
+        { error: err?.message || "Не удалось найти модели Hugging Face." },
+        { status: 400 },
+      );
+    }
   }
 
   if (pathname.endsWith("/inspect-hf")) {
@@ -241,6 +257,7 @@ export async function handleLocalModelsRequest(request: Request): Promise<Respon
     const files = await manager.listStoredFiles();
     return Response.json({
       modelsDir: manager.getModelsDir(),
+      storageMode: manager.getStorageMode(),
       jobs: manager.getJobs(),
       files,
     });
