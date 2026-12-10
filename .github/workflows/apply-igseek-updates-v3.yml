@@ -1,0 +1,51 @@
+name: Apply requested IGseek patches (robust)
+on:
+  push:
+    branches:
+      - igseek/apply-updates-2026-12-10
+    paths:
+      - .github/workflows/apply-igseek-updates-v3.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch patch series
+        run: |
+          git fetch origin igseek/apply-updates-2026-12-10
+          git show FETCH_HEAD:patches/Igseek-Updates.patch > /tmp/Igseek-Updates.patch
+      - name: Apply each patch and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/igseek-patches
+          git mailsplit -o/tmp/igseek-patches /tmp/Igseek-Updates.patch
+          for patch_file in /tmp/igseek-patches/*; do
+            python3 - "$patch_file" <<'PY'
+          import email, pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          msg = email.message_from_bytes(p.read_bytes())
+          author = msg.get('From', 'IGseek Redesign <ansofttop@gmail.com>')
+          subject = msg.get('Subject', 'Apply IGseek update')
+          subject = re.sub(r'^\\[PATCH(?:\\s+\\d+/\\d+)?\\]\\s*', '', subject)
+          body = msg.get_payload(decode=True)
+          if body is None:
+              body = str(msg.get_payload()).encode()
+          text = body.decode('utf-8', errors='replace')
+          start = text.find('diff --git ')
+          if start < 0:
+              raise SystemExit(f'No diff found in {p.name}')
+          pathlib.Path('/tmp/current-igseek.diff').write_text(text[start:], encoding='utf-8')
+          pathlib.Path('/tmp/current-igseek.meta').write_text(author + '\\n' + subject, encoding='utf-8')
+          PY
+            mapfile -t meta < /tmp/current-igseek.meta
+            git apply --recount --index /tmp/current-igseek.diff
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --author="${meta[0]}" -m "${meta[1]}"
+          done
+          git push origin HEAD:main
