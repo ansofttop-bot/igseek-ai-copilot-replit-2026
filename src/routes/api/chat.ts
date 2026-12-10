@@ -815,7 +815,7 @@ async function callKeyVault24DeepSeek(
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: true,
-    max_tokens: reasoning ? 1_000 : tools && tools.length ? 1_000 : options?.fastTextOnly ? 384 : 700,
+    max_tokens: reasoning ? 1_000 : tools && tools.length ? 1_000 : options?.fastTextOnly ? 192 : 700,
     messages: toApiMessages(normalizedMessages),
     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
   };
@@ -1964,7 +1964,9 @@ ${capabilityRules.join("\n")}\n`
 
               // One upstream call only: parallel copies make the provider process
               // duplicate prompts and can increase queue time and token consumption.
-              const headerTimeoutMs = Math.min(7_000, remainingBudgetMs - 1_000);
+              // Spend almost the entire 10-second UX budget waiting for KV24,
+              // while reserving the final second for a short streamed answer.
+              const headerTimeoutMs = Math.max(500, Math.min(8_300, remainingBudgetMs - 1_000));
               return callKeyVault24DeepSeek(
                 keyvault24Key,
                 keyvault24BaseUrl,
