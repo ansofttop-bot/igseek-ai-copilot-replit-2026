@@ -1,0 +1,28 @@
+name: Apply requested IGseek patches
+on:
+  push:
+    branches:
+      - igseek/apply-updates-2026-12-10
+    paths:
+      - .github/workflows/apply-igseek-updates.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch patch branch
+        run: |
+          git fetch origin igseek/apply-updates-2026-12-10
+          git show FETCH_HEAD:patches/Igseek-Updates.patch > /tmp/Igseek-Updates.patch
+      - name: Apply commits and push main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git am /tmp/Igseek-Updates.patch
+          git push origin HEAD:main
