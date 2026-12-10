@@ -1076,14 +1076,28 @@ export async function handleChatPost(request: Request): Promise<Response> {
             });
             const headerMs = Date.now() - startedAt;
             const payload = await response.json().catch(() => null) as any;
-            const answer = payload?.choices?.[0]?.message?.content;
+            const message = payload?.choices?.[0]?.message;
+            const answer = message?.content;
+            const preview = typeof answer === "string"
+              ? answer.slice(0, 60)
+              : Array.isArray(answer)
+                ? answer
+                    .filter((part: any) => typeof part?.text === "string")
+                    .map((part: any) => part.text)
+                    .join("")
+                    .slice(0, 60)
+                : null;
             return new Response(JSON.stringify({
               model: modelId,
               httpStatus: response.status,
               headerMs,
               totalMs: Date.now() - startedAt,
-              gotContent: typeof answer === "string" && answer.length > 0,
-              preview: typeof answer === "string" ? answer.slice(0, 60) : null,
+              contentType: Array.isArray(answer) ? "array" : typeof answer,
+              contentPartTypes: Array.isArray(answer) ? answer.slice(0, 4).map((part: any) => part?.type || "unknown") : [],
+              finishReason: payload?.choices?.[0]?.finish_reason || null,
+              messageKeys: message && typeof message === "object" ? Object.keys(message).slice(0, 12) : [],
+              gotContent: typeof preview === "string" && preview.length > 0,
+              preview,
               providerErrorCode: payload?.error?.code || payload?.error?.type || null,
             }), {
               status: 200,
