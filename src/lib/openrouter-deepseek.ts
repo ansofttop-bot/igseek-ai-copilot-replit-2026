@@ -352,16 +352,21 @@ function buildOpenRouterHeaders(apiKey: string): Record<string, string> {
 
 function formatOpenRouterError(status: number, rawBody: string): string {
   let msg = rawBody;
+  let code = "";
   try {
     const parsed = JSON.parse(rawBody);
     if (typeof parsed?.error?.message === "string") {
       msg = parsed.error.message;
     }
+    code = String(parsed?.error?.code ?? parsed?.error?.type ?? "").toLowerCase();
   } catch {
-    // keep rawBody
+    // Keep rawBody for pattern-based error classification.
+  }
+  if (status === 401 && (code === "invalid_api_key" || /invalid_api_key|incorrect\s+api\s+key|invalid\s+api\s+key/i.test(rawBody))) {
+    return sanitizeErrorForUser(rawBody, "The configured KeyVault24 API key was rejected. Check KEYVAULT24_API_KEY in Vercel Production.");
   }
   if (status === 401 || status === 403) {
-    return "IGseek AI authentication failed. Please try again later.";
+    return "KeyVault24 authentication failed. Check the server-side KEYVAULT24_API_KEY in Vercel Production.";
   }
   if (status === 402 || /quota_exhausted|insufficient|credits|balance/i.test(msg)) {
     return "The configured KeyVault24 API key was rejected because its provider balance or quota is insufficient (HTTP 402). This is not an IGseek account subscription or billing error. Check the key and remaining quota in KeyVault24.";
