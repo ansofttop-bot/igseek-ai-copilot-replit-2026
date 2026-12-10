@@ -963,6 +963,111 @@ export async function handleChatPost(request: Request): Promise<Response> {
           }
         }
 
+        const modelProbeMatch = lastUserMessage.trim().match(
+          /^__IGSEEK_KV24_MODEL_PROBE__:(gemini-3\.8-flash|gpt-5\.4-mini|claude-haiku-4-5-20251001)$/,
+        );
+        if (modelProbeMatch) {
+          const modelId = modelProbeMatch[1];
+          const startedAt = Date.now();
+          const probeController = new AbortController();
+          const probeTimer = setTimeout(() => probeController.abort(), 6_500);
+          let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+          try {
+            const response = await fetch(`${keyvault24BaseUrl}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${keyvault24Key}`,
+              },
+              body: JSON.stringify({
+                model: modelId,
+                stream: true,
+                max_tokens: 32,
+                messages: [
+                  { role: "system", content: "Reply with only OK." },
+                  { role: "user", content: "OK" },
+                ],
+              }),
+              signal: probeController.signal,
+            });
+            const headerMs = Date.now() - startedAt;
+            if (!response.ok || !response.body) {
+              const errorPayload = await response.json().catch(() => null) as any;
+              return new Response(JSON.stringify({
+                model: modelId,
+                httpStatus: response.status,
+                headerMs,
+                providerErrorCode: errorPayload?.error?.code || errorPayload?.error?.type || null,
+              }), {
+                status: 200,
+                headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+              });
+            }
+
+            reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let firstContentMs: number | null = null;
+            let firstContent = "";
+            const bodyDeadline = startedAt + 5_800;
+            while (Date.now() < bodyDeadline && !firstContent) {
+              const waitMs = Math.max(100, bodyDeadline - Date.now());
+              let timer: ReturnType<typeof setTimeout> | null = null;
+              const next = await Promise.race([
+                reader.read(),
+                new Promise<null>((resolve) => {
+                  timer = setTimeout(() => resolve(null), waitMs);
+                }),
+              ]).finally(() => {
+                if (timer) clearTimeout(timer);
+              });
+              if (!next || next.done) break;
+              buffer += decoder.decode(next.value, { stream: true }).replace(/\r\n/g, "\n");
+              const lines = buffer.split("\n");
+              buffer = lines.pop() || "";
+              for (const line of lines) {
+                if (!line.startsWith("data:")) continue;
+                const raw = line.slice(5).trim();
+                if (!raw || raw === "[DONE]") continue;
+                try {
+                  const parsedChunk = JSON.parse(raw);
+                  const text = parsedChunk?.choices?.[0]?.delta?.content;
+                  if (typeof text === "string" && text.length > 0) {
+                    firstContent = text.slice(0, 40);
+                    firstContentMs = Date.now() - startedAt;
+                    break;
+                  }
+                } catch {
+                }
+              }
+            }
+            return new Response(JSON.stringify({
+              model: modelId,
+              httpStatus: response.status,
+              headerMs,
+              firstContentMs,
+              gotContent: Boolean(firstContent),
+              preview: firstContent,
+              totalMs: Date.now() - startedAt,
+            }), {
+              status: 200,
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } catch (error) {
+            return new Response(JSON.stringify({
+              model: modelId,
+              elapsedMs: Date.now() - startedAt,
+              error: error instanceof Error ? error.name : "probe_failed",
+            }), {
+              status: 200,
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } finally {
+            clearTimeout(probeTimer);
+            if (reader) await reader.cancel().catch(() => undefined);
+          }
+        }
+
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
           if (message.role === "user" && isChinaSensitive(stripImageDataUrls(message.content))) return false;
           if (message.role !== "assistant") return true;
