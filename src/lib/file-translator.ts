@@ -10,16 +10,6 @@ import {
   looksCorruptedBinaryString,
   sanitizeTextForApi,
 } from "./word-parser";
-import {
-  KEYVAULT24_NO_REASONING_PARAMS,
-  DEEPSEEK_DIRECT_CHAT,
-  getKeyVault24FallbackChain,
-  markKeyVault24ModelHealthy,
-  markKeyVault24ModelUnhealthy,
-  markDirectDeepSeekUnavailable,
-  shouldTryDirectDeepSeek,
-} from "./deepseek-models";
-import { callGroqFreeText } from "./groq-free";
 import { callOpenRouterDeepSeekText, isOpenRouterConfigured } from "./openrouter-deepseek";
 
 export type FileTranslatorArgs = {
@@ -32,9 +22,6 @@ export type FileTranslatorArgs = {
 };
 
 export type FileTranslatorContext = {
-  deepseekKey: string;
-  keyvault24Key: string;
-  keyvault24BaseUrl: string;
   useFreeModel?: boolean;
   userAttachments?: Array<{ name: string; dataUrl: string; type?: string }>;
   libraryItems: ServerLibraryItem[];
@@ -246,17 +233,15 @@ async function callDeepSeekFileTranslator(
     userQuestion: string;
   },
 ): Promise<string> {
-  const systemPrompt = `Ты — специализированный «Инструмент-переводчик внутренностей файлов» на базе DeepSeek.
-Тебе передаются извлечённые технические внутренности файла любого типа: Word (.doc/.docx/.docm/.odt/.rtf), PowerPoint (.ppt/.pptx/.ppsx/.odp), Excel (.xls/.xlsx/.xlsm/.xlsb/.ods/.csv), PDF (.pdf), файлов языка D / зависимостей (.d), архивов (.zip/.apk/.jar), электронных книг (.fb2/.epub), исходников, конфигов или бинарных контейнеров.
+  const systemPrompt = `Ты — специализированный инструмент чтения и объяснения файлов внутри IGseek.
+Тебе передаются извлечённые данные документов, таблиц, презентаций, PDF, архивов, исходников и других файлов.
 
 ТВОЯ ЗАДАЧА:
-1. Проанализировать переданные внутренние данные (слайды, заметки, таблицы/листы, страницы, XML/структуру, код .d, метаданные, извлечённые строки).
-2. «Перевести» внутренности файла на понятный, структурированный и связный человеческий язык (по умолчанию — на русском, либо на языке запроса пользователя), чтобы текст можно было сразу передать сообщением в чат.
-3. Обязательно отрази:
-   - Что это за файл и какая у него структура (количество слайдов/листов/страниц/модулей).
-   - Полное и точное содержание по существу: все ключевые тезисы, тексты слайдов, данные таблиц и формул, пункты документа, назначение и логику .d/кода/конфигов.
-   - Если в файле обнаружены только изображения/сканы без встроенного текстового слоя или зашифрованные бинарные блоки — прямо и точно сообщи, какие элементы и метаданные найдены внутри.
-4. Строго опирайся только на факты из переданных внутренностей. Ничего не выдумывай и не домысливай. Не выводи сырые управляющие символы или бинарный мусор.`;
+1. Проанализировать переданные извлечённые данные.
+2. Объяснить их на понятном, структурированном языке, обычно на русском или на языке запроса пользователя.
+3. Отразить структуру файла и все ключевые тезисы, данные, формулы, пункты, назначение и логику.
+4. Если обнаружены только изображения/сканы без текста или зашифрованные бинарные блоки, сообщить об этом точно.
+5. Опирайся только на факты из переданных данных. Не выдумывай и не выводи бинарный мусор.`;
 
   const userPrompt = `Запрос пользователя: ${sanitizeTextForApi(payload.userQuestion || "Прочитай и подробно объясни содержимое файла")}
 
@@ -264,98 +249,27 @@ async function callDeepSeekFileTranslator(
 Определённый формат: ${payload.detectedFormat}
 Способ извлечения: ${payload.extractionMethod}
 
-=== ИЗВЛЕЧЁННЫЕ ВНУТРЕННОСТИ ФАЙЛА ===
+=== ИЗВЛЕЧЁННЫЕ ДАННЫЕ ФАЙЛА ===
 ${sanitizeTextForApi(payload.extractedContent).slice(0, 72_000)}`;
 
-  const apiMessages = [
-    { role: "system", content: systemPrompt },
-    { role: "user", content: userPrompt },
-  ];
-
-  if (isOpenRouterConfigured()) {
-    const orText = await callOpenRouterDeepSeekText({
-      tier: ctx.useFreeModel ? "free" : "pro",
-      messages: apiMessages,
-      maxTokens: 3000,
-    });
-    if (orText) return sanitizeTextForApi(orText);
+  if (!isOpenRouterConfigured()) {
+    throw new Error("KeyVault24 is not configured: KEYVAULT24_API_KEY is missing.");
   }
 
-  if (ctx.useFreeModel) {
-    const groqText = await callGroqFreeText({
-      messages: apiMessages,
-      maxTokens: 3000,
-    });
-    if (groqText) return sanitizeTextForApi(groqText);
-    return sanitizeTextForApi(payload.extractedContent).slice(0, 16_000);
-  }
+  const translated = await callOpenRouterDeepSeekText({
+    tier: ctx.useFreeModel ? "free" : "pro",
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    maxTokens: 3000,
+    timeoutMs: 45_000,
+  });
 
-  if (shouldTryDirectDeepSeek(ctx.deepseekKey, ctx.keyvault24Key)) {
-    try {
-      const res = await fetch("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${ctx.deepseekKey}`,
-        },
-        body: JSON.stringify({
-          model: DEEPSEEK_DIRECT_CHAT,
-          stream: false,
-          temperature: 0.2,
-          messages: apiMessages,
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as any;
-        const text = String(json?.choices?.[0]?.message?.content || "").trim();
-        if (text) return sanitizeTextForApi(text);
-      } else {
-        markDirectDeepSeekUnavailable(res.status);
-        const errTxt = await res.text().catch(() => "");
-        console.warn("DeepSeek file-translator error:", res.status, errTxt.slice(0, 300));
-      }
-    } catch (err) {
-      console.warn("DeepSeek file-translator request failed:", (err as Error)?.message || err);
-    }
+  if (!translated?.trim()) {
+    throw new Error("KeyVault24 could not process the file content.");
   }
-
-  if (ctx.keyvault24Key) {
-    for (const dsModel of getKeyVault24FallbackChain("f1", false)) {
-      try {
-        const res = await fetch(`${ctx.keyvault24BaseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${ctx.keyvault24Key}`,
-          },
-          body: JSON.stringify({
-            model: dsModel,
-            stream: false,
-            temperature: 0.2,
-            ...KEYVAULT24_NO_REASONING_PARAMS,
-            messages: apiMessages,
-          }),
-          signal: AbortSignal.timeout(45_000),
-        });
-        if (res.ok) {
-          markKeyVault24ModelHealthy(dsModel);
-          const json = (await res.json()) as any;
-          const text = String(json?.choices?.[0]?.message?.content || "").trim();
-          if (text) return sanitizeTextForApi(text);
-        } else {
-          markKeyVault24ModelUnhealthy(dsModel, res.status);
-          if (res.status === 401 || res.status === 402 || res.status === 403) {
-            break;
-          }
-        }
-      } catch (err) {
-        console.warn(`DeepSeek gateway (${dsModel}) file-translator failed:`, (err as Error)?.message || err);
-      }
-    }
-  }
-
-  return sanitizeTextForApi(payload.extractedContent).slice(0, 16_000);
+  return sanitizeTextForApi(translated);
 }
 
 export async function translateFileWithDeepSeek(
