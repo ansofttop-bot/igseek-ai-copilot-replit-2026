@@ -88,6 +88,7 @@ const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"
 import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { ApkDock } from "@/components/apk/ApkDock";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
+import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { ApkModelAgentSheet } from "@/components/apk/ApkModelAgentSheet";
 
@@ -5376,7 +5377,7 @@ function ChatView({
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-[720px] mx-auto px-0 sm:px-2 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
       >
-        {!nativeLayout && <AmbientMist />}
+        {!nativeLayout && <><AmbientMist /><VolumetricLightRays className="ig-light-rays--workspace" /><DitherNoiseOverlay /></>}
         <div className="relative z-[1] mb-7 mt-4 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
           <PortalRings size={nativeLayout ? 120 : 150} />
           <span
@@ -5421,6 +5422,8 @@ function ChatView({
             className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-900/40 dark:focus-within:border-[#e52430]/50 transition-all"
           >
             <BorderBeam size={180} duration={10} />
+            <ScanlineBeam />
+            <CornerBrackets className="ig-corner-brackets--subtle" />
             {attachments.length > 0 && (
               <ComposerAttachmentsTray
                 attachments={attachments}
@@ -5646,7 +5649,7 @@ function ChatView({
         />
 
         {(!nativeLayout || showWelcomeCards) && (
-        <div className={`apk-native-suggestions relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "fx-assemble fx-assemble--welcome"}`}>
+        <div className={`apk-native-suggestions ig-rack-focus relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "fx-assemble fx-assemble--welcome"}`}>
           {welcomeChips.map((chip, idx) => (
             <button
               key={idx + chip.label}

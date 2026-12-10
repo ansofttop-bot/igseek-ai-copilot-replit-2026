@@ -47,6 +47,7 @@ import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { PortalRings } from "@/components/fx/FogSweep";
 import { DotPattern } from "@/components/premium/PremiumPrimitives";
+import { AnimatedCounter, ChapterStamp, CornerBrackets, DitherNoiseOverlay, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
@@ -656,6 +657,7 @@ function Landing() {
   };
   const closeTab = () => setTab(null);
 
+  const landingScrollRef = useRef<HTMLDivElement>(null);
   const ActivePanel = tab ? PANELS[tab] : null;
 
   return (
@@ -668,9 +670,12 @@ function Landing() {
         @keyframes igseek-breathe { 0%,100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.8; transform: scale(1.06); } }
       `}</style>
 
+      <ScrollProgressBar containerRef={landingScrollRef} />
       <div aria-hidden="true" className="landing-field">
         <div className="landing-field__glow" />
+        <VolumetricLightRays />
         <DotPattern />
+        <DitherNoiseOverlay />
         <div className="landing-field__tiles" />
       </div>
 
@@ -808,7 +813,7 @@ function Landing() {
         </nav>
       </div>
 
-      <div className="relative z-10 mt-6 flex flex-1 flex-col items-center overflow-y-auto px-4 pb-24 text-center sm:mt-8 md:mt-12 md:pb-28">
+      <div ref={landingScrollRef} className="relative z-10 mt-6 flex flex-1 flex-col items-center overflow-y-auto px-4 pb-24 text-center sm:mt-8 md:mt-12 md:pb-28">
         <AnimatePresence mode="wait">
           {!tab ? (
             <motion.div
@@ -825,6 +830,7 @@ function Landing() {
                     <PortalRings size={118} />
                     <Logo size={42} />
                   </div>
+                  <ChapterStamp index="01" label="IGSEEK // STUDIO" className="mb-3" />
                   <div className="landing-eyebrow mb-6 sm:mb-8">
                     <span className="landing-status-dot" aria-hidden="true" />
                     {t("A workspace for the way you think")}
@@ -839,27 +845,36 @@ function Landing() {
                     {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
                   </p>
                   <div className="landing-actions mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
-                    <Link
-                      to="/app"
-                      data-magnetic="0.22"
-                      className="group landing-primary-cta"
-                    >
-                      <span>{t("Start chatting")}</span>
-                      <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
-                    </Link>
+                    <MagneticWrap strength={0.2}>
+                      <Link
+                        to="/app"
+                        data-magnetic="0.22"
+                        className="group landing-primary-cta"
+                      >
+                        <span>{t("Start chatting")}</span>
+                        <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
+                      </Link>
+                    </MagneticWrap>
                     <PWAInstallButton variant="inline" />
                   </div>
-                  <dl className="fx-rise fx-rise-3 landing-spec mt-8">
-                    <div><dt>{t("Agents")}</dt><dd>06</dd></div>
-                    <div><dt>{t("Models")}</dt><dd>03</dd></div>
+                  <dl className="fx-rise fx-rise-3 landing-spec ig-rack-focus relative mt-8">
+                    <CornerBrackets />
+                    <div><dt>{t("Agents")}</dt><dd><AnimatedCounter to={6} /></dd></div>
+                    <div><dt>{t("Models")}</dt><dd><AnimatedCounter to={3} /></dd></div>
                     <div><dt>{t("Reasoner")}</dt><dd>R1</dd></div>
                     <div><dt>{t("Artifacts")}</dt><dd><Zap size={13} aria-hidden="true" /> {t("beta")}</dd></div>
                   </dl>
                 </section>
-                <HeroChatPreview />
+                <Tilt3DCard maxTilt={5} className="relative rounded-[26px]">
+                  <CornerBrackets />
+                  <ScanlineBeam />
+                  <HeroChatPreview />
+                </Tilt3DCard>
               </div>
 
-              <TrailerShowcase />
+              <PolygonWipeReveal className="w-full flex justify-center">
+                <TrailerShowcase />
+              </PolygonWipeReveal>
               <a
                 href="https://snack.expo.dev/FBMVtm_JQSy57x_KIoKpa"
                 target="_blank"
