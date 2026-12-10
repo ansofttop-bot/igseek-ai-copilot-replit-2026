@@ -901,6 +901,48 @@ export async function handleChatPost(request: Request): Promise<Response> {
           [...cleanMessages].reverse().find((m) => m.role === "user")?.content ?? "",
         );
 
+        // One-turn KV24 diagnostic: checks the production credential and catalog
+        // without ever returning or logging the credential itself.
+        if (lastUserMessage.trim() === "__IGSEEK_KV24_MODEL_CATALOG_PROBE__") {
+          const startedAt = Date.now();
+          const probeController = new AbortController();
+          const probeTimer = setTimeout(() => probeController.abort(), 2_500);
+          try {
+            const response = await fetch(`${keyvault24BaseUrl}/models`, {
+              method: "GET",
+              headers: { authorization: `Bearer ${keyvault24Key}` },
+              signal: probeController.signal,
+            });
+            const payload = await response.json().catch(() => null) as any;
+            const models = Array.isArray(payload?.data)
+              ? payload.data.map((item: any) => String(item?.id || "")).filter(Boolean).slice(0, 100)
+              : [];
+            return new Response(JSON.stringify({
+              configured: Boolean(keyvault24Key),
+              keyLength: keyvault24Key.length,
+              httpStatus: response.status,
+              elapsedMs: Date.now() - startedAt,
+              providerErrorCode: payload?.error?.code || payload?.error?.type || null,
+              models,
+            }), {
+              status: 200,
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } catch (error) {
+            return new Response(JSON.stringify({
+              configured: Boolean(keyvault24Key),
+              keyLength: keyvault24Key.length,
+              elapsedMs: Date.now() - startedAt,
+              error: error instanceof Error ? error.name : "probe_failed",
+            }), {
+              status: 200,
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } finally {
+            clearTimeout(probeTimer);
+          }
+        }
+
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
           if (message.role === "user" && isChinaSensitive(stripImageDataUrls(message.content))) return false;
           if (message.role !== "assistant") return true;
