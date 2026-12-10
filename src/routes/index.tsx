@@ -45,6 +45,8 @@ import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
+import { PortalRings } from "@/components/fx/FogSweep";
+import { DotPattern } from "@/components/premium/PremiumPrimitives";
 import { LetterReveal } from "@/components/fx/TextReveal";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
@@ -668,6 +670,7 @@ function Landing() {
 
       <div aria-hidden="true" className="landing-field">
         <div className="landing-field__glow" />
+        <DotPattern />
         <div className="landing-field__tiles" />
       </div>
 
@@ -818,6 +821,10 @@ function Landing() {
             >
               <div className="landing-intro-grid">
                 <section className="landing-copy">
+                  <div className="landing-logo-emblem relative mb-5 inline-flex items-center justify-center">
+                    <PortalRings size={118} />
+                    <Logo size={42} />
+                  </div>
                   <div className="landing-eyebrow mb-6 sm:mb-8">
                     <span className="landing-status-dot" aria-hidden="true" />
                     {t("A workspace for the way you think")}

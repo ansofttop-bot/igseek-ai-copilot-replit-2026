@@ -59,33 +59,26 @@ function toHex(c: RGB): string {
  */
 function readPalette(): BackdropPalette {
   if (typeof document === 'undefined') {
-    return { color1: '#dce4fb', color2: '#f2dcf5', color3: '#d6eafc', brightness: 1.2 };
+    return { color1: '#070709', color2: '#1f070a', color3: '#590d15', brightness: 0.78 };
   }
 
-  const doc = document.documentElement;
-  const isDark = doc.classList.contains('dark');
-  const style = getComputedStyle(doc);
-  const brand = parseColor(style.getPropertyValue('--brand')) ??
-    (isDark ? ([239, 68, 68] as RGB) : ([24, 24, 27] as RGB));
-
-  const spread = Math.max(brand[0], brand[1], brand[2]) - Math.min(brand[0], brand[1], brand[2]);
-  const accent: RGB = spread < 8 ? (isDark ? [70, 82, 150] : [58, 76, 150]) : brand;
-  const muted: RGB = mix(accent, NEUTRAL, isDark ? 0.55 : 0.3);
-
+  const isDark = document.documentElement.classList.contains('dark');
   if (isDark) {
+    // Strictly obsidian black + deep crimson ember
     return {
-      color1: toHex(mix(muted, BLACK, 0.86)),
-      color2: toHex(mix(muted, BLACK, 0.66)),
-      color3: toHex(mix(muted, BLACK, 0.4)),
-      brightness: 0.85,
+      color1: '#050506',
+      color2: '#1c0609',
+      color3: '#680f18',
+      brightness: 0.76,
     };
   }
 
+  // Strictly pure alabaster white + monochrome graphite/silver
   return {
-    color1: toHex(mix(muted, WHITE, 0.86)),
-    color2: toHex(mix(muted, WHITE, 0.64)),
-    color3: toHex(mix(mix(muted, WHITE, 0.5), SKY_TINT, 0.5)),
-    brightness: 1.24,
+    color1: '#ffffff',
+    color2: '#f3f3f5',
+    color3: '#d9d9de',
+    brightness: 1.18,
   };
 }
 

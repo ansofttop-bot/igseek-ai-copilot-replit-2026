@@ -179,47 +179,19 @@ export function ApkSettingsScreen({
         <section className="apk-settings-section">
           <div className="apk-settings-section-heading">
             <h2>{isEn ? "Appearance" : "Оформление"}</h2>
-            <span>{isDark ? (isEn ? `Dark · ${accent}` : `Тёмная · ${accent}`) : (isEn ? "Light · Monochrome" : "Светлая · Монохром")}</span>
+            <span>{isDark ? (isEn ? "Dark · Crimson" : "Тёмная · Красно-чёрная") : (isEn ? "Light · Monochrome" : "Светлая · Бело-чёрная")}</span>
           </div>
           <div className="apk-settings-card">
             <div className="apk-theme-grid">
               <ThemePreview mode="dark" title={isEn ? "Dark" : "Тёмная"} selected={isDark} onClick={() => onThemeChange("dark")} />
               <ThemePreview mode="light" title={isEn ? "Light" : "Светлая"} selected={!isDark} onClick={() => onThemeChange("light")} />
             </div>
-            {isDark ? (
-              <div className="apk-settings-accents">
-                <div className="apk-settings-subheading">{isEn ? "Accent color" : "Цвет акцента"}</div>
-                <div className="apk-settings-accent-grid">
-                  {ACCENT_PRESETS.filter((preset) => preset.id !== "default").map((preset) => {
-                    const selected = accent === preset.id || (accent === "default" && preset.id === "red");
-                    const isFree = preset.id === "black" || preset.id === "blue";
-                    const locked = !isFree && !isPro;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => locked ? onOpenPro() : onAccentChange(preset.id)}
-                        className={`apk-settings-accent ${selected ? "is-selected" : ""} ${locked ? "is-locked" : ""}`}
-                        aria-pressed={selected}
-                        title={locked ? `${t(preset.name)} · Pro` : t(preset.name)}
-                      >
-                        <i style={{ background: preset.swatch }} />
-                        <span>{locked ? `${t(preset.name)} · Pro` : t(preset.name)}</span>
-                        {selected && <Check className="h-3.5 w-3.5" />}
-                        {locked && <Crown className="h-3 w-3" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="apk-settings-monochrome-note">
-                <i />
-                <span>{isEn
-                  ? `Light theme uses pure monochrome black. Your dark accent (${accent}) is saved.`
-                  : `Светлая тема использует чёрный акцент. Тёмный цвет (${accent}) сохранён.`}</span>
-              </div>
-            )}
+            <div className="apk-settings-monochrome-note">
+              <i style={{ background: isDark ? "#e52430" : "#09090b" }} />
+              <span>{isDark
+                ? (isEn ? "Obsidian black canvas with signature crimson accents." : "Глубокий чёрный фон и фирменные красные акценты.")
+                : (isEn ? "Pure alabaster canvas with crisp monochrome ink accents." : "Чистый белый фон и строгие чёрные акценты.")}</span>
+            </div>
             <div className="apk-settings-language">
               <div className="apk-settings-subheading">{isEn ? "Interface language" : "Язык интерфейса"}</div>
               <div className="apk-settings-language-toggle">

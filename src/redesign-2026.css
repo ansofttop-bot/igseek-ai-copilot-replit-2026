@@ -1,0 +1,782 @@
+/* ==========================================================================
+   IGseek Global Flagship UI Redesign (Desktop + Mobile)
+   Design System:
+   - Dark Mode  : Strictly Obsidian Black (#050506) & Crimson Red (#e52430)
+   - Light Mode : Strictly Alabaster White (#ffffff) & Ink Black (#09090b)
+   - Preserves  : IGseek Logo (.logo-mark) & Shimmering Breathing Aura (.fx-portal / .hero-logo-glow)
+   - Inspired by: shadcn/ui, Radix UI, MagicUI, React Bits, Motion Primitives, HyperUI
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Strict Dual-Palette Design Tokens
+   -------------------------------------------------------------------------- */
+:root,
+html.light {
+  --background: #ffffff;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+
+  --surface: #fafafa;
+  --surface-elevated: #f4f4f5;
+
+  --brand: #09090b;
+  --brand-glow: #27272a;
+  --brand-2: #52525b;
+  --brand-soft: rgba(9, 9, 11, 0.06);
+  --brand-border: rgba(9, 9, 11, 0.18);
+  --brand-active-bg: #09090b;
+  --brand-bubble-bg: #09090b;
+  --brand-shadow: 0 8px 24px -10px rgba(9, 9, 11, 0.22);
+  --brand-glow-shadow: rgba(9, 9, 11, 0.16);
+
+  --primary: #09090b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #09090b;
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --accent: #ececee;
+  --accent-foreground: #09090b;
+  --destructive: #09090b;
+  --destructive-foreground: #ffffff;
+  --border: rgba(9, 9, 11, 0.095);
+  --input: rgba(9, 9, 11, 0.12);
+  --ring: #09090b;
+
+  --ig-hairline: rgba(9, 9, 11, 0.085);
+  --ig-hairline-strong: rgba(9, 9, 11, 0.16);
+  --ig-surface-glass: rgba(255, 255, 255, 0.84);
+  --ig-surface-card: #ffffff;
+  --ig-surface-subtle: #fafafa;
+  --ig-shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.05);
+  --ig-shadow-md: 0 10px 30px -16px rgba(9, 9, 11, 0.14), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --ig-shadow-lg: 0 24px 60px -28px rgba(9, 9, 11, 0.22), 0 2px 6px rgba(9, 9, 11, 0.06);
+
+  --fx-spot: rgba(9, 9, 11, 0.045);
+  --fx-spot-edge: rgba(9, 9, 11, 0.22);
+  --fx-mist: 245 245 247;
+  --fx-ring: rgba(9, 9, 11, 0.14);
+  --fx-chrome-a: #09090b;
+  --fx-chrome-b: #71717a;
+  --fx-chrome-c: #e4e4e7;
+}
+
+html.dark {
+  --background: #050506;
+  --foreground: #f7f7f8;
+  --card: #0b0b0e;
+  --card-foreground: #f7f7f8;
+  --popover: #0c0c0f;
+  --popover-foreground: #f7f7f8;
+
+  --surface: #0a0a0d;
+  --surface-elevated: #121216;
+
+  --brand: #e52430;
+  --brand-glow: #ff3b47;
+  --brand-2: #991b1b;
+  --brand-soft: rgba(229, 36, 48, 0.14);
+  --brand-border: rgba(229, 36, 48, 0.42);
+  --brand-active-bg: #24080b;
+  --brand-bubble-bg: #1d0609;
+  --brand-shadow: 0 0 24px rgba(229, 36, 48, 0.30);
+  --brand-glow-shadow: rgba(229, 36, 48, 0.50);
+
+  --primary: #e52430;
+  --primary-foreground: #ffffff;
+  --secondary: #141418;
+  --secondary-foreground: #f7f7f8;
+  --muted: #141418;
+  --muted-foreground: #9ca0a8;
+  --accent: #1a1214;
+  --accent-foreground: #f7f7f8;
+  --destructive: #e52430;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.085);
+  --input: rgba(255, 255, 255, 0.11);
+  --ring: #e52430;
+
+  --ig-hairline: rgba(255, 255, 255, 0.08);
+  --ig-hairline-strong: rgba(229, 36, 48, 0.32);
+  --ig-surface-glass: rgba(8, 8, 10, 0.82);
+  --ig-surface-card: #0c0c0f;
+  --ig-surface-subtle: #09090c;
+  --ig-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --ig-shadow-md: 0 16px 40px -20px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --ig-shadow-lg: 0 28px 72px -28px rgba(0, 0, 0, 0.92), 0 0 36px -18px rgba(229, 36, 48, 0.22);
+
+  --fx-spot: rgba(229, 36, 48, 0.085);
+  --fx-spot-edge: rgba(229, 36, 48, 0.45);
+  --fx-mist: 28 8 11;
+  --fx-ring: rgba(229, 36, 48, 0.24);
+  --fx-chrome-a: #ff3b47;
+  --fx-chrome-b: #7f1d1d;
+  --fx-chrome-c: #0b0b0e;
+}
+
+/* Global Typography & Selection Polish */
+html,
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(9, 9, 11, 0.14);
+  color: #09090b;
+}
+html.dark ::selection {
+  background: rgba(229, 36, 48, 0.32);
+  color: #ffffff;
+}
+
+/* Sleek Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(9, 9, 11, 0.14);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(9, 9, 11, 0.28);
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(229, 36, 48, 0.45);
+}
+
+/* --------------------------------------------------------------------------
+   2. Preserved Logo & Signature Shimmering Aura (Strict Dual-Palette)
+   -------------------------------------------------------------------------- */
+.igseek-visual-shell .logo-mark {
+  background-image: linear-gradient(
+    125deg,
+    #09090b 0%,
+    #3f3f46 24%,
+    #71717a 42%,
+    #18181b 58%,
+    #52525b 78%,
+    #09090b 100%
+  ) !important;
+  background-size: 240% 240% !important;
+  filter: drop-shadow(0 4px 12px rgba(9, 9, 11, 0.16));
+  animation: igseek-liquid-chrome 10s ease-in-out infinite alternate;
+}
+
+html.dark .igseek-visual-shell .logo-mark {
+  background-image: linear-gradient(
+    125deg,
+    #ffffff 0%,
+    #e52430 24%,
+    #ff4d58 40%,
+    #3f0b10 56%,
+    #e52430 74%,
+    #f4f4f5 100%
+  ) !important;
+  filter: drop-shadow(0 0 18px rgba(229, 36, 48, 0.55));
+}
+
+/* Logo Shimmering Breathing Aura (.fx-portal) — Preserved & Refined */
+.fx-portal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.fx-portal::before {
+  content: "";
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 30%, rgba(9, 9, 11, 0.22), transparent 62%),
+    radial-gradient(circle at 70% 72%, rgba(82, 82, 91, 0.16), transparent 64%),
+    radial-gradient(circle at 50% 50%, rgba(9, 9, 11, 0.11), transparent 72%);
+  filter: blur(20px);
+  opacity: 0.78;
+  will-change: transform, opacity;
+  animation: fx-aura-shimmer 7s ease-in-out infinite alternate;
+}
+
+html.dark .fx-portal::before {
+  background:
+    radial-gradient(circle at 30% 30%, rgba(229, 36, 48, 0.58), transparent 60%),
+    radial-gradient(circle at 72% 70%, rgba(153, 27, 27, 0.50), transparent 64%),
+    radial-gradient(circle at 50% 50%, rgba(255, 59, 71, 0.30), transparent 74%);
+  filter: blur(22px);
+  opacity: 0.94;
+}
+
+.igseek-visual-shell .hero-logo-glow {
+  background-image:
+    radial-gradient(ellipse at 30% 35%, rgba(9, 9, 11, 0.08), transparent 62%),
+    radial-gradient(ellipse at 70% 65%, rgba(82, 82, 91, 0.07), transparent 65%) !important;
+}
+html.dark .igseek-visual-shell .hero-logo-glow {
+  background-image:
+    radial-gradient(ellipse at 30% 35%, rgba(229, 36, 48, 0.22), transparent 62%),
+    radial-gradient(ellipse at 70% 65%, rgba(127, 29, 29, 0.20), transparent 65%) !important;
+  opacity: 0.52 !important;
+}
+
+/* --------------------------------------------------------------------------
+   3. Premium UI Primitives (MagicUI / React Bits / Motion)
+   -------------------------------------------------------------------------- */
+@property --ig-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes ig-beam-rotate {
+  from { --ig-beam-angle: 0deg; }
+  to { --ig-beam-angle: 360deg; }
+}
+
+.ig-border-beam {
+  padding: 1px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.55;
+  transition: opacity 0.35s ease;
+  background: conic-gradient(
+    from var(--ig-beam-angle),
+    transparent 0deg,
+    transparent 285deg,
+    rgba(9, 9, 11, 0.45) 330deg,
+    rgba(9, 9, 11, 0.08) 360deg
+  );
+  animation: ig-beam-rotate var(--beam-duration, 9s) linear var(--beam-delay, 0s) infinite;
+}
+
+html.dark .ig-border-beam {
+  opacity: 0.72;
+  background: conic-gradient(
+    from var(--ig-beam-angle),
+    transparent 0deg,
+    transparent 275deg,
+    rgba(229, 36, 48, 0.85) 328deg,
+    rgba(255, 90, 100, 0.22) 352deg,
+    transparent 360deg
+  );
+}
+
+.ig-composer-elevated:focus-within .ig-border-beam {
+  opacity: 1;
+}
+
+/* Architectural Dot Pattern */
+.ig-dot-pattern {
+  background-image: radial-gradient(rgba(9, 9, 11, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 32%, #000 10%, transparent 80%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 32%, #000 10%, transparent 80%);
+  opacity: 0.45;
+}
+html.dark .ig-dot-pattern {
+  background-image: radial-gradient(rgba(229, 36, 48, 0.24) 1px, transparent 1px);
+  opacity: 0.38;
+}
+
+/* Spotlight Card (React Bits style) */
+.ig-spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(
+    280px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--fx-spot),
+    transparent 65%
+  );
+}
+.ig-spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Shimmer CTA Button (MagicUI style) */
+.ig-shimmer-btn {
+  background: #09090b;
+  color: #ffffff;
+  border: 1px solid rgba(9, 9, 11, 0.18);
+  box-shadow: 0 10px 26px -12px rgba(9, 9, 11, 0.45);
+}
+html.dark .ig-shimmer-btn {
+  background: linear-gradient(135deg, #e52430 0%, #b91c1c 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 90, 100, 0.35);
+  box-shadow: 0 12px 32px -12px rgba(229, 36, 48, 0.55);
+}
+.ig-shimmer-btn__sweep {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-110%) skewX(-18deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ig-shimmer-btn:hover .ig-shimmer-btn__sweep {
+  transform: translateX(120%) skewX(-18deg);
+}
+
+/* --------------------------------------------------------------------------
+   4. Landing Page Global Overhaul (Desktop + Mobile)
+   -------------------------------------------------------------------------- */
+.igseek-landing {
+  background: var(--background) !important;
+  color: var(--foreground) !important;
+}
+
+.igseek-landing .landing-field__glow {
+  background: radial-gradient(ellipse 68% 48% at 50% 8%, rgba(9, 9, 11, 0.045), transparent 72%) !important;
+}
+html.dark .igseek-landing .landing-field__glow {
+  background:
+    radial-gradient(ellipse 62% 44% at 50% 6%, rgba(229, 36, 48, 0.16), transparent 68%),
+    radial-gradient(ellipse 40% 35% at 78% 24%, rgba(153, 27, 27, 0.12), transparent 72%) !important;
+}
+
+.igseek-landing .landing-nav {
+  border-radius: 999px !important;
+  border: 1px solid var(--ig-hairline) !important;
+  background: var(--ig-surface-glass) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: var(--ig-shadow-md) !important;
+}
+html.dark .igseek-landing .landing-nav {
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow: 0 18px 46px -22px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+
+.igseek-landing .landing-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  border: 1px solid var(--ig-hairline);
+  background: var(--ig-surface-subtle);
+  color: var(--muted-foreground);
+}
+html.dark .igseek-landing .landing-eyebrow {
+  border-color: rgba(229, 36, 48, 0.28);
+  background: rgba(229, 36, 48, 0.07);
+  color: #e4e4e7;
+}
+
+.igseek-landing .landing-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #09090b !important;
+  box-shadow: 0 0 0 3px rgba(9, 9, 11, 0.12) !important;
+}
+html.dark .igseek-landing .landing-status-dot {
+  background: #e52430 !important;
+  box-shadow: 0 0 0 3px rgba(229, 36, 48, 0.25), 0 0 10px #e52430 !important;
+}
+
+.igseek-landing .landing-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 22px 0 24px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  background: #09090b !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(9, 9, 11, 0.15) !important;
+  box-shadow: 0 14px 32px -14px rgba(9, 9, 11, 0.45) !important;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, background 0.25s ease !important;
+}
+.igseek-landing .landing-primary-cta:hover {
+  transform: translateY(-2px);
+  background: #18181b !important;
+  box-shadow: 0 20px 40px -16px rgba(9, 9, 11, 0.55) !important;
+}
+html.dark .igseek-landing .landing-primary-cta {
+  background: linear-gradient(135deg, #e52430 0%, #b91c1c 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 90, 100, 0.35) !important;
+  box-shadow: 0 14px 36px -12px rgba(229, 36, 48, 0.55) !important;
+}
+html.dark .igseek-landing .landing-primary-cta:hover {
+  background: linear-gradient(135deg, #f42c39 0%, #dc2626 100%) !important;
+  box-shadow: 0 20px 46px -12px rgba(229, 36, 48, 0.72) !important;
+}
+
+.igseek-landing .landing-spec {
+  border-radius: 18px !important;
+  border: 1px solid var(--ig-hairline) !important;
+  background: var(--ig-surface-card) !important;
+  box-shadow: var(--ig-shadow-sm) !important;
+}
+html.dark .igseek-landing .landing-spec {
+  background: rgba(12, 12, 15, 0.85) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* --------------------------------------------------------------------------
+   5. Desktop Workspace Shell (Sidebar, Topbar, Welcome, Composer, Feed)
+   -------------------------------------------------------------------------- */
+html.web-shell .igseek-app-layer {
+  background: var(--background);
+}
+
+/* Sidebar: Crisp Obsidian (dark) / Gallery Alabaster (light) */
+.igseek-app-layer .igseek-sidebar {
+  background: #fafafa !important;
+  border-right: 1px solid var(--ig-hairline) !important;
+}
+html.dark .igseek-app-layer .igseek-sidebar {
+  background: #08080a !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.075) !important;
+}
+
+/* New Chat Button */
+.igseek-app-layer .ig-new-chat {
+  height: 40px !important;
+  border-radius: 12px !important;
+  background: #09090b !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  border: 1px solid rgba(9, 9, 11, 0.12) !important;
+  box-shadow: 0 6px 18px -10px rgba(9, 9, 11, 0.45) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s ease, box-shadow 0.2s ease !important;
+}
+.igseek-app-layer .ig-new-chat:hover {
+  background: #18181b !important;
+  transform: translateY(-1px);
+}
+html.dark .igseek-app-layer .ig-new-chat {
+  background: linear-gradient(135deg, #e52430 0%, #b91c1c 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 90, 100, 0.32) !important;
+  box-shadow: 0 8px 24px -10px rgba(229, 36, 48, 0.55) !important;
+}
+html.dark .igseek-app-layer .ig-new-chat:hover {
+  background: linear-gradient(135deg, #f42c39 0%, #c81e1e 100%) !important;
+  box-shadow: 0 12px 28px -10px rgba(229, 36, 48, 0.72) !important;
+}
+
+/* Sidebar Search Input */
+.igseek-app-layer .ig-side-search {
+  border-radius: 11px !important;
+  border: 1px solid var(--ig-hairline) !important;
+  background: #ffffff !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+.igseek-app-layer .ig-side-search:focus {
+  border-color: rgba(9, 9, 11, 0.35) !important;
+  box-shadow: 0 0 0 3px rgba(9, 9, 11, 0.06) !important;
+}
+html.dark .igseek-app-layer .ig-side-search {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+html.dark .igseek-app-layer .ig-side-search:focus {
+  border-color: rgba(229, 36, 48, 0.5) !important;
+  box-shadow: 0 0 0 3px rgba(229, 36, 48, 0.14) !important;
+}
+
+/* Sidebar Nav Items */
+.igseek-app-layer .ig-nav-item {
+  border-radius: 10px !important;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.15s ease !important;
+}
+.igseek-app-layer .ig-nav-item[data-active="true"] {
+  background: #09090b !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  box-shadow: 0 4px 12px -6px rgba(9, 9, 11, 0.4) !important;
+}
+.igseek-app-layer .ig-nav-item[data-active="true"] svg {
+  color: #ffffff !important;
+}
+html.dark .igseek-app-layer .ig-nav-item[data-active="true"] {
+  background: linear-gradient(90deg, rgba(229, 36, 48, 0.20) 0%, rgba(229, 36, 48, 0.06) 100%) !important;
+  color: #ffffff !important;
+  box-shadow: inset 2px 0 0 #e52430, 0 4px 14px -8px rgba(229, 36, 48, 0.35) !important;
+}
+html.dark .igseek-app-layer .ig-nav-item[data-active="true"] svg {
+  color: #ff4550 !important;
+}
+
+/* Topbar: Ultra-Clean Translucent Header */
+.igseek-app-layer .ig-topbar {
+  background: var(--ig-surface-glass) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border-bottom: 1px solid var(--ig-hairline) !important;
+}
+.igseek-app-layer .ig-topbar.ig-topbar--bare {
+  background: transparent !important;
+  border-bottom-color: transparent !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.igseek-app-layer .ig-topbar .ig-bar-pill {
+  border: 1px solid var(--ig-hairline) !important;
+  background: var(--ig-surface-card) !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease !important;
+}
+.igseek-app-layer .ig-topbar .ig-bar-pill:hover {
+  border-color: var(--ig-hairline-strong) !important;
+}
+html.dark .igseek-app-layer .ig-topbar .ig-bar-pill {
+  background: rgba(18, 18, 22, 0.85) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+html.dark .igseek-app-layer .ig-topbar .ig-bar-pill:hover {
+  border-color: rgba(229, 36, 48, 0.42) !important;
+}
+
+.ig-pro-chip {
+  background: #09090b !important;
+  color: #ffffff !important;
+}
+html.dark .ig-pro-chip {
+  background: #e52430 !important;
+  color: #ffffff !important;
+}
+
+/* Welcome Screen & Elevated Composer */
+.igseek-app-layer .igseek-chat-welcome .ig-welcome-title {
+  letter-spacing: -0.025em !important;
+}
+
+.igseek-app-layer .igseek-chat-composer {
+  border-radius: 22px !important;
+  border: 1px solid rgba(9, 9, 11, 0.12) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 12px 38px -22px rgba(9, 9, 11, 0.18), 0 1px 2px rgba(9, 9, 11, 0.04) !important;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease !important;
+}
+.igseek-app-layer .igseek-chat-composer:focus-within {
+  border-color: rgba(9, 9, 11, 0.34) !important;
+  box-shadow: 0 18px 46px -22px rgba(9, 9, 11, 0.24), 0 0 0 3px rgba(9, 9, 11, 0.05) !important;
+}
+
+html.dark .igseek-app-layer .igseek-chat-composer {
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  background: rgba(12, 12, 15, 0.94) !important;
+  box-shadow: 0 18px 48px -22px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+html.dark .igseek-app-layer .igseek-chat-composer:focus-within {
+  border-color: rgba(229, 36, 48, 0.52) !important;
+  box-shadow: 0 22px 54px -20px rgba(0, 0, 0, 0.95), 0 0 0 3px rgba(229, 36, 48, 0.14), 0 0 32px -12px rgba(229, 36, 48, 0.32) !important;
+}
+
+/* Suggestion Cards (Bento / Spotlight Style) */
+.igseek-app-layer .apk-native-prompt {
+  border: 1px solid var(--ig-hairline) !important;
+  background: var(--ig-surface-card) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--ig-shadow-sm) !important;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.28s ease !important;
+}
+.igseek-app-layer .apk-native-prompt:hover {
+  transform: translateY(-2px);
+  border-color: rgba(9, 9, 11, 0.24) !important;
+  box-shadow: var(--ig-shadow-md) !important;
+}
+html.dark .igseek-app-layer .apk-native-prompt {
+  background: rgba(14, 14, 18, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+html.dark .igseek-app-layer .apk-native-prompt:hover {
+  border-color: rgba(229, 36, 48, 0.44) !important;
+  background: rgba(24, 11, 13, 0.92) !important;
+  box-shadow: 0 16px 36px -20px rgba(229, 36, 48, 0.35) !important;
+}
+
+/* Chat Bubbles: Flagship Editorial Polish */
+.igseek-app-layer .ig-bubble--ai {
+  border-radius: 20px !important;
+  border: 1px solid var(--ig-hairline) !important;
+  background: #ffffff !important;
+  box-shadow: 0 8px 28px -22px rgba(9, 9, 11, 0.16), 0 1px 2px rgba(9, 9, 11, 0.03) !important;
+}
+html.dark .igseek-app-layer .ig-bubble--ai {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  background: linear-gradient(180deg, rgba(16, 16, 20, 0.92) 0%, rgba(11, 11, 14, 0.96) 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 16px 36px -24px rgba(0, 0, 0, 0.9) !important;
+}
+
+.igseek-app-layer .ig-bubble--user {
+  border-radius: 20px !important;
+  background: linear-gradient(155deg, #18181b 0%, #09090b 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 12px 26px -16px rgba(9, 9, 11, 0.55) !important;
+}
+html.dark .igseek-app-layer .ig-bubble--user {
+  background: linear-gradient(155deg, #2b090e 0%, #160508 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(229, 36, 48, 0.38) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 90, 100, 0.16), 0 14px 30px -16px rgba(229, 36, 48, 0.25) !important;
+}
+
+/* Inner Page Cards (Library, Engine, Flow, Saved, Docs) */
+.igseek-app-layer .ig-page-card {
+  border-radius: 18px !important;
+  border: 1px solid var(--ig-hairline) !important;
+  background: var(--ig-surface-card) !important;
+  box-shadow: var(--ig-shadow-sm) !important;
+}
+html.dark .igseek-app-layer .ig-page-card {
+  background: rgba(12, 12, 16, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+html.dark .igseek-app-layer .ig-page-card:hover {
+  border-color: rgba(229, 36, 48, 0.38) !important;
+}
+
+/* --------------------------------------------------------------------------
+   6. Mobile & APK Flagship Experience (< 768px)
+   -------------------------------------------------------------------------- */
+
+/* Floating Glass Mobile Bottom Dock */
+.ig-mobile-dock {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 45;
+  pointer-events: none;
+}
+
+.ig-mobile-dock__panel {
+  pointer-events: auto;
+  border-radius: 24px !important;
+  border: 1px solid rgba(9, 9, 11, 0.11) !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 16px 40px -16px rgba(9, 9, 11, 0.24), 0 2px 6px rgba(9, 9, 11, 0.06) !important;
+}
+
+html.dark .ig-mobile-dock__panel {
+  border-color: rgba(255, 255, 255, 0.11) !important;
+  background: rgba(10, 10, 13, 0.86) !important;
+  box-shadow: 0 20px 48px -16px rgba(0, 0, 0, 0.92), 0 0 24px -12px rgba(229, 36, 48, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+.ig-mobile-dock__btn {
+  color: #71717a;
+  font-weight: 500;
+}
+.ig-mobile-dock__btn.is-active {
+  color: #ffffff !important;
+  font-weight: 600;
+}
+.ig-mobile-dock__indicator {
+  background: #09090b;
+  box-shadow: 0 6px 16px -6px rgba(9, 9, 11, 0.45);
+}
+
+html.dark .ig-mobile-dock__btn {
+  color: #8e929b;
+}
+html.dark .ig-mobile-dock__btn.is-active {
+  color: #ffffff !important;
+}
+html.dark .ig-mobile-dock__indicator {
+  background: linear-gradient(135deg, #e52430 0%, #b91c1c 100%);
+  box-shadow: 0 6px 18px -4px rgba(229, 36, 48, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+@media (max-width: 767px) {
+  /* Crisp Mobile Header */
+  html.web-shell .igseek-app-layer .ig-topbar {
+    height: 52px !important;
+    min-height: 52px !important;
+    padding-inline: 12px !important;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  /* Prevent iOS Safari input auto-zoom on mobile composer & search */
+  .igseek-app-layer .igseek-chat-composer textarea,
+  .igseek-app-layer .ig-side-search {
+    font-size: 16px !important;
+  }
+
+  /* Mobile Composer refinement */
+  .igseek-app-layer .igseek-chat-composer {
+    border-radius: 20px !important;
+  }
+
+  /* Mobile Sidebar Sheet */
+  .igseek-app-layer .igseek-sidebar {
+    width: min(86vw, 310px) !important;
+    border-right: 1px solid var(--ig-hairline) !important;
+    box-shadow: 24px 0 60px -16px rgba(0, 0, 0, 0.45) !important;
+  }
+  html.dark .igseek-app-layer .igseek-sidebar {
+    box-shadow: 24px 0 64px -12px rgba(0, 0, 0, 0.92), 1px 0 0 rgba(229, 36, 48, 0.18) !important;
+  }
+
+  /* Mobile Welcome & Suggestions breathing room */
+  .igseek-app-layer .igseek-chat-welcome {
+    padding-inline: 6px !important;
+  }
+  .igseek-app-layer .igseek-chat-welcome .ig-welcome-title {
+    font-size: 30px !important;
+    line-height: 1.12 !important;
+  }
+
+  /* Mobile Landing polish */
+  .igseek-landing .landing-nav {
+    width: calc(100% - 8px);
+    justify-content: space-between;
+    padding: 8px 14px !important;
+  }
+  .igseek-landing .landing-primary-cta {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   7. Auth / Login Card Polish
+   -------------------------------------------------------------------------- */
+.igseek-auth-card,
+[data-auth-card] {
+  border-radius: 24px !important;
+  border: 1px solid var(--ig-hairline) !important;
+  background: var(--ig-surface-card) !important;
+  box-shadow: var(--ig-shadow-lg) !important;
+}
+html.dark .igseek-auth-card,
+html.dark [data-auth-card] {
+  background: rgba(11, 11, 14, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}

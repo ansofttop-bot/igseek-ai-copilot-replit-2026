@@ -1,5 +1,6 @@
 import { Code2, LayoutGrid, Library, MessageSquare, Workflow } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { motion } from "motion/react";
 
 export type ApkDockTab = "chat" | "flow" | "library" | "engine" | "saved";
 
@@ -10,12 +11,6 @@ type DockItem = {
   labelEn: string;
 };
 
-/**
- * Mirrors IGseekFloatingDock from the native Android app:
- * four primary tabs (Chat / Flow / Library / Engine) plus a "More" button that
- * opens the drawer. Rendering the same control in the WebView is what makes the
- * hand-off between the native screens and the web build invisible.
- */
 const DOCK_ITEMS: DockItem[] = [
   { id: "chat", icon: MessageSquare, labelRu: "Чат", labelEn: "Chat" },
   { id: "flow", icon: Workflow, labelRu: "Flow", labelEn: "Flow" },
@@ -29,22 +24,20 @@ export function ApkDock({
   onOpenMenu,
   lang = "ru",
 }: {
-  /** Current route id; tabs outside the dock (saved / wave / docs) simply highlight nothing. */
   activeTab: string;
   onSelectTab: (tab: ApkDockTab) => void;
   onOpenMenu: () => void;
   lang?: string;
 }) {
   const isEn = lang === "en";
-  const items = DOCK_ITEMS;
 
   return (
     <nav
-      className="apk-dock apk-chrome md:hidden"
+      className="apk-dock apk-chrome ig-mobile-dock md:hidden"
       aria-label={isEn ? "Primary navigation" : "Основная навигация"}
     >
-      <div className="apk-dock-panel flex w-full items-stretch gap-0.5 px-1.5 py-1.5">
-        {items.map(({ id, icon: Icon, labelRu, labelEn }) => {
+      <div className="apk-dock-panel ig-mobile-dock__panel flex w-full items-stretch gap-1 p-1.5">
+        {DOCK_ITEMS.map(({ id, icon: Icon, labelRu, labelEn }) => {
           const selected = activeTab === id;
           return (
             <button
@@ -52,18 +45,22 @@ export function ApkDock({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={selected ? "page" : undefined}
-              className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[18px] py-1.5 transition-colors cursor-pointer ${
-                selected
-                  ? "bg-[var(--brand-soft)] text-[var(--brand)]"
-                  : "text-muted-foreground active:bg-[var(--brand-soft)]"
+              className={`ig-mobile-dock__btn relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[18px] py-2 transition-transform active:scale-95 cursor-pointer ${
+                selected ? "is-active" : ""
               }`}
             >
-              <Icon className="h-[19px] w-[19px]" strokeWidth={selected ? 2.1 : 1.8} />
-              <span
-                className={`max-w-full truncate text-[10.5px] leading-tight ${
-                  selected ? "font-semibold text-foreground" : "font-normal"
-                }`}
-              >
+              {selected && (
+                <motion.span
+                  layoutId="igseek-mobile-dock-pill"
+                  transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                  className="ig-mobile-dock__indicator pointer-events-none absolute inset-0 rounded-[18px]"
+                />
+              )}
+              <Icon
+                className="relative z-10 h-[18px] w-[18px] transition-transform duration-200"
+                strokeWidth={selected ? 2.2 : 1.75}
+              />
+              <span className="relative z-10 max-w-full truncate text-[10px] tracking-[-0.01em] leading-tight">
                 {isEn ? labelEn : labelRu}
               </span>
             </button>
@@ -74,10 +71,10 @@ export function ApkDock({
           type="button"
           onClick={onOpenMenu}
           aria-label={isEn ? "All sections" : "Все разделы"}
-          className="flex min-w-0 flex-[0.85] flex-col items-center justify-center gap-0.5 rounded-[18px] py-1.5 text-muted-foreground transition-colors active:bg-[var(--brand-soft)] cursor-pointer"
+          className="ig-mobile-dock__btn relative flex min-w-0 flex-[0.88] flex-col items-center justify-center gap-0.5 rounded-[18px] py-2 transition-transform active:scale-95 cursor-pointer"
         >
-          <LayoutGrid className="h-[19px] w-[19px]" strokeWidth={1.8} />
-          <span className="max-w-full truncate text-[10.5px] font-normal leading-tight">
+          <LayoutGrid className="relative z-10 h-[18px] w-[18px]" strokeWidth={1.75} />
+          <span className="relative z-10 max-w-full truncate text-[10px] tracking-[-0.01em] leading-tight">
             {isEn ? "More" : "Ещё"}
           </span>
         </button>

@@ -87,6 +87,7 @@ import { RegistrationProOfferModal } from "@/components/subscription/Registratio
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
 import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { ApkDock } from "@/components/apk/ApkDock";
+import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { ApkModelAgentSheet } from "@/components/apk/ApkModelAgentSheet";
 
@@ -5417,8 +5418,9 @@ function ChatView({
               if (isSending) return;
               submit(input);
             }}
-            className="igseek-chat-composer flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#151518]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.38)] focus-within:border-zinc-400 dark:focus-within:border-white/25 transition-colors"
+            className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-900/40 dark:focus-within:border-[#e52430]/50 transition-all"
           >
+            <BorderBeam size={180} duration={10} />
             {attachments.length > 0 && (
               <ComposerAttachmentsTray
                 attachments={attachments}
@@ -12711,54 +12713,25 @@ function ProfileModal({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="font-medium text-foreground flex items-center gap-1.5">
-                  {t("Accent color")}
-                </label>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  {t("Primary UI highlight color. Default for light theme is black, and for dark theme is red.")}
-                </p>
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  {ACCENT_PRESETS.map((item) => {
-                    const isSelected = accent === item.id;
-                    const isFreeAccent = item.id === "default" || item.id === "black" || item.id === "blue";
-                    const isLockedAccent = !isFreeAccent && !isProPlan;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          if (isLockedAccent) {
-                            toast.info(
-                              lang === "ru"
-                                ? "Премиальные цветовые акценты доступны в IGseek Pro"
-                                : "Premium accent color themes are available in IGseek Pro",
-                            );
-                            setActiveTab("subscription");
-                            return;
-                          }
-                          setAccent(item.id);
-                        }}
-                        className={`relative rounded-xl border p-2.5 flex flex-col items-center justify-center gap-2 transition-all cursor-pointer text-center ${
-                          isSelected
-                            ? "border-brand bg-brand/15 text-brand shadow-sm ring-1 ring-brand/50 font-semibold"
-                            : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {isLockedAccent && (
-                          <span className="absolute top-1.5 right-1.5 rounded-full bg-brand/15 px-1 text-[8px] font-bold text-brand">
-                            PRO
-                          </span>
-                        )}
-                        <span
-                          className="h-5 w-5 rounded-full border border-white/20 shadow-sm shrink-0"
-                          style={{ background: item.swatch }}
-                        />
-                        <span className="text-[11px] leading-none truncate w-full">{t(item.name)}</span>
-                      </button>
-                    );
-                  })}
+              <div className="rounded-2xl border border-border/80 bg-surface-elevated/50 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    {lang === "ru" ? "Фирменная палитра IGseek" : "IGseek Signature Palette"}
+                  </span>
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border border-border shadow-sm"
+                    style={{ background: theme === "dark" ? "#e52430" : "#09090b" }}
+                  />
                 </div>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  {theme === "dark"
+                    ? (lang === "ru"
+                        ? "Тёмная тема оформлена в строгой красно-чёрной гамме."
+                        : "Dark theme uses the signature obsidian black & crimson red palette.")
+                    : (lang === "ru"
+                        ? "Светлая тема оформлена в строгой бело-чёрной гамме."
+                        : "Light theme uses the signature alabaster white & ink black palette.")}
+                </p>
               </div>
             </div>
           ) : activeTab === "subscription" ? (
