@@ -1068,6 +1068,61 @@ export async function handleChatPost(request: Request): Promise<Response> {
           }
         }
 
+        const jsonProbeMatch = lastUserMessage.trim().match(
+          /^__IGSEEK_KV24_JSON_PROBE__:(deepseek-v4-flash|gemini-3\.8-flash|gpt-5\.4-mini|gpt-oss-120b|claude-haiku-4-5-20251001)$/,
+        );
+        if (jsonProbeMatch) {
+          const modelId = jsonProbeMatch[1];
+          const startedAt = Date.now();
+          const probeController = new AbortController();
+          const probeTimer = setTimeout(() => probeController.abort(), 7_000);
+          try {
+            const response = await fetch(`${keyvault24BaseUrl}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${keyvault24Key}`,
+              },
+              body: JSON.stringify({
+                model: modelId,
+                stream: false,
+                max_tokens: 32,
+                messages: [
+                  { role: "system", content: "Reply with only OK." },
+                  { role: "user", content: "OK" },
+                ],
+              }),
+              signal: probeController.signal,
+            });
+            const headerMs = Date.now() - startedAt;
+            const payload = await response.json().catch(() => null) as any;
+            const answer = payload?.choices?.[0]?.message?.content;
+            return new Response(JSON.stringify({
+              model: modelId,
+              httpStatus: response.status,
+              headerMs,
+              totalMs: Date.now() - startedAt,
+              gotContent: typeof answer === "string" && answer.length > 0,
+              preview: typeof answer === "string" ? answer.slice(0, 60) : null,
+              providerErrorCode: payload?.error?.code || payload?.error?.type || null,
+            }), {
+              status: 200,
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } catch (error) {
+            return new Response(JSON.stringify({
+              model: modelId,
+              elapsedMs: Date.now() - startedAt,
+              error: error instanceof Error ? error.name : "probe_failed",
+            }), {
+              status: 200,
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } finally {
+            clearTimeout(probeTimer);
+          }
+        }
+
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
           if (message.role === "user" && isChinaSensitive(stripImageDataUrls(message.content))) return false;
           if (message.role !== "assistant") return true;
