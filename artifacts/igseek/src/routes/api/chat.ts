@@ -1878,13 +1878,13 @@ ${capabilityRules.join("\n")}\n`
               stripImages?: boolean;
             }): Promise<Response> {
               const remainingBudgetMs = getRemainingResponseBudgetMs();
-              if (remainingBudgetMs <= 0) {
+              if (remainingBudgetMs <= 1_500) {
                 throw Object.assign(
                   new Error("IGseek exceeded the 10-second response budget."),
                   { name: "IGseekResponseDeadlineError" },
                 );
               }
-              const HEADER_TIMEOUT_MS = Math.max(500, Math.min(6_500, remainingBudgetMs - 2_500));
+              const HEADER_TIMEOUT_MS = Math.min(6_500, remainingBudgetMs - 1_500);
 
               if (effectiveReasoning) {
                 return callKeyVault24DeepSeek(
@@ -2032,8 +2032,11 @@ ${capabilityRules.join("\n")}\n`
               forwardText: boolean,
             ): Promise<{ outcome: StreamOutcome | null; error?: unknown }> {
               if (!keyvault24Key) return { outcome: null };
-              const allModels = getKeyVault24FallbackChain(parsed.model, effectiveReasoning, Boolean(tools?.length));
-              const modelChain = !effectiveReasoning && !tools?.length ? allModels.slice(0, 1) : allModels;
+              // No-tool non-reasoning chat is pinned to the selected V4 Flash model.
+              // Cooldown state must never silently promote ordinary Instinct to V4 Pro.
+              const modelChain = !effectiveReasoning && !tools?.length
+                ? [resolveKeyVault24DeepSeekModel(parsed.model, false)]
+                : getKeyVault24FallbackChain(parsed.model, effectiveReasoning, Boolean(tools?.length));
               const attempts: Array<{
                 msgs: ChatMessage[];
                 useTools: typeof activeTools | null;
@@ -2073,7 +2076,19 @@ ${capabilityRules.join("\n")}\n`
                       att.modelOverride,
                       Boolean(att.stripImages),
                       true,
-                      { signal: streamAbort.signal, headerTimeoutMs: Math.max(500, Math.min(1_200, getRemainingResponseBudgetMs())) },
+                      (() => {
+                        const retryBudgetMs = getRemainingResponseBudgetMs();
+                        if (retryBudgetMs <= 250) {
+                          throw Object.assign(
+                            new Error("IGseek exceeded the 10-second response budget."),
+                            { name: "IGseekResponseDeadlineError" },
+                          );
+                        }
+                        return {
+                          signal: streamAbort.signal,
+                          headerTimeoutMs: Math.min(1_200, retryBudgetMs - 250),
+                        };
+                      })(),
                     );
                   }
                   if (upstream.ok && upstream.body) {
