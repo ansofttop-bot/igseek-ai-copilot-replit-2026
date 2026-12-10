@@ -2,16 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import firebaseConfig from "../../firebase-applet-config.json";
 import { getWritableDataDir } from "./server-data-dir";
-import {
-  KEYVAULT24_NO_REASONING_PARAMS,
-  DEEPSEEK_DIRECT_CHAT,
-  getKeyVault24FallbackChain,
-  markKeyVault24ModelHealthy,
-  markKeyVault24ModelUnhealthy,
-  markDirectDeepSeekUnavailable,
-  shouldTryDirectDeepSeek,
-} from "./deepseek-models";
-import { callGroqFreeText } from "./groq-free";
 import { callOpenRouterDeepSeekText, isOpenRouterConfigured } from "./openrouter-deepseek";
 import { verifyFirebaseIdToken } from "./auth-server";
 import { deleteSyncedDocs, listSyncedDocs, upsertSyncedDoc } from "./sync-server";
@@ -702,10 +692,7 @@ export async function analyzeAndUpdateMemory(
     return false;
   }
   const useFreeModel = Boolean(options?.useFreeModel);
-  const key = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
-  const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
-  if (!useFreeModel && !key && !keyvault24Key) return false;
+  if (!isOpenRouterConfigured()) return false;
 
   let existing: MemoryRow[] = [];
   try {
@@ -725,75 +712,16 @@ export async function analyzeAndUpdateMemory(
 
   let decisions: MemoryDecision[] = [];
   try {
-    let rawRaw = "";
-    if (isOpenRouterConfigured()) {
-      rawRaw =
-        (await callOpenRouterDeepSeekText({
-          tier: useFreeModel ? "free" : "pro",
-          messages: [
-            { role: "system", content: ANALYZER_SYSTEM },
-            { role: "user", content: analysisPrompt },
-          ],
-          maxTokens: 256,
-          jsonMode: true,
-        })) || "";
-    }
-    if (!rawRaw && useFreeModel) {
-      rawRaw =
-        (await callGroqFreeText({
-          messages: [
-            { role: "system", content: ANALYZER_SYSTEM },
-            { role: "user", content: analysisPrompt },
-          ],
-          maxTokens: 256,
-          jsonMode: true,
-        })) || "";
-    }
-    const endpoints: Array<{ url: string; apiKey: string; model: string; isDirect: boolean }> = [];
-    if (!useFreeModel && shouldTryDirectDeepSeek(key, keyvault24Key)) {
-      endpoints.push({ url: "https://api.deepseek.com/chat/completions", apiKey: key, model: DEEPSEEK_DIRECT_CHAT, isDirect: true });
-    }
-    if (!useFreeModel && keyvault24Key) {
-      for (const modelId of getKeyVault24FallbackChain("f1", false)) {
-        endpoints.push({ url: `${keyvault24Base}/chat/completions`, apiKey: keyvault24Key, model: modelId, isDirect: false });
-      }
-    }
-    for (const ep of endpoints) {
-      try {
-        const res = await fetch(ep.url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${ep.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: ep.model,
-            temperature: 0.2,
-            max_tokens: 256,
-            ...(ep.isDirect ? { response_format: { type: "json_object" } } : KEYVAULT24_NO_REASONING_PARAMS),
-            messages: [
-              { role: "system", content: ANALYZER_SYSTEM },
-              { role: "user", content: analysisPrompt },
-            ],
-          }),
-          signal: AbortSignal.timeout(20000),
-        });
-        if (res.ok) {
-          if (!ep.isDirect) markKeyVault24ModelHealthy(ep.model);
-          const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-          rawRaw = json.choices?.[0]?.message?.content ?? "";
-          if (rawRaw) break;
-        } else if (ep.isDirect) {
-          markDirectDeepSeekUnavailable(res.status);
-        } else {
-          markKeyVault24ModelUnhealthy(ep.model, res.status);
-        }
-      } catch {
-      }
-    }
-    if (!rawRaw) {
-      return false;
-    }
+    const rawRaw = await callOpenRouterDeepSeekText({
+      tier: useFreeModel ? "free" : "pro",
+      messages: [
+        { role: "system", content: ANALYZER_SYSTEM },
+        { role: "user", content: analysisPrompt },
+      ],
+      maxTokens: 256,
+      jsonMode: true,
+    });
+    if (!rawRaw) return false;
     const raw = rawRaw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json\s*|```/gi, "").trim();
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : raw) as { decisions?: MemoryDecision[] };
