@@ -316,3 +316,155 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
     return false;
   }
 }
+
+export type ModelTier = "free" | "pro";
+export type ReasoningEffort = "none" | "low" | "medium" | "high";
+
+/**
+ * Pure inference-layer differentiation across IGseek's 3 UI models (f1 / chat / instinct)
+ * and 2 subscription tiers (free / pro), all backed by DeepSeek V4 Flash via `aikeys`
+ * WITHOUT altering system prompts or system instructions.
+ *
+ * Hierarchy (intelligence, depth, precision & memory):
+ *   IGseek Flash (f1) < IGseek Chat (chat) < IGseek Instinct (instinct)
+ *   Free < Pro within every model
+ */
+export interface ModelExecutionProfile {
+  uiModel: UiModel;
+  tier: ModelTier;
+  reasoningEffort: ReasoningEffort;
+  temperature: number;
+  top_p: number;
+  presence_penalty?: number;
+  maxTokens: number;
+  maxHistoryMessages: number;
+  maxHistoryMsgChars: number | null; // null = unlimited
+  headerTimeoutMs: number;
+}
+
+const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionProfile, "uiModel" | "tier">>> = {
+  // Level 1: IGseek Flash — Fast, lightweight, shorter recall
+  f1: {
+    free: {
+      reasoningEffort: "none",
+      temperature: 0.72,
+      top_p: 0.94,
+      maxTokens: 2048,
+      maxHistoryMessages: 4,
+      maxHistoryMsgChars: 1200,
+      headerTimeoutMs: 14_000,
+    },
+    pro: {
+      reasoningEffort: "low",
+      temperature: 0.62,
+      top_p: 0.91,
+      maxTokens: 2600,
+      maxHistoryMessages: 8,
+      maxHistoryMsgChars: 2800,
+      headerTimeoutMs: 18_000,
+    },
+  },
+  // Level 2: IGseek Chat — Balanced reasoning, clear structure, solid recall
+  chat: {
+    free: {
+      reasoningEffort: "low",
+      temperature: 0.52,
+      top_p: 0.88,
+      maxTokens: 2600,
+      maxHistoryMessages: 8,
+      maxHistoryMsgChars: 2200,
+      headerTimeoutMs: 18_000,
+    },
+    pro: {
+      reasoningEffort: "medium",
+      temperature: 0.42,
+      top_p: 0.86,
+      presence_penalty: 0.05,
+      maxTokens: 4096,
+      maxHistoryMessages: 16,
+      maxHistoryMsgChars: 5000,
+      headerTimeoutMs: 28_000,
+    },
+  },
+  // Level 3: IGseek Instinct — Flagship analytical depth, deep thinking & long memory
+  instinct: {
+    free: {
+      reasoningEffort: "medium",
+      temperature: 0.34,
+      top_p: 0.83,
+      presence_penalty: 0.08,
+      maxTokens: 3400,
+      maxHistoryMessages: 12,
+      maxHistoryMsgChars: 3500,
+      headerTimeoutMs: 24_000,
+    },
+    pro: {
+      reasoningEffort: "high",
+      temperature: 0.22,
+      top_p: 0.78,
+      presence_penalty: 0.12,
+      maxTokens: 6144,
+      maxHistoryMessages: 28,
+      maxHistoryMsgChars: null,
+      headerTimeoutMs: 45_000,
+    },
+  },
+};
+
+export function getModelExecutionProfile(
+  uiModel: UiModel = "instinct",
+  tier: ModelTier = "free",
+  explicitReasoning = false,
+): ModelExecutionProfile {
+  const safeModel: UiModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
+  const base = EXECUTION_MATRIX[safeModel][tier];
+
+  if (!explicitReasoning) {
+    return { uiModel: safeModel, tier, ...base };
+  }
+
+  // Explicit Reasoning toggle boosts thinking effort one step higher
+  const boostedEffort: ReasoningEffort =
+    safeModel === "f1"
+      ? (tier === "pro" ? "medium" : "low")
+      : safeModel === "chat"
+        ? (tier === "pro" ? "high" : "medium")
+        : "high";
+
+  return {
+    uiModel: safeModel,
+    tier,
+    ...base,
+    reasoningEffort: boostedEffort,
+    temperature: Math.max(0.18, Number((base.temperature - 0.1).toFixed(2))),
+    maxTokens: Math.max(base.maxTokens, tier === "pro" ? 6144 : 4096),
+    headerTimeoutMs: Math.max(base.headerTimeoutMs, 45_000),
+  };
+}
+
+/**
+ * Applies the model & tier's conversation history budget (preserving system messages
+ * verbatim without modifying any system instructions, and always keeping the latest user turn).
+ */
+export function applyModelContextBudget<T extends { role?: string; content?: unknown }>(
+  messages: T[],
+  profile: ModelExecutionProfile,
+): T[] {
+  if (!Array.isArray(messages) || messages.length === 0) return messages;
+  const systemMsgs: T[] = [];
+  const convoMsgs: T[] = [];
+  for (const m of messages) {
+    if (m?.role === "system") systemMsgs.push(m);
+    else convoMsgs.push(m);
+  }
+  const kept = convoMsgs.slice(-profile.maxHistoryMessages);
+  const limit = profile.maxHistoryMsgChars;
+  const shaped = kept.map((m, idx) => {
+    const isLast = idx === kept.length - 1;
+    if (limit == null || isLast || typeof m.content !== "string" || m.content.length <= limit) {
+      return m;
+    }
+    return { ...m, content: `${m.content.slice(0, limit)}…` };
+  });
+  return [...systemMsgs, ...shaped];
+}

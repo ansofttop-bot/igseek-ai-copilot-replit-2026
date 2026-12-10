@@ -52,8 +52,10 @@ import {
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
 import {
+  applyModelContextBudget,
   getAiKeysApiKey,
   getAiKeysBaseUrl,
+  getModelExecutionProfile,
   KEYVAULT24_NO_REASONING_PARAMS,
   normalizeKeyVault24ApiKey,
   buildPersonalizationDirective,
@@ -779,37 +781,38 @@ async function callKeyVault24DeepSeek(
   tools: HfTool[] | null,
   uiModel: UiModel,
   reasoning: boolean,
-  temperature: number,
+  _temperature: number,
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" },
 ) {
-  const profile = MODEL_PROFILES[uiModel];
+  const tier = options?.tier ?? "free";
+  const execProfile = getModelExecutionProfile(uiModel, tier, reasoning);
   const targetModel = modelOverride || resolveKeyVault24DeepSeekModel(uiModel, reasoning);
-  const normalizedMessages = stripImages
+  const strippedMessages = stripImages
     ? messages.map((m) =>
         m.role === "user" && typeof m.content === "string"
           ? { ...m, content: stripImageDataUrls(m.content) }
           : m,
       )
     : messages;
+  const normalizedMessages = applyModelContextBudget(strippedMessages, execProfile);
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: true,
-    max_tokens: reasoning ? 3_000 : tools && tools.length ? 2_400 : options?.fastTextOnly ? 2_048 : 2_400,
+    max_tokens: Math.max(2_048, execProfile.maxTokens),
+    temperature: execProfile.temperature,
+    top_p: execProfile.top_p,
+    ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
     messages: toApiMessages(normalizedMessages),
     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
   };
-  if (!reasoning) {
-    // KV24 DeepSeek V4 Flash stalls on the sampling fields sent by the old
-    // IGseek request shape. For the fast path, use the provider defaults.
-    if (!options?.fastTextOnly) {
-      bodyPayload.temperature = temperature;
-      bodyPayload.top_p = profile.top_p;
-    }
-    if (!omitNoReasoningParams) {
+  if (!omitNoReasoningParams) {
+    if (execProfile.reasoningEffort === "none") {
       Object.assign(bodyPayload, KEYVAULT24_NO_REASONING_PARAMS);
+    } else {
+      bodyPayload.reasoning_effort = execProfile.reasoningEffort;
     }
   }
   const ac = new AbortController();
@@ -2000,11 +2003,12 @@ ${capabilityRules.join("\n")}\n`
                 effectiveTemperature,
                 att.modelOverride,
                 Boolean(att.stripImages),
-                fastTextOnlyRequest && !effectiveReasoning,
+                false,
                 {
                   signal: streamAbort.signal,
                   headerTimeoutMs,
                   fastTextOnly: fastTextOnlyRequest,
+                  tier: isProUser ? "pro" : "free",
                 },
               );
             }

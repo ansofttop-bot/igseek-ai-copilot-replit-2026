@@ -1,4 +1,4 @@
-import { AIKEYS_DEFAULT_BASE_URL, getAiKeysApiKey, getAiKeysBaseUrl, KEYVAULT24_NO_REASONING_PARAMS, normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
+import { AIKEYS_DEFAULT_BASE_URL, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, KEYVAULT24_NO_REASONING_PARAMS, normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
 export const KEYVAULT24_BASE_URL = AIKEYS_DEFAULT_BASE_URL;
@@ -233,6 +233,7 @@ function modelSupportsToolsOnOpenRouter(_modelId: string): boolean {
 
 function buildOpenRouterPayload(params: {
   model: string;
+  uiModel?: UiModel;
   tier: "free" | "pro";
   messages: Array<Record<string, unknown>>;
   tools?: Array<{ type: string; function?: { name: string; description?: string; parameters?: unknown } }>;
@@ -243,30 +244,35 @@ function buildOpenRouterPayload(params: {
   jsonMode?: boolean;
   omitReasoningParam?: boolean;
 }): Record<string, unknown> {
-  const normalizedMessages = normalizeMessagesForOpenRouter(params.messages, params.tier);
+  const execProfile = getModelExecutionProfile(params.uiModel ?? "instinct", params.tier, Boolean(params.reasoning));
+  const normalizedMessages = applyModelContextBudget(
+    normalizeMessagesForOpenRouter(params.messages, params.tier),
+    execProfile,
+  );
   const hasTools =
     Array.isArray(params.tools) &&
     params.tools.length > 0 &&
     modelSupportsToolsOnOpenRouter(params.model);
 
-  const effectiveMaxTokens =
-    params.tier === "free"
-      ? Math.min(params.maxTokens || FREE_TIER_MAX_OUTPUT_TOKENS, FREE_TIER_MAX_OUTPUT_TOKENS)
-      : params.maxTokens;
+  const effectiveMaxTokens = Math.max(2048, execProfile.maxTokens);
 
   const payload: Record<string, unknown> = {
     model: params.model,
     stream: params.stream,
-    temperature: params.temperature ?? 0.65,
+    temperature: execProfile.temperature,
+    top_p: execProfile.top_p,
+    ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
     messages: normalizedMessages,
-    ...(effectiveMaxTokens ? { max_tokens: effectiveMaxTokens } : {}),
+    max_tokens: effectiveMaxTokens,
     ...(hasTools ? { tools: params.tools, tool_choice: "auto" } : {}),
     ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
   };
 
   if (!params.omitReasoningParam) {
-    if (!params.reasoning) {
+    if (execProfile.reasoningEffort === "none") {
       Object.assign(payload, KEYVAULT24_NO_REASONING_PARAMS);
+    } else {
+      payload.reasoning_effort = execProfile.reasoningEffort;
     }
   }
 
@@ -754,6 +760,7 @@ export async function callOpenRouterDeepSeekText(params: {
         const omitReasoningParam = attempt === 1;
         const payload = buildOpenRouterPayload({
           model: modelId,
+          uiModel: params.uiModel,
           tier: params.tier,
           messages: params.messages,
           temperature: params.temperature ?? 0.25,
