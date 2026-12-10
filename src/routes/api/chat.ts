@@ -60,6 +60,7 @@ import {
 } from "../../lib/file-translator";
 import {
   KEYVAULT24_NO_REASONING_PARAMS,
+  normalizeKeyVault24ApiKey,
   DEEPSEEK_DIRECT_CHAT,
   DEEPSEEK_DIRECT_INSTINCT,
   DEEPSEEK_DIRECT_REASONER,
@@ -770,7 +771,7 @@ async function streamFallbackToClient(
 
   if (!upstream && !useFreeModels) {
     const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim() || "";
-    const keyvault24Key = process.env.KEYVAULT24_API_KEY?.trim() || "";
+    const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
     const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
 
     const endpoints: Array<{ url: string; apiKey: string; model: string; isDirect: boolean }> = [];
@@ -1005,7 +1006,7 @@ async function callKeyVault24DeepSeek(
 
 export async function handleChatPost(request: Request): Promise<Response> {
   const deepseekKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
+  const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
   const keyvault24BaseUrl = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
 
         let parsed: z.infer<typeof BodySchema>;

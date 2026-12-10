@@ -1,5 +1,6 @@
 import {
   KEYVAULT24_NO_REASONING_PARAMS,
+  normalizeKeyVault24ApiKey,
   DEEPSEEK_DIRECT_CHAT,
   DEEPSEEK_DIRECT_REASONER,
   getKeyVault24FallbackChain,
@@ -238,7 +239,7 @@ async function tryUniversalGatewayStreamFallback(params: {
 export function hasAnyConfiguredAiProvider(): boolean {
   return Boolean(
     isOpenRouterConfigured() ||
-      (process.env.KEYVAULT24_API_KEY || "").trim() ||
+      normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY) ||
       (process.env.GROQ_API_KEY || "").trim() ||
       (process.env.POLLINATIONS_API_KEY || "").trim() ||
       isGeminiConfigured(),
@@ -261,7 +262,7 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
   let primaryTriedKeyVault24 = false;
 
   const directKey = (params.directDeepSeekKey ?? process.env.DEEPSEEK_API_KEY ?? "").trim();
-  const keyvault24Key = (params.keyvault24Key ?? process.env.KEYVAULT24_API_KEY ?? "").trim();
+  const keyvault24Key = normalizeKeyVault24ApiKey(params.keyvault24Key ?? process.env.KEYVAULT24_API_KEY);
   const keyvault24Base = (params.keyvault24BaseUrl ?? process.env.KEYVAULT24_BASE_URL ?? "https://app.keyvault24.com/v1")
     .trim()
     .replace(/\/+$/, "");
@@ -460,7 +461,7 @@ export async function routeTextCompletion(params: {
   const providerSlot = params.tier === "free" ? "keyvault24-free" : "keyvault24-pro";
 
   const directKey = (process.env.DEEPSEEK_API_KEY || "").trim();
-  const keyvault24Key = (process.env.KEYVAULT24_API_KEY || "").trim();
+  const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
   const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
   let primaryTriedKeyVault24 = false;
 
@@ -670,7 +671,7 @@ export function getAiRouterHealthSummary() {
   return {
     configuredProviders: {
       gemini: isGeminiConfigured(),
-      keyvault24: Boolean((process.env.KEYVAULT24_API_KEY || "").trim()),
+      keyvault24: Boolean(normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY)),
       groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
     },
     freeProvider: isGeminiConfigured()

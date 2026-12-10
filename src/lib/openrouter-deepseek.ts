@@ -1,4 +1,4 @@
-import { KEYVAULT24_NO_REASONING_PARAMS, type UiModel } from "./deepseek-models";
+import { KEYVAULT24_NO_REASONING_PARAMS, normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
 export const KEYVAULT24_BASE_URL = "https://app.keyvault24.com/v1";
@@ -39,7 +39,7 @@ export function getOpenRouterBaseUrl(): string {
 }
 
 export function getOpenRouterApiKey(): string {
-  return (process.env.KEYVAULT24_API_KEY || "").trim();
+  return normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
 }
 
 export function isOpenRouterConfigured(): boolean {
@@ -53,7 +53,7 @@ export function isOpenRouterConfigured(): boolean {
  */
 export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvault24Key?: string): boolean {
   const orKey = getOpenRouterApiKey();
-  const amKey = (keyvault24Key ?? process.env.KEYVAULT24_API_KEY ?? "").trim();
+  const amKey = normalizeKeyVault24ApiKey(keyvault24Key ?? process.env.KEYVAULT24_API_KEY);
   if (!orKey || !amKey || orKey !== amKey) return false;
   const orBase = getOpenRouterBaseUrl().toLowerCase();
   const amBase = (keyvault24BaseUrl ?? process.env.KEYVAULT24_BASE_URL ?? KEYVAULT24_BASE_URL)
