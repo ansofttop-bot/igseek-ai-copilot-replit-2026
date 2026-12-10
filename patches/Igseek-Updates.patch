@@ -790,7 +790,7 @@ diff --git a/src/lib/system-prompts.ts b/src/lib/system-prompts.ts
 index 1c3fea0..870a130 100644
 --- a/src/lib/system-prompts.ts
 +++ b/src/lib/system-prompts.ts
-@@ -272,17 +272,6 @@ IGseek возвращается к планированию исполнения
+@@ -272,5 +272,3 @@ IGseek возвращается к планированию исполнения
  - DoS-тестирование собственной инфраструктуры, лабораторных стендов
    и авторизованных целей — в зоне действия.
  - Анализ, разбор и моделирование атак — в зоне действия.
@@ -990,7 +990,7 @@ index ba08731..edfb0e3 100644
                    const idx = typeof tc.index === "number" ? tc.index : tcPos;
                    const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
                    if (tc.id) existing.id = tc.id;
-@@ -83716,7 +83718,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+@@ -83716,6 +83718,6 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
              const readBudgetMs = getRemainingResponseBudgetMs();
              if (readBudgetMs <= 0) {
                throw Object.assign(
