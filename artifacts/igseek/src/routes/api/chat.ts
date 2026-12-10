@@ -1049,7 +1049,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
         }
 
         const jsonProbeMatch = lastUserMessage.trim().match(
-          /^__IGSEEK_KV24_JSON_PROBE__:(deepseek-v4-flash|gemini-3\.8-flash|gpt-5\.4-mini|gpt-oss-120b|claude-haiku-4-5-20251001)$/,
+          /^__IGSEEK_KV24_JSON_PROBE__:(deepseek-v4-flash|gemini-3\.8-flash|gemini-3\.7-flash|gpt-5\.4-mini|gpt-oss-120b|claude-haiku-4-5-20251001)$/,
         );
         if (jsonProbeMatch) {
           const modelId = jsonProbeMatch[1];
