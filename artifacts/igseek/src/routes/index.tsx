@@ -47,7 +47,7 @@ import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { PortalRings } from "@/components/fx/FogSweep";
 import { DotPattern } from "@/components/premium/PremiumPrimitives";
-import { AnimatedCounter, ChapterStamp, CornerBrackets, DitherNoiseOverlay, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { AnimatedCounter, CornerBrackets, DitherNoiseOverlay, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
@@ -822,70 +822,94 @@ function Landing() {
               animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
               exit={{ opacity: 0, y: -12, filter: "blur(14px)" }}
               transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-              className="landing-hero flex flex-col items-center"
+              className="ig-welcome-page flex w-full max-w-[1080px] flex-col items-center"
             >
-              <div className="landing-intro-grid">
-                <section className="landing-copy">
-                  <div className="landing-logo-emblem relative mb-5 inline-flex items-center justify-center">
-                    <PortalRings size={118} />
-                    <Logo size={42} />
-                  </div>
-                  <ChapterStamp index="01" label="IGSEEK // STUDIO" className="mb-3" />
-                  <div className="landing-eyebrow mb-6 sm:mb-8">
-                    <span className="landing-status-dot" aria-hidden="true" />
-                    {t("A workspace for the way you think")}
-                  </div>
-                  <h1 className="font-serif-i max-w-4xl px-2 text-[2.25rem] leading-[1] tracking-tight text-foreground sm:text-5xl md:text-7xl lg:text-8xl">
-                    <span className="landing-heading-line"><LetterReveal text={t("One chat.")} delay={0.15} stagger={0.035} /></span>
-                    <span className="landing-heading-line landing-heading-line--accent">
-                      <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />
-                    </span>
-                  </h1>
-                  <p className="fx-rise fx-rise-2 landing-copy__body mt-4 max-w-3xl px-2 text-[13px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-sm md:text-base">
-                    {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
-                  </p>
-                  <div className="landing-actions mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
-                    <MagneticWrap strength={0.2}>
-                      <Link
-                        to="/app"
-                        data-magnetic="0.22"
-                        className="group landing-primary-cta"
-                      >
-                        <span>{t("Start chatting")}</span>
-                        <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
-                      </Link>
-                    </MagneticWrap>
-                    <PWAInstallButton variant="inline" />
-                  </div>
-                  <dl className="fx-rise fx-rise-3 landing-spec ig-rack-focus relative mt-8">
-                    <CornerBrackets />
-                    <div><dt>{t("Agents")}</dt><dd><AnimatedCounter to={6} /></dd></div>
-                    <div><dt>{t("Models")}</dt><dd><AnimatedCounter to={3} /></dd></div>
-                    <div><dt>{t("Reasoner")}</dt><dd>R1</dd></div>
-                    <div><dt>{t("Artifacts")}</dt><dd><Zap size={13} aria-hidden="true" /> {t("beta")}</dd></div>
-                  </dl>
-                </section>
-                <Tilt3DCard maxTilt={5} className="relative rounded-[26px]">
-                  <CornerBrackets />
-                  <ScanlineBeam />
-                  <HeroChatPreview />
-                </Tilt3DCard>
-              </div>
+              {/* Act I: Centered Editorial Hero Stage */}
+              <section className="ig-welcome-hero flex w-full flex-col items-center text-center">
+                <div className="ig-welcome-emblem relative mb-7 flex items-center justify-center sm:mb-8">
+                  <PortalRings size={148} />
+                  <Logo size={54} />
+                </div>
 
-              <PolygonWipeReveal className="w-full flex justify-center">
-                <TrailerShowcase />
-              </PolygonWipeReveal>
-              <a
-                href="https://snack.expo.dev/FBMVtm_JQSy57x_KIoKpa"
-                target="_blank"
-                rel="noreferrer"
-                aria-label={t("Open in Expo Go")}
-                className="mt-8 inline-flex items-center gap-2 rounded-full border border-border/70 px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-              >
-                <Smartphone size={14} aria-hidden="true" />
-                <span>{t("Open in Expo Go")}</span>
-                <ArrowUpRight size={12} aria-hidden="true" />
-              </a>
+                <h1 className="ig-welcome-headline font-serif-i max-w-4xl px-2 tracking-[-0.03em] text-foreground">
+                  <span className="landing-heading-line">
+                    <LetterReveal text={t("One chat.")} delay={0.12} stagger={0.032} />
+                  </span>
+                  <span className="landing-heading-line landing-heading-line--accent">
+                    <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />
+                  </span>
+                </h1>
+
+                <p className="fx-rise fx-rise-2 ig-welcome-lead mt-5 max-w-[600px] px-2 text-[14px] leading-[1.65] text-muted-foreground sm:mt-6 sm:text-[15.5px]">
+                  {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
+                </p>
+
+                <div className="ig-welcome-cta-row mt-8 flex w-full flex-wrap items-center justify-center gap-3 sm:mt-9 sm:w-auto">
+                  <MagneticWrap strength={0.2} className="w-full sm:w-auto">
+                    <Link
+                      to="/app"
+                      data-magnetic="0.22"
+                      className="group landing-primary-cta w-full sm:w-auto"
+                    >
+                      <span>{t("Start chatting")}</span>
+                      <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
+                    </Link>
+                  </MagneticWrap>
+                  <PWAInstallButton variant="inline" />
+                </div>
+              </section>
+
+              {/* Act II: Monumental Interactive Showcase Stage + Bento Spec Strip */}
+              <section className="ig-welcome-showcase mt-12 w-full sm:mt-16">
+                <div className="ig-welcome-stage relative mx-auto w-full max-w-[920px] rounded-[28px] p-2 sm:p-3">
+                  <Tilt3DCard maxTilt={4} className="relative rounded-[22px]">
+                    <CornerBrackets />
+                    <ScanlineBeam />
+                    <HeroChatPreview />
+                  </Tilt3DCard>
+                </div>
+
+                <dl className="fx-rise fx-rise-3 ig-welcome-bento ig-rack-focus relative mx-auto mt-5 grid w-full max-w-[920px] grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4">
+                  <div className="ig-welcome-bento__tile relative">
+                    <dt>{t("Agents")}</dt>
+                    <dd><AnimatedCounter to={6} /></dd>
+                  </div>
+                  <div className="ig-welcome-bento__tile relative">
+                    <dt>{t("Models")}</dt>
+                    <dd><AnimatedCounter to={3} /></dd>
+                  </div>
+                  <div className="ig-welcome-bento__tile relative">
+                    <dt>{t("Reasoner")}</dt>
+                    <dd>R1</dd>
+                  </div>
+                  <div className="ig-welcome-bento__tile relative">
+                    <dt>{t("Artifacts")}</dt>
+                    <dd className="inline-flex items-center gap-1.5">
+                      <Zap size={16} aria-hidden="true" className="ig-welcome-bento__zap" />
+                      <span>{t("beta")}</span>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              {/* Act III: Cinematic Trailer Theater + Companion Link */}
+              <section className="ig-welcome-theater mt-14 flex w-full max-w-[920px] flex-col items-center sm:mt-20">
+                <PolygonWipeReveal className="w-full flex justify-center">
+                  <TrailerShowcase />
+                </PolygonWipeReveal>
+
+                <a
+                  href="https://snack.expo.dev/FBMVtm_JQSy57x_KIoKpa"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={t("Open in Expo Go")}
+                  className="ig-welcome-expo mt-9 inline-flex items-center gap-2 rounded-full border border-border/80 px-4 py-2 text-xs font-medium text-muted-foreground transition-all hover:border-foreground/35 hover:text-foreground"
+                >
+                  <Smartphone size={14} aria-hidden="true" />
+                  <span>{t("Open in Expo Go")}</span>
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </a>
+              </section>
             </motion.div>
           ) : (
             <motion.div
