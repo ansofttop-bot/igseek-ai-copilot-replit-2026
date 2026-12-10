@@ -681,9 +681,8 @@ function Landing() {
 
       <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
         <nav className="landing-nav flex items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
-          <button onClick={closeTab} className="flex items-center gap-2">
-            <Logo size={22} />
-            <span className="text-[13px] font-semibold tracking-[0.2em] sm:text-sm text-foreground">IGSEEK</span>
+          <button onClick={closeTab} className="flex items-center gap-2 px-1 cursor-pointer">
+            <span className="text-[13px] font-bold tracking-[0.24em] sm:text-sm text-foreground">IGSEEK</span>
           </button>
           <div className="hidden items-center gap-5 sm:flex md:gap-6">
             {NAV.map((n) => {
@@ -813,7 +812,7 @@ function Landing() {
         </nav>
       </div>
 
-      <div ref={landingScrollRef} className="relative z-10 mt-6 flex flex-1 flex-col items-center overflow-y-auto px-4 pb-24 text-center sm:mt-8 md:mt-12 md:pb-28">
+      <div ref={landingScrollRef} className="relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
         <AnimatePresence mode="wait">
           {!tab ? (
             <motion.div
@@ -827,7 +826,7 @@ function Landing() {
               {/* Act I: Centered Editorial Hero Stage */}
               <section className="ig-welcome-hero flex w-full flex-col items-center text-center">
                 <div className="ig-welcome-emblem relative mb-7 flex items-center justify-center sm:mb-8">
-                  <PortalRings size={148} />
+                  <PortalRings size={230} />
                   <Logo size={54} />
                 </div>
 
@@ -845,14 +844,14 @@ function Landing() {
                 </p>
 
                 <div className="ig-welcome-cta-row mt-8 flex w-full flex-wrap items-center justify-center gap-3 sm:mt-9 sm:w-auto">
-                  <MagneticWrap strength={0.2} className="w-full sm:w-auto">
+                  <MagneticWrap strength={0.18}>
                     <Link
                       to="/app"
-                      data-magnetic="0.22"
-                      className="group landing-primary-cta w-full sm:w-auto"
+                      data-magnetic="0.18"
+                      className="group landing-primary-cta"
                     >
                       <span>{t("Start chatting")}</span>
-                      <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
+                      <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} strokeWidth={2.2} /></span>
                     </Link>
                   </MagneticWrap>
                   <PWAInstallButton variant="inline" />

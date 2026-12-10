@@ -1149,3 +1149,123 @@ html.dark .ig-welcome-expo:hover {
     border-radius: 15px;
   }
 }
+
+/* ==========================================================================
+   10. Welcome Page Precision Fixes (Zero Aura Clipping, Crisp CTA Geometry)
+   ========================================================================== */
+
+/* Prevent any hard clip edge on the logo aura or ambient glow */
+.ig-welcome-page,
+.ig-welcome-hero,
+.ig-welcome-emblem {
+  overflow: visible !important;
+}
+
+.ig-welcome-emblem {
+  margin-top: 1.25rem !important;
+  margin-bottom: 2.25rem !important;
+}
+
+/* Soften aura falloff well inside its box so no sharp line can ever form */
+.fx-portal {
+  overflow: visible !important;
+}
+.fx-portal::before {
+  inset: 20% !important;
+  background:
+    radial-gradient(circle at 38% 36%, rgba(9, 9, 11, 0.19) 0%, transparent 52%),
+    radial-gradient(circle at 64% 64%, rgba(82, 82, 91, 0.14) 0%, transparent 54%),
+    radial-gradient(circle at 50% 50%, rgba(9, 9, 11, 0.08) 0%, transparent 58%) !important;
+  filter: blur(24px) !important;
+}
+html.dark .fx-portal::before {
+  background:
+    radial-gradient(circle at 38% 36%, rgba(229, 36, 48, 0.56) 0%, transparent 50%),
+    radial-gradient(circle at 64% 64%, rgba(153, 27, 27, 0.42) 0%, transparent 54%),
+    radial-gradient(circle at 50% 50%, rgba(255, 59, 71, 0.22) 0%, transparent 58%) !important;
+  filter: blur(26px) !important;
+}
+
+/* Remove any hard horizontal seam from background rays or legacy tiles */
+.igseek-landing .landing-field__tiles {
+  display: none !important;
+}
+.igseek-landing .landing-field::after {
+  display: none !important;
+}
+.ig-light-rays {
+  inset: 0 !important;
+  height: 100% !important;
+  -webkit-mask-image: radial-gradient(ellipse 72% 58% at 50% 0%, #000 0%, transparent 72%) !important;
+  mask-image: radial-gradient(ellipse 72% 58% at 50% 0%, #000 0%, transparent 72%) !important;
+}
+
+/* Perfectly symmetric, razor-sharp Primary CTA (overrides legacy igseek-presentation.css) */
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta,
+.igseek-landing .landing-primary-cta {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 14px !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  width: auto !important;
+  padding: 6px 6px 6px 24px !important;
+  border-radius: 9999px !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  letter-spacing: -0.01em !important;
+  white-space: nowrap !important;
+  background: #09090b !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(9, 9, 11, 0.14) !important;
+  box-shadow: 0 12px 28px -12px rgba(9, 9, 11, 0.42) !important;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s ease, background-color 0.24s ease !important;
+}
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta:hover,
+.igseek-landing .landing-primary-cta:hover {
+  transform: translateY(-2px) !important;
+  background: #18181b !important;
+  box-shadow: 0 18px 36px -12px rgba(9, 9, 11, 0.52) !important;
+}
+
+html.dark:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta,
+html.dark .igseek-landing .landing-primary-cta {
+  background: linear-gradient(135deg, #e52430 0%, #c11924 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 110, 120, 0.32) !important;
+  box-shadow: 0 14px 34px -12px rgba(229, 36, 48, 0.58) !important;
+}
+
+html.dark:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta:hover,
+html.dark .igseek-landing .landing-primary-cta:hover {
+  background: linear-gradient(135deg, #f32c39 0%, #d41c28 100%) !important;
+  box-shadow: 0 18px 42px -10px rgba(229, 36, 48, 0.72) !important;
+}
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta .landing-primary-cta__icon,
+.igseek-landing .landing-primary-cta .landing-primary-cta__icon {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 36px !important;
+  height: 36px !important;
+  flex-shrink: 0 !important;
+  border-radius: 9999px !important;
+  background: #ffffff !important;
+  color: #09090b !important;
+  transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+html.dark:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta .landing-primary-cta__icon,
+html.dark .igseek-landing .landing-primary-cta .landing-primary-cta__icon {
+  background: #ffffff !important;
+  color: #e52430 !important;
+}
+
+html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta:hover .landing-primary-cta__icon,
+.igseek-landing .landing-primary-cta:hover .landing-primary-cta__icon {
+  transform: rotate(45deg) !important;
+}
