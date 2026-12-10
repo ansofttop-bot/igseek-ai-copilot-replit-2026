@@ -77,6 +77,18 @@ function getHealthStore(): DeepSeekHealthStore {
 
 const KEYVAULT24_SHARD_COOLDOWN_MS = 15 * 60_000;
 
+/**
+ * Normalize a KeyVault24 credential before adding the Authorization scheme.
+ * Accepts either a raw key or a copied "Bearer <key>" value.
+ */
+export function normalizeKeyVault24ApiKey(value: unknown): string {
+  let key = String(value ?? "").trim();
+  if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) {
+    key = key.slice(1, -1).trim();
+  }
+  return key.replace(/^Bearer\s+/i, "").trim();
+}
+
 export const KEYVAULT24_NO_REASONING_PARAMS = {
   enable_thinking: false,
   thinking: { type: "disabled", budget_tokens: 0 },
