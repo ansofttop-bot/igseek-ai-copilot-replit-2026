@@ -836,7 +836,11 @@ async function callKeyVault24DeepSeek(
     }
   }
   const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 90_000 : 18_000);
-  const timer = setTimeout(() => ac.abort(new Error("keyvault24_header_timeout")), headerTimeoutMs);
+  let headerTimedOut = false;
+  const timer = setTimeout(() => {
+    headerTimedOut = true;
+    ac.abort(new Error("keyvault24_header_timeout"));
+  }, headerTimeoutMs);
   try {
     return await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -847,6 +851,15 @@ async function callKeyVault24DeepSeek(
       body: JSON.stringify(bodyPayload),
       signal: ac.signal,
     });
+  } catch (error) {
+    if (headerTimedOut && !externalSignal?.aborted) {
+      const timeoutError = new Error(
+        `KeyVault24 did not return HTTP headers within ${Math.round(headerTimeoutMs / 1000)} seconds.`,
+      );
+      timeoutError.name = "KeyVault24HeaderTimeoutError";
+      throw timeoutError;
+    }
+    throw error;
   } finally {
     // Clear header timeout as soon as headers arrive (or fetch throws) so long streams are never cut short
     clearTimeout(timer);
@@ -854,6 +867,12 @@ async function callKeyVault24DeepSeek(
       externalSignal.removeEventListener("abort", onExternalAbort);
     }
   }
+}
+
+function isKeyVault24HeaderTimeout(error: unknown): boolean {
+  const message =
+    error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
+  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers/i.test(message);
 }
 
 export async function handleChatPost(request: Request): Promise<Response> {
@@ -1831,12 +1850,9 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
             }
 
             /**
-             * TTFT Hedged Racing for KeyVault24 DeepSeek <= 4.0:
-             * KeyVault24 workers occasionally stall 15-30s+ on a single connection while another worker
-             * for the exact same DeepSeek <= 4.0 model responds in ~4.5-6s.
-             * When reasoning is OFF, if attempt 1 has not returned HTTP headers after 4.2s, we launch
-             * a hedged parallel request to the SAME model, take whichever returns HTTP 200 first,
-             * and immediately abort the slower connection.
+             * One delayed hedge is enough to route around a slow KV24 worker.
+             * Avoid launching three copies of the same paid request, which can
+             * add load to the provider and delay the entire Vercel function.
              */
             async function fetchKeyVault24WithHedge(att: {
               msgs: ChatMessage[];
@@ -1844,6 +1860,8 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               modelOverride: string;
               stripImages?: boolean;
             }): Promise<Response> {
+              const HEADER_TIMEOUT_MS = effectiveReasoning ? 42_000 : 24_000;
+
               if (effectiveReasoning) {
                 return callKeyVault24DeepSeek(
                   keyvault24Key,
@@ -1851,21 +1869,19 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   att.msgs,
                   att.useTools,
                   parsed.model,
-                  effectiveReasoning,
+                  true,
                   effectiveTemperature,
                   att.modelOverride,
                   Boolean(att.stripImages),
                   false,
-                  { signal: streamAbort.signal, headerTimeoutMs: 90_000 },
+                  { signal: streamAbort.signal, headerTimeoutMs: HEADER_TIMEOUT_MS },
                 );
               }
 
-              const HEDGE_1_DELAY_MS = 2_500;
-              const HEDGE_2_DELAY_MS = 6_500;
-              const HEADER_TIMEOUT_MS = 16_000;
+              const HEDGE_DELAY_MS = 5_000;
 
               return new Promise<Response>((resolve, reject) => {
-                const controllers = [new AbortController(), new AbortController(), new AbortController()];
+                const controllers = [new AbortController(), new AbortController()];
                 let settled = false;
                 let launchedCount = 0;
                 let pending = 0;
@@ -1873,19 +1889,10 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 let lastError: unknown = null;
                 const timers: Array<ReturnType<typeof setTimeout>> = [];
 
-                const onStreamAbort = () => {
-                  for (const ac of controllers) ac.abort(streamAbort.signal.reason);
-                };
-                if (streamAbort.signal.aborted) {
-                  onStreamAbort();
-                } else {
-                  streamAbort.signal.addEventListener("abort", onStreamAbort, { once: true });
-                }
-
                 const clearTimers = () => {
                   while (timers.length > 0) {
-                    const t = timers.pop();
-                    if (t) clearTimeout(t);
+                    const timer = timers.pop();
+                    if (timer) clearTimeout(timer);
                   }
                 };
 
@@ -1894,19 +1901,34 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   streamAbort.signal.removeEventListener("abort", onStreamAbort);
                 };
 
-                const finishOk = (res: Response, winnerIdx: number) => {
+                const onStreamAbort = () => {
+                  for (const controller of controllers) controller.abort(streamAbort.signal.reason);
+                  if (!settled) {
+                    settled = true;
+                    cleanup();
+                    const abortError = new Error("Request aborted");
+                    abortError.name = "AbortError";
+                    reject(abortError);
+                  }
+                };
+
+                if (streamAbort.signal.aborted) {
+                  onStreamAbort();
+                  return;
+                }
+                streamAbort.signal.addEventListener("abort", onStreamAbort, { once: true });
+
+                const finishOk = (response: Response, winnerIndex: number) => {
                   if (settled) {
-                    try {
-                      void res.body?.cancel();
-                    } catch {}
+                    void response.body?.cancel().catch(() => undefined);
                     return;
                   }
                   settled = true;
                   cleanup();
-                  controllers.forEach((ac, i) => {
-                    if (i !== winnerIdx) ac.abort();
+                  controllers.forEach((controller, index) => {
+                    if (index !== winnerIndex) controller.abort();
                   });
-                  resolve(res);
+                  resolve(response);
                 };
 
                 const finishFailIfDone = () => {
@@ -1920,11 +1942,12 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   }
                 };
 
-                const launchAttempt = (idx: number) => {
-                  if (settled || idx >= controllers.length || streamAbort.signal.aborted) return;
-                  launchedCount = Math.max(launchedCount, idx + 1);
+                const launchAttempt = (index: number) => {
+                  if (settled || index >= controllers.length || streamAbort.signal.aborted) return;
+                  launchedCount = Math.max(launchedCount, index + 1);
                   pending += 1;
-                  const ac = controllers[idx];
+                  const controller = controllers[index];
+
                   void callKeyVault24DeepSeek(
                     keyvault24Key,
                     keyvault24BaseUrl,
@@ -1936,39 +1959,31 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                     att.modelOverride,
                     Boolean(att.stripImages),
                     false,
-                    { signal: ac.signal, headerTimeoutMs: HEADER_TIMEOUT_MS },
+                    { signal: controller.signal, headerTimeoutMs: HEADER_TIMEOUT_MS },
                   )
-                    .then((res) => {
+                    .then((response) => {
                       pending -= 1;
                       if (settled) {
-                        try {
-                          void res.body?.cancel();
-                        } catch {}
+                        void response.body?.cancel().catch(() => undefined);
                         return;
                       }
-                      if (res.ok && res.body) {
-                        finishOk(res, idx);
+                      if (response.ok && response.body) {
+                        finishOk(response, index);
                         return;
                       }
-                      // If primary returned an immediate error (502/401/402/400) before any hedge launched,
-                      // stop scheduled hedges and fail over immediately to the next DeepSeek <= 4.0 shard.
-                      if (launchedCount === 1) {
-                        clearTimers();
-                      }
+                      if (launchedCount === 1) clearTimers();
                       if (!fallbackNonOk) {
-                        fallbackNonOk = res;
+                        fallbackNonOk = response;
                       } else {
-                        try {
-                          void res.body?.cancel();
-                        } catch {}
+                        void response.body?.cancel().catch(() => undefined);
                       }
                       finishFailIfDone();
                     })
-                    .catch((err) => {
+                    .catch((error) => {
                       pending -= 1;
                       if (settled) return;
-                      lastError = err;
-                      if (idx === 0 && launchedCount === 1 && !streamAbort.signal.aborted) {
+                      lastError = error;
+                      if (index === 0 && launchedCount === 1 && !streamAbort.signal.aborted) {
                         launchAttempt(1);
                         return;
                       }
@@ -1977,20 +1992,12 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 };
 
                 launchAttempt(0);
-
                 timers.push(
                   setTimeout(() => {
                     if (!settled && launchedCount < 2 && !streamAbort.signal.aborted) {
                       launchAttempt(1);
                     }
-                  }, HEDGE_1_DELAY_MS),
-                );
-                timers.push(
-                  setTimeout(() => {
-                    if (!settled && launchedCount < 3 && !streamAbort.signal.aborted) {
-                      launchAttempt(2);
-                    }
-                  }, HEDGE_2_DELAY_MS),
+                  }, HEDGE_DELAY_MS),
                 );
               });
             }
@@ -2057,6 +2064,9 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   }
                 } catch (aErr) {
                   lastErr = aErr;
+                  // A header timeout means KV24 never answered this request. Repeating
+                  // the same payload/model only stacks more requests onto the same provider.
+                  if (isKeyVault24HeaderTimeout(aErr)) break;
                 }
               }
               if (lastErr) {
@@ -3381,23 +3391,25 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               }
               console.error("stream error", err);
               if (!lastGeneratedImageDataUrl && !finalAssistantText) {
-                // Last resort: answer without tools through the plain fallback
-                // chain (KeyVault24 → direct DeepSeek → Groq) before showing an error.
-                try {
-                  const recovered = await streamFallbackToClient(
-                    toPlainRecoveryMessages(baseMessages),
-                    send,
-                    parsed.model,
-                    useFreeModels,
-                    streamAbort.signal,
-                  );
-                  if (recovered.trim()) {
-                    send("done", "1");
-                    safeClose();
-                    return;
+                // Do not immediately repeat a request that already timed out at KV24.
+                // Keep the plain-text retry only for other recoverable failures.
+                if (!isKeyVault24HeaderTimeout(err)) {
+                  try {
+                    const recovered = await streamFallbackToClient(
+                      toPlainRecoveryMessages(baseMessages),
+                      send,
+                      parsed.model,
+                      useFreeModels,
+                      streamAbort.signal,
+                    );
+                    if (recovered.trim()) {
+                      send("done", "1");
+                      safeClose();
+                      return;
+                    }
+                  } catch (recoverErr) {
+                    console.warn("Plain recovery failed:", recoverErr);
                   }
-                } catch (recoverErr) {
-                  console.warn("Plain recovery failed:", recoverErr);
                 }
                 const errDetail = sanitizeErrorForUser(
                   err instanceof Error ? err.message : "",
