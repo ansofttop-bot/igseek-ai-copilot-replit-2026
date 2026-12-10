@@ -2251,7 +2251,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   } else {
                     markKeyVault24ModelUnhealthy(att.modelOverride, upstream.status);
                     const text = await upstream.text().catch(() => "");
-                    lastErr = new Error(sanitizeErrorForUser(text.slice(0, 160), `IGseek AI error (${upstream.status})`));
+                    lastErr = new Error(sanitizeErrorForUser(text, `IGseek AI error (${upstream.status})`));
                     if (upstream.status === 401 || upstream.status === 402 || upstream.status === 403) {
                       break;
                     }
