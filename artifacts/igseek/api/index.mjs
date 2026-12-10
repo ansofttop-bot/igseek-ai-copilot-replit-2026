@@ -1789,12 +1789,10 @@ async function dispatch(request) {
         }
 
         const explicitSubject = extractExplicitVisualSubject(parsedBody);
-        if (shouldUseFastDirectChat(parsedBody)) {
-          const fastRes = await handleFastApimiraChat(parsedBody, request.signal);
-          if (fastRes) {
-            return wrapChatStreamWithPhotos(fastRes, explicitSubject, request.signal);
-          }
-        }
+        // Do not use the legacy ApiMira fast-chat bypass here.
+        // Every normal chat request must go through handleChatPost so the
+        // KeyVault24 model allowlist, fallback chain, SSE parsing, and error
+        // normalization are applied consistently.
 
         const enriched = injectDirectivesIntoBody(structuredClone(parsedBody));
         chatReq = new Request(url, {
