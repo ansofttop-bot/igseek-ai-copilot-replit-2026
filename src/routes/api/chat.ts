@@ -18,14 +18,7 @@ import {
 } from "../../lib/memory-server";
 import { checkContent, refusalMessage } from "../../lib/content-filters";
 import { isChinaSensitive } from "../../lib/sensitive-topics";
-import {
-  callOpenRouterDeepSeekStream,
-  callOpenRouterDeepSeekText,
-  isOpenRouterConfigured,
-} from "../../lib/openrouter-deepseek";
-import { callGroqFreeText } from "../../lib/groq-free";
-import { routeChatStream } from "../../lib/ai-router";
-import { callGeminiChatStream, isGeminiConfigured } from "../../lib/gemini-server";
+import { callOpenRouterDeepSeekStream, callOpenRouterDeepSeekText } from "../../lib/openrouter-deepseek";
 import { generateImageWithOpenRouter } from "../../lib/openrouter-image";
 import {
   DAILY_PHOTO_LIMIT,
@@ -61,19 +54,13 @@ import {
 import {
   KEYVAULT24_NO_REASONING_PARAMS,
   normalizeKeyVault24ApiKey,
-  DEEPSEEK_DIRECT_CHAT,
-  DEEPSEEK_DIRECT_INSTINCT,
-  DEEPSEEK_DIRECT_REASONER,
   buildPersonalizationDirective,
   getKeyVault24FallbackChain,
   markKeyVault24ModelHealthy,
   markKeyVault24ModelUnhealthy,
-  markDirectDeepSeekUnavailable,
   MODEL_PROFILES,
   resolveKeyVault24DeepSeekModel,
-  resolveDirectDeepSeekModel,
   resolveEffectiveTemperature,
-  shouldTryDirectDeepSeek,
   type UiModel,
 } from "../../lib/deepseek-models";
 
@@ -750,105 +737,16 @@ async function streamFallbackToClient(
   useFreeModels = false,
   signal?: AbortSignal,
 ): Promise<string> {
-  let upstream: Response | null = null;
-  let lastStatus = 0;
-
-  if (isOpenRouterConfigured()) {
-    try {
-      const res = await callOpenRouterDeepSeekStream({
-        tier: useFreeModels ? "free" : "pro",
-        uiModel,
-        messages,
-        reasoning: false,
-        maxTokens: 4096,
-        signal,
-      });
-      upstream = res.response;
-    } catch {
-      upstream = null;
-    }
-  }
-
-  if (!upstream && !useFreeModels) {
-    const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim() || "";
-    const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
-    const keyvault24Base = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
-
-    const endpoints: Array<{ url: string; apiKey: string; model: string; isDirect: boolean }> = [];
-    if (shouldTryDirectDeepSeek(deepseekKey, keyvault24Key)) {
-      endpoints.push({
-        url: "https://api.deepseek.com/chat/completions",
-        apiKey: deepseekKey,
-        model: resolveDirectDeepSeekModel(uiModel, false),
-        isDirect: true,
-      });
-    }
-    if (keyvault24Key) {
-      for (const modelId of getKeyVault24FallbackChain(uiModel, false)) {
-        endpoints.push({ url: `${keyvault24Base}/chat/completions`, apiKey: keyvault24Key, model: modelId, isDirect: false });
-      }
-    }
-    if (endpoints.length === 0) throw new Error("IGseek AI service is temporarily unavailable.");
-
-    for (const ep of endpoints) {
-      if (signal?.aborted) break;
-      try {
-        const r = await fetch(ep.url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${ep.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: ep.model,
-            stream: true,
-            ...(!ep.isDirect ? KEYVAULT24_NO_REASONING_PARAMS : {}),
-            messages,
-          }),
-          signal: signal ?? AbortSignal.timeout(60000),
-        });
-        if (r.ok && r.body) {
-          if (!ep.isDirect) markKeyVault24ModelHealthy(ep.model);
-          upstream = r;
-          break;
-        }
-        if (ep.isDirect) markDirectDeepSeekUnavailable(r.status);
-        else markKeyVault24ModelUnhealthy(ep.model, r.status);
-        lastStatus = r.status;
-      } catch {
-      }
-    }
-  }
-
-  if (!upstream || !upstream.body) {
-    // Safety net 1: Groq free tier
-    const groqText = await callGroqFreeText({
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
-      maxTokens: 1500,
-      signal,
-    }).catch(() => null);
-    if (groqText && groqText.trim()) {
-      send("delta", JSON.stringify(groqText));
-      return groqText;
-    }
-    // Safety net 2: Gemini API
-    if (isGeminiConfigured()) {
-      try {
-        const gem = await callGeminiChatStream({
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
-          maxTokens: 2048,
-          signal,
-        });
-        upstream = gem.response;
-      } catch {
-        upstream = null;
-      }
-    }
-  }
-
-  if (!upstream || !upstream.body) {
-    throw new Error(`fallback ${lastStatus || "failed"}`);
-  }
+  const result = await callOpenRouterDeepSeekStream({
+    tier: useFreeModels ? "free" : "pro",
+    uiModel,
+    messages,
+    reasoning: false,
+    maxTokens: 4096,
+    signal,
+  });
+  const upstream = result.response;
+  if (!upstream.body) throw new Error("KeyVault24 returned an empty stream.");
 
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
@@ -891,52 +789,6 @@ type HfTool = {
   type: "function";
   function: { name: string; description: string; parameters: unknown };
 };
-
-async function callPrimary(
-  apiKey: string,
-  messages: ChatMessage[],
-  tools: HfTool[] | null,
-  reasoning: boolean,
-  uiModel: UiModel,
-  temperature: number,
-  modelOverride?: string,
-  signal?: AbortSignal,
-) {
-  const profile = MODEL_PROFILES[uiModel];
-  const targetModel = modelOverride || resolveDirectDeepSeekModel(uiModel, reasoning);
-  const isReasonerModel = targetModel === DEEPSEEK_DIRECT_REASONER;
-  const bodyPayload: Record<string, unknown> = {
-    model: targetModel,
-    stream: true,
-    messages: toApiMessages(messages),
-    ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
-  };
-  if (!reasoning && !isReasonerModel) {
-    bodyPayload.temperature = temperature;
-    bodyPayload.top_p = profile.top_p;
-  }
-  const ac = new AbortController();
-  const onExternalAbort = () => ac.abort(signal?.reason);
-  if (signal) {
-    if (signal.aborted) ac.abort(signal.reason);
-    else signal.addEventListener("abort", onExternalAbort, { once: true });
-  }
-  const timer = setTimeout(() => ac.abort(new Error("deepseek_timeout")), 120_000);
-  try {
-    return await fetch("https://api.deepseek.com/chat/completions", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(bodyPayload),
-      signal: ac.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-    if (signal) signal.removeEventListener("abort", onExternalAbort);
-  }
-}
 
 async function callKeyVault24DeepSeek(
   apiKey: string,
@@ -1005,7 +857,6 @@ async function callKeyVault24DeepSeek(
 }
 
 export async function handleChatPost(request: Request): Promise<Response> {
-  const deepseekKey = (process.env.DEEPSEEK_API_KEY || "").trim();
   const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
   const keyvault24BaseUrl = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
 
@@ -1107,22 +958,15 @@ export async function handleChatPost(request: Request): Promise<Response> {
             },
             { role: "user", content: rawDraft },
           ];
-          const enhancedRaw =
-            (await callOpenRouterDeepSeekText({
-              tier: "pro",
-              uiModel: "instinct",
-              messages: enhancerMessages,
-              maxTokens: 450,
-              temperature: 0.35,
-              timeoutMs: 12_000,
-              signal: request.signal,
-            }).catch(() => null)) ||
-            (await callGroqFreeText({
-              messages: enhancerMessages,
-              maxTokens: 450,
-              temperature: 0.35,
-              signal: request.signal,
-            }).catch(() => null));
+          const enhancedRaw = await callOpenRouterDeepSeekText({
+            tier: "pro",
+            uiModel: "instinct",
+            messages: enhancerMessages,
+            maxTokens: 450,
+            temperature: 0.35,
+            timeoutMs: 12_000,
+            signal: request.signal,
+          }).catch(() => null) || rawDraft;
           const enhanced = (enhancedRaw || rawDraft)
             .trim()
             .replace(/^["«']+|["»']+$/g, "")
@@ -1734,25 +1578,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   temperature: 0.2,
                   timeoutMs: 12_000,
                   signal: streamAbort.signal,
-                })
-                  .catch(() => null)
-                  .then((v) =>
-                    v ||
-                    callGroqFreeText({
-                      messages: [
-                        {
-                          role: "system",
-                          content: isRuPrompt
-                            ? "Ты — Эксперт №1 (Системный аналитик). Дай краткий точный разбор запроса (3-5 пунктов)."
-                            : "You are Expert #1 (Systems Analyst). Give a crisp 3-5 point structured analysis.",
-                        },
-                        { role: "user", content: compactQuestion },
-                      ],
-                      maxTokens: 380,
-                      temperature: 0.2,
-                      signal: streamAbort.signal,
-                    }).catch(() => null),
-                  ),
+                }).catch(() => null),
                 callOpenRouterDeepSeekText({
                   tier: "pro",
                   uiModel: "f1",
@@ -1769,25 +1595,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   temperature: 0.55,
                   timeoutMs: 12_000,
                   signal: streamAbort.signal,
-                })
-                  .catch(() => null)
-                  .then((v) =>
-                    v ||
-                    callGroqFreeText({
-                      messages: [
-                        {
-                          role: "system",
-                          content: isRuPrompt
-                            ? "Ты — Эксперт №2 (Стратег-критик). Укажи скрытые риски и неочевидные сильные решения (3-5 пунктов)."
-                            : "You are Expert #2 (Strategist & Critic). Spot hidden risks and superior alternatives (3-5 points).",
-                        },
-                        { role: "user", content: compactQuestion },
-                      ],
-                      maxTokens: 380,
-                      temperature: 0.55,
-                      signal: streamAbort.signal,
-                    }).catch(() => null),
-                  ),
+                }).catch(() => null),
               ]);
 
               if (analystView || criticView) {
@@ -1815,19 +1623,9 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
                 : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
             };
-            const historyForModel =
-              useFreeModels && !isOpenRouterConfigured()
-                ? primaryHistory.slice(-10).map((m, idx, arr) => {
-                    const isLastUser = idx === arr.length - 1 && m.role === "user";
-                    if (isLastUser || m.content.length <= 2800) {
-                      return { role: m.role, content: m.content } as ChatMessage;
-                    }
-                    return {
-                      role: m.role,
-                      content: `${m.content.slice(0, 2600)}\n…[предыдущее сообщение сокращено для стабильности лимита]`,
-                    } as ChatMessage;
-                  })
-                : primaryHistory.slice(-24).map((m) => ({ role: m.role, content: m.content }) as ChatMessage);
+            const historyForModel = primaryHistory.slice(-24).map(
+              (m) => ({ role: m.role, content: m.content }) as ChatMessage,
+            );
             const baseMessages: ChatMessage[] = [
               systemMessage,
               ...historyForModel,
@@ -2304,171 +2102,15 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               tools: typeof activeTools,
               forwardText: boolean,
             ): Promise<StreamOutcome> {
-              let lastErr: unknown = null;
-
-              if (useFreeModels) {
-                const groqAttempts: Array<{
-                  msgs: ChatMessage[];
-                  useTools: typeof activeTools | null;
-                }> =
-                  tools.length > 0
-                    ? [
-                        { msgs: messages, useTools: tools },
-                        { msgs: trimMessagesForRetry(messages, 48_000), useTools: null },
-                      ]
-                    : [{ msgs: messages, useTools: null }];
-
-                for (let idx = 0; idx < groqAttempts.length; idx += 1) {
-                  const att = groqAttempts[idx];
-                  if (streamClosed || streamAbort.signal.aborted) break;
-                  try {
-                    const apiMsgs = toApiMessages(att.msgs);
-                    const routed = await routeChatStream({
-                      tier: "free",
-                      model: parsed.model,
-                      reasoning: effectiveReasoning,
-                      messages: apiMsgs,
-                      tools: att.useTools && att.useTools.length ? att.useTools : undefined,
-                      temperature: effectiveTemperature,
-                      maxTokens: 4096,
-                      hasVisionInput: hasEditableImageContext,
-                      signal: streamAbort.signal,
-                    });
-                    const outcome = await consumeOpenAiSse(routed.response, forwardText);
-                    if (outcome.assistantText || outcome.toolCalls.length > 0 || streamAbort.signal.aborted) {
-                      return outcome;
-                    }
-                    lastErr = new Error("IGseek AI returned an empty response");
-                  } catch (freeErr) {
-                    if (streamAbort.signal.aborted || (freeErr as Error)?.name === "AbortError") {
-                      throw freeErr;
-                    }
-                    lastErr = freeErr;
-                    const errText = freeErr instanceof Error ? freeErr.message : String(freeErr);
-                    console.warn("[chat] Free tier DeepSeek attempt failed:", errText);
-                  }
-                }
-                throw lastErr instanceof Error ? lastErr : new Error("IGseek AI is temporarily unavailable. Please try again.");
-              }
-
-              if (isOpenRouterConfigured() || (!deepseekKey && !keyvault24Key)) {
-                try {
-                  const routedPro = await routeChatStream({
-                    tier: "pro",
-                    model: parsed.model,
-                    reasoning: effectiveReasoning,
-                    messages: toApiMessages(messages),
-                    tools: tools.length ? tools : undefined,
-                    temperature: effectiveTemperature,
-                    maxTokens: 4096,
-                    hasVisionInput: hasEditableImageContext,
-                    signal: streamAbort.signal,
-                  });
-                  const outcome = await consumeOpenAiSse(routedPro.response, forwardText);
-                  if (outcome.assistantText || outcome.toolCalls.length > 0 || streamAbort.signal.aborted) {
-                    return outcome;
-                  }
-                } catch (proOpenRouterErr) {
-                  if (streamAbort.signal.aborted || (proOpenRouterErr as Error)?.name === "AbortError") {
-                    throw proOpenRouterErr;
-                  }
-                  lastErr = proOpenRouterErr;
-                  console.warn("[chat] Pro OpenRouter attempt failed, trying fallback:", (proOpenRouterErr as Error)?.message || proOpenRouterErr);
-                  if (!deepseekKey && !keyvault24Key) {
-                    throw proOpenRouterErr;
-                  }
-                }
-              }
-
-              if (shouldTryDirectDeepSeek(deepseekKey, keyvault24Key)) {
-                const dsAttempts: Array<{
-                  msgs: ChatMessage[];
-                  useTools: typeof activeTools | null;
-                  useReasoning: boolean;
-                  modelOverride?: string;
-                }> = [
-                  { msgs: messages, useTools: tools.length ? tools : null, useReasoning: effectiveReasoning },
-                  { msgs: trimMessagesForRetry(messages, 55_000), useTools: tools.length ? tools : null, useReasoning: false, modelOverride: DEEPSEEK_DIRECT_CHAT },
-                  { msgs: trimMessagesForRetry(messages, 35_000), useTools: null, useReasoning: false, modelOverride: DEEPSEEK_DIRECT_INSTINCT },
-                ];
-
-                for (const att of dsAttempts) {
-                  if (streamClosed || streamAbort.signal.aborted) break;
-                  try {
-                    const upstream = await callPrimary(
-                      deepseekKey,
-                      att.msgs,
-                      att.useTools,
-                      att.useReasoning,
-                      parsed.model,
-                      effectiveTemperature,
-                      att.modelOverride,
-                      streamAbort.signal,
-                    );
-                    if (upstream.ok && upstream.body) {
-                      const outcome = await consumeOpenAiSse(upstream, forwardText);
-                      if (outcome.assistantText || outcome.toolCalls.length > 0 || streamAbort.signal.aborted) {
-                        return outcome;
-                      }
-                      lastErr = new Error("upstream empty response");
-                    } else {
-                      markDirectDeepSeekUnavailable(upstream.status);
-                      const text = await upstream.text().catch(() => "");
-                      if (!keyvault24Key || (upstream.status !== 401 && upstream.status !== 402 && upstream.status !== 403)) {
-                        console.warn("DeepSeek primary fallback status", upstream.status, text.slice(0, 200));
-                      }
-                      lastErr = new Error(`IGseek AI error (${upstream.status})`);
-                      if (upstream.status === 401 || upstream.status === 402 || upstream.status === 403) {
-                        break;
-                      }
-                    }
-                  } catch (primaryErr) {
-                    if (streamAbort.signal.aborted || (primaryErr as Error)?.name === "AbortError") {
-                      throw primaryErr;
-                    }
-                    if (!keyvault24Key) {
-                      console.warn("DeepSeek primary stream failed, retrying:", (primaryErr as Error)?.message || primaryErr);
-                    }
-                    lastErr = primaryErr;
-                  }
-                }
-              }
-
               if (streamClosed || streamAbort.signal.aborted) {
                 return { finishReason: "stop", toolCalls: [], assistantText: "", reasoningText: "" };
               }
 
-              const dsGateway = await runKeyVault24DeepSeek(messages, tools, forwardText);
-              if (dsGateway.outcome) return dsGateway.outcome;
-              if (dsGateway.error) lastErr = dsGateway.error;
-
-              // Final safety net via unified router (Groq -> Gemini -> Universal Gateway)
-              if (!isOpenRouterConfigured() && (deepseekKey || keyvault24Key)) {
-                try {
-                  const routedFallback = await routeChatStream({
-                    tier: "pro",
-                    model: parsed.model,
-                    reasoning: effectiveReasoning,
-                    messages: toApiMessages(messages),
-                    tools: tools.length ? tools : undefined,
-                    temperature: effectiveTemperature,
-                    maxTokens: 4096,
-                    hasVisionInput: hasEditableImageContext,
-                    signal: streamAbort.signal,
-                  });
-                  const outcome = await consumeOpenAiSse(routedFallback.response, forwardText);
-                  if (outcome.assistantText || outcome.toolCalls.length > 0 || streamAbort.signal.aborted) {
-                    return outcome;
-                  }
-                } catch (routerFallbackErr) {
-                  if (streamAbort.signal.aborted || (routerFallbackErr as Error)?.name === "AbortError") {
-                    throw routerFallbackErr;
-                  }
-                  lastErr = routerFallbackErr;
-                }
-              }
-
-              throw lastErr instanceof Error ? lastErr : new Error("IGseek AI is temporarily unavailable. Please try again.");
+              const result = await runKeyVault24DeepSeek(messages, tools, forwardText);
+              if (result.outcome) return result.outcome;
+              throw result.error instanceof Error
+                ? result.error
+                : new Error("KeyVault24 is temporarily unavailable.");
             }
 
             let finalAssistantText = "";
@@ -3193,9 +2835,6 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                         user_question?: string;
                       };
                       const res = await translateFileWithDeepSeek(parsedArgs, {
-                        deepseekKey,
-                        keyvault24Key,
-                        keyvault24BaseUrl,
                         useFreeModel: useFreeModels,
                         userAttachments: parsed.userAttachments,
                         libraryItems,
