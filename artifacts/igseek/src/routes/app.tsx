@@ -90,7 +90,7 @@ import { ApkDock } from "@/components/apk/ApkDock";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
-import { ApkModelAgentSheet } from "@/components/apk/ApkModelAgentSheet";
+import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
 const TContext = createContext<(k: string) => string>((k) => k);
 const useT = () => useContext(TContext);
@@ -672,6 +672,15 @@ function Index() {
   const [lang, setLang] = useState<LangCode>("en");
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
+  const [effort, setEffortState] = useState<EffortLevel>(() => {
+    if (typeof window === "undefined") return "medium";
+    const saved = window.localStorage.getItem("igseek:effort");
+    return saved === "low" || saved === "medium" || saved === "high" ? saved : "medium";
+  });
+  const setEffort = (next: EffortLevel) => {
+    setEffortState(next);
+    try { window.localStorage.setItem("igseek:effort", next); } catch {}
+  };
   const [agent, setAgent] = useState<AgentId>("universal");
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
@@ -2373,6 +2382,7 @@ function Index() {
           hour: "2-digit",
           minute: "2-digit",
         }),
+        reasoningEffort: effort,
         clientTimezone,
         clientTzOffsetMinutes: nowClient.getTimezoneOffset(),
         userAttachments: sentAttachments.map((a) => {
@@ -3912,7 +3922,7 @@ function Index() {
                 {!apkRuntime && (
                   <button
                     type="button"
-                    onClick={() => openProfileTab("settings")}
+                    onClick={() => setModelSheetOpen(true)}
                     title={t("Choose the base language model for chatting and generation")}
                     className="ig-bar-pill inline-flex min-w-0 max-w-[210px] items-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
                   >
@@ -4859,21 +4869,21 @@ function Index() {
         )}
       </main>
 
-      {apkRuntime && (
-        <ApkModelAgentSheet
-          open={modelSheetOpen}
-          lang={lang}
-          isPro={subscriptionState.isPro}
-          model={model}
-          agent={agent}
-          models={MODELS}
-          agents={AGENTS}
-          onClose={() => setModelSheetOpen(false)}
-          onSelectModel={(next) => setModel(next as ModelId)}
-          onSelectAgent={(next) => setAgent(next as AgentId)}
-          onOpenPro={() => openProfileTab("subscription")}
-        />
-      )}
+      <ApkModelAgentSheet
+        open={modelSheetOpen}
+        lang={lang}
+        isPro={subscriptionState.isPro}
+        model={model}
+        effort={effort}
+        agent={agent}
+        models={MODELS}
+        agents={AGENTS}
+        onClose={() => setModelSheetOpen(false)}
+        onSelectModel={(next) => setModel(next as ModelId)}
+        onSelectEffort={setEffort}
+        onSelectAgent={(next) => setAgent(next as AgentId)}
+        onOpenPro={() => openProfileTab("subscription")}
+      />
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
       {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">Загружаем помощника…</div>}>

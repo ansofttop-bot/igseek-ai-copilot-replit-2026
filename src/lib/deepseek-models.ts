@@ -318,23 +318,33 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
 }
 
 export type ModelTier = "free" | "pro";
-export type ReasoningEffort = "none" | "low" | "medium" | "high";
+export type ReasoningEffort = "low" | "medium" | "high";
+
+export function normalizeReasoningEffort(raw: unknown): ReasoningEffort {
+  if (raw === "low" || raw === "medium" || raw === "high") return raw;
+  return "medium";
+}
 
 /**
- * Pure inference-layer differentiation across IGseek's 3 UI models (f1 / chat / instinct)
- * and 2 subscription tiers (free / pro), all backed by DeepSeek V4 Flash via `aikeys`
- * WITHOUT altering system prompts or system instructions.
+ * Model & Tier Intelligence Matrix (all powered by DeepSeek V4 Flash via `aikeys`,
+ * WITHOUT modifying system prompts, and keeping `reasoning_effort` strictly user-controlled).
  *
- * Hierarchy (intelligence, depth, precision & memory):
- *   IGseek Flash (f1) < IGseek Chat (chat) < IGseek Instinct (instinct)
- *   Free < Pro within every model
+ * Differentiation axes:
+ *   1. Cognitive pipeline: Flash (1-pass fast) < Chat (1-pass precision-calibrated) < Instinct (2-pass verify -> refine)
+ *   2. Decoding calibration: temperature, top_p, frequency_penalty, presence_penalty
+ *   3. Conversation memory window: message count & per-message char depth
+ *   4. Output token budget
  */
 export interface ModelExecutionProfile {
   uiModel: UiModel;
   tier: ModelTier;
   reasoningEffort: ReasoningEffort;
+  useVerificationPass: boolean;
+  verificationMaxTokens: number;
+  verificationTimeoutMs: number;
   temperature: number;
   top_p: number;
+  frequency_penalty?: number;
   presence_penalty?: number;
   maxTokens: number;
   maxHistoryMessages: number;
@@ -342,67 +352,84 @@ export interface ModelExecutionProfile {
   headerTimeoutMs: number;
 }
 
-const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionProfile, "uiModel" | "tier">>> = {
-  // Level 1: IGseek Flash — Fast, lightweight, shorter recall
+const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionProfile, "uiModel" | "tier" | "reasoningEffort">>> = {
+  // Level 1: IGseek Flash — Fast, single-pass, lightweight context
   f1: {
     free: {
-      reasoningEffort: "none",
+      useVerificationPass: false,
+      verificationMaxTokens: 0,
+      verificationTimeoutMs: 0,
       temperature: 0.72,
       top_p: 0.94,
       maxTokens: 2048,
       maxHistoryMessages: 4,
       maxHistoryMsgChars: 1200,
-      headerTimeoutMs: 14_000,
+      headerTimeoutMs: 16_000,
     },
     pro: {
-      reasoningEffort: "low",
+      useVerificationPass: false,
+      verificationMaxTokens: 0,
+      verificationTimeoutMs: 0,
       temperature: 0.62,
       top_p: 0.91,
-      maxTokens: 2600,
-      maxHistoryMessages: 8,
+      maxTokens: 2800,
+      maxHistoryMessages: 10,
       maxHistoryMsgChars: 2800,
-      headerTimeoutMs: 18_000,
+      headerTimeoutMs: 20_000,
     },
   },
-  // Level 2: IGseek Chat — Balanced reasoning, clear structure, solid recall
+  // Level 2: IGseek Chat — Precision-calibrated decoding + extended dialogue memory
   chat: {
     free: {
-      reasoningEffort: "low",
-      temperature: 0.52,
+      useVerificationPass: false,
+      verificationMaxTokens: 0,
+      verificationTimeoutMs: 0,
+      temperature: 0.48,
       top_p: 0.88,
-      maxTokens: 2600,
-      maxHistoryMessages: 8,
-      maxHistoryMsgChars: 2200,
-      headerTimeoutMs: 18_000,
+      frequency_penalty: 0.08,
+      presence_penalty: 0.05,
+      maxTokens: 3200,
+      maxHistoryMessages: 10,
+      maxHistoryMsgChars: 2400,
+      headerTimeoutMs: 22_000,
     },
     pro: {
-      reasoningEffort: "medium",
-      temperature: 0.42,
-      top_p: 0.86,
-      presence_penalty: 0.05,
-      maxTokens: 4096,
-      maxHistoryMessages: 16,
-      maxHistoryMsgChars: 5000,
-      headerTimeoutMs: 28_000,
+      useVerificationPass: false,
+      verificationMaxTokens: 0,
+      verificationTimeoutMs: 0,
+      temperature: 0.38,
+      top_p: 0.85,
+      frequency_penalty: 0.1,
+      presence_penalty: 0.07,
+      maxTokens: 4600,
+      maxHistoryMessages: 20,
+      maxHistoryMsgChars: 5200,
+      headerTimeoutMs: 30_000,
     },
   },
-  // Level 3: IGseek Instinct — Flagship analytical depth, deep thinking & long memory
+  // Level 3: IGseek Instinct — 2-stage Cognitive Verification Pipeline + sharpest analytical decoding + deepest memory
   instinct: {
     free: {
-      reasoningEffort: "medium",
-      temperature: 0.34,
-      top_p: 0.83,
+      useVerificationPass: true,
+      verificationMaxTokens: 380,
+      verificationTimeoutMs: 2800,
+      temperature: 0.30,
+      top_p: 0.82,
+      frequency_penalty: 0.06,
       presence_penalty: 0.08,
-      maxTokens: 3400,
-      maxHistoryMessages: 12,
-      maxHistoryMsgChars: 3500,
-      headerTimeoutMs: 24_000,
+      maxTokens: 4200,
+      maxHistoryMessages: 14,
+      maxHistoryMsgChars: 3800,
+      headerTimeoutMs: 28_000,
     },
     pro: {
-      reasoningEffort: "high",
-      temperature: 0.22,
+      useVerificationPass: true,
+      verificationMaxTokens: 700,
+      verificationTimeoutMs: 4200,
+      temperature: 0.20,
       top_p: 0.78,
-      presence_penalty: 0.12,
+      frequency_penalty: 0.08,
+      presence_penalty: 0.11,
       maxTokens: 6144,
       maxHistoryMessages: 28,
       maxHistoryMsgChars: null,
@@ -414,37 +441,26 @@ const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionPro
 export function getModelExecutionProfile(
   uiModel: UiModel = "instinct",
   tier: ModelTier = "free",
+  userEffort: ReasoningEffort = "medium",
   explicitReasoning = false,
 ): ModelExecutionProfile {
   const safeModel: UiModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
   const base = EXECUTION_MATRIX[safeModel][tier];
-
-  if (!explicitReasoning) {
-    return { uiModel: safeModel, tier, ...base };
-  }
-
-  // Explicit Reasoning toggle boosts thinking effort one step higher
-  const boostedEffort: ReasoningEffort =
-    safeModel === "f1"
-      ? (tier === "pro" ? "medium" : "low")
-      : safeModel === "chat"
-        ? (tier === "pro" ? "high" : "medium")
-        : "high";
+  const effort: ReasoningEffort = explicitReasoning ? "high" : normalizeReasoningEffort(userEffort);
 
   return {
     uiModel: safeModel,
     tier,
+    reasoningEffort: effort,
     ...base,
-    reasoningEffort: boostedEffort,
-    temperature: Math.max(0.18, Number((base.temperature - 0.1).toFixed(2))),
-    maxTokens: Math.max(base.maxTokens, tier === "pro" ? 6144 : 4096),
-    headerTimeoutMs: Math.max(base.headerTimeoutMs, 45_000),
+    maxTokens: explicitReasoning ? Math.max(base.maxTokens, tier === "pro" ? 6144 : 4200) : base.maxTokens,
+    headerTimeoutMs: explicitReasoning ? Math.max(base.headerTimeoutMs, 45_000) : base.headerTimeoutMs,
   };
 }
 
 /**
- * Applies the model & tier's conversation history budget (preserving system messages
- * verbatim without modifying any system instructions, and always keeping the latest user turn).
+ * Applies the model & tier's conversation history budget while preserving all
+ * project system messages verbatim without altering any system instructions.
  */
 export function applyModelContextBudget<T extends { role?: string; content?: unknown }>(
   messages: T[],

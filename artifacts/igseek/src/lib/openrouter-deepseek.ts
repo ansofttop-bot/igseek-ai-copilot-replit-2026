@@ -244,7 +244,7 @@ function buildOpenRouterPayload(params: {
   jsonMode?: boolean;
   omitReasoningParam?: boolean;
 }): Record<string, unknown> {
-  const execProfile = getModelExecutionProfile(params.uiModel ?? "instinct", params.tier, Boolean(params.reasoning));
+  const execProfile = getModelExecutionProfile(params.uiModel ?? "instinct", params.tier, "medium", Boolean(params.reasoning));
   const normalizedMessages = applyModelContextBudget(
     normalizeMessagesForOpenRouter(params.messages, params.tier),
     execProfile,
@@ -261,6 +261,7 @@ function buildOpenRouterPayload(params: {
     stream: params.stream,
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
+    ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
     ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
     messages: normalizedMessages,
     max_tokens: effectiveMaxTokens,
@@ -269,11 +270,7 @@ function buildOpenRouterPayload(params: {
   };
 
   if (!params.omitReasoningParam) {
-    if (execProfile.reasoningEffort === "none") {
-      Object.assign(payload, KEYVAULT24_NO_REASONING_PARAMS);
-    } else {
-      payload.reasoning_effort = execProfile.reasoningEffort;
-    }
+    payload.reasoning_effort = execProfile.reasoningEffort;
   }
 
   return payload;
