@@ -5,6 +5,7 @@ on:
       - igseek/apply-updates-2026-12-10
     paths:
       - .github/workflows/apply-igseek-updates.yml
+      - patches/Igseek-Updates.patch
 permissions:
   contents: write
 jobs:
