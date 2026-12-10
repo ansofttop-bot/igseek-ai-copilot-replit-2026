@@ -2,6 +2,37 @@ import crypto from 'node:crypto';
 import * as handlers from '../../api-server/src/imported/_handlers.mjs';
 import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skills.mjs';
 
+const EXPECTED_HANDLER_BUILD_ID = 'igseek-keyvault24-live-handlers-2026-12-10';
+if (handlers.IGSEEK_HANDLER_BUILD_ID !== EXPECTED_HANDLER_BUILD_ID) {
+  throw new Error(
+    'Stale IGseek Vercel handlers: expected ' + EXPECTED_HANDLER_BUILD_ID +
+    ', got ' + (handlers.IGSEEK_HANDLER_BUILD_ID || 'missing') +
+    '. Rebuild artifacts/api-server/src/imported/_handlers.mjs.',
+  );
+}
+const REQUIRED_HANDLER_EXPORTS = [
+  'handleChatPost',
+  'handleMemoryRequest',
+  'handleLibraryRequest',
+  'handleFlowRequest',
+  'handleLegalRequest',
+  'handleTranscribePost',
+  'handleGitHubAuth',
+  'handleSubscriptionRequest',
+  'handleSyncRequest',
+  'handleAssistantRequest',
+  'startAssistantScheduler',
+  'handleVideoRequest',
+  'handleWaveTtsPost',
+  'handleLocalModelsRequest',
+];
+const missingHandlerExports = REQUIRED_HANDLER_EXPORTS.filter(
+  (name) => typeof handlers[name] !== 'function',
+);
+if (missingHandlerExports.length) {
+  throw new Error('IGseek Vercel handler bundle is missing exports: ' + missingHandlerExports.join(', '));
+}
+
 export const config = { maxDuration: 60 };
 
 const MAX_TOTAL_MESSAGES = 50;
