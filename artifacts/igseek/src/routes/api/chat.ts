@@ -795,6 +795,7 @@ async function callKeyVault24DeepSeek(
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: true,
+    max_tokens: reasoning ? 1_000 : tools && tools.length ? 1_200 : 700,
     messages: toApiMessages(normalizedMessages),
     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
   };
@@ -822,7 +823,8 @@ async function callKeyVault24DeepSeek(
     ac.abort(new Error("keyvault24_header_timeout"));
   }, headerTimeoutMs);
   try {
-    return await fetch(`${baseUrl}/chat/completions`, {
+    const fetchStartedAt = Date.now();
+    const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -831,6 +833,10 @@ async function callKeyVault24DeepSeek(
       body: JSON.stringify(bodyPayload),
       signal: ac.signal,
     });
+    console.info(
+      `[kv24] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`,
+    );
+    return response;
   } catch (error) {
     if (headerTimedOut && !externalSignal?.aborted) {
       const timeoutError = new Error(
@@ -852,10 +858,15 @@ async function callKeyVault24DeepSeek(
 function isKeyVault24HeaderTimeout(error: unknown): boolean {
   const message =
     error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
-  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers/i.test(message);
+  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget/i.test(message);
 }
 
 export async function handleChatPost(request: Request): Promise<Response> {
+  // One end-to-end budget for request preparation, KV24 headers and generated text.
+  const requestStartedAt = Date.now();
+  const RESPONSE_BUDGET_MS = 10_000;
+  const getRemainingResponseBudgetMs = () =>
+    Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
   const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
   const keyvault24BaseUrl = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
 
@@ -1093,8 +1104,10 @@ export async function handleChatPost(request: Request): Promise<Response> {
               mentionsFileOrLibrary ||
               wantsGmail ||
               (wantsMemory && /(файл|документ|отч[её]т|библиотек|library|report|doc|pdf)/i.test(intentProbeText));
+            // Only expose the artifact function when a downloadable file/card is requested.
+            // Plain "write code" prompts stay on the fast text-only model.
             const wantsArtifact =
-              /(создай.{0,24}(файл|артефакт|страниц|сайт|лендинг|html|скрипт|документ|отч[её]т|таблиц|json|yaml|sql|код|прилож|игр|калькулятор)|сделай.{0,24}(сайт|лендинг|html|калькулятор|игр|скрипт|артефакт|файл|документ|резюме)|напиши.{0,24}(код|скрипт|программ|html|сайт|калькулятор|игр|класс|модуль|документ|отч[её]т|резюме|статью|конфиг|sql|python|js|ts|c\+\+)|артефакт|artifact|create.{0,18}(file|html|script|page|app|document|artifact)|write.{0,18}(code|script|program|html|app|document))/i.test(
+              /(создай|сделай|подготовь|экспортируй).{0,30}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг)|сохрани.{0,20}(как файл|в файл)|скачай|артефакт|artifact|downloadable file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
                 intentProbeText,
               );
             const wantsRefusalCheck =
@@ -1126,7 +1139,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             ] = await Promise.all([
               authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
                 ? Promise.race([
-                    loadRelevantMemories(authed.client, authed.id, lastUserMessage || "", 30, authed.token).catch(() => []),
+                    loadRelevantMemories(authed.client, authed.id, lastUserMessage || "", 8, authed.token).catch(() => []),
                     new Promise<MemoryRow[]>((resolve) => setTimeout(() => resolve([]), 1500)),
                   ])
                 : Promise.resolve([]),
@@ -1418,45 +1431,46 @@ export async function handleChatPost(request: Request): Promise<Response> {
                     : {}),
                 });
               }
-              return merged.slice(0, 35);
+              return merged.slice(0, 10);
             })();
 
-            const memoryBlock = memories.length
-              ? sanitizeTextForApi(`\n\nUSER LONG-TERM MEMORY — ACTIVE PERSONAL CONTEXT (AUTONOMOUS USE REQUIRED):
-You ALREADY know the following durable facts about this user from their IGseek memory.
-RULES FOR AUTONOMOUS MEMORY USE:
-1. PROACTIVELY and AUTOMATICALLY apply any relevant facts below in EVERY response — do NOT wait for the user to ask "do you remember?" or remind you.
-2. Personalize answers seamlessly using their name, preferences, communication style, tech stack, projects, devices, contacts, goals, and interests whenever relevant (e.g., tailor code to their stack, address them by name when natural, remember their constraints/preferences automatically).
-3. Integrate these facts naturally as shared background knowledge — do NOT awkwardly announce "According to your saved memory" or expose internal IDs.
-Known facts about this user:
-${memories
-  .map((m) => {
-    let s = `- [id:${m.id}] (${m.kind}) ${m.content}`;
-    if (m.attachment) {
-      s += ` [Вложение в памяти: "${m.attachment.name}" (${m.attachment.type}${m.attachment.textContent ? `, текст: "${m.attachment.textContent.slice(0, 500)}"` : ""})]`;
-    }
-    return s;
-  })
+            const shouldInjectMemory =
+              wantsMemory ||
+              /(мой|моя|мои|у меня|обо мне|про меня|мой проект|my project|about me|my setup)/i.test(lastUserMessage);
+            const memoryRowsForPrompt = shouldInjectMemory ? memories.slice(0, 6) : [];
+            const memoryBlock = memoryRowsForPrompt.length
+              ? sanitizeTextForApi(`\n\nRELEVANT USER MEMORY:
+Use these saved facts only when they help answer this request. Do not mention memory unless useful.
+${memoryRowsForPrompt
+  .map((m) => `- ${String(m.content || "").slice(0, 520)}${m.attachment?.name ? ` [file: ${m.attachment.name}]` : ""}`)
   .join("\n")}`)
               : "";
 
             const supportsTools = !isEngineRequest;
+            const wantsCalendarTool =
+              wantsCalendar &&
+              (!wantsNotification || /(календар|calendar|встреч|событ|meeting|event|appointment)/i.test(intentProbeText));
+            const wantsTasksTool =
+              wantsTasks &&
+              /(создай|добавь|поставь|отметь|выполни|удали|заверши|покажи|список).{0,24}(задач|дел)|google tasks|task list|todo list/i.test(
+                intentProbeText,
+              );
+
             const activeTools = supportsTools
               ? [
                   ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
                     ? [FILE_TRANSLATOR_TOOL]
                     : []),
-                  ARTIFACT_TOOL,
-                  IMAGE_TOOL,
-                  ...(hasEditableImageContext || wantsImageEdit || wantsImageGen ? [EDIT_IMAGE_TOOL] : []),
+                  ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
+                  ...(wantsImageGen ? [IMAGE_TOOL] : []),
+                  ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
                   ...(wantsWebImage ? [WEB_IMAGE_TOOL] : []),
-                  CALENDAR_TOOL,
-                  TASKS_TOOL,
-                  GMAIL_TOOL,
-                  PUSH_NOTIFICATION_TOOL,
-                  SEARCH_AND_READ_LIBRARY_TOOL,
-                  MANAGE_MEMORY_TOOL,
-                  MEMORY_TOOL,
+                  ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
+                  ...(wantsTasksTool ? [TASKS_TOOL] : []),
+                  ...(wantsGmail ? [GMAIL_TOOL] : []),
+                  ...(wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
+                  ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
+                  ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
                   ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
                   ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
                   ...(effectiveWebSearch ? [WEB_SEARCH_TOOL] : []),
@@ -1495,10 +1509,6 @@ ${memories
                   .join("\n")}`)
               : "";
 
-            const gmailStatusInfo = parsed.gmailConnected
-              ? "Google Workspace (Gmail, Calendar, Tasks): connected."
-              : "Google Workspace (Gmail, Calendar, Tasks): not yet signed in — still call manage_gmail / manage_calendar_event / manage_google_task so an interactive card appears where the user can sign in to Google and confirm execution.";
-
             const serverNow = new Date();
             const tzOffsetMins = typeof parsed.clientTzOffsetMinutes === "number" ? parsed.clientTzOffsetMinutes : 0;
             const offsetSign = tzOffsetMins <= 0 ? "+" : "-";
@@ -1516,19 +1526,31 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 - For relative reminders ("через 5 минут", "in 10 min", "через час") ALWAYS set delay_seconds (e.g., 300, 600, 3600).
 - For specific clock times ("в 18:30", "завтра в 9:00") compute scheduled_at / start_time in ISO 8601 WITH the user's offset ${formattedOffset} (e.g., ${localIsoApprox.slice(0, 10)}T18:30:00${formattedOffset}). If that clock time has already passed today, schedule for tomorrow.`;
 
-            const capabilities =
-              activeTools.length > 0
-                ? `\n\nCRITICAL TOOL EXECUTION RULES (${gmailStatusInfo}):
-YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image/photo, push notification/reminder/timer, memory save/lookup, library file, email, calendar event, task, or code artifact, YOU MUST CALL THE CORRESPONDING TOOL FUNCTION IMMEDIATELY via tool_calls. NEVER say "in this chat I cannot send push notifications" or "I cannot generate photos/images".
-- Push Notifications & Reminders: ALWAYS call send_push_notification whenever the user asks to send a push notification ("отправь пуш", "тестовый пуш", "пришли уведомление") or set a reminder/timer ("напомни в 18:30", "напомни через 10 минут", "поставь таймер") — it dispatches a real immediate or scheduled push notification on their device (Web/PWA & Android AlarmManager).
-- Photo & Image Generation / Editing: ALWAYS call generate_image to generate any requested photo, picture, art, or illustration; call edit_image whenever asked to modify/edit/restyle an attached or previously generated image (${isProUser ? "Pro tier: native reference-image editing model enabled" : "Free tier: fast text-to-image model; mention Pro unlocks reference-image conditioning when user asks to edit a photo"}); call find_web_image ONLY when asked how a real-world object looks ("покажи реальное фото", "как выглядит").
-- Files/Docs: call translate_file_with_deepseek for Word/PPT/Excel/PDF/.d/archive/binary interpretation; call search_and_read_library for files stored in Library.
-- Memory: call manage_memory (save/update/delete) when asked to remember/forget or given durable personal facts (for Library files: search_and_read_library first, then manage_memory with library_id/library_filename); call search_and_read_memory for contacts ("мама", "босс") or saved docs.
-- Email, Calendar & Tasks: call manage_gmail, manage_calendar_event, or manage_google_task autonomously; they create an interactive confirmation card in the UI. NEVER claim the email is already sent or the event/task is already saved in Google — tell the user to click Confirm on the card.
-- Artifacts & Search: call create_artifact for substantial code/docs${effectiveWebSearch ? ", web_search for live/current info (cite sources)" : ""}.
-- Boundaries & Tabs: call refuse_unsupported_request ONLY for truly impossible external actions (phone calls, SMS, banking transfers, physical acts); NEVER refuse push notifications, image generation, memory, library, or Google Workspace tools! Call suggest_tab_transition ONLY for full-stack/IDE live preview ('engine'), GitHub/CI-CD/terminal ('flow'), or opening Library UI ('library').
-- Never print raw tool markup; after tools execute, confirm briefly without repeating full payloads.`
-                : "";
+            const activeToolNames = new Set(activeTools.map((tool) => tool.function.name));
+            const capabilityRules = [
+              activeToolNames.has("generate_image") ? "For image requests, call generate_image." : "",
+              activeToolNames.has("edit_image") ? "For edits to the supplied image, call edit_image." : "",
+              activeToolNames.has("find_web_image") ? "For requested real-world photos, call find_web_image." : "",
+              activeToolNames.has("send_push_notification") ? "For push notifications and reminders, call send_push_notification." : "",
+              activeToolNames.has("translate_file_with_deepseek") ? "For attached document interpretation, call translate_file_with_deepseek." : "",
+              activeToolNames.has("search_and_read_library") ? "For files in Library, call search_and_read_library." : "",
+              activeToolNames.has("manage_memory") || activeToolNames.has("search_and_read_memory")
+                ? "For personal memory operations, call the matching memory tool."
+                : "",
+              activeToolNames.has("manage_gmail") ? "For Gmail actions, call manage_gmail; wait for confirmation when required." : "",
+              activeToolNames.has("manage_calendar_event") ? "For Google Calendar actions, call manage_calendar_event." : "",
+              activeToolNames.has("manage_google_task") ? "For Google Tasks actions, call manage_google_task." : "",
+              activeToolNames.has("create_artifact") ? "Create an artifact only when a downloadable file/card is requested." : "",
+              activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
+              activeToolNames.has("suggest_tab_transition") ? "For IDE, Flow or Library navigation, call suggest_tab_transition." : "",
+              activeToolNames.has("refuse_unsupported_request") ? "Use refuse_unsupported_request for actions the platform cannot perform." : "",
+            ].filter(Boolean);
+            const capabilities = activeTools.length > 0
+              ? `\n\nAVAILABLE TOOLS FOR THIS TURN: ${[...activeToolNames].join(", ")}.
+Only these tools are callable in this turn. Ignore tools mentioned in older instructions if they are not listed here.
+${capabilityRules.join("\n")}\n`
+              : "";
+
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
@@ -1622,8 +1644,13 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
                 : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
             };
-            const historyForModel = primaryHistory.slice(-24).map(
-              (m) => ({ role: m.role, content: m.content }) as ChatMessage,
+            const historyForModel = primaryHistory.slice(-8).map(
+              (m) => ({
+                role: m.role,
+                content: typeof m.content === "string" && m.role !== "user" && m.content.length > 5000
+                  ? m.content.slice(-5000)
+                  : m.content,
+              }) as ChatMessage,
             );
             const baseMessages: ChatMessage[] = [
               systemMessage,
@@ -1713,7 +1740,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               let finishReason: string | null = null;
               let assistantText = "";
               let reasoningText = "";
-              const CHUNK_STALL_TIMEOUT_MS = 18_000;
+              // The stream is bounded by the same 10-second end-to-end request budget.
 
               let streamChunkError: string | null = null;
 
@@ -1782,13 +1809,23 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
 
               try {
                 while (true) {
+                  const readBudgetMs = getRemainingResponseBudgetMs();
+                  if (readBudgetMs <= 0) {
+                    throw Object.assign(
+                      new Error("IGseek exceeded the 10-second response budget."),
+                      { name: "IGseekResponseDeadlineError" },
+                    );
+                  }
                   let stallTimer: ReturnType<typeof setTimeout> | null = null;
                   const readResult = await Promise.race([
                     reader.read(),
                     new Promise<never>((_resolve, reject) => {
                       stallTimer = setTimeout(() => {
-                        reject(new Error("Upstream stream stalled (no data received)"));
-                      }, CHUNK_STALL_TIMEOUT_MS);
+                        reject(Object.assign(
+                          new Error("IGseek exceeded the 10-second response budget."),
+                          { name: "IGseekResponseDeadlineError" },
+                        ));
+                      }, readBudgetMs);
                     }),
                   ]).finally(() => {
                     if (stallTimer) clearTimeout(stallTimer);
@@ -1840,7 +1877,14 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               modelOverride: string;
               stripImages?: boolean;
             }): Promise<Response> {
-              const HEADER_TIMEOUT_MS = effectiveReasoning ? 42_000 : 24_000;
+              const remainingBudgetMs = getRemainingResponseBudgetMs();
+              if (remainingBudgetMs <= 0) {
+                throw Object.assign(
+                  new Error("IGseek exceeded the 10-second response budget."),
+                  { name: "IGseekResponseDeadlineError" },
+                );
+              }
+              const HEADER_TIMEOUT_MS = Math.max(500, Math.min(6_500, remainingBudgetMs - 2_500));
 
               if (effectiveReasoning) {
                 return callKeyVault24DeepSeek(
@@ -1858,7 +1902,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                 );
               }
 
-              const HEDGE_DELAY_MS = 5_000;
+              const HEDGE_DELAY_MS = 1_500;
 
               return new Promise<Response>((resolve, reject) => {
                 const controllers = [new AbortController(), new AbortController()];
@@ -1988,7 +2032,8 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               forwardText: boolean,
             ): Promise<{ outcome: StreamOutcome | null; error?: unknown }> {
               if (!keyvault24Key) return { outcome: null };
-              const modelChain = getKeyVault24FallbackChain(parsed.model, effectiveReasoning, Boolean(tools?.length));
+              const allModels = getKeyVault24FallbackChain(parsed.model, effectiveReasoning, Boolean(tools?.length));
+              const modelChain = !effectiveReasoning && !tools?.length ? allModels.slice(0, 1) : allModels;
               const attempts: Array<{
                 msgs: ChatMessage[];
                 useTools: typeof activeTools | null;
@@ -2000,12 +2045,16 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   useTools: tools.length ? tools : null,
                   modelOverride: m,
                 })),
-                {
-                  msgs: trimMessagesForRetry(messages, 45_000),
-                  useTools: null,
-                  modelOverride: modelChain[1] || modelChain[0],
-                  stripImages: true,
-                },
+                ...(messages.some((message) =>
+                  typeof message.content === "string" && message.content.includes("data:image/"),
+                )
+                  ? [{
+                      msgs: trimMessagesForRetry(messages, 45_000),
+                      useTools: null,
+                      modelOverride: modelChain[1] || modelChain[0],
+                      stripImages: true,
+                    }]
+                  : []),
               ];
               let lastErr: unknown = null;
               for (const att of attempts) {
@@ -2024,7 +2073,7 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                       att.modelOverride,
                       Boolean(att.stripImages),
                       true,
-                      { signal: streamAbort.signal, headerTimeoutMs: 18_000 },
+                      { signal: streamAbort.signal, headerTimeoutMs: Math.max(500, Math.min(1_200, getRemainingResponseBudgetMs())) },
                     );
                   }
                   if (upstream.ok && upstream.body) {
@@ -2132,13 +2181,8 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   },
                   { role: "user" as const, content: lastUserMessage },
                 ];
-                finalAssistantText = await streamFallbackToClient(
-                  fallbackMessages,
-                  send,
-                  parsed.model,
-                  useFreeModels,
-                  streamAbort.signal,
-                );
+                const quickOutcome = await runStream(fallbackMessages, [], true);
+                finalAssistantText = quickOutcome.assistantText;
                 send("done", "1");
                 safeClose();
                 if (authed && lastUserMessage) {
@@ -3190,13 +3234,12 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
                   console.warn("Followup tool streaming non-fatal fallback:", secondErr);
                   if (!finalAssistantText && !lastTranslatedFileText && !lastGeneratedImageDataUrl && !streamAbort.signal.aborted) {
                     try {
-                      finalAssistantText = await streamFallbackToClient(
-                        toPlainRecoveryMessages(conversationMessages),
-                        send,
-                        parsed.model,
-                        useFreeModels,
-                        streamAbort.signal,
+                      const recoveryMessages = trimMessagesForRetry(
+                        toPlainRecoveryMessages(conversationMessages) as ChatMessage[],
+                        12_000,
                       );
+                      const recoveryOutcome = await runStream(recoveryMessages, [], true);
+                      finalAssistantText = recoveryOutcome.assistantText;
                     } catch (recoverErr) {
                       console.warn("Tool followup recovery failed:", recoverErr);
                     }
@@ -3371,31 +3414,15 @@ YOU HAVE ACTIVE BUILT-IN TOOLS IN THIS CHAT. Whenever the user asks for an image
               }
               console.error("stream error", err);
               if (!lastGeneratedImageDataUrl && !finalAssistantText) {
-                // Do not immediately repeat a request that already timed out at KV24.
-                // Keep the plain-text retry only for other recoverable failures.
-                if (!isKeyVault24HeaderTimeout(err)) {
-                  try {
-                    const recovered = await streamFallbackToClient(
-                      toPlainRecoveryMessages(baseMessages),
-                      send,
-                      parsed.model,
-                      useFreeModels,
-                      streamAbort.signal,
-                    );
-                    if (recovered.trim()) {
-                      send("done", "1");
-                      safeClose();
-                      return;
-                    }
-                  } catch (recoverErr) {
-                    console.warn("Plain recovery failed:", recoverErr);
-                  }
-                }
+                // Never issue a second paid request after the 10-second response budget.
                 const errDetail = sanitizeErrorForUser(
                   err instanceof Error ? err.message : "",
                   "IGseek AI request failed. Please try again.",
                 );
-                send("error", JSON.stringify(errDetail));
+                const userFacingError = isKeyVault24HeaderTimeout(err)
+                  ? "Не удалось получить ответ от IGseek за 10 секунд. Попробуй ещё раз: обычный чат использует быструю модель."
+                  : errDetail;
+                send("error", JSON.stringify(userFacingError));
               } else {
                 send("done", "1");
               }
