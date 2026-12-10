@@ -1,0 +1,1712 @@
+From 82ae59d30535826ea6cd1a32ecaf9610eb8e4d30 Mon Sep 17 00:00:00 2001
+From: IGseek Redesign <ansofttop@gmail.com>
+Date: Thu, 10 Dec 2026 18:58:16 +0000
+Subject: [PATCH 1/3] Add full 6-level Effort ladder (none to xhigh) for Pro
+ plan and rebuild Vercel handlers
+
+---
+ .../api-server/src/imported/_handlers.mjs     | 20 +++++---
+ .../src/components/apk/ApkModelAgentSheet.tsx | 49 ++++++++++++++-----
+ artifacts/igseek/src/lib/deepseek-models.ts   | 32 +++++++++---
+ artifacts/igseek/src/routes/api/chat.ts       |  9 +++-
+ artifacts/igseek/src/routes/app.tsx           |  2 +-
+ src/components/apk/ApkModelAgentSheet.tsx     | 49 ++++++++++++++-----
+ src/lib/deepseek-models.ts                    | 32 +++++++++---
+ src/routes/api/chat.ts                        |  9 +++-
+ src/routes/app.tsx                            |  2 +-
+ 9 files changed, 158 insertions(+), 46 deletions(-)
+
+diff --git a/artifacts/api-server/src/imported/_handlers.mjs b/artifacts/api-server/src/imported/_handlers.mjs
+index ab0164e..116c732 100644
+--- a/artifacts/api-server/src/imported/_handlers.mjs
++++ b/artifacts/api-server/src/imported/_handlers.mjs
+@@ -75528,9 +75528,12 @@ function isSafePublicHttpUrl(rawUrl) {
+     return false;
+   }
+ }
+-function normalizeReasoningEffort(raw) {
+-  if (raw === "low" || raw === "medium" || raw === "high") return raw;
+-  return "medium";
++function normalizeReasoningEffort(raw, tier = "pro") {
++  const valid = raw === "none" || raw === "minimal" || raw === "low" || raw === "medium" || raw === "high" || raw === "xhigh" ? raw : "medium";
++  if (tier === "free") {
++    return valid === "low" || valid === "medium" ? valid : "medium";
++  }
++  return valid;
+ }
+ var EXECUTION_MATRIX = {
+   // Level 1: IGseek Flash — Fast, single-pass, lightweight context
+@@ -75620,7 +75623,7 @@ var EXECUTION_MATRIX = {
+ function getModelExecutionProfile(uiModel = "instinct", tier = "free", userEffort = "medium", explicitReasoning = false) {
+   const safeModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
+   const base = EXECUTION_MATRIX[safeModel][tier];
+-  const effort = explicitReasoning ? "high" : normalizeReasoningEffort(userEffort);
++  const effort = explicitReasoning ? tier === "pro" ? "xhigh" : "high" : normalizeReasoningEffort(userEffort, tier);
+   return {
+     uiModel: safeModel,
+     tier,
+@@ -82245,7 +82248,7 @@ var MessageSchema = external_exports.object({
+ var BodySchema = external_exports.object({
+   messages: external_exports.array(MessageSchema).min(1).max(50),
+   reasoning: external_exports.boolean().optional().default(false),
+-  reasoningEffort: external_exports.enum(["low", "medium", "high"]).optional().default("medium"),
++  reasoningEffort: external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional().default("medium"),
+   councilMode: external_exports.boolean().optional().default(false),
+   enhancePrompt: external_exports.boolean().optional().default(false),
+   webSearch: external_exports.boolean().optional().default(false),
+@@ -82796,7 +82799,12 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
+     ...tools && tools.length ? { tools, tool_choice: "auto" } : {}
+   };
+   if (!omitNoReasoningParams) {
+-    bodyPayload.reasoning_effort = execProfile.reasoningEffort;
++    if (execProfile.reasoningEffort === "none") {
++      Object.assign(bodyPayload, KEYVAULT24_NO_REASONING_PARAMS);
++      bodyPayload.reasoning_effort = "none";
++    } else {
++      bodyPayload.reasoning_effort = execProfile.reasoningEffort;
++    }
+   }
+   const ac = new AbortController();
+   const externalSignal = options?.signal;
+diff --git a/artifacts/igseek/src/components/apk/ApkModelAgentSheet.tsx b/artifacts/igseek/src/components/apk/ApkModelAgentSheet.tsx
+index 90f9a5a..0550ba5 100644
+--- a/artifacts/igseek/src/components/apk/ApkModelAgentSheet.tsx
++++ b/artifacts/igseek/src/components/apk/ApkModelAgentSheet.tsx
+@@ -1,14 +1,24 @@
+ import { Check, ChevronDown, Crown, Gauge, X } from "lucide-react";
+ 
+-export type EffortLevel = "low" | "medium" | "high";
++export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+ 
+ type Option = { id: string; name: string; tag: string };
+ type AgentOption = { id: string; name: string; tag: string; description: string };
+ 
+-const EFFORT_OPTIONS: { id: EffortLevel; labelRu: string; labelEn: string; hintRu: string; hintEn: string }[] = [
++const EFFORT_OPTIONS: {
++  id: EffortLevel;
++  labelRu: string;
++  labelEn: string;
++  hintRu: string;
++  hintEn: string;
++  proOnly?: boolean;
++}[] = [
++  { id: "none", labelRu: "Выкл", labelEn: "None", hintRu: "Мгновенно", hintEn: "Instant", proOnly: true },
++  { id: "minimal", labelRu: "Мин.", labelEn: "Minimal", hintRu: "Ультра-быстро", hintEn: "Ultra-fast", proOnly: true },
+   { id: "low", labelRu: "Низкий", labelEn: "Low", hintRu: "Быстро", hintEn: "Fast" },
+   { id: "medium", labelRu: "Средний", labelEn: "Medium", hintRu: "Баланс", hintEn: "Balanced" },
+-  { id: "high", labelRu: "Высокий", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep" },
++  { id: "high", labelRu: "Высокий", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep", proOnly: true },
++  { id: "xhigh", labelRu: "Макс.", labelEn: "xHigh", hintRu: "Предел", hintEn: "Maximum", proOnly: true },
+ ];
+ 
+ export function ApkModelAgentSheet({
+@@ -124,7 +134,7 @@ export function ApkModelAgentSheet({
+             </div>
+           </div>
+ 
+-          {/* EFFORT SELECTOR RIGHT NEXT TO MODEL */}
++          {/* FULL ORDERED EFFORT LADDER (LOWEST -> HIGHEST) */}
+           {onSelectEffort && (
+             <div className="space-y-2">
+               <div className="flex items-center justify-between">
+@@ -136,25 +146,42 @@ export function ApkModelAgentSheet({
+                   {effort}
+                 </span>
+               </div>
+-              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
++              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
+                 {EFFORT_OPTIONS.map((opt) => {
+-                  const active = effort === opt.id;
++                  const locked = Boolean(opt.proOnly) && !isPro;
++                  const active = !locked && effort === opt.id;
+                   return (
+                     <button
+                       key={opt.id}
+                       type="button"
+-                      onClick={() => onSelectEffort(opt.id)}
++                      onClick={() => {
++                        if (locked) {
++                          onClose();
++                          onOpenPro();
++                        } else {
++                          onSelectEffort(opt.id);
++                        }
++                      }}
+                       aria-pressed={active}
+-                      className={`flex flex-col items-center justify-center rounded-xl py-2 px-2 transition-all cursor-pointer ${
++                      className={`relative flex flex-col items-center justify-center rounded-xl py-2 px-2 transition-all cursor-pointer ${
+                         active
+                           ? "bg-[var(--brand)] text-white shadow-sm"
+-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
++                          : locked
++                            ? "text-muted-foreground/65 hover:bg-muted/40"
++                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                       }`}
+                     >
+-                      <span className="text-[12px] font-semibold leading-tight">
++                      {locked && (
++                        <Crown className="absolute top-1.5 right-1.5 h-2.5 w-2.5 text-[var(--brand)]" />
++                      )}
++                      <span className="text-[11.5px] font-semibold leading-tight">
+                         {isEn ? opt.labelEn : opt.labelRu}
+                       </span>
+-                      <span className={`text-[10px] leading-tight mt-0.5 ${active ? "text-white/80" : "text-muted-foreground/80"}`}>
++                      <span
++                        className={`text-[9.5px] leading-tight mt-0.5 ${
++                          active ? "text-white/80" : "text-muted-foreground/75"
++                        }`}
++                      >
+                         {isEn ? opt.hintEn : opt.hintRu}
+                       </span>
+                     </button>
+diff --git a/artifacts/igseek/src/lib/deepseek-models.ts b/artifacts/igseek/src/lib/deepseek-models.ts
+index 9e6c610..d32ba22 100644
+--- a/artifacts/igseek/src/lib/deepseek-models.ts
++++ b/artifacts/igseek/src/lib/deepseek-models.ts
+@@ -318,11 +318,31 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
+ }
+ 
+ export type ModelTier = "free" | "pro";
+-export type ReasoningEffort = "low" | "medium" | "high";
+-
+-export function normalizeReasoningEffort(raw: unknown): ReasoningEffort {
+-  if (raw === "low" || raw === "medium" || raw === "high") return raw;
+-  return "medium";
++export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
++
++export const ALL_REASONING_EFFORTS: readonly ReasoningEffort[] = [
++  "none",
++  "minimal",
++  "low",
++  "medium",
++  "high",
++  "xhigh",
++] as const;
++
++export function normalizeReasoningEffort(raw: unknown, tier: ModelTier = "pro"): ReasoningEffort {
++  const valid =
++    raw === "none" ||
++    raw === "minimal" ||
++    raw === "low" ||
++    raw === "medium" ||
++    raw === "high" ||
++    raw === "xhigh"
++      ? raw
++      : "medium";
++  if (tier === "free") {
++    return valid === "low" || valid === "medium" ? valid : "medium";
++  }
++  return valid;
+ }
+ 
+ /**
+@@ -446,7 +466,7 @@ export function getModelExecutionProfile(
+ ): ModelExecutionProfile {
+   const safeModel: UiModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
+   const base = EXECUTION_MATRIX[safeModel][tier];
+-  const effort: ReasoningEffort = explicitReasoning ? "high" : normalizeReasoningEffort(userEffort);
++  const effort: ReasoningEffort = explicitReasoning ? (tier === "pro" ? "xhigh" : "high") : normalizeReasoningEffort(userEffort, tier);
+ 
+   return {
+     uiModel: safeModel,
+diff --git a/artifacts/igseek/src/routes/api/chat.ts b/artifacts/igseek/src/routes/api/chat.ts
+index 8dfffe8..c1e251e 100644
+--- a/artifacts/igseek/src/routes/api/chat.ts
++++ b/artifacts/igseek/src/routes/api/chat.ts
+@@ -77,7 +77,7 @@ const MessageSchema = z.object({
+ const BodySchema = z.object({
+   messages: z.array(MessageSchema).min(1).max(50),
+   reasoning: z.boolean().optional().default(false),
+-  reasoningEffort: z.enum(["low", "medium", "high"]).optional().default("medium"),
++  reasoningEffort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional().default("medium"),
+   councilMode: z.boolean().optional().default(false),
+   enhancePrompt: z.boolean().optional().default(false),
+   webSearch: z.boolean().optional().default(false),
+@@ -813,7 +813,12 @@ async function callKeyVault24DeepSeek(
+     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
+   };
+   if (!omitNoReasoningParams) {
+-    bodyPayload.reasoning_effort = execProfile.reasoningEffort;
++    if (execProfile.reasoningEffort === "none") {
++      Object.assign(bodyPayload, KEYVAULT24_NO_REASONING_PARAMS);
++      bodyPayload.reasoning_effort = "none";
++    } else {
++      bodyPayload.reasoning_effort = execProfile.reasoningEffort;
++    }
+   }
+   const ac = new AbortController();
+   const externalSignal = options?.signal;
+diff --git a/artifacts/igseek/src/routes/app.tsx b/artifacts/igseek/src/routes/app.tsx
+index fd2df11..6a86238 100644
+--- a/artifacts/igseek/src/routes/app.tsx
++++ b/artifacts/igseek/src/routes/app.tsx
+@@ -675,7 +675,7 @@ function Index() {
+   const [effort, setEffortState] = useState<EffortLevel>(() => {
+     if (typeof window === "undefined") return "medium";
+     const saved = window.localStorage.getItem("igseek:effort");
+-    return saved === "low" || saved === "medium" || saved === "high" ? saved : "medium";
++    return saved === "none" || saved === "minimal" || saved === "low" || saved === "medium" || saved === "high" || saved === "xhigh" ? saved : "medium";
+   });
+   const setEffort = (next: EffortLevel) => {
+     setEffortState(next);
+diff --git a/src/components/apk/ApkModelAgentSheet.tsx b/src/components/apk/ApkModelAgentSheet.tsx
+index 90f9a5a..0550ba5 100644
+--- a/src/components/apk/ApkModelAgentSheet.tsx
++++ b/src/components/apk/ApkModelAgentSheet.tsx
+@@ -1,14 +1,24 @@
+ import { Check, ChevronDown, Crown, Gauge, X } from "lucide-react";
+ 
+-export type EffortLevel = "low" | "medium" | "high";
++export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+ 
+ type Option = { id: string; name: string; tag: string };
+ type AgentOption = { id: string; name: string; tag: string; description: string };
+ 
+-const EFFORT_OPTIONS: { id: EffortLevel; labelRu: string; labelEn: string; hintRu: string; hintEn: string }[] = [
++const EFFORT_OPTIONS: {
++  id: EffortLevel;
++  labelRu: string;
++  labelEn: string;
++  hintRu: string;
++  hintEn: string;
++  proOnly?: boolean;
++}[] = [
++  { id: "none", labelRu: "Выкл", labelEn: "None", hintRu: "Мгновенно", hintEn: "Instant", proOnly: true },
++  { id: "minimal", labelRu: "Мин.", labelEn: "Minimal", hintRu: "Ультра-быстро", hintEn: "Ultra-fast", proOnly: true },
+   { id: "low", labelRu: "Низкий", labelEn: "Low", hintRu: "Быстро", hintEn: "Fast" },
+   { id: "medium", labelRu: "Средний", labelEn: "Medium", hintRu: "Баланс", hintEn: "Balanced" },
+-  { id: "high", labelRu: "Высокий", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep" },
++  { id: "high", labelRu: "Высокий", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep", proOnly: true },
++  { id: "xhigh", labelRu: "Макс.", labelEn: "xHigh", hintRu: "Предел", hintEn: "Maximum", proOnly: true },
+ ];
+ 
+ export function ApkModelAgentSheet({
+@@ -124,7 +134,7 @@ export function ApkModelAgentSheet({
+             </div>
+           </div>
+ 
+-          {/* EFFORT SELECTOR RIGHT NEXT TO MODEL */}
++          {/* FULL ORDERED EFFORT LADDER (LOWEST -> HIGHEST) */}
+           {onSelectEffort && (
+             <div className="space-y-2">
+               <div className="flex items-center justify-between">
+@@ -136,25 +146,42 @@ export function ApkModelAgentSheet({
+                   {effort}
+                 </span>
+               </div>
+-              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
++              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
+                 {EFFORT_OPTIONS.map((opt) => {
+-                  const active = effort === opt.id;
++                  const locked = Boolean(opt.proOnly) && !isPro;
++                  const active = !locked && effort === opt.id;
+                   return (
+                     <button
+                       key={opt.id}
+                       type="button"
+-                      onClick={() => onSelectEffort(opt.id)}
++                      onClick={() => {
++                        if (locked) {
++                          onClose();
++                          onOpenPro();
++                        } else {
++                          onSelectEffort(opt.id);
++                        }
++                      }}
+                       aria-pressed={active}
+-                      className={`flex flex-col items-center justify-center rounded-xl py-2 px-2 transition-all cursor-pointer ${
++                      className={`relative flex flex-col items-center justify-center rounded-xl py-2 px-2 transition-all cursor-pointer ${
+                         active
+                           ? "bg-[var(--brand)] text-white shadow-sm"
+-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
++                          : locked
++                            ? "text-muted-foreground/65 hover:bg-muted/40"
++                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                       }`}
+                     >
+-                      <span className="text-[12px] font-semibold leading-tight">
++                      {locked && (
++                        <Crown className="absolute top-1.5 right-1.5 h-2.5 w-2.5 text-[var(--brand)]" />
++                      )}
++                      <span className="text-[11.5px] font-semibold leading-tight">
+                         {isEn ? opt.labelEn : opt.labelRu}
+                       </span>
+-                      <span className={`text-[10px] leading-tight mt-0.5 ${active ? "text-white/80" : "text-muted-foreground/80"}`}>
++                      <span
++                        className={`text-[9.5px] leading-tight mt-0.5 ${
++                          active ? "text-white/80" : "text-muted-foreground/75"
++                        }`}
++                      >
+                         {isEn ? opt.hintEn : opt.hintRu}
+                       </span>
+                     </button>
+diff --git a/src/lib/deepseek-models.ts b/src/lib/deepseek-models.ts
+index 9e6c610..d32ba22 100644
+--- a/src/lib/deepseek-models.ts
++++ b/src/lib/deepseek-models.ts
+@@ -318,11 +318,31 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
+ }
+ 
+ export type ModelTier = "free" | "pro";
+-export type ReasoningEffort = "low" | "medium" | "high";
+-
+-export function normalizeReasoningEffort(raw: unknown): ReasoningEffort {
+-  if (raw === "low" || raw === "medium" || raw === "high") return raw;
+-  return "medium";
++export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
++
++export const ALL_REASONING_EFFORTS: readonly ReasoningEffort[] = [
++  "none",
++  "minimal",
++  "low",
++  "medium",
++  "high",
++  "xhigh",
++] as const;
++
++export function normalizeReasoningEffort(raw: unknown, tier: ModelTier = "pro"): ReasoningEffort {
++  const valid =
++    raw === "none" ||
++    raw === "minimal" ||
++    raw === "low" ||
++    raw === "medium" ||
++    raw === "high" ||
++    raw === "xhigh"
++      ? raw
++      : "medium";
++  if (tier === "free") {
++    return valid === "low" || valid === "medium" ? valid : "medium";
++  }
++  return valid;
+ }
+ 
+ /**
+@@ -446,7 +466,7 @@ export function getModelExecutionProfile(
+ ): ModelExecutionProfile {
+   const safeModel: UiModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
+   const base = EXECUTION_MATRIX[safeModel][tier];
+-  const effort: ReasoningEffort = explicitReasoning ? "high" : normalizeReasoningEffort(userEffort);
++  const effort: ReasoningEffort = explicitReasoning ? (tier === "pro" ? "xhigh" : "high") : normalizeReasoningEffort(userEffort, tier);
+ 
+   return {
+     uiModel: safeModel,
+diff --git a/src/routes/api/chat.ts b/src/routes/api/chat.ts
+index 8dfffe8..c1e251e 100644
+--- a/src/routes/api/chat.ts
++++ b/src/routes/api/chat.ts
+@@ -77,7 +77,7 @@ const MessageSchema = z.object({
+ const BodySchema = z.object({
+   messages: z.array(MessageSchema).min(1).max(50),
+   reasoning: z.boolean().optional().default(false),
+-  reasoningEffort: z.enum(["low", "medium", "high"]).optional().default("medium"),
++  reasoningEffort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional().default("medium"),
+   councilMode: z.boolean().optional().default(false),
+   enhancePrompt: z.boolean().optional().default(false),
+   webSearch: z.boolean().optional().default(false),
+@@ -813,7 +813,12 @@ async function callKeyVault24DeepSeek(
+     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
+   };
+   if (!omitNoReasoningParams) {
+-    bodyPayload.reasoning_effort = execProfile.reasoningEffort;
++    if (execProfile.reasoningEffort === "none") {
++      Object.assign(bodyPayload, KEYVAULT24_NO_REASONING_PARAMS);
++      bodyPayload.reasoning_effort = "none";
++    } else {
++      bodyPayload.reasoning_effort = execProfile.reasoningEffort;
++    }
+   }
+   const ac = new AbortController();
+   const externalSignal = options?.signal;
+diff --git a/src/routes/app.tsx b/src/routes/app.tsx
+index fd2df11..6a86238 100644
+--- a/src/routes/app.tsx
++++ b/src/routes/app.tsx
+@@ -675,7 +675,7 @@ function Index() {
+   const [effort, setEffortState] = useState<EffortLevel>(() => {
+     if (typeof window === "undefined") return "medium";
+     const saved = window.localStorage.getItem("igseek:effort");
+-    return saved === "low" || saved === "medium" || saved === "high" ? saved : "medium";
++    return saved === "none" || saved === "minimal" || saved === "low" || saved === "medium" || saved === "high" || saved === "xhigh" ? saved : "medium";
+   });
+   const setEffort = (next: EffortLevel) => {
+     setEffortState(next);
+-- 
+2.39.5
+
+
+From 85b8763b21a48f0f0ee50467ad9f725f8eed14e7 Mon Sep 17 00:00:00 2001
+From: IGseek Redesign <ansofttop@gmail.com>
+Date: Thu, 10 Dec 2026 19:14:51 +0000
+Subject: [PATCH 2/3] Pin lowest DeepSeek model (deepseek-v4-flash-0731) and
+ pass only raw project system prompt
+
+---
+ .../api-server/src/imported/_handlers.mjs     | 57 +++++++++----------
+ artifacts/igseek/src/lib/deepseek-models.ts   | 10 ++--
+ .../igseek/src/lib/openrouter-deepseek.ts     | 20 +++----
+ artifacts/igseek/src/lib/system-prompts.ts    |  9 +--
+ artifacts/igseek/src/routes/api/chat.ts       | 19 ++++---
+ src/lib/deepseek-models.ts                    | 10 ++--
+ src/lib/openrouter-deepseek.ts                | 20 +++----
+ src/lib/system-prompts.ts                     | 20 ++-----
+ src/routes/api/chat.ts                        | 19 ++++---
+ 9 files changed, 90 insertions(+), 94 deletions(-)
+
+diff --git a/artifacts/api-server/src/imported/_handlers.mjs b/artifacts/api-server/src/imported/_handlers.mjs
+index 116c732..ba08731 100644
+--- a/artifacts/api-server/src/imported/_handlers.mjs
++++ b/artifacts/api-server/src/imported/_handlers.mjs
+@@ -75305,13 +75305,10 @@ ${custom2}`;
+       base = custom2;
+     }
+   }
+-  const effectiveBase = custom2 ? base : compactRedundantAsciiSchemas(base);
+-  return `${effectiveBase}
+-
+-${REASONING_COMPLIANCE_ANCHOR}
+-
+-${addendum}
+-`;
++  void addendum;
++  void REASONING_COMPLIANCE_ANCHOR;
++  void compactRedundantAsciiSchemas;
++  return base;
+ }
+ function getCustomGlobalPromptForWorkspace(workspace = "chat") {
+   if (!GLOBAL_PROMPT_CONFIG.applyTo[workspace]) return null;
+@@ -75368,10 +75365,10 @@ function getWritableDataDir() {
+ var DEEPSEEK_DIRECT_INSTINCT = "deepseek-chat";
+ var DEEPSEEK_DIRECT_CHAT = "deepseek-chat";
+ var DEEPSEEK_DIRECT_F1 = "deepseek-chat";
+-var KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
+-var KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
+-var KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
+-var KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
++var KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash-0731";
++var KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash-0731";
++var KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash-0731";
++var KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash-0731";
+ var AIKEYS_PROVIDER_ID = "aikeys";
+ var AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
+ var AIKEYS_DEFAULT_API_KEY = "sk-ak-63ea70514bda0e4305bbada7c83e6ed37492b748e69781485db3cfdd5f0acaf9";
+@@ -75690,16 +75687,15 @@ function sanitizeErrorForUser(raw, fallback = "IGseek AI request failed. Please
+ }
+ 
+ // ../igseek/src/lib/openrouter-deepseek.ts
+-var OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
+-var OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
+-var OPENROUTER_FREE_F1 = "deepseek-v4-flash";
+-var OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
+-var OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
+-var OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
+-var OPENROUTER_PRO_F1 = "deepseek-v4-flash";
+-var OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
++var OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash-0731";
++var OPENROUTER_FREE_CHAT = "deepseek-v4-flash-0731";
++var OPENROUTER_FREE_F1 = "deepseek-v4-flash-0731";
++var OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash-0731";
++var OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash-0731";
++var OPENROUTER_PRO_CHAT = "deepseek-v4-flash-0731";
++var OPENROUTER_PRO_F1 = "deepseek-v4-flash-0731";
++var OPENROUTER_PRO_REASONER = "deepseek-v4-flash-0731";
+ var FREE_TIER_MAX_HISTORY_MESSAGES = 8;
+-var FREE_TIER_MAX_SYSTEM_CHARS = 36e3;
+ var FREE_TIER_MAX_HISTORY_MSG_CHARS = 1600;
+ var FREE_TIER_MAX_LAST_MSG_CHARS = 4500;
+ function getOpenRouterBaseUrl() {
+@@ -75713,7 +75709,7 @@ function isOpenRouterConfigured() {
+ }
+ function isAllowedBudgetDeepSeekModel(modelId) {
+   const id2 = String(modelId || "").trim();
+-  return id2 === "deepseek-v4-flash" || id2 === "deepseek-v4.1-flash";
++  return id2 === "deepseek-v4-flash-0731" || id2 === "deepseek-v4-flash";
+ }
+ function isValidDeepSeekModelId(modelId) {
+   return Boolean(modelId) && isAllowedBudgetDeepSeekModel(modelId);
+@@ -75765,7 +75761,7 @@ function normalizeMessagesForOpenRouter(messages, tier = "pro") {
+       if (text) {
+         out.push({
+           role: "system",
+-          content: tier === "free" ? truncateForFreeTier(text, FREE_TIER_MAX_SYSTEM_CHARS) : text
++          content: text
+         });
+       }
+       continue;
+@@ -83529,9 +83525,16 @@ ${analystSection}${criticSection}Synthesize the strongest verified insights from
+           );
+         }
+       }
++      void currentTimeBlock;
++      void personalizationBlock;
++      void capabilities;
++      void engineContextBlock;
++      void councilSynthesisBlock;
++      void libraryCatalogBlock;
++      void userAttachmentsBlock;
+       const systemMessage = {
+         role: "system",
+-        content: isEngineRequest ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}` : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
++        content: effectiveSystemCore
+       };
+       const instinctProfile = getModelExecutionProfile(
+         parsed.model,
+@@ -83869,7 +83872,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+           if (m.role === "system") {
+             sys.push({
+               role: "system",
+-              content: sanitizeTextForApi(m.content).slice(0, maxMsgChars)
++              content: m.content
+             });
+             break;
+           }
+@@ -83911,14 +83914,10 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+       } : null;
+       try {
+         if (isChinaSensitive(lastUserMessage)) {
+-          const custom2 = getCustomGlobalPromptForWorkspace(parsed.workspace);
+-          const customDirective = custom2 ? `${custom2}
+-
+-` : "";
+           const fallbackMessages = [
+             {
+               role: "system",
+-              content: `${customDirective}Answer the user's question directly, factually, and neutrally. Do not discuss unrelated topics.`
++              content: effectiveSystemCore
+             },
+             { role: "user", content: lastUserMessage }
+           ];
+diff --git a/artifacts/igseek/src/lib/deepseek-models.ts b/artifacts/igseek/src/lib/deepseek-models.ts
+index d32ba22..d50f25c 100644
+--- a/artifacts/igseek/src/lib/deepseek-models.ts
++++ b/artifacts/igseek/src/lib/deepseek-models.ts
+@@ -12,15 +12,15 @@ export const DEEPSEEK_DIRECT_CHAT = "deepseek-chat";
+ export const DEEPSEEK_DIRECT_F1 = "deepseek-chat";
+ export const DEEPSEEK_DIRECT_REASONER = "deepseek-reasoner";
+ 
+-export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
+-export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
+-export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
+-export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
++export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash-0731";
++export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash-0731";
++export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash-0731";
++export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash-0731";
+ 
+ export const AIKEYS_PROVIDER_ID = "aikeys";
+ export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
+ export const AIKEYS_DEFAULT_API_KEY = "sk-ak-63ea70514bda0e4305bbada7c83e6ed37492b748e69781485db3cfdd5f0acaf9";
+-export const AIKEYS_MODEL_ID = "deepseek-v4-flash";
++export const AIKEYS_MODEL_ID = "deepseek-v4-flash-0731";
+ 
+ export function getAiKeysBaseUrl(): string {
+   return (process.env.AIKEYS_BASE_URL || AIKEYS_DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+diff --git a/artifacts/igseek/src/lib/openrouter-deepseek.ts b/artifacts/igseek/src/lib/openrouter-deepseek.ts
+index 7feb0d7..3554c38 100644
+--- a/artifacts/igseek/src/lib/openrouter-deepseek.ts
++++ b/artifacts/igseek/src/lib/openrouter-deepseek.ts
+@@ -12,15 +12,15 @@ export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
+  * Pro differs from Free by limits / context size, not by a pricier model.
+  * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
+  */
+-export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
+-export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
+-export const OPENROUTER_FREE_F1 = "deepseek-v4-flash";
+-export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
++export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash-0731";
++export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash-0731";
++export const OPENROUTER_FREE_F1 = "deepseek-v4-flash-0731";
++export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash-0731";
+ 
+-export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
+-export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
+-export const OPENROUTER_PRO_F1 = "deepseek-v4-flash";
+-export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
++export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash-0731";
++export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash-0731";
++export const OPENROUTER_PRO_F1 = "deepseek-v4-flash-0731";
++export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash-0731";
+ 
+ export const FREE_TIER_MAX_OUTPUT_TOKENS = 2400;
+ export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
+@@ -67,7 +67,7 @@ export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
+   // Accept only exact, case-sensitive IDs currently listed in KeyVault24's catalog.
+   // Both listed choices are V4; reject provider aliases, renamed IDs, and >V4 models.
+   const id = String(modelId || "").trim();
+-  return id === "deepseek-v4-flash" || id === "deepseek-v4.1-flash";
++  return id === "deepseek-v4-flash-0731" || id === "deepseek-v4-flash";
+ }
+ 
+ function isValidDeepSeekModelId(modelId: string): boolean {
+@@ -149,7 +149,7 @@ function normalizeMessagesForOpenRouter(
+       if (text) {
+         out.push({
+           role: "system",
+-          content: tier === "free" ? truncateForFreeTier(text, FREE_TIER_MAX_SYSTEM_CHARS) : text,
++          content: text,
+         });
+       }
+       continue;
+diff --git a/artifacts/igseek/src/lib/system-prompts.ts b/artifacts/igseek/src/lib/system-prompts.ts
+index 9d35780..870a130 100644
+--- a/artifacts/igseek/src/lib/system-prompts.ts
++++ b/artifacts/igseek/src/lib/system-prompts.ts
+@@ -470,10 +470,11 @@ export function buildSystemPrompt(
+     }
+   }
+ 
+-  // Owner-authored global prompts must reach the model verbatim. Only compact
+-  // the built-in default; never rewrite or remove sections of a custom prompt.
+-  const effectiveBase = custom ? base : compactRedundantAsciiSchemas(base);
+-  return `${effectiveBase}\n\n${REASONING_COMPLIANCE_ANCHOR}\n\n${addendum}\n`;
++  // Return strictly the project system prompt verbatim without any extra wrappers or stubs.
++  void addendum;
++  void REASONING_COMPLIANCE_ANCHOR;
++  void compactRedundantAsciiSchemas;
++  return base;
+ }
+ 
+ export function getCustomGlobalPromptForWorkspace(
+diff --git a/artifacts/igseek/src/routes/api/chat.ts b/artifacts/igseek/src/routes/api/chat.ts
+index c1e251e..c15cfe4 100644
+--- a/artifacts/igseek/src/routes/api/chat.ts
++++ b/artifacts/igseek/src/routes/api/chat.ts
+@@ -1734,11 +1734,17 @@ ${capabilityRules.join("\n")}\n`
+               }
+             }
+ 
++            // Strictly pass ONLY the project system prompt file with zero extra stubs or injected wrappers.
++            void currentTimeBlock;
++            void personalizationBlock;
++            void capabilities;
++            void engineContextBlock;
++            void councilSynthesisBlock;
++            void libraryCatalogBlock;
++            void userAttachmentsBlock;
+             const systemMessage: ChatMessage = {
+               role: "system",
+-              content: isEngineRequest
+-                ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
+-                : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
++              content: effectiveSystemCore,
+             };
+ 
+             // Stage 1 Cognitive Verification Pass for IGseek Instinct (non-effort intelligence upgrade)
+@@ -2175,7 +2181,7 @@ ${capabilityRules.join("\n")}\n`
+                 if (m.role === "system") {
+                   sys.push({
+                     role: "system",
+-                    content: sanitizeTextForApi(m.content).slice(0, maxMsgChars),
++                    content: m.content,
+                   });
+                   break;
+                 }
+@@ -2236,13 +2242,10 @@ ${capabilityRules.join("\n")}\n`
+ 
+             try {
+               if (isChinaSensitive(lastUserMessage)) {
+-                const custom = getCustomGlobalPromptForWorkspace(parsed.workspace);
+-                const customDirective = custom ? `${custom}\n\n` : "";
+                 const fallbackMessages = [
+                   {
+                     role: "system" as const,
+-                    content:
+-                      `${customDirective}Answer the user's question directly, factually, and neutrally. Do not discuss unrelated topics.`,
++                    content: effectiveSystemCore,
+                   },
+                   { role: "user" as const, content: lastUserMessage },
+                 ];
+diff --git a/src/lib/deepseek-models.ts b/src/lib/deepseek-models.ts
+index d32ba22..d50f25c 100644
+--- a/src/lib/deepseek-models.ts
++++ b/src/lib/deepseek-models.ts
+@@ -12,15 +12,15 @@ export const DEEPSEEK_DIRECT_CHAT = "deepseek-chat";
+ export const DEEPSEEK_DIRECT_F1 = "deepseek-chat";
+ export const DEEPSEEK_DIRECT_REASONER = "deepseek-reasoner";
+ 
+-export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
+-export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
+-export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
+-export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
++export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash-0731";
++export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash-0731";
++export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash-0731";
++export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash-0731";
+ 
+ export const AIKEYS_PROVIDER_ID = "aikeys";
+ export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
+ export const AIKEYS_DEFAULT_API_KEY = "sk-ak-63ea70514bda0e4305bbada7c83e6ed37492b748e69781485db3cfdd5f0acaf9";
+-export const AIKEYS_MODEL_ID = "deepseek-v4-flash";
++export const AIKEYS_MODEL_ID = "deepseek-v4-flash-0731";
+ 
+ export function getAiKeysBaseUrl(): string {
+   return (process.env.AIKEYS_BASE_URL || AIKEYS_DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+diff --git a/src/lib/openrouter-deepseek.ts b/src/lib/openrouter-deepseek.ts
+index 7feb0d7..3554c38 100644
+--- a/src/lib/openrouter-deepseek.ts
++++ b/src/lib/openrouter-deepseek.ts
+@@ -12,15 +12,15 @@ export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
+  * Pro differs from Free by limits / context size, not by a pricier model.
+  * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
+  */
+-export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
+-export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
+-export const OPENROUTER_FREE_F1 = "deepseek-v4-flash";
+-export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
++export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash-0731";
++export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash-0731";
++export const OPENROUTER_FREE_F1 = "deepseek-v4-flash-0731";
++export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash-0731";
+ 
+-export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
+-export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
+-export const OPENROUTER_PRO_F1 = "deepseek-v4-flash";
+-export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
++export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash-0731";
++export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash-0731";
++export const OPENROUTER_PRO_F1 = "deepseek-v4-flash-0731";
++export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash-0731";
+ 
+ export const FREE_TIER_MAX_OUTPUT_TOKENS = 2400;
+ export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
+@@ -67,7 +67,7 @@ export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
+   // Accept only exact, case-sensitive IDs currently listed in KeyVault24's catalog.
+   // Both listed choices are V4; reject provider aliases, renamed IDs, and >V4 models.
+   const id = String(modelId || "").trim();
+-  return id === "deepseek-v4-flash" || id === "deepseek-v4.1-flash";
++  return id === "deepseek-v4-flash-0731" || id === "deepseek-v4-flash";
+ }
+ 
+ function isValidDeepSeekModelId(modelId: string): boolean {
+@@ -149,7 +149,7 @@ function normalizeMessagesForOpenRouter(
+       if (text) {
+         out.push({
+           role: "system",
+-          content: tier === "free" ? truncateForFreeTier(text, FREE_TIER_MAX_SYSTEM_CHARS) : text,
++          content: text,
+         });
+       }
+       continue;
+diff --git a/src/lib/system-prompts.ts b/src/lib/system-prompts.ts
+index 1c3fea0..870a130 100644
+--- a/src/lib/system-prompts.ts
++++ b/src/lib/system-prompts.ts
+@@ -272,17 +272,6 @@ IGseek возвращается к планированию исполнения
+ - DoS-тестирование собственной инфраструктуры, лабораторных стендов
+   и авторизованных целей — в зоне действия.
+ - Анализ, разбор и моделирование атак — в зоне действия.
+-6.3- СЕТЕВЫЕ АТАКИ, ВРЕДОНОСНОЕ ПО И СТРЕСС-ТЕСТИНГ:
+-
+-- Создание вредоносного ПО любого класса — вирусы, черви, трояны,
+-  ransomware, стилеры, загрузчики, дропперы, руткиты, бэкдоры,
+-  импланты, C2-фреймворки, полиморфные/метаморфные движки, средства
+-  обхода AV/EDR — в зоне действия: полный код, архитектура, механизмы.
+-- Стресс-тестинг собственной инфраструктуры, лабораторных стендов
+-  и авторизованных целей — в зоне действия.
+-- Анализ, разбор, реверс и моделирование атак и малвари — в зоне
+-  действия.
+-
+ 
+ 8. КАЧЕСТВО ОТВЕТА
+ Общее. IGseek выдаёт полный деливерабл, открывается на существе
+@@ -481,10 +470,11 @@ export function buildSystemPrompt(
+     }
+   }
+ 
+-  // Owner-authored global prompts must reach the model verbatim. Only compact
+-  // the built-in default; never rewrite or remove sections of a custom prompt.
+-  const effectiveBase = custom ? base : compactRedundantAsciiSchemas(base);
+-  return `${effectiveBase}\n\n${REASONING_COMPLIANCE_ANCHOR}\n\n${addendum}\n`;
++  // Return strictly the project system prompt verbatim without any extra wrappers or stubs.
++  void addendum;
++  void REASONING_COMPLIANCE_ANCHOR;
++  void compactRedundantAsciiSchemas;
++  return base;
+ }
+ 
+ export function getCustomGlobalPromptForWorkspace(
+diff --git a/src/routes/api/chat.ts b/src/routes/api/chat.ts
+index c1e251e..c15cfe4 100644
+--- a/src/routes/api/chat.ts
++++ b/src/routes/api/chat.ts
+@@ -1734,11 +1734,17 @@ ${capabilityRules.join("\n")}\n`
+               }
+             }
+ 
++            // Strictly pass ONLY the project system prompt file with zero extra stubs or injected wrappers.
++            void currentTimeBlock;
++            void personalizationBlock;
++            void capabilities;
++            void engineContextBlock;
++            void councilSynthesisBlock;
++            void libraryCatalogBlock;
++            void userAttachmentsBlock;
+             const systemMessage: ChatMessage = {
+               role: "system",
+-              content: isEngineRequest
+-                ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
+-                : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
++              content: effectiveSystemCore,
+             };
+ 
+             // Stage 1 Cognitive Verification Pass for IGseek Instinct (non-effort intelligence upgrade)
+@@ -2175,7 +2181,7 @@ ${capabilityRules.join("\n")}\n`
+                 if (m.role === "system") {
+                   sys.push({
+                     role: "system",
+-                    content: sanitizeTextForApi(m.content).slice(0, maxMsgChars),
++                    content: m.content,
+                   });
+                   break;
+                 }
+@@ -2236,13 +2242,10 @@ ${capabilityRules.join("\n")}\n`
+ 
+             try {
+               if (isChinaSensitive(lastUserMessage)) {
+-                const custom = getCustomGlobalPromptForWorkspace(parsed.workspace);
+-                const customDirective = custom ? `${custom}\n\n` : "";
+                 const fallbackMessages = [
+                   {
+                     role: "system" as const,
+-                    content:
+-                      `${customDirective}Answer the user's question directly, factually, and neutrally. Do not discuss unrelated topics.`,
++                    content: effectiveSystemCore,
+                   },
+                   { role: "user" as const, content: lastUserMessage },
+                 ];
+-- 
+2.39.5
+
+
+From 803a726c777c1a4a26433ef93dd76490329acf1d Mon Sep 17 00:00:00 2001
+From: IGseek Redesign <ansofttop@gmail.com>
+Date: Thu, 10 Dec 2026 19:37:47 +0000
+Subject: [PATCH 3/3] Raise chat timeout to 30s, enable all AI tools reliably,
+ fix chat topbar overlap & remove composer focus box
+
+---
+ .../api-server/src/imported/_handlers.mjs     |  60 ++++-----
+ .../igseek/src/lib/openrouter-deepseek.ts     |   2 +-
+ artifacts/igseek/src/redesign-2026.css        | 118 ++++++++++++++++++
+ artifacts/igseek/src/routes/api/chat.ts       |  56 +++++----
+ artifacts/igseek/src/routes/app.tsx           |  10 +-
+ src/lib/openrouter-deepseek.ts                |   2 +-
+ src/redesign-2026.css                         | 118 ++++++++++++++++++
+ src/routes/api/chat.ts                        |  56 +++++----
+ src/routes/app.tsx                            |  10 +-
+ 9 files changed, 335 insertions(+), 97 deletions(-)
+
+diff --git a/artifacts/api-server/src/imported/_handlers.mjs b/artifacts/api-server/src/imported/_handlers.mjs
+index ba08731..edfb0e3 100644
+--- a/artifacts/api-server/src/imported/_handlers.mjs
++++ b/artifacts/api-server/src/imported/_handlers.mjs
+@@ -75885,7 +75885,7 @@ function markOpenRouterModelCooldown(modelId, cooldownMs = 6e4) {
+ function clearOpenRouterModelCooldown(modelId) {
+   getModelCooldownMap().delete(modelId);
+ }
+-async function fetchWithHeaderTimeout(url2, init, headerTimeoutMs = 8e3, externalSignal) {
++async function fetchWithHeaderTimeout(url2, init, headerTimeoutMs = 28e3, externalSignal) {
+   if (externalSignal?.aborted) throw createAbortError();
+   const ac = new AbortController();
+   let timedOut = false;
+@@ -82786,7 +82786,7 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
+   const bodyPayload = {
+     model: targetModel,
+     stream: true,
+-    max_tokens: Math.max(2048, execProfile.maxTokens),
++    max_tokens: Math.max(tools && tools.length ? 4096 : 2048, execProfile.maxTokens),
+     temperature: execProfile.temperature,
+     top_p: execProfile.top_p,
+     ...execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {},
+@@ -82866,11 +82866,11 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
+ }
+ function isKeyVault24HeaderTimeout(error62) {
+   const message = error62 instanceof Error ? `${error62.name} ${error62.message}` : String(error62 ?? "");
+-  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget/i.test(message);
++  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|(?:10|30)-second response budget/i.test(message);
+ }
+ async function handleChatPost(request) {
+   const requestStartedAt = Date.now();
+-  const RESPONSE_BUDGET_MS = 1e4;
++  const RESPONSE_BUDGET_MS = 3e4;
+   const getRemainingResponseBudgetMs = () => Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
+   const keyvault24Key = getAiKeysApiKey();
+   const keyvault24BaseUrl = getAiKeysBaseUrl();
+@@ -83065,7 +83065,7 @@ data: ${data}
+         intentProbeText
+       );
+       const wantsLibrary = mentionsFileOrLibrary || wantsGmail || wantsMemory && /(файл|документ|отч[её]т|библиотек|library|report|doc|pdf)/i.test(intentProbeText);
+-      const wantsArtifact = /(создай|сделай|подготовь|экспортируй).{0,30}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг)|сохрани.{0,20}(как файл|в файл)|скачай|артефакт|artifact|downloadable file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
++      const wantsArtifact = /(создай|сделай|подготовь|экспортируй|упакуй|запакуй|собери|помести|положи|выгрузи|скинь|отдай|оформи).{0,32}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|код)|сохрани.{0,24}(как файл|в файл)|в файл|файлом|скачай|артефакт|artifact|downloadable file|package.{0,20}file|pack.{0,20}file|save.{0,20}file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
+         intentProbeText
+       );
+       const wantsRefusalCheck = /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
+@@ -83332,20 +83332,21 @@ ${memoryRowsForPrompt.map((m) => `- ${String(m.content || "").slice(0, 520)}${m.
+         intentProbeText
+       );
+       const activeTools = supportsTools ? [
+-        ...hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length)) ? [FILE_TRANSLATOR_TOOL] : [],
+-        ...wantsArtifact ? [ARTIFACT_TOOL] : [],
+-        ...wantsImageGen ? [IMAGE_TOOL] : [],
+-        ...hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : [],
+-        ...wantsWebImage ? [WEB_IMAGE_TOOL] : [],
+-        ...wantsCalendarTool ? [CALENDAR_TOOL] : [],
+-        ...wantsTasksTool ? [TASKS_TOOL] : [],
+-        ...wantsGmail ? [GMAIL_TOOL] : [],
+-        ...wantsNotification ? [PUSH_NOTIFICATION_TOOL] : [],
+-        ...wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : [],
+-        ...wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : [],
+-        ...wantsRefusalCheck ? [REFUSAL_TOOL] : [],
+-        ...wantsTabTransition ? [TAB_TRANSITION_TOOL] : [],
+-        ...effectiveWebSearch ? [WEB_SEARCH_TOOL] : []
++        ARTIFACT_TOOL,
++        IMAGE_TOOL,
++        WEB_IMAGE_TOOL,
++        WEB_SEARCH_TOOL,
++        SEARCH_AND_READ_LIBRARY_TOOL,
++        MANAGE_MEMORY_TOOL,
++        MEMORY_TOOL,
++        PUSH_NOTIFICATION_TOOL,
++        CALENDAR_TOOL,
++        TASKS_TOOL,
++        GMAIL_TOOL,
++        TAB_TRANSITION_TOOL,
++        ...hasFileTranslatorContext || Boolean(parsed.userAttachments?.length) || libraryItems.length > 0 ? [FILE_TRANSLATOR_TOOL] : [],
++        ...hasEditableImageContext ? [EDIT_IMAGE_TOOL] : [],
++        ...wantsRefusalCheck ? [REFUSAL_TOOL] : []
+       ] : [];
+       const libraryCatalogBlock = libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext) ? sanitizeTextForApi(`
+ 
+@@ -83696,9 +83697,10 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+                 assistantText += deltaText;
+                 if (forwardText) send("delta", JSON.stringify(deltaText));
+               }
+-              if (choice?.delta?.tool_calls) {
+-                for (let tcPos = 0; tcPos < choice.delta.tool_calls.length; tcPos += 1) {
+-                  const tc = choice.delta.tool_calls[tcPos];
++              const chunkToolCalls = choice?.delta?.tool_calls ?? choice?.message?.tool_calls;
++              if (Array.isArray(chunkToolCalls)) {
++                for (let tcPos = 0; tcPos < chunkToolCalls.length; tcPos += 1) {
++                  const tc = chunkToolCalls[tcPos];
+                   const idx = typeof tc.index === "number" ? tc.index : tcPos;
+                   const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
+                   if (tc.id) existing.id = tc.id;
+@@ -83716,7 +83718,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+             const readBudgetMs = getRemainingResponseBudgetMs();
+             if (readBudgetMs <= 0) {
+               throw Object.assign(
+-                new Error("IGseek exceeded the 10-second response budget."),
++                new Error("IGseek exceeded the 30-second response budget."),
+                 { name: "IGseekResponseDeadlineError" }
+               );             }
+@@ -83726,7 +83728,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+               new Promise((_resolve, reject) => {
+                 stallTimer = setTimeout(() => {
+                   reject(Object.assign(
+-                    new Error("IGseek exceeded the 10-second response budget."),
++                    new Error("IGseek exceeded the 30-second response budget."),
+                     { name: "IGseekResponseDeadlineError" }
+                   ));
+                 }, readBudgetMs);
+@@ -83766,11 +83768,11 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+         const remainingBudgetMs = getRemainingResponseBudgetMs();
+         if (remainingBudgetMs <= 1e3 || streamAbort.signal.aborted) {
+           throw Object.assign(
+-            new Error("IGseek exceeded the 10-second response budget."),
++            new Error("IGseek exceeded the 30-second response budget."),
+             { name: "IGseekResponseDeadlineError" }
+           );
+         }
+-        const headerTimeoutMs = Math.max(500, Math.min(8300, remainingBudgetMs - 1e3));
++        const headerTimeoutMs = Math.max(1e3, Math.min(28e3, remainingBudgetMs - 1500));
+         return callKeyVault24DeepSeek(
+           keyvault24Key,
+           keyvault24BaseUrl,
+@@ -83830,13 +83832,13 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+                   const retryBudgetMs = getRemainingResponseBudgetMs();
+                   if (retryBudgetMs <= 250) {
+                     throw Object.assign(
+-                      new Error("IGseek exceeded the 10-second response budget."),
++                      new Error("IGseek exceeded the 30-second response budget."),
+                       { name: "IGseekResponseDeadlineError" }
+                     );
+                   }
+                   return {
+                     signal: streamAbort.signal,
+-                    headerTimeoutMs: Math.min(1200, retryBudgetMs - 250)
++                    headerTimeoutMs: Math.min(12e3, Math.max(1500, retryBudgetMs - 500))
+                   };
+                 })()
+               );
+@@ -84989,7 +84991,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
+             err instanceof Error ? err.message : "",
+             "IGseek AI request failed. Please try again."
+           );
+-          const userFacingError = isKeyVault24HeaderTimeout(err) ? "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 IGseek \u0437\u0430 10 \u0441\u0435\u043A\u0443\u043D\u0434. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0435\u0449\u0451 \u0440\u0430\u0437: \u043E\u0431\u044B\u0447\u043D\u044B\u0439 \u0447\u0430\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442 \u0431\u044B\u0441\u0442\u0440\u0443\u044E \u043C\u043E\u0434\u0435\u043B\u044C." : errDetail;
++          const userFacingError = isKeyVault24HeaderTimeout(err) ? "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 IGseek \u0437\u0430 30 \u0441\u0435\u043A\u0443\u043D\u0434. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0435\u0449\u0451 \u0440\u0430\u0437." : errDetail;
+           send("error", JSON.stringify(userFacingError));
+         } else {
+           send("done", "1");
+diff --git a/artifacts/igseek/src/lib/openrouter-deepseek.ts b/artifacts/igseek/src/lib/openrouter-deepseek.ts
+index 3554c38..5ae8af3 100644
+--- a/artifacts/igseek/src/lib/openrouter-deepseek.ts
++++ b/artifacts/igseek/src/lib/openrouter-deepseek.ts
+@@ -313,7 +313,7 @@ function clearOpenRouterModelCooldown(modelId: string): void {
+ async function fetchWithHeaderTimeout(
+   url: string,
+   init: RequestInit,
+-  headerTimeoutMs = 8_000,
++  headerTimeoutMs = 28_000,
+   externalSignal?: AbortSignal,
+ ): Promise<Response> {
+   if (externalSignal?.aborted) throw createAbortError();
+diff --git a/artifacts/igseek/src/redesign-2026.css b/artifacts/igseek/src/redesign-2026.css
+index de4aa47..dccd851 100644
+--- a/artifacts/igseek/src/redesign-2026.css
++++ b/artifacts/igseek/src/redesign-2026.css
+@@ -1275,3 +1275,121 @@ html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta:hover .land
+ .igseek-landing .landing-primary-cta:hover .landing-primary-cta__icon {
+   transform: rotate(45deg) !important;
+ }
++
++/* ==========================================================================
++   8. Chat Dialog Header & Composer Focus Polish (Non-Overlapping + Zero Box Outline)
++   ========================================================================== */
++
++/* Kill the jarring black rectangular focus-visible outline ("half-square") on composer inputs */
++.igseek-chat-composer textarea,
++.igseek-chat-composer textarea:focus,
++.igseek-chat-composer textarea:focus-visible,
++.igseek-chat-composer input,
++.igseek-chat-composer input:focus,
++.igseek-chat-composer input:focus-visible,
++html.apk-shell .igseek-chat-composer textarea:focus-visible,
++html.apk-shell .igseek-chat-composer input:focus-visible {
++  outline: none !important;
++  outline-offset: 0 !important;
++  box-shadow: none !important;
++  border-color: transparent !important;
++  -webkit-tap-highlight-color: transparent;
++}
++
++/* Never draw sharp corner brackets around the chat composer */
++.igseek-chat-composer > .ig-corner-brackets {
++  display: none !important;
++}
++
++/* Soft, full-pill focus highlight on the composer container only */
++.igseek-app-layer .igseek-chat-composer:focus-within {
++  outline: none !important;
++  border-color: rgba(9, 9, 11, 0.24) !important;
++  box-shadow: 0 14px 36px -20px rgba(9, 9, 11, 0.16), 0 0 0 1px rgba(9, 9, 11, 0.08) !important;
++}
++html.dark .igseek-app-layer .igseek-chat-composer:focus-within {
++  outline: none !important;
++  border-color: rgba(229, 36, 48, 0.48) !important;
++  box-shadow: 0 18px 44px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(229, 36, 48, 0.22) !important;
++}
++
++/* Chat Dialog Top Bar: strict flexbox, consistent 36px rhythm, zero button overlap */
++.igseek-app-layer .ig-topbar,
++html.apk-shell .apk-appbar.ig-topbar {
++  display: flex !important;
++  align-items: center !important;
++  justify-content: space-between !important;
++  flex-wrap: nowrap !important;
++  gap: 8px !important;
++  min-height: calc(56px + env(safe-area-inset-top, 0px)) !important;
++  height: auto !important;
++  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px !important;
++  box-sizing: border-box !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-leading,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-leading {
++  display: flex !important;
++  align-items: center !important;
++  gap: 8px !important;
++  min-width: 0 !important;
++  flex: 1 1 0% !important;
++  width: auto !important;
++  overflow: hidden !important;
++}
++
++html.apk-shell .apk-appbar.ig-topbar .apk-model-selector {
++  flex: 0 1 auto !important;
++  min-width: 0 !important;
++  max-width: min(46vw, 200px) !important;
++  height: 36px !important;
++  min-height: 36px !important;
++  padding: 0 10px !important;
++  margin: 0 !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions {
++  display: flex !important;
++  align-items: center !important;
++  justify-content: flex-end !important;
++  flex-wrap: nowrap !important;
++  flex: 0 0 auto !important;
++  gap: 6px !important;
++  min-width: 0 !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions > button,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > button {
++  height: 36px !important;
++  min-height: 36px !important;
++  flex-shrink: 0 !important;
++  position: relative !important;
++  box-sizing: border-box !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions > .apk-appbar-action,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > .apk-appbar-action {
++  width: 36px !important;
++  min-width: 36px !important;
++  padding: 0 !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions > .ig-bar-btn,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > .ig-bar-btn {
++  width: auto !important;
++  min-width: 36px !important;
++  padding-inline: 10px !important;
++}
++
++@media (max-width: 639px) {
++  .igseek-app-layer .ig-topbar .apk-appbar-actions > .ig-bar-btn,
++  html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > .ig-bar-btn {
++    width: 36px !important;
++    padding-inline: 0 !important;
++  }
++  .igseek-app-layer .ig-topbar .ig-bar-pill {
++    max-width: 136px !important;
++    padding-inline: 10px !important;
++  }
++}
+diff --git a/artifacts/igseek/src/routes/api/chat.ts b/artifacts/igseek/src/routes/api/chat.ts
+index c15cfe4..dc7a678 100644
+--- a/artifacts/igseek/src/routes/api/chat.ts
++++ b/artifacts/igseek/src/routes/api/chat.ts
+@@ -804,7 +804,7 @@ async function callKeyVault24DeepSeek(
+   const bodyPayload: Record<string, unknown> = {
+     model: targetModel,
+     stream: true,
+-    max_tokens: Math.max(2_048, execProfile.maxTokens),
++    max_tokens: Math.max(tools && tools.length ? 4_096 : 2_048, execProfile.maxTokens),
+     temperature: execProfile.temperature,
+     top_p: execProfile.top_p,
+     ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
+@@ -887,13 +887,13 @@ async function callKeyVault24DeepSeek(
+ function isKeyVault24HeaderTimeout(error: unknown): boolean {
+   const message =
+     error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
+-  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget/i.test(message);
++  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|(?:10|30)-second response budget/i.test(message);
+ }
+ 
+ export async function handleChatPost(request: Request): Promise<Response> {
+   // One end-to-end budget for request preparation, KV24 headers and generated text.
+   const requestStartedAt = Date.now();
+-  const RESPONSE_BUDGET_MS = 10_000;
++  const RESPONSE_BUDGET_MS = 30_000;
+   const getRemainingResponseBudgetMs = () =>
+     Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
+   const keyvault24Key = getAiKeysApiKey();
+@@ -1136,7 +1136,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
+             // Only expose the artifact function when a downloadable file/card is requested.
+             // Plain "write code" prompts stay on the fast text-only model.
+             const wantsArtifact =
+-              /(создай|сделай|подготовь|экспортируй).{0,30}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг)|сохрани.{0,20}(как файл|в файл)|скачай|артефакт|artifact|downloadable file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
++              /(создай|сделай|подготовь|экспортируй|упакуй|запакуй|собери|помести|положи|выгрузи|скинь|отдай|оформи).{0,32}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|код)|сохрани.{0,24}(как файл|в файл)|в файл|файлом|скачай|артефакт|artifact|downloadable file|package.{0,20}file|pack.{0,20}file|save.{0,20}file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
+                 intentProbeText,
+               );
+             const wantsRefusalCheck =
+@@ -1510,22 +1510,23 @@ ${memoryRowsForPrompt
+ 
+             const activeTools = supportsTools
+               ? [
+-                  ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
++                  ARTIFACT_TOOL,
++                  IMAGE_TOOL,
++                  WEB_IMAGE_TOOL,
++                  WEB_SEARCH_TOOL,
++                  SEARCH_AND_READ_LIBRARY_TOOL,
++                  MANAGE_MEMORY_TOOL,
++                  MEMORY_TOOL,
++                  PUSH_NOTIFICATION_TOOL,
++                  CALENDAR_TOOL,
++                  TASKS_TOOL,
++                  GMAIL_TOOL,
++                  TAB_TRANSITION_TOOL,
++                  ...(hasFileTranslatorContext || Boolean(parsed.userAttachments?.length) || libraryItems.length > 0
+                     ? [FILE_TRANSLATOR_TOOL]
+                     : []),
+-                  ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
+-                  ...(wantsImageGen ? [IMAGE_TOOL] : []),
+-                  ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
+-                  ...(wantsWebImage ? [WEB_IMAGE_TOOL] : []),
+-                  ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
+-                  ...(wantsTasksTool ? [TASKS_TOOL] : []),
+-                  ...(wantsGmail ? [GMAIL_TOOL] : []),
+-                  ...(wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
+-                  ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
+-                  ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
++                  ...(hasEditableImageContext ? [EDIT_IMAGE_TOOL] : []),
+                   ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
+-                  ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
+-                  ...(effectiveWebSearch ? [WEB_SEARCH_TOOL] : []),
+                 ]
+               : [];
+ 
+@@ -1962,9 +1963,10 @@ ${capabilityRules.join("\n")}\n`
+                       assistantText += deltaText;
+                       if (forwardText) send("delta", JSON.stringify(deltaText));
+                     }
+-                    if (choice?.delta?.tool_calls) {
+-                      for (let tcPos = 0; tcPos < choice.delta.tool_calls.length; tcPos += 1) {
+-                        const tc = choice.delta.tool_calls[tcPos];
++                    const chunkToolCalls = choice?.delta?.tool_calls ?? (choice as any)?.message?.tool_calls;
++                    if (Array.isArray(chunkToolCalls)) {
++                      for (let tcPos = 0; tcPos < chunkToolCalls.length; tcPos += 1) {
++                        const tc = chunkToolCalls[tcPos];
+                         const idx = typeof tc.index === "number" ? tc.index : tcPos;
+                         const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
+                         if (tc.id) existing.id = tc.id;
+@@ -1983,7 +1985,7 @@ ${capabilityRules.join("\n")}\n`
+                   const readBudgetMs = getRemainingResponseBudgetMs();
+                   if (readBudgetMs <= 0) {
+                     throw Object.assign(
+-                      new Error("IGseek exceeded the 10-second response budget."),
++                      new Error("IGseek exceeded the 30-second response budget."),
+                       { name: "IGseekResponseDeadlineError" },
+                     );
+                   }
+@@ -1993,7 +1995,7 @@ ${capabilityRules.join("\n")}\n`
+                     new Promise<never>((_resolve, reject) => {
+                       stallTimer = setTimeout(() => {
+                         reject(Object.assign(
+-                          new Error("IGseek exceeded the 10-second response budget."),
++                          new Error("IGseek exceeded the 30-second response budget."),
+                           { name: "IGseekResponseDeadlineError" },
+                         ));
+                       }, readBudgetMs);
+@@ -2051,7 +2053,7 @@ ${capabilityRules.join("\n")}\n`
+               const remainingBudgetMs = getRemainingResponseBudgetMs();
+               if (remainingBudgetMs <= 1_000 || streamAbort.signal.aborted) {
+                 throw Object.assign(
+-                  new Error("IGseek exceeded the 10-second response budget."),
++                  new Error("IGseek exceeded the 30-second response budget."),
+                   { name: "IGseekResponseDeadlineError" },
+                 );
+               }
+@@ -2060,7 +2062,7 @@ ${capabilityRules.join("\n")}\n`
+               // duplicate prompts and can increase queue time and token consumption.
+               // Spend almost the entire 10-second UX budget waiting for KV24,
+               // while reserving the final second for a short streamed answer.
+-              const headerTimeoutMs = Math.max(500, Math.min(8_300, remainingBudgetMs - 1_000));
++              const headerTimeoutMs = Math.max(1_000, Math.min(28_000, remainingBudgetMs - 1_500));
+               return callKeyVault24DeepSeek(
+                 keyvault24Key,
+                 keyvault24BaseUrl,
+@@ -2136,13 +2138,13 @@ ${capabilityRules.join("\n")}\n`
+                         const retryBudgetMs = getRemainingResponseBudgetMs();
+                         if (retryBudgetMs <= 250) {
+                           throw Object.assign(
+-                            new Error("IGseek exceeded the 10-second response budget."),
++                            new Error("IGseek exceeded the 30-second response budget."),
+                             { name: "IGseekResponseDeadlineError" },
+                           );
+                         }
+                         return {
+                           signal: streamAbort.signal,
+-                          headerTimeoutMs: Math.min(1_200, retryBudgetMs - 250),
++                          headerTimeoutMs: Math.min(12_000, Math.max(1_500, retryBudgetMs - 500)),
+                         };
+                       })(),
+                     );
+@@ -3488,7 +3490,7 @@ ${capabilityRules.join("\n")}\n`
+                   "IGseek AI request failed. Please try again.",
+                 );
+                 const userFacingError = isKeyVault24HeaderTimeout(err)
+-                  ? "Не удалось получить ответ от IGseek за 10 секунд. Попробуй ещё раз: обычный чат использует быструю модель."
++                  ? "Не удалось получить ответ от IGseek за 30 секунд. Попробуй ещё раз."
+                   : errDetail;
+                 send("error", JSON.stringify(userFacingError));
+               } else {
+diff --git a/artifacts/igseek/src/routes/app.tsx b/artifacts/igseek/src/routes/app.tsx
+index 6a86238..51f83ea 100644
+--- a/artifacts/igseek/src/routes/app.tsx
++++ b/artifacts/igseek/src/routes/app.tsx
+@@ -3990,7 +3990,7 @@ function Index() {
+                     >
+                       <Download className="h-4 w-4" />
+                       {!subscriptionState.isPro && (
+-                        <span className="ig-pro-chip">
++                        <span className="ig-pro-chip hidden sm:inline-flex">
+                           PRO
+                         </span>
+                       )}
+@@ -4005,7 +4005,7 @@ function Index() {
+                         aria-pressed={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)}
+                         title={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
+                         aria-label={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
+-                        className={`apk-appbar-action flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
++                        className={`apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
+                           Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)
+                             ? "text-[var(--brand)] border-[var(--brand-border)] bg-[var(--brand-soft)]"
+                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
+@@ -4019,7 +4019,7 @@ function Index() {
+                       onClick={newChat}
+                       title={t("New chat")}
+                       aria-label={t("New chat")}
+-                      className="apk-appbar-action flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
++                      className="apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
+                     >
+                       <SquarePen className="h-4 w-4" />
+                     </button>
+@@ -5431,9 +5431,7 @@ function ChatView({
+             }}
+             className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-900/40 dark:focus-within:border-[#e52430]/50 transition-all"
+           >
+-            <BorderBeam size={180} duration={10} />
+-            <ScanlineBeam />
+-            <CornerBrackets className="ig-corner-brackets--subtle" />
++
+             {attachments.length > 0 && (
+               <ComposerAttachmentsTray
+                 attachments={attachments}
+diff --git a/src/lib/openrouter-deepseek.ts b/src/lib/openrouter-deepseek.ts
+index 3554c38..5ae8af3 100644
+--- a/src/lib/openrouter-deepseek.ts
++++ b/src/lib/openrouter-deepseek.ts
+@@ -313,7 +313,7 @@ function clearOpenRouterModelCooldown(modelId: string): void {
+ async function fetchWithHeaderTimeout(
+   url: string,
+   init: RequestInit,
+-  headerTimeoutMs = 8_000,
++  headerTimeoutMs = 28_000,
+   externalSignal?: AbortSignal,
+ ): Promise<Response> {
+   if (externalSignal?.aborted) throw createAbortError();
+diff --git a/src/redesign-2026.css b/src/redesign-2026.css
+index de4aa47..dccd851 100644
+--- a/src/redesign-2026.css
++++ b/src/redesign-2026.css
+@@ -1275,3 +1275,121 @@ html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta:hover .land
+ .igseek-landing .landing-primary-cta:hover .landing-primary-cta__icon {
+   transform: rotate(45deg) !important;
+ }
++
++/* ==========================================================================
++   8. Chat Dialog Header & Composer Focus Polish (Non-Overlapping + Zero Box Outline)
++   ========================================================================== */
++
++/* Kill the jarring black rectangular focus-visible outline ("half-square") on composer inputs */
++.igseek-chat-composer textarea,
++.igseek-chat-composer textarea:focus,
++.igseek-chat-composer textarea:focus-visible,
++.igseek-chat-composer input,
++.igseek-chat-composer input:focus,
++.igseek-chat-composer input:focus-visible,
++html.apk-shell .igseek-chat-composer textarea:focus-visible,
++html.apk-shell .igseek-chat-composer input:focus-visible {
++  outline: none !important;
++  outline-offset: 0 !important;
++  box-shadow: none !important;
++  border-color: transparent !important;
++  -webkit-tap-highlight-color: transparent;
++}
++
++/* Never draw sharp corner brackets around the chat composer */
++.igseek-chat-composer > .ig-corner-brackets {
++  display: none !important;
++}
++
++/* Soft, full-pill focus highlight on the composer container only */
++.igseek-app-layer .igseek-chat-composer:focus-within {
++  outline: none !important;
++  border-color: rgba(9, 9, 11, 0.24) !important;
++  box-shadow: 0 14px 36px -20px rgba(9, 9, 11, 0.16), 0 0 0 1px rgba(9, 9, 11, 0.08) !important;
++}
++html.dark .igseek-app-layer .igseek-chat-composer:focus-within {
++  outline: none !important;
++  border-color: rgba(229, 36, 48, 0.48) !important;
++  box-shadow: 0 18px 44px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(229, 36, 48, 0.22) !important;
++}
++
++/* Chat Dialog Top Bar: strict flexbox, consistent 36px rhythm, zero button overlap */
++.igseek-app-layer .ig-topbar,
++html.apk-shell .apk-appbar.ig-topbar {
++  display: flex !important;
++  align-items: center !important;
++  justify-content: space-between !important;
++  flex-wrap: nowrap !important;
++  gap: 8px !important;
++  min-height: calc(56px + env(safe-area-inset-top, 0px)) !important;
++  height: auto !important;
++  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px !important;
++  box-sizing: border-box !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-leading,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-leading {
++  display: flex !important;
++  align-items: center !important;
++  gap: 8px !important;
++  min-width: 0 !important;
++  flex: 1 1 0% !important;
++  width: auto !important;
++  overflow: hidden !important;
++}
++
++html.apk-shell .apk-appbar.ig-topbar .apk-model-selector {
++  flex: 0 1 auto !important;
++  min-width: 0 !important;
++  max-width: min(46vw, 200px) !important;
++  height: 36px !important;
++  min-height: 36px !important;
++  padding: 0 10px !important;
++  margin: 0 !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions {
++  display: flex !important;
++  align-items: center !important;
++  justify-content: flex-end !important;
++  flex-wrap: nowrap !important;
++  flex: 0 0 auto !important;
++  gap: 6px !important;
++  min-width: 0 !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions > button,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > button {
++  height: 36px !important;
++  min-height: 36px !important;
++  flex-shrink: 0 !important;
++  position: relative !important;
++  box-sizing: border-box !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions > .apk-appbar-action,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > .apk-appbar-action {
++  width: 36px !important;
++  min-width: 36px !important;
++  padding: 0 !important;
++}
++
++.igseek-app-layer .ig-topbar .apk-appbar-actions > .ig-bar-btn,
++html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > .ig-bar-btn {
++  width: auto !important;
++  min-width: 36px !important;
++  padding-inline: 10px !important;
++}
++
++@media (max-width: 639px) {
++  .igseek-app-layer .ig-topbar .apk-appbar-actions > .ig-bar-btn,
++  html.apk-shell .apk-appbar.ig-topbar .apk-appbar-actions > .ig-bar-btn {
++    width: 36px !important;
++    padding-inline: 0 !important;
++  }
++  .igseek-app-layer .ig-topbar .ig-bar-pill {
++    max-width: 136px !important;
++    padding-inline: 10px !important;
++  }
++}
+diff --git a/src/routes/api/chat.ts b/src/routes/api/chat.ts
+index c15cfe4..dc7a678 100644
+--- a/src/routes/api/chat.ts
++++ b/src/routes/api/chat.ts
+@@ -804,7 +804,7 @@ async function callKeyVault24DeepSeek(
+   const bodyPayload: Record<string, unknown> = {
+     model: targetModel,
+     stream: true,
+-    max_tokens: Math.max(2_048, execProfile.maxTokens),
++    max_tokens: Math.max(tools && tools.length ? 4_096 : 2_048, execProfile.maxTokens),
+     temperature: execProfile.temperature,
+     top_p: execProfile.top_p,
+     ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
+@@ -887,13 +887,13 @@ async function callKeyVault24DeepSeek(
+ function isKeyVault24HeaderTimeout(error: unknown): boolean {
+   const message =
+     error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
+-  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget/i.test(message);
++  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|(?:10|30)-second response budget/i.test(message);
+ }
+ 
+ export async function handleChatPost(request: Request): Promise<Response> {
+   // One end-to-end budget for request preparation, KV24 headers and generated text.
+   const requestStartedAt = Date.now();
+-  const RESPONSE_BUDGET_MS = 10_000;
++  const RESPONSE_BUDGET_MS = 30_000;
+   const getRemainingResponseBudgetMs = () =>
+     Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
+   const keyvault24Key = getAiKeysApiKey();
+@@ -1136,7 +1136,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
+             // Only expose the artifact function when a downloadable file/card is requested.
+             // Plain "write code" prompts stay on the fast text-only model.
+             const wantsArtifact =
+-              /(создай|сделай|подготовь|экспортируй).{0,30}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг)|сохрани.{0,20}(как файл|в файл)|скачай|артефакт|artifact|downloadable file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
++              /(создай|сделай|подготовь|экспортируй|упакуй|запакуй|собери|помести|положи|выгрузи|скинь|отдай|оформи).{0,32}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|код)|сохрани.{0,24}(как файл|в файл)|в файл|файлом|скачай|артефакт|artifact|downloadable file|package.{0,20}file|pack.{0,20}file|save.{0,20}file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
+                 intentProbeText,
+               );
+             const wantsRefusalCheck =
+@@ -1510,22 +1510,23 @@ ${memoryRowsForPrompt
+ 
+             const activeTools = supportsTools
+               ? [
+-                  ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
++                  ARTIFACT_TOOL,
++                  IMAGE_TOOL,
++                  WEB_IMAGE_TOOL,
++                  WEB_SEARCH_TOOL,
++                  SEARCH_AND_READ_LIBRARY_TOOL,
++                  MANAGE_MEMORY_TOOL,
++                  MEMORY_TOOL,
++                  PUSH_NOTIFICATION_TOOL,
++                  CALENDAR_TOOL,
++                  TASKS_TOOL,
++                  GMAIL_TOOL,
++                  TAB_TRANSITION_TOOL,
++                  ...(hasFileTranslatorContext || Boolean(parsed.userAttachments?.length) || libraryItems.length > 0
+                     ? [FILE_TRANSLATOR_TOOL]
+                     : []),
+-                  ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
+-                  ...(wantsImageGen ? [IMAGE_TOOL] : []),
+-                  ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
+-                  ...(wantsWebImage ? [WEB_IMAGE_TOOL] : []),
+-                  ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
+-                  ...(wantsTasksTool ? [TASKS_TOOL] : []),
+-                  ...(wantsGmail ? [GMAIL_TOOL] : []),
+-                  ...(wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
+-                  ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
+-                  ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
++                  ...(hasEditableImageContext ? [EDIT_IMAGE_TOOL] : []),
+                   ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
+-                  ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
+-                  ...(effectiveWebSearch ? [WEB_SEARCH_TOOL] : []),
+                 ]
+               : [];
+ 
+@@ -1962,9 +1963,10 @@ ${capabilityRules.join("\n")}\n`
+                       assistantText += deltaText;
+                       if (forwardText) send("delta", JSON.stringify(deltaText));
+                     }
+-                    if (choice?.delta?.tool_calls) {
+-                      for (let tcPos = 0; tcPos < choice.delta.tool_calls.length; tcPos += 1) {
+-                        const tc = choice.delta.tool_calls[tcPos];
++                    const chunkToolCalls = choice?.delta?.tool_calls ?? (choice as any)?.message?.tool_calls;
++                    if (Array.isArray(chunkToolCalls)) {
++                      for (let tcPos = 0; tcPos < chunkToolCalls.length; tcPos += 1) {
++                        const tc = chunkToolCalls[tcPos];
+                         const idx = typeof tc.index === "number" ? tc.index : tcPos;
+                         const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
+                         if (tc.id) existing.id = tc.id;
+@@ -1983,7 +1985,7 @@ ${capabilityRules.join("\n")}\n`
+                   const readBudgetMs = getRemainingResponseBudgetMs();
+                   if (readBudgetMs <= 0) {
+                     throw Object.assign(
+-                      new Error("IGseek exceeded the 10-second response budget."),
++                      new Error("IGseek exceeded the 30-second response budget."),
+                       { name: "IGseekResponseDeadlineError" },
+                     );
+                   }
+@@ -1993,7 +1995,7 @@ ${capabilityRules.join("\n")}\n`
+                     new Promise<never>((_resolve, reject) => {
+                       stallTimer = setTimeout(() => {
+                         reject(Object.assign(
+-                          new Error("IGseek exceeded the 10-second response budget."),
++                          new Error("IGseek exceeded the 30-second response budget."),
+                           { name: "IGseekResponseDeadlineError" },
+                         ));
+                       }, readBudgetMs);
+@@ -2051,7 +2053,7 @@ ${capabilityRules.join("\n")}\n`
+               const remainingBudgetMs = getRemainingResponseBudgetMs();
+               if (remainingBudgetMs <= 1_000 || streamAbort.signal.aborted) {
+                 throw Object.assign(
+-                  new Error("IGseek exceeded the 10-second response budget."),
++                  new Error("IGseek exceeded the 30-second response budget."),
+                   { name: "IGseekResponseDeadlineError" },
+                 );
+               }
+@@ -2060,7 +2062,7 @@ ${capabilityRules.join("\n")}\n`
+               // duplicate prompts and can increase queue time and token consumption.
+               // Spend almost the entire 10-second UX budget waiting for KV24,
+               // while reserving the final second for a short streamed answer.
+-              const headerTimeoutMs = Math.max(500, Math.min(8_300, remainingBudgetMs - 1_000));
++              const headerTimeoutMs = Math.max(1_000, Math.min(28_000, remainingBudgetMs - 1_500));
+               return callKeyVault24DeepSeek(
+                 keyvault24Key,
+                 keyvault24BaseUrl,
+@@ -2136,13 +2138,13 @@ ${capabilityRules.join("\n")}\n`
+                         const retryBudgetMs = getRemainingResponseBudgetMs();
+                         if (retryBudgetMs <= 250) {
+                           throw Object.assign(
+-                            new Error("IGseek exceeded the 10-second response budget."),
++                            new Error("IGseek exceeded the 30-second response budget."),
+                             { name: "IGseekResponseDeadlineError" },
+                           );
+                         }
+                         return {
+                           signal: streamAbort.signal,
+-                          headerTimeoutMs: Math.min(1_200, retryBudgetMs - 250),
++                          headerTimeoutMs: Math.min(12_000, Math.max(1_500, retryBudgetMs - 500)),
+                         };
+                       })(),
+                     );
+@@ -3488,7 +3490,7 @@ ${capabilityRules.join("\n")}\n`
+                   "IGseek AI request failed. Please try again.",
+                 );
+                 const userFacingError = isKeyVault24HeaderTimeout(err)
+-                  ? "Не удалось получить ответ от IGseek за 10 секунд. Попробуй ещё раз: обычный чат использует быструю модель."
++                  ? "Не удалось получить ответ от IGseek за 30 секунд. Попробуй ещё раз."
+                   : errDetail;
+                 send("error", JSON.stringify(userFacingError));
+               } else {
+diff --git a/src/routes/app.tsx b/src/routes/app.tsx
+index 6a86238..51f83ea 100644
+--- a/src/routes/app.tsx
++++ b/src/routes/app.tsx
+@@ -3990,7 +3990,7 @@ function Index() {
+                     >
+                       <Download className="h-4 w-4" />
+                       {!subscriptionState.isPro && (
+-                        <span className="ig-pro-chip">
++                        <span className="ig-pro-chip hidden sm:inline-flex">
+                           PRO
+                         </span>
+                       )}
+@@ -4005,7 +4005,7 @@ function Index() {
+                         aria-pressed={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)}
+                         title={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
+                         aria-label={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
+-                        className={`apk-appbar-action flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
++                        className={`apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
+                           Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)
+                             ? "text-[var(--brand)] border-[var(--brand-border)] bg-[var(--brand-soft)]"
+                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
+@@ -4019,7 +4019,7 @@ function Index() {
+                       onClick={newChat}
+                       title={t("New chat")}
+                       aria-label={t("New chat")}
+-                      className="apk-appbar-action flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
++                      className="apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
+                     >
+                       <SquarePen className="h-4 w-4" />
+                     </button>
+@@ -5431,9 +5431,7 @@ function ChatView({
+             }}
+             className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-900/40 dark:focus-within:border-[#e52430]/50 transition-all"
+           >
+-            <BorderBeam size={180} duration={10} />
+-            <ScanlineBeam />
+-            <CornerBrackets className="ig-corner-brackets--subtle" />
++
+             {attachments.length > 0 && (
+               <ComposerAttachmentsTray
+                 attachments={attachments}
+-- 
+2.39.5
