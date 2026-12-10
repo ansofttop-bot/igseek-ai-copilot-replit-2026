@@ -717,10 +717,11 @@ html.dark .ig-mobile-dock__indicator {
 @media (max-width: 767px) {
   /* Crisp Mobile Header */
   html.web-shell .igseek-app-layer .ig-topbar {
-    height: 52px !important;
-    min-height: 52px !important;
-    padding-inline: 12px !important;
-    padding-top: env(safe-area-inset-top);
+    height: auto !important;
+    min-height: calc(52px + env(safe-area-inset-top)) !important;
+    padding-inline: 10px !important;
+    padding-top: env(safe-area-inset-top) !important;
+    padding-bottom: 0 !important;
   }
 
   /* Prevent iOS Safari input auto-zoom on mobile composer & search */
@@ -1274,4 +1275,161 @@ html.dark .igseek-landing .landing-primary-cta .landing-primary-cta__icon {
 html:is(.web-shell, .apk-shell) .igseek-landing .landing-primary-cta:hover .landing-primary-cta__icon,
 .igseek-landing .landing-primary-cta:hover .landing-primary-cta__icon {
   transform: rotate(45deg) !important;
+}
+
+
+/* ==========================================================================
+   9. Chat Dialog Header, Input Focus & Overflow Fixes (2026-12-10)
+   ========================================================================== */
+
+/* Never draw a harsh black square/half-square outline inside chat inputs */
+.igseek-app-layer .igseek-chat-composer textarea,
+.igseek-app-layer .igseek-chat-composer textarea:focus,
+.igseek-app-layer .igseek-chat-composer textarea:focus-visible,
+.igseek-app-layer .igseek-chat-composer input,
+.igseek-app-layer .igseek-chat-composer input:focus,
+.igseek-app-layer .igseek-chat-composer input:focus-visible,
+.igseek-app-layer .ig-side-search:focus,
+.igseek-app-layer .ig-side-search:focus-visible,
+.igseek-app-layer .fx-composer textarea:focus,
+.igseek-app-layer .fx-composer textarea:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Hide corner brackets inside any chat composer */
+.igseek-app-layer .igseek-chat-composer > .ig-corner-brackets {
+  display: none !important;
+}
+
+/* Keep topbar single-row, evenly aligned, and non-overlapping at all widths */
+.igseek-app-layer .ig-topbar {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  overflow: hidden;
+}
+
+.igseek-app-layer .ig-topbar .apk-appbar-leading {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  flex: 1 1 0 !important;
+  overflow: hidden;
+}
+
+.igseek-app-layer .ig-topbar .apk-appbar-actions {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 6px !important;
+  flex: 0 0 auto !important;
+  min-width: 0;
+}
+
+.igseek-app-layer .ig-topbar .apk-appbar-leading > button,
+.igseek-app-layer .ig-topbar .apk-appbar-actions > button.apk-appbar-action {
+  width: 36px !important;
+  min-width: 36px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  flex: 0 0 36px !important;
+}
+
+.igseek-app-layer .ig-topbar .ig-bar-btn {
+  height: 36px !important;
+  min-height: 36px !important;
+  min-width: 36px !important;
+  flex: 0 0 auto !important;
+  white-space: nowrap;
+}
+
+.igseek-app-layer .ig-topbar .ig-bar-pill {
+  height: 36px !important;
+  min-height: 36px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  flex: 0 1 auto !important;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Fix APK / Android WebView topbar so model selector & 3 action buttons never collide */
+html.apk-shell .igseek-app-layer .apk-appbar {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  padding: calc(6px + var(--apk-safe-top)) 10px 6px !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar .apk-appbar-leading {
+  flex: 0 0 auto !important;
+  width: auto !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar:has(.apk-appbar-section-title) .apk-appbar-leading {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar .apk-model-selector {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: min(46vw, 192px) !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding-inline: 10px !important;
+  gap: 5px !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar .apk-appbar-actions {
+  flex: 0 0 auto !important;
+  gap: 4px !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar .apk-appbar-actions > button {
+  width: 36px !important;
+  min-width: 36px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar .ig-pro-chip {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .igseek-app-layer .ig-topbar .ig-bar-pill {
+    max-width: 124px !important;
+    padding-inline: 10px !important;
+  }
+  .igseek-app-layer .ig-topbar .ig-bar-pill > span:last-child {
+    display: none !important;
+  }
+  .igseek-app-layer .ig-topbar .ig-bar-btn {
+    width: 36px !important;
+    padding-inline: 0 !important;
+  }
+  .igseek-app-layer .ig-topbar .ig-bar-btn .ig-pro-chip {
+    display: none !important;
+  }
+}
+
+/* Prevent long unbroken URLs or code tokens from pushing bubbles out of the viewport */
+.igseek-app-layer .ig-bubble--ai,
+.igseek-app-layer .ig-bubble--user {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }

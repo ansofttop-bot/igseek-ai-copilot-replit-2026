@@ -774,7 +774,7 @@ export async function callOpenRouterDeepSeekText(params: {
             headers: buildOpenRouterHeaders(apiKey),
             body: JSON.stringify(payload),
           },
-          params.timeoutMs ?? 10_000,
+          params.timeoutMs ?? 30_000,
           params.signal,
         );
 

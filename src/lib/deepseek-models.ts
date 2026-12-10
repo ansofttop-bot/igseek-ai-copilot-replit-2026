@@ -364,7 +364,7 @@ const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionPro
       maxTokens: 2048,
       maxHistoryMessages: 4,
       maxHistoryMsgChars: 1200,
-      headerTimeoutMs: 16_000,
+      headerTimeoutMs: 30_000,
     },
     pro: {
       useVerificationPass: false,
@@ -375,7 +375,7 @@ const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionPro
       maxTokens: 2800,
       maxHistoryMessages: 10,
       maxHistoryMsgChars: 2800,
-      headerTimeoutMs: 20_000,
+      headerTimeoutMs: 30_000,
     },
   },
   // Level 2: IGseek Chat — Precision-calibrated decoding + extended dialogue memory
@@ -391,7 +391,7 @@ const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionPro
       maxTokens: 3200,
       maxHistoryMessages: 10,
       maxHistoryMsgChars: 2400,
-      headerTimeoutMs: 22_000,
+      headerTimeoutMs: 30_000,
     },
     pro: {
       useVerificationPass: false,
@@ -420,7 +420,7 @@ const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionPro
       maxTokens: 4200,
       maxHistoryMessages: 14,
       maxHistoryMsgChars: 3800,
-      headerTimeoutMs: 28_000,
+      headerTimeoutMs: 30_000,
     },
     pro: {
       useVerificationPass: true,
@@ -462,9 +462,10 @@ export function getModelExecutionProfile(
  * Applies the model & tier's conversation history budget while preserving all
  * project system messages verbatim without altering any system instructions.
  */
-export function applyModelContextBudget<T extends { role?: string; content?: unknown }>(
+export function applyModelContextBudget<T extends { role?: string; content?: unknown; tool_calls?: unknown }>(
   messages: T[],
   profile: ModelExecutionProfile,
+  options?: { preserveRecentChars?: number },
 ): T[] {
   if (!Array.isArray(messages) || messages.length === 0) return messages;
   const systemMsgs: T[] = [];
@@ -473,14 +474,34 @@ export function applyModelContextBudget<T extends { role?: string; content?: unk
     if (m?.role === "system") systemMsgs.push(m);
     else convoMsgs.push(m);
   }
-  const kept = convoMsgs.slice(-profile.maxHistoryMessages);
+  let startIdx = Math.max(0, convoMsgs.length - profile.maxHistoryMessages);
+  // Never orphan a role:"tool" message without its preceding assistant tool_calls message
+  while (startIdx > 0 && convoMsgs[startIdx]?.role === "tool") {
+    startIdx -= 1;
+  }
+  const kept = convoMsgs.slice(startIdx);
   const limit = profile.maxHistoryMsgChars;
+  const recentFloor = options?.preserveRecentChars ?? 0;
   const shaped = kept.map((m, idx) => {
     const isLast = idx === kept.length - 1;
-    if (limit == null || isLast || typeof m.content !== "string" || m.content.length <= limit) {
+    const isRecent = idx >= kept.length - 3;
+    const isToolOrCall = m?.role === "tool" || Boolean(m?.tool_calls);
+    const effectiveLimit =
+      limit == null
+        ? null
+        : isRecent && recentFloor > limit
+          ? recentFloor
+          : limit;
+    if (
+      effectiveLimit == null ||
+      isLast ||
+      isToolOrCall ||
+      typeof m.content !== "string" ||
+      m.content.length <= effectiveLimit
+    ) {
       return m;
     }
-    return { ...m, content: `${m.content.slice(0, limit)}…` };
+    return { ...m, content: `${m.content.slice(0, effectiveLimit)}…` };
   });
   return [...systemMsgs, ...shaped];
 }

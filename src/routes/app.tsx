@@ -3918,13 +3918,13 @@ function Index() {
             )}
 
             {tab === "chat" && (
-              <div className="apk-appbar-actions flex shrink-0 items-center gap-1">
+              <div className="apk-appbar-actions flex shrink-0 flex-nowrap items-center gap-1.5">
                 {!apkRuntime && (
                   <button
                     type="button"
                     onClick={() => setModelSheetOpen(true)}
                     title={t("Choose the base language model for chatting and generation")}
-                    className="ig-bar-pill inline-flex min-w-0 max-w-[210px] items-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
+                    className="ig-bar-pill inline-flex h-9 min-w-0 max-w-[148px] sm:max-w-[210px] items-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 sm:px-3 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
                   >
                     <span className="truncate">
                       {MODELS.find((m) => m.id === model)?.name || "IGseek Instinct"}
@@ -3986,11 +3986,11 @@ function Index() {
                             : "Export to .md (Pro)"
                       }
                       aria-label={lang === "ru" ? "Экспорт чата в Markdown" : "Export chat to Markdown"}
-                      className="ig-bar-btn relative flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
+                      className="ig-bar-btn relative flex h-9 w-9 sm:w-auto sm:px-2.5 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
                     >
-                      <Download className="h-4 w-4" />
-                      {!subscriptionState.isPro && (
-                        <span className="ig-pro-chip">
+                      <Download className="h-4 w-4 shrink-0" />
+                      {!apkRuntime && !subscriptionState.isPro && (
+                        <span className="ig-pro-chip hidden sm:inline-flex">
                           PRO
                         </span>
                       )}
@@ -4005,7 +4005,7 @@ function Index() {
                         aria-pressed={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)}
                         title={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
                         aria-label={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
-                        className={`apk-appbar-action flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
+                        className={`apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
                           Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)
                             ? "text-[var(--brand)] border-[var(--brand-border)] bg-[var(--brand-soft)]"
                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
@@ -4019,7 +4019,7 @@ function Index() {
                       onClick={newChat}
                       title={t("New chat")}
                       aria-label={t("New chat")}
-                      className="apk-appbar-action flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
+                      className="apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
                     >
                       <SquarePen className="h-4 w-4" />
                     </button>
@@ -4542,7 +4542,7 @@ function Index() {
                       ? t("Sign in to start chatting…")
                       : t("Напишите сообщение или задачу…")
                   }
-                  className="w-full min-w-0 min-h-[44px] max-h-[184px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-[1.5] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                  className="w-full min-w-0 min-h-[44px] max-h-[184px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-[1.5] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:outline-none focus-visible:outline-none"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 pb-2.5 pt-1">
@@ -5429,11 +5429,8 @@ function ChatView({
               if (isSending) return;
               submit(input);
             }}
-            className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-900/40 dark:focus-within:border-[#e52430]/50 transition-all"
+            className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-400 dark:focus-within:border-[#e52430]/50 transition-all"
           >
-            <BorderBeam size={180} duration={10} />
-            <ScanlineBeam />
-            <CornerBrackets className="ig-corner-brackets--subtle" />
             {attachments.length > 0 && (
               <ComposerAttachmentsTray
                 attachments={attachments}
@@ -5466,7 +5463,7 @@ function ChatView({
                   ? t("Sign in to start chatting…")
                   : t("Напишите сообщение или задачу…")
               }
-              className="w-full min-w-0 min-h-[44px] max-h-[184px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-[1.5] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none text-left"
+              className="w-full min-w-0 min-h-[44px] max-h-[184px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-[1.5] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:outline-none focus-visible:outline-none text-left"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 pb-2.5 pt-1">
               <details className="apk-tools-details apk-tools-details--web">

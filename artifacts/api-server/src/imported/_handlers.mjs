@@ -75544,7 +75544,7 @@ var EXECUTION_MATRIX = {
       maxTokens: 2048,
       maxHistoryMessages: 4,
       maxHistoryMsgChars: 1200,
-      headerTimeoutMs: 16e3
+      headerTimeoutMs: 3e4
     },
     pro: {
       useVerificationPass: false,
@@ -75555,7 +75555,7 @@ var EXECUTION_MATRIX = {
       maxTokens: 2800,
       maxHistoryMessages: 10,
       maxHistoryMsgChars: 2800,
-      headerTimeoutMs: 2e4
+      headerTimeoutMs: 3e4
     }
   },
   // Level 2: IGseek Chat — Precision-calibrated decoding + extended dialogue memory
@@ -75571,7 +75571,7 @@ var EXECUTION_MATRIX = {
       maxTokens: 3200,
       maxHistoryMessages: 10,
       maxHistoryMsgChars: 2400,
-      headerTimeoutMs: 22e3
+      headerTimeoutMs: 3e4
     },
     pro: {
       useVerificationPass: false,
@@ -75600,7 +75600,7 @@ var EXECUTION_MATRIX = {
       maxTokens: 4200,
       maxHistoryMessages: 14,
       maxHistoryMsgChars: 3800,
-      headerTimeoutMs: 28e3
+      headerTimeoutMs: 3e4
     },
     pro: {
       useVerificationPass: true,
@@ -75630,7 +75630,7 @@ function getModelExecutionProfile(uiModel = "instinct", tier = "free", userEffor
     headerTimeoutMs: explicitReasoning ? Math.max(base.headerTimeoutMs, 45e3) : base.headerTimeoutMs
   };
 }
-function applyModelContextBudget(messages, profile) {
+function applyModelContextBudget(messages, profile, options) {
   if (!Array.isArray(messages) || messages.length === 0) return messages;
   const systemMsgs = [];
   const convoMsgs = [];
@@ -75638,14 +75638,22 @@ function applyModelContextBudget(messages, profile) {
     if (m?.role === "system") systemMsgs.push(m);
     else convoMsgs.push(m);
   }
-  const kept = convoMsgs.slice(-profile.maxHistoryMessages);
+  let startIdx = Math.max(0, convoMsgs.length - profile.maxHistoryMessages);
+  while (startIdx > 0 && convoMsgs[startIdx]?.role === "tool") {
+    startIdx -= 1;
+  }
+  const kept = convoMsgs.slice(startIdx);
   const limit2 = profile.maxHistoryMsgChars;
+  const recentFloor = options?.preserveRecentChars ?? 0;
   const shaped = kept.map((m, idx) => {
     const isLast = idx === kept.length - 1;
-    if (limit2 == null || isLast || typeof m.content !== "string" || m.content.length <= limit2) {
+    const isRecent = idx >= kept.length - 3;
+    const isToolOrCall = m?.role === "tool" || Boolean(m?.tool_calls);
+    const effectiveLimit = limit2 == null ? null : isRecent && recentFloor > limit2 ? recentFloor : limit2;
+    if (effectiveLimit == null || isLast || isToolOrCall || typeof m.content !== "string" || m.content.length <= effectiveLimit) {
       return m;
     }
-    return { ...m, content: `${m.content.slice(0, limit2)}\u2026` };
+    return { ...m, content: `${m.content.slice(0, effectiveLimit)}\u2026` };
   });
   return [...systemMsgs, ...shaped];
 }
@@ -75970,7 +75978,7 @@ async function callOpenRouterDeepSeekText(params) {
             headers: buildOpenRouterHeaders(apiKey),
             body: JSON.stringify(payload)
           },
-          params.timeoutMs ?? 1e4,
+          params.timeoutMs ?? 3e4,
           params.signal
         );
         if (!res.ok) {
@@ -82783,11 +82791,16 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
   const strippedMessages = stripImages ? messages.map(
     (m) => m.role === "user" && typeof m.content === "string" ? { ...m, content: stripImageDataUrls(m.content) } : m
   ) : messages;
-  const normalizedMessages = applyModelContextBudget(strippedMessages, execProfile);
+  const hasArtifactTool = Boolean(tools?.some((t) => t.function.name === "create_artifact"));
+  const normalizedMessages = applyModelContextBudget(
+    strippedMessages,
+    execProfile,
+    hasArtifactTool ? { preserveRecentChars: 24e3 } : void 0
+  );
   const bodyPayload = {
     model: targetModel,
     stream: true,
-    max_tokens: Math.max(2048, execProfile.maxTokens),
+    max_tokens: hasArtifactTool ? Math.max(8192, execProfile.maxTokens) : Math.max(2048, execProfile.maxTokens),
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
     ...execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {},
@@ -82808,7 +82821,7 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
       externalSignal.addEventListener("abort", onExternalAbort, { once: true });
     }
   }
-  const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 9e4 : 18e3);
+  const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 9e4 : 3e4);
   let headerTimedOut = false;
   const timer2 = setTimeout(() => {
     headerTimedOut = true;
@@ -82862,12 +82875,56 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
 }
 function isKeyVault24HeaderTimeout(error62) {
   const message = error62 instanceof Error ? `${error62.name} ${error62.message}` : String(error62 ?? "");
-  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget/i.test(message);
+  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget|30-second response budget/i.test(message);
+}
+function parseToolArgsSafe(rawArgs) {
+  const trimmed = String(rawArgs || "").trim();
+  if (!trimmed) return {};
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const unfenced = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").replace(/,\s*([}\]])/g, "$1").trim();
+    return JSON.parse(unfenced);
+  }
+}
+function salvageTruncatedArtifactArgs(rawArgs) {
+  const s = String(rawArgs || "");
+  if (!s.includes('"content"')) return null;
+  const extractField = (key) => {
+    const m = s.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
+    if (!m) return void 0;
+    try {
+      return JSON.parse(`"${m[1]}"`);
+    } catch {
+      return m[1].replace(/\\n/g, "\n").replace(/\\t/g, "	").replace(/\\"/g, '"');
+    }
+  };
+  const contentKeyIdx = s.indexOf('"content"');
+  const colonIdx = s.indexOf(":", contentKeyIdx);
+  const firstQuote = colonIdx >= 0 ? s.indexOf('"', colonIdx + 1) : -1;
+  if (firstQuote < 0) return null;
+  let rawContent = s.slice(firstQuote + 1);
+  rawContent = rawContent.replace(/"\s*,?\s*(?:"description"\s*:[\s\S]*)?\}?\s*$/, "");
+  rawContent = rawContent.replace(/\\+$/, "");
+  let content = rawContent;
+  try {
+    content = JSON.parse(`"${rawContent}"`);
+  } catch {
+    content = rawContent.replace(/\\n/g, "\n").replace(/\\r/g, "\r").replace(/\\t/g, "	").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+  if (!content.trim()) return null;
+  return {
+    title: extractField("title") || "Artifact",
+    language: extractField("language") || "text",
+    content,
+    description: extractField("description")
+  };
 }
 async function handleChatPost(request) {
   const requestStartedAt = Date.now();
-  const RESPONSE_BUDGET_MS = 1e4;
-  const getRemainingResponseBudgetMs = () => Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
+  const RESPONSE_BUDGET_MS = 3e4;
+  const TOTAL_PIPELINE_BUDGET_MS = 55e3;
+  const getRemainingResponseBudgetMs = () => Math.max(0, TOTAL_PIPELINE_BUDGET_MS - (Date.now() - requestStartedAt));
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
   let parsed;
@@ -83034,12 +83091,12 @@ data: ${data}
       );
       const hasEditableImageContext = Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) || Boolean(parsed.userAttachments?.some((a) => a.dataUrl?.startsWith("data:image/"))) || cleanMessages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("data:image/"));
       const hasFileTranslatorContext = mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length) || cleanMessages.some((m) => typeof m.content === "string" && m.content.includes("<!--IGFILE:"));
-      const isShortFollowup = lastUserMessage.trim().length <= 48 && cleanMessages.length >= 2;
+      const isShortFollowup = lastUserMessage.trim().length <= 120 && cleanMessages.length >= 2;
       const intentProbeText = isShortFollowup ? [
         lastUserMessage,
         ...cleanMessages.slice(-3, -1).map((m) => stripImageDataUrls(m.content).slice(0, 400))
       ].join("\n") : lastUserMessage;
-      const wantsImageGen = /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration))/i.test(
+      const wantsImageGen = /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
         intentProbeText
       );
       const wantsImageEdit = hasEditableImageContext && /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|в стиле|на фото|эту картин|это фото|изображен)/i.test(
@@ -83048,20 +83105,23 @@ data: ${data}
       const wantsWebImage = /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
         intentProbeText
       );
-      const wantsGmail = /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
+      const wantsGmail = /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|непрочитанн|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|проверь.{0,14}почт|покажи.{0,14}письм|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
         intentProbeText
       );
-      const wantsCalendar = /(календар|встреч|событ|напомн|запланир|расписан|созвон|свободн.{0,14}врем|calendar|meeting|event|schedule|remind|appointment|free.?busy)/i.test(
+      const wantsCalendar = /(календар|встреч|событ|напомн|запланир|расписан|созвон|свободн.{0,14}врем|план на (сегодня|завтра|неделю)|слот|calendar|meeting|event|schedule|remind|appointment|free.?busy)/i.test(
         intentProbeText
       );
       const wantsTasks = /(задач|список дел|todo|to-do|task|чеклист|дел[ао]\b|напомни сделать|добавь.{0,18}дел|выполн.{0,18}задач|отмет.{0,18}задач|google tasks)/i.test(
         intentProbeText
       );
-      const wantsMemory = /(запомн|забудь|память|memory|remember|forget|сохрани.{0,24}(памят|факт|контакт|обо мне)|меня зовут|мо[её] имя|мой (номер|email|почт|город|проект|стиль|стек)|маме|папе|боссу|жене|мужу|другу|контакт|как меня зовут|что ты (знаешь|помнишь) обо мне|мои заметк)/i.test(
+      const wantsMemory = /(запомн|забудь|память|памят[иь]|memory|remember|forget|сохрани.{0,24}(памят|факт|контакт|обо мне)|добавь.{0,18}памят|убери.{0,18}памят|удали.{0,18}памят|очисти.{0,18}памят|меня зовут|мо[её] имя|мой (номер|email|почт|город|проект|стиль|стек)|маме|папе|боссу|жене|мужу|другу|контакт|как меня зовут|что ты (знаешь|помнишь) обо мне|мои заметк)/i.test(
         intentProbeText
       );
-      const wantsLibrary = mentionsFileOrLibrary || wantsGmail || wantsMemory && /(файл|документ|отч[её]т|библиотек|library|report|doc|pdf)/i.test(intentProbeText);
-      const wantsArtifact = /(создай|сделай|подготовь|экспортируй).{0,30}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг)|сохрани.{0,20}(как файл|в файл)|скачай|артефакт|artifact|downloadable file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
+      const wantsLibrary = mentionsFileOrLibrary || wantsGmail || /(из библиотек|в библиотек|мои файлы|моих файлах)/i.test(intentProbeText) || wantsMemory && /(файл|документ|отч[её]т|библиотек|library|report|doc|pdf)/i.test(intentProbeText);
+      const wantsArtifact = /(создай|сделай|подготовь|экспортируй|упакуй|упаков|запакуй|запаков|положи|запиши|выгрузи|оформи|скинь|дай|отдай|пришли|сформируй|собери).{0,40}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|\.[a-z0-9]{1,5}\b)|сохрани.{0,30}(как файл|в файл|файлом)|в\s+виде\s+файла|как\s+файл|в\s+файл|файлом\b|файл\s+с\s+кодом|код\s+в\s+файл|скачай|скачать\s+файл|артефакт|artifact|downloadable\s+file|(create|pack|save|put|export|write|package|wrap).{0,24}(file|artifact|document|spreadsheet)|as\s+a\s+file|into\s+a\s+file/i.test(
+        intentProbeText
+      );
+      const wantsWebSearch = effectiveWebSearch || /(найди\s+в\s+(интернете|сети|вебе)|погугли|поищи\s+в\s+(интернете|сети|вебе)|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+сегодня|курс\s+(доллара|евро|рубля|биткоина|крипт)|погода\s+(в|на|сегодня|завтра)|search\s+the\s+web|look\s+up\s+online|latest\s+news|current\s+price)/i.test(
         intentProbeText
       );
       const wantsRefusalCheck = /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
@@ -83074,7 +83134,7 @@ data: ${data}
         intentProbeText
       );
       const needsLibraryPrefetch = isEngineRequest || wantsLibrary || hasFileTranslatorContext;
-      const fastTextOnlyRequest = !isEngineRequest && !effectiveReasoning && !effectiveWebSearch && !parsed.councilMode && !parsed.imageMode && !hasFileTranslatorContext && !Boolean(parsed.userAttachments?.length) && !wantsImageGen && !wantsImageEdit && !wantsWebImage && !wantsGmail && !wantsCalendar && !wantsTasks && !wantsMemory && !wantsNotification && !wantsLibrary && !wantsArtifact && !wantsRefusalCheck && !wantsTabTransition;
+      const fastTextOnlyRequest = !isEngineRequest && !effectiveReasoning && !wantsWebSearch && !parsed.councilMode && !parsed.imageMode && !hasFileTranslatorContext && !Boolean(parsed.userAttachments?.length) && !wantsImageGen && !wantsImageEdit && !wantsWebImage && !wantsGmail && !wantsCalendar && !wantsTasks && !wantsMemory && !wantsNotification && !wantsLibrary && !wantsArtifact && !wantsRefusalCheck && !wantsTabTransition;
       const authed = token && !fastTextOnlyRequest ? await Promise.race([
         getUserFromToken(token).catch(() => null),
         new Promise((resolve) => setTimeout(() => resolve(null), 1200))
@@ -83323,8 +83383,8 @@ RELEVANT USER MEMORY:
 Use these saved facts only when they help answer this request. Do not mention memory unless useful.
 ${memoryRowsForPrompt.map((m) => `- ${String(m.content || "").slice(0, 520)}${m.attachment?.name ? ` [file: ${m.attachment.name}]` : ""}`).join("\n")}`) : "";
       const supportsTools = !isEngineRequest;
-      const wantsCalendarTool = wantsCalendar && (!wantsNotification || /(календар|calendar|встреч|событ|meeting|event|appointment)/i.test(intentProbeText));
-      const wantsTasksTool = wantsTasks && /(создай|добавь|поставь|отметь|выполни|удали|заверши|покажи|список).{0,24}(задач|дел)|google tasks|task list|todo list/i.test(
+      const wantsCalendarTool = wantsCalendar && (!wantsNotification || /(календар|calendar|встреч|событ|расписан|план на|запланир|слот|meeting|event|appointment|schedule)/i.test(intentProbeText));
+      const wantsTasksTool = wantsTasks && /(создай|добавь|поставь|отметь|выполни|удали|убери|закрой|обнови|перенеси|заверши|покажи|список|мои|какие|что в).{0,24}(задач|дел)|google tasks|task list|todo list|my tasks|list.{0,12}tasks?/i.test(
         intentProbeText
       );
       const activeTools = supportsTools ? [
@@ -83341,7 +83401,7 @@ ${memoryRowsForPrompt.map((m) => `- ${String(m.content || "").slice(0, 520)}${m.
         ...wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : [],
         ...wantsRefusalCheck ? [REFUSAL_TOOL] : [],
         ...wantsTabTransition ? [TAB_TRANSITION_TOOL] : [],
-        ...effectiveWebSearch ? [WEB_SEARCH_TOOL] : []
+        ...wantsWebSearch ? [WEB_SEARCH_TOOL] : []
       ] : [];
       const libraryCatalogBlock = libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext) ? sanitizeTextForApi(`
 
@@ -83393,7 +83453,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
         activeToolNames.has("manage_gmail") ? "For Gmail actions, call manage_gmail; wait for confirmation when required." : "",
         activeToolNames.has("manage_calendar_event") ? "For Google Calendar actions, call manage_calendar_event." : "",
         activeToolNames.has("manage_google_task") ? "For Google Tasks actions, call manage_google_task." : "",
-        activeToolNames.has("create_artifact") ? "Create an artifact only when a downloadable file/card is requested." : "",
+        activeToolNames.has("create_artifact") ? "When the user asks to pack, save, export, or create code/text as a file, ALWAYS call create_artifact ONCE with the complete file content, filename/title, and language. After calling create_artifact, do not repeat the full code in chat text \u2014 just confirm briefly." : "",
         activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
         activeToolNames.has("suggest_tab_transition") ? "For IDE, Flow or Library navigation, call suggest_tab_transition." : "",
         activeToolNames.has("refuse_unsupported_request") ? "Use refuse_unsupported_request for actions the platform cannot perform." : ""
@@ -83532,7 +83592,7 @@ ${analystSection}${criticSection}Synthesize the strongest verified insights from
         effectiveReasoning
       );
       let instinctScratchpadMessages = [];
-      if (instinctProfile.useVerificationPass && !isEngineRequest && !parsed.councilMode && lastUserMessage.trim().length >= 24 && keyvault24Key && !streamAbort.signal.aborted) {
+      if (instinctProfile.useVerificationPass && activeTools.length === 0 && !isEngineRequest && !parsed.councilMode && lastUserMessage.trim().length >= 24 && keyvault24Key && !streamAbort.signal.aborted) {
         try {
           const verifyAc = new AbortController();
           const verifyTimer = setTimeout(() => verifyAc.abort(), instinctProfile.verificationTimeoutMs);
@@ -83702,23 +83762,24 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
         };
         try {
           while (true) {
-            const readBudgetMs = getRemainingResponseBudgetMs();
-            if (readBudgetMs <= 0) {
+            const remainingPipelineMs = getRemainingResponseBudgetMs();
+            if (remainingPipelineMs <= 0) {
               throw Object.assign(
-                new Error("IGseek exceeded the 10-second response budget."),
+                new Error("IGseek exceeded the 30-second response budget."),
                 { name: "IGseekResponseDeadlineError" }
               );
             }
+            const chunkTimeoutMs = Math.min(RESPONSE_BUDGET_MS, remainingPipelineMs);
             let stallTimer = null;
             const readResult = await Promise.race([
               reader.read(),
               new Promise((_resolve, reject) => {
                 stallTimer = setTimeout(() => {
                   reject(Object.assign(
-                    new Error("IGseek exceeded the 10-second response budget."),
+                    new Error("IGseek exceeded the 30-second response budget."),
                     { name: "IGseekResponseDeadlineError" }
                   ));
-                }, readBudgetMs);
+                }, chunkTimeoutMs);
               })
             ]).finally(() => {
               if (stallTimer) clearTimeout(stallTimer);
@@ -83755,11 +83816,11 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
         const remainingBudgetMs = getRemainingResponseBudgetMs();
         if (remainingBudgetMs <= 1e3 || streamAbort.signal.aborted) {
           throw Object.assign(
-            new Error("IGseek exceeded the 10-second response budget."),
+            new Error("IGseek exceeded the 30-second response budget."),
             { name: "IGseekResponseDeadlineError" }
           );
         }
-        const headerTimeoutMs = Math.max(500, Math.min(8300, remainingBudgetMs - 1e3));
+        const headerTimeoutMs = Math.max(2e3, Math.min(RESPONSE_BUDGET_MS, remainingBudgetMs - 1e3));
         return callKeyVault24DeepSeek(
           keyvault24Key,
           keyvault24BaseUrl,
@@ -83817,15 +83878,15 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                 true,
                 (() => {
                   const retryBudgetMs = getRemainingResponseBudgetMs();
-                  if (retryBudgetMs <= 250) {
+                  if (retryBudgetMs <= 1e3) {
                     throw Object.assign(
-                      new Error("IGseek exceeded the 10-second response budget."),
+                      new Error("IGseek exceeded the 30-second response budget."),
                       { name: "IGseekResponseDeadlineError" }
                     );
                   }
                   return {
                     signal: streamAbort.signal,
-                    headerTimeoutMs: Math.min(1200, retryBudgetMs - 250)
+                    headerTimeoutMs: Math.min(15e3, retryBudgetMs - 500)
                   };
                 })()
               );
@@ -83934,6 +83995,9 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
         let currentOutcome = await runStream(conversationMessages, activeTools, true);
         finalAssistantText = currentOutcome.assistantText;
         let toolRound = 0;
+        let artifactCreatedInTurn = false;
+        const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
+        const failedToolCounts = /* @__PURE__ */ new Map();
         while ((currentOutcome.finishReason === "tool_calls" || !currentOutcome.assistantText && currentOutcome.toolCalls.length > 0) && currentOutcome.toolCalls.length > 0 && toolRound < 4) {
           toolRound += 1;
           const followupMessages = [
@@ -83948,7 +84012,16 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
           for (const tc of currentOutcome.toolCalls) {
             if (tc.function.name === "create_artifact") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                let parsedArgs;
+                let wasSalvaged = false;
+                try {
+                  parsedArgs = parseToolArgsSafe(tc.function.arguments);
+                } catch (parseErr) {
+                  const salvaged = salvageTruncatedArtifactArgs(tc.function.arguments);
+                  if (!salvaged) throw parseErr;
+                  parsedArgs = salvaged;
+                  wasSalvaged = true;
+                }
                 const artifact = {
                   id: tc.id,
                   title: String(parsedArgs.title ?? "Artifact"),
@@ -83957,15 +84030,18 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                   description: parsedArgs.description ? String(parsedArgs.description) : void 0
                 };
                 send("artifact", JSON.stringify(artifact));
+                artifactCreatedInTurn = true;
                 followupMessages.push({
                   role: "tool",
                   tool_call_id: tc.id,
                   content: JSON.stringify({
                     ok: true,
-                    message: `\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442 \xAB${artifact.title}\xBB \u0441\u043E\u0437\u0434\u0430\u043D \u0438 \u043F\u043E\u043A\u0430\u0437\u0430\u043D \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044E \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u043E\u0439. \u041D\u0435 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u0439 \u0435\u0433\u043E \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u0435 \u0432 \u0442\u0435\u043A\u0441\u0442\u0435 \u2014 \u043F\u0440\u043E\u0441\u0442\u043E \u043A\u0440\u0430\u0442\u043A\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438.`
+                    ...wasSalvaged ? { truncated: true } : {},
+                    message: `\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442 \xAB${artifact.title}\xBB \u0441\u043E\u0437\u0434\u0430\u043D \u0438 \u043F\u043E\u043A\u0430\u0437\u0430\u043D \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044E \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u043E\u0439. \u041D\u0435 \u0432\u044B\u0437\u044B\u0432\u0430\u0439 create_artifact \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u043E \u0438 \u043D\u0435 \u0434\u0443\u0431\u043B\u0438\u0440\u0443\u0439 \u043A\u043E\u0434 \u0432 \u0442\u0435\u043A\u0441\u0442\u0435 \u2014 \u043F\u0440\u043E\u0441\u0442\u043E \u043A\u0440\u0430\u0442\u043A\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438.`
                   })
                 });
               } catch (e) {
+                failedToolCounts.set("create_artifact", (failedToolCounts.get("create_artifact") ?? 0) + 1);
                 followupMessages.push({
                   role: "tool",
                   tool_call_id: tc.id,
@@ -84809,9 +84885,19 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
           conversationMessages = followupMessages;
           try {
             const baseNextTools = toolRound < 4 ? activeTools : [];
-            const nextTools = lastGeneratedImageState && lastGeneratedImageState.sameTurn ? baseNextTools.filter(
-              (t) => t.function.name !== "generate_image" && t.function.name !== "edit_image"
-            ) : baseNextTools;
+            const nextTools = baseNextTools.filter((t) => {
+              const name = t.function.name;
+              if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
+                return false;
+              }
+              if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
+                return false;
+              }
+              if ((failedToolCounts.get(name) ?? 0) >= 1) {
+                return false;
+              }
+              return true;
+            });
             currentOutcome = await runStream(conversationMessages, nextTools, true);
             if (currentOutcome.assistantText) {
               finalAssistantText = currentOutcome.assistantText;
@@ -84835,6 +84921,9 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
             }
             if (!finalAssistantText && lastTranslatedFileText) {
               finalAssistantText = lastTranslatedFileText;
+              send("delta", JSON.stringify(finalAssistantText));
+            } else if (!finalAssistantText && artifactCreatedInTurn) {
+              finalAssistantText = "\u0424\u0430\u0439\u043B \u0441\u043E\u0437\u0434\u0430\u043D \u0438 \u043F\u0440\u0438\u043A\u0440\u0435\u043F\u043B\u0451\u043D \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u043E\u0439 \u0432\u044B\u0448\u0435.";
               send("delta", JSON.stringify(finalAssistantText));
             } else if (!finalAssistantText && lastGeneratedImageDataUrl) {
               finalAssistantText = "Image created.";
@@ -84982,7 +85071,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
             err instanceof Error ? err.message : "",
             "IGseek AI request failed. Please try again."
           );
-          const userFacingError = isKeyVault24HeaderTimeout(err) ? "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 IGseek \u0437\u0430 10 \u0441\u0435\u043A\u0443\u043D\u0434. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0435\u0449\u0451 \u0440\u0430\u0437: \u043E\u0431\u044B\u0447\u043D\u044B\u0439 \u0447\u0430\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442 \u0431\u044B\u0441\u0442\u0440\u0443\u044E \u043C\u043E\u0434\u0435\u043B\u044C." : errDetail;
+          const userFacingError = isKeyVault24HeaderTimeout(err) ? "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 IGseek \u0437\u0430 30 \u0441\u0435\u043A\u0443\u043D\u0434. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0435\u0449\u0451 \u0440\u0430\u0437." : errDetail;
           send("error", JSON.stringify(userFacingError));
         } else {
           send("done", "1");

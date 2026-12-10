@@ -800,11 +800,16 @@ async function callKeyVault24DeepSeek(
           : m,
       )
     : messages;
-  const normalizedMessages = applyModelContextBudget(strippedMessages, execProfile);
+  const hasArtifactTool = Boolean(tools?.some((t) => t.function.name === "create_artifact"));
+  const normalizedMessages = applyModelContextBudget(
+    strippedMessages,
+    execProfile,
+    hasArtifactTool ? { preserveRecentChars: 24_000 } : undefined,
+  );
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: true,
-    max_tokens: Math.max(2_048, execProfile.maxTokens),
+    max_tokens: hasArtifactTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
     ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
@@ -825,7 +830,7 @@ async function callKeyVault24DeepSeek(
       externalSignal.addEventListener("abort", onExternalAbort, { once: true });
     }
   }
-  const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 90_000 : 18_000);
+  const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 90_000 : 30_000);
   let headerTimedOut = false;
   const timer = setTimeout(() => {
     headerTimedOut = true;
@@ -882,15 +887,78 @@ async function callKeyVault24DeepSeek(
 function isKeyVault24HeaderTimeout(error: unknown): boolean {
   const message =
     error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
-  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget/i.test(message);
+  return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget|30-second response budget/i.test(message);
+}
+
+function parseToolArgsSafe<T extends Record<string, unknown>>(rawArgs: string): T {
+  const trimmed = String(rawArgs || "").trim();
+  if (!trimmed) return {} as T;
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    // Strip accidental markdown fences or trailing commas
+    const unfenced = trimmed
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .replace(/,\s*([}\]])/g, "$1")
+      .trim();
+    return JSON.parse(unfenced) as T;
+  }
+}
+
+function salvageTruncatedArtifactArgs(rawArgs: string): {
+  title: string;
+  language: string;
+  content: string;
+  description?: string;
+} | null {
+  const s = String(rawArgs || "");
+  if (!s.includes('"content"')) return null;
+  const extractField = (key: string): string | undefined => {
+    const m = s.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
+    if (!m) return undefined;
+    try {
+      return JSON.parse(`"${m[1]}"`) as string;
+    } catch {
+      return m[1].replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"');
+    }
+  };
+  const contentKeyIdx = s.indexOf('"content"');
+  const colonIdx = s.indexOf(":", contentKeyIdx);
+  const firstQuote = colonIdx >= 0 ? s.indexOf('"', colonIdx + 1) : -1;
+  if (firstQuote < 0) return null;
+  let rawContent = s.slice(firstQuote + 1);
+  // Trim trailing partial escape or closing JSON fragments if present
+  rawContent = rawContent.replace(/"\s*,?\s*(?:"description"\s*:[\s\S]*)?\}?\s*$/, "");
+  rawContent = rawContent.replace(/\\+$/, "");
+  let content = rawContent;
+  try {
+    content = JSON.parse(`"${rawContent}"`) as string;
+  } catch {
+    content = rawContent
+      .replace(/\\n/g, "\n")
+      .replace(/\\r/g, "\r")
+      .replace(/\\t/g, "\t")
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, "\\");
+  }
+  if (!content.trim()) return null;
+  return {
+    title: extractField("title") || "Artifact",
+    language: extractField("language") || "text",
+    content,
+    description: extractField("description"),
+  };
 }
 
 export async function handleChatPost(request: Request): Promise<Response> {
-  // One end-to-end budget for request preparation, KV24 headers and generated text.
+  // 30s per-turn response/stall timeout, with a 55s total wall-clock budget
+  // for multi-round tool calls (fits safely inside Vercel's 60s maxDuration).
   const requestStartedAt = Date.now();
-  const RESPONSE_BUDGET_MS = 10_000;
+  const RESPONSE_BUDGET_MS = 30_000;
+  const TOTAL_PIPELINE_BUDGET_MS = 55_000;
   const getRemainingResponseBudgetMs = () =>
-    Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
+    Math.max(0, TOTAL_PIPELINE_BUDGET_MS - (Date.now() - requestStartedAt));
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
 
@@ -1083,9 +1151,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
               Boolean(parsed.userAttachments?.length) ||
               cleanMessages.some((m) => typeof m.content === "string" && m.content.includes("<!--IGFILE:"));
 
-            // For short follow-up confirmations ("да", "ок", "отправляй", "сделай", "yes", "go ahead"),
+            // For short follow-up confirmations or references ("да", "ок", "упакуй его в файл", "отправь это"),
             // also inspect the immediately preceding turn so multi-step tool flows never miss a tool.
-            const isShortFollowup = lastUserMessage.trim().length <= 48 && cleanMessages.length >= 2;
+            const isShortFollowup = lastUserMessage.trim().length <= 120 && cleanMessages.length >= 2;
             const intentProbeText = isShortFollowup
               ? [
                   lastUserMessage,
@@ -1096,7 +1164,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               : lastUserMessage;
 
             const wantsImageGen =
-              /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration))/i.test(
+              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
               );
             const wantsImageEdit =
@@ -1109,11 +1177,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsGmail =
-              /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
+              /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|непрочитанн|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|проверь.{0,14}почт|покажи.{0,14}письм|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
                 intentProbeText,
               );
             const wantsCalendar =
-              /(календар|встреч|событ|напомн|запланир|расписан|созвон|свободн.{0,14}врем|calendar|meeting|event|schedule|remind|appointment|free.?busy)/i.test(
+              /(календар|встреч|событ|напомн|запланир|расписан|созвон|свободн.{0,14}врем|план на (сегодня|завтра|неделю)|слот|calendar|meeting|event|schedule|remind|appointment|free.?busy)/i.test(
                 intentProbeText,
               );
             const wantsTasks =
@@ -1121,17 +1189,23 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsMemory =
-              /(запомн|забудь|память|memory|remember|forget|сохрани.{0,24}(памят|факт|контакт|обо мне)|меня зовут|мо[её] имя|мой (номер|email|почт|город|проект|стиль|стек)|маме|папе|боссу|жене|мужу|другу|контакт|как меня зовут|что ты (знаешь|помнишь) обо мне|мои заметк)/i.test(
+              /(запомн|забудь|память|памят[иь]|memory|remember|forget|сохрани.{0,24}(памят|факт|контакт|обо мне)|добавь.{0,18}памят|убери.{0,18}памят|удали.{0,18}памят|очисти.{0,18}памят|меня зовут|мо[её] имя|мой (номер|email|почт|город|проект|стиль|стек)|маме|папе|боссу|жене|мужу|другу|контакт|как меня зовут|что ты (знаешь|помнишь) обо мне|мои заметк)/i.test(
                 intentProbeText,
               );
             const wantsLibrary =
               mentionsFileOrLibrary ||
               wantsGmail ||
+              /(из библиотек|в библиотек|мои файлы|моих файлах)/i.test(intentProbeText) ||
               (wantsMemory && /(файл|документ|отч[её]т|библиотек|library|report|doc|pdf)/i.test(intentProbeText));
-            // Only expose the artifact function when a downloadable file/card is requested.
-            // Plain "write code" prompts stay on the fast text-only model.
+            // Expose create_artifact whenever the user asks to create, pack, save, export,
+            // or hand over code/text as a downloadable file/card.
             const wantsArtifact =
-              /(создай|сделай|подготовь|экспортируй).{0,30}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг)|сохрани.{0,20}(как файл|в файл)|скачай|артефакт|artifact|downloadable file|create.{0,18}(file|artifact|document|spreadsheet)|export.{0,14}(file|document)/i.test(
+              /(создай|сделай|подготовь|экспортируй|упакуй|упаков|запакуй|запаков|положи|запиши|выгрузи|оформи|скинь|дай|отдай|пришли|сформируй|собери).{0,40}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|\.[a-z0-9]{1,5}\b)|сохрани.{0,30}(как файл|в файл|файлом)|в\s+виде\s+файла|как\s+файл|в\s+файл|файлом\b|файл\s+с\s+кодом|код\s+в\s+файл|скачай|скачать\s+файл|артефакт|artifact|downloadable\s+file|(create|pack|save|put|export|write|package|wrap).{0,24}(file|artifact|document|spreadsheet)|as\s+a\s+file|into\s+a\s+file/i.test(
+                intentProbeText,
+              );
+            const wantsWebSearch =
+              effectiveWebSearch ||
+              /(найди\s+в\s+(интернете|сети|вебе)|погугли|поищи\s+в\s+(интернете|сети|вебе)|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+сегодня|курс\s+(доллара|евро|рубля|биткоина|крипт)|погода\s+(в|на|сегодня|завтра)|search\s+the\s+web|look\s+up\s+online|latest\s+news|current\s+price)/i.test(
                 intentProbeText,
               );
             const wantsRefusalCheck =
@@ -1154,7 +1228,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const fastTextOnlyRequest =
               !isEngineRequest &&
               !effectiveReasoning &&
-              !effectiveWebSearch &&
+              !wantsWebSearch &&
               !parsed.councilMode &&
               !parsed.imageMode &&
               !hasFileTranslatorContext &&
@@ -1496,10 +1570,10 @@ ${memoryRowsForPrompt
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
               wantsCalendar &&
-              (!wantsNotification || /(календар|calendar|встреч|событ|meeting|event|appointment)/i.test(intentProbeText));
+              (!wantsNotification || /(календар|calendar|встреч|событ|расписан|план на|запланир|слот|meeting|event|appointment|schedule)/i.test(intentProbeText));
             const wantsTasksTool =
               wantsTasks &&
-              /(создай|добавь|поставь|отметь|выполни|удали|заверши|покажи|список).{0,24}(задач|дел)|google tasks|task list|todo list/i.test(
+              /(создай|добавь|поставь|отметь|выполни|удали|убери|закрой|обнови|перенеси|заверши|покажи|список|мои|какие|что в).{0,24}(задач|дел)|google tasks|task list|todo list|my tasks|list.{0,12}tasks?/i.test(
                 intentProbeText,
               );
 
@@ -1520,7 +1594,7 @@ ${memoryRowsForPrompt
                   ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
                   ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
                   ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
-                  ...(effectiveWebSearch ? [WEB_SEARCH_TOOL] : []),
+                  ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
                 ]
               : [];
 
@@ -1587,7 +1661,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               activeToolNames.has("manage_gmail") ? "For Gmail actions, call manage_gmail; wait for confirmation when required." : "",
               activeToolNames.has("manage_calendar_event") ? "For Google Calendar actions, call manage_calendar_event." : "",
               activeToolNames.has("manage_google_task") ? "For Google Tasks actions, call manage_google_task." : "",
-              activeToolNames.has("create_artifact") ? "Create an artifact only when a downloadable file/card is requested." : "",
+              activeToolNames.has("create_artifact") ? "When the user asks to pack, save, export, or create code/text as a file, ALWAYS call create_artifact ONCE with the complete file content, filename/title, and language. After calling create_artifact, do not repeat the full code in chat text — just confirm briefly." : "",
               activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
               activeToolNames.has("suggest_tab_transition") ? "For IDE, Flow or Library navigation, call suggest_tab_transition." : "",
               activeToolNames.has("refuse_unsupported_request") ? "Use refuse_unsupported_request for actions the platform cannot perform." : "",
@@ -1747,6 +1821,7 @@ ${capabilityRules.join("\n")}\n`
             let instinctScratchpadMessages: ChatMessage[] = [];
             if (
               instinctProfile.useVerificationPass &&
+              activeTools.length === 0 &&
               !isEngineRequest &&
               !parsed.councilMode &&
               lastUserMessage.trim().length >= 24 &&
@@ -1900,7 +1975,7 @@ ${capabilityRules.join("\n")}\n`
               let finishReason: string | null = null;
               let assistantText = "";
               let reasoningText = "";
-              // The stream is bounded by the same 10-second end-to-end request budget.
+              // Each chunk wait is bounded by the 30-second stall budget (and 55s overall pipeline budget).
 
               let streamChunkError: string | null = null;
 
@@ -1969,23 +2044,24 @@ ${capabilityRules.join("\n")}\n`
 
               try {
                 while (true) {
-                  const readBudgetMs = getRemainingResponseBudgetMs();
-                  if (readBudgetMs <= 0) {
+                  const remainingPipelineMs = getRemainingResponseBudgetMs();
+                  if (remainingPipelineMs <= 0) {
                     throw Object.assign(
-                      new Error("IGseek exceeded the 10-second response budget."),
+                      new Error("IGseek exceeded the 30-second response budget."),
                       { name: "IGseekResponseDeadlineError" },
                     );
                   }
+                  const chunkTimeoutMs = Math.min(RESPONSE_BUDGET_MS, remainingPipelineMs);
                   let stallTimer: ReturnType<typeof setTimeout> | null = null;
                   const readResult = await Promise.race([
                     reader.read(),
                     new Promise<never>((_resolve, reject) => {
                       stallTimer = setTimeout(() => {
                         reject(Object.assign(
-                          new Error("IGseek exceeded the 10-second response budget."),
+                          new Error("IGseek exceeded the 30-second response budget."),
                           { name: "IGseekResponseDeadlineError" },
                         ));
-                      }, readBudgetMs);
+                      }, chunkTimeoutMs);
                     }),
                   ]).finally(() => {
                     if (stallTimer) clearTimeout(stallTimer);
@@ -2040,16 +2116,14 @@ ${capabilityRules.join("\n")}\n`
               const remainingBudgetMs = getRemainingResponseBudgetMs();
               if (remainingBudgetMs <= 1_000 || streamAbort.signal.aborted) {
                 throw Object.assign(
-                  new Error("IGseek exceeded the 10-second response budget."),
+                  new Error("IGseek exceeded the 30-second response budget."),
                   { name: "IGseekResponseDeadlineError" },
                 );
               }
 
-              // One upstream call only: parallel copies make the provider process
-              // duplicate prompts and can increase queue time and token consumption.
-              // Spend almost the entire 10-second UX budget waiting for KV24,
-              // while reserving the final second for a short streamed answer.
-              const headerTimeoutMs = Math.max(500, Math.min(8_300, remainingBudgetMs - 1_000));
+              // One upstream call only: wait up to 30 seconds for headers while leaving
+              // room for streaming and tool follow-ups inside Vercel's 60s maxDuration.
+              const headerTimeoutMs = Math.max(2_000, Math.min(RESPONSE_BUDGET_MS, remainingBudgetMs - 1_000));
               return callKeyVault24DeepSeek(
                 keyvault24Key,
                 keyvault24BaseUrl,
@@ -2123,15 +2197,15 @@ ${capabilityRules.join("\n")}\n`
                       true,
                       (() => {
                         const retryBudgetMs = getRemainingResponseBudgetMs();
-                        if (retryBudgetMs <= 250) {
+                        if (retryBudgetMs <= 1_000) {
                           throw Object.assign(
-                            new Error("IGseek exceeded the 10-second response budget."),
+                            new Error("IGseek exceeded the 30-second response budget."),
                             { name: "IGseekResponseDeadlineError" },
                           );
                         }
                         return {
                           signal: streamAbort.signal,
-                          headerTimeoutMs: Math.min(1_200, retryBudgetMs - 250),
+                          headerTimeoutMs: Math.min(15_000, retryBudgetMs - 500),
                         };
                       })(),
                     );
@@ -2263,6 +2337,9 @@ ${capabilityRules.join("\n")}\n`
               finalAssistantText = currentOutcome.assistantText;
 
               let toolRound = 0;
+              let artifactCreatedInTurn = false;
+              const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
+              const failedToolCounts = new Map<string, number>();
               while ((currentOutcome.finishReason === "tool_calls" || (!currentOutcome.assistantText && currentOutcome.toolCalls.length > 0)) && currentOutcome.toolCalls.length > 0 && toolRound < 4) {
                 toolRound += 1;
                 const followupMessages: ChatMessage[] = [
@@ -2278,12 +2355,21 @@ ${capabilityRules.join("\n")}\n`
                 for (const tc of currentOutcome.toolCalls) {
                   if (tc.function.name === "create_artifact") {
                     try {
-                      const parsedArgs = JSON.parse(tc.function.arguments) as {
+                      let parsedArgs: {
                         title?: string;
                         language?: string;
                         content?: string;
                         description?: string;
                       };
+                      let wasSalvaged = false;
+                      try {
+                        parsedArgs = parseToolArgsSafe(tc.function.arguments);
+                      } catch (parseErr) {
+                        const salvaged = salvageTruncatedArtifactArgs(tc.function.arguments);
+                        if (!salvaged) throw parseErr;
+                        parsedArgs = salvaged;
+                        wasSalvaged = true;
+                      }
                       const artifact = {
                         id: tc.id,
                         title: String(parsedArgs.title ?? "Artifact"),
@@ -2294,15 +2380,18 @@ ${capabilityRules.join("\n")}\n`
                           : undefined,
                       };
                       send("artifact", JSON.stringify(artifact));
+                      artifactCreatedInTurn = true;
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
                         content: JSON.stringify({
                           ok: true,
-                          message: `Артефакт «${artifact.title}» создан и показан пользователю карточкой. Не повторяй его содержимое в тексте — просто кратко подтверди.`,
+                          ...(wasSalvaged ? { truncated: true } : {}),
+                          message: `Артефакт «${artifact.title}» создан и показан пользователю карточкой. Не вызывай create_artifact повторно и не дублируй код в тексте — просто кратко подтверди.`,
                         }),
                       });
                     } catch (e) {
+                      failedToolCounts.set("create_artifact", (failedToolCounts.get("create_artifact") ?? 0) + 1);
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -3277,12 +3366,19 @@ ${capabilityRules.join("\n")}\n`
                 conversationMessages = followupMessages;
                 try {
                   const baseNextTools = toolRound < 4 ? activeTools : [];
-                  const nextTools =
-                    lastGeneratedImageState && lastGeneratedImageState.sameTurn
-                      ? baseNextTools.filter(
-                          (t) => t.function.name !== "generate_image" && t.function.name !== "edit_image",
-                        )
-                      : baseNextTools;
+                  const nextTools = baseNextTools.filter((t) => {
+                    const name = t.function.name;
+                    if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
+                      return false;
+                    }
+                    if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
+                      return false;
+                    }
+                    if ((failedToolCounts.get(name) ?? 0) >= 1) {
+                      return false;
+                    }
+                    return true;
+                  });
                   currentOutcome = await runStream(conversationMessages, nextTools, true);
                   if (currentOutcome.assistantText) {
                     finalAssistantText = currentOutcome.assistantText;
@@ -3306,6 +3402,9 @@ ${capabilityRules.join("\n")}\n`
                   }
                   if (!finalAssistantText && lastTranslatedFileText) {
                     finalAssistantText = lastTranslatedFileText;
+                    send("delta", JSON.stringify(finalAssistantText));
+                  } else if (!finalAssistantText && artifactCreatedInTurn) {
+                    finalAssistantText = "Файл создан и прикреплён карточкой выше.";
                     send("delta", JSON.stringify(finalAssistantText));
                   } else if (!finalAssistantText && lastGeneratedImageDataUrl) {
                     finalAssistantText = "Image created.";
@@ -3474,13 +3573,13 @@ ${capabilityRules.join("\n")}\n`
               }
               console.error("stream error", err);
               if (!lastGeneratedImageDataUrl && !finalAssistantText) {
-                // Never issue a second paid request after the 10-second response budget.
+                // Never issue a second paid request after the 30-second response budget.
                 const errDetail = sanitizeErrorForUser(
                   err instanceof Error ? err.message : "",
                   "IGseek AI request failed. Please try again.",
                 );
                 const userFacingError = isKeyVault24HeaderTimeout(err)
-                  ? "Не удалось получить ответ от IGseek за 10 секунд. Попробуй ещё раз: обычный чат использует быструю модель."
+                  ? "Не удалось получить ответ от IGseek за 30 секунд. Попробуй ещё раз."
                   : errDetail;
                 send("error", JSON.stringify(userFacingError));
               } else {
