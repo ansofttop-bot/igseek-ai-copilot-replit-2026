@@ -52,6 +52,8 @@ import {
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
 import {
+  getAiKeysApiKey,
+  getAiKeysBaseUrl,
   KEYVAULT24_NO_REASONING_PARAMS,
   normalizeKeyVault24ApiKey,
   buildPersonalizationDirective,
@@ -343,7 +345,7 @@ const SEARCH_AND_READ_LIBRARY_TOOL = {
   type: "function" as const,
   function: {
     name: "search_and_read_library",
-    description: "Search and read the TEXT content of files, reports, documents, code, artifacts, or images already stored in the user's Library tab (not Memory, not chat attachments). For binary/Office formats (Word/PPT/Excel/PDF/.d/archives) that need internal content extraction, use translate_file_with_deepseek instead.",
+    description: "Search and read files, reports, documents, code, artifacts, or images from user's Library.",
     parameters: {
       type: "object",
       properties: {
@@ -359,7 +361,7 @@ const FILE_TRANSLATOR_TOOL = {
   type: "function" as const,
   function: {
     name: "translate_file_with_deepseek",
-    description: "Binary/Office document content extractor (Word, PowerPoint, Excel, PDF, .d, fb2/epub, zip, and other binary files) from a user upload attachment, chat history, Library, or memory. Use this — not search_and_read_library — whenever the file is a binary/Office format that needs internal content extraction rather than plain text search.",
+    description: "DeepSeek file internals reader/translator for Word, PowerPoint, Excel, PDF, .d, fb2/epub, zip, and binary files from attachments, chat history, Library, or memory.",
     parameters: {
       type: "object",
       properties: {
@@ -378,7 +380,7 @@ const MEMORY_TOOL = {
   type: "function" as const,
   function: {
     name: "search_and_read_memory",
-    description: "Read-only lookup in the user's long-term Memory module (saved contacts like mom/boss, personal facts, preferences, notes, and attachments saved into memory). NOT for files stored in the Library — use search_and_read_library for those. NOT for saving/forgetting new facts — use manage_memory for that.",
+    description: "Search and read user's long-term memory and saved attachments (contacts like mom/boss, preferences, notes, documents).",
     parameters: {
       type: "object",
       properties: {
@@ -393,7 +395,7 @@ const MANAGE_MEMORY_TOOL = {
   type: "function" as const,
   function: {
     name: "manage_memory",
-    description: "Write access to the user's long-term Memory module: save, update, delete, or list durable personal facts (not Library files) when the user asks to remember/forget something or shares a lasting personal fact. To look up what is already remembered, use search_and_read_memory instead; this tool does not read/search memory.",
+    description: "Save, update, delete, or list durable facts/files in user's long-term memory (Memory HUD) when user asks to remember/forget or shares lasting personal facts.",
     parameters: {
       type: "object",
       properties: {
@@ -483,74 +485,56 @@ type WebImageResult = {
 
 async function searchWebImages(query: string): Promise<WebImageResult[]> {
   const results: WebImageResult[] = [];
-  const cleanQuery = query
-    .replace(/^(?:покажи(?:-ка)?|найди|скинь|пришли|отправь|дай|хочу\s+увидеть)\s+(?:мне\s+)?(?:пожалуйста\s+)?/i, "")
-    .replace(/^(?:как\s+выглядит|как\s+выглядят|что\s+такое|кто\s+такой|кто\s+такая)\s+/i, "")
-    .replace(/^(?:реальное\s+)?(?:фото(?:графи[яиюе])?|картинк[уаи]|изображени[ея]|фотк[уаи])\s+/i, "")
-    .replace(/[?!.,;:"'\`]/g, "")
-    .trim() || query;
 
-  for (const lang of ["ru", "en"]) {
-    if (results.length > 0) break;
-    // 1. Try direct Wikipedia REST summary
-    try {
-      const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(cleanQuery)}`, {
-        headers: { "user-agent": "IGseekBot/1.0 (https://igseek.ai)" },
-        signal: AbortSignal.timeout(3500),
+  try {
+    const htmlRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(query)}`, {
+      headers: {
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "accept-language": "en-US,en;q=0.9,ru;q=0.8",
+      },
+      signal: AbortSignal.timeout(4000),
+    });
+    const html = await htmlRes.text();
+    const vqdMatch = html.match(/vqd=['"]?([^'"&]+)/) || html.match(/vqd=([\d-]+)/);
+    if (vqdMatch) {
+      const vqd = vqdMatch[1];
+      const imgRes = await fetch(`https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${vqd}`, {
+        headers: {
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "referer": "https://duckduckgo.com/",
+        },
+        signal: AbortSignal.timeout(4000),
       });
-      if (res.ok) {
-        const d = await res.json();
-        const img = d.originalimage?.source || d.thumbnail?.source;
-        if (img && typeof img === "string" && !img.endsWith(".svg") && !img.includes(".pdf")) {
-          results.push({
-            title: d.title || cleanQuery,
-            url: img,
-            thumbnail: d.thumbnail?.source || img,
-            source: `${lang}.wikipedia.org`,
-          });
-          break;
-        }
-      }
-    } catch {}
-
-    // 2. Try Wikipedia Opensearch for entity title matching
-    try {
-      const sRes = await fetch(`https://${lang}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanQuery)}&limit=3&namespace=0&format=json`, {
-        headers: { "user-agent": "IGseekBot/1.0 (https://igseek.ai)" },
-        signal: AbortSignal.timeout(3500),
-      });
-      if (sRes.ok) {
-        const sData = await sRes.json();
-        const candidateTitles = sData[1] || [];
-        for (const title of candidateTitles) {
-          try {
-            const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, {
-              headers: { "user-agent": "IGseekBot/1.0 (https://igseek.ai)" },
-              signal: AbortSignal.timeout(3000),
-            });
-            if (res.ok) {
-              const d = await res.json();
-              const img = d.originalimage?.source || d.thumbnail?.source;
-              if (img && typeof img === "string" && !img.endsWith(".svg") && !img.includes(".pdf")) {
-                results.push({
-                  title: d.title || title,
-                  url: img,
-                  thumbnail: d.thumbnail?.source || img,
-                  source: `${lang}.wikipedia.org`,
-                });
-                break;
+      if (imgRes.ok) {
+        const data = (await imgRes.json()) as { results?: Array<{ title?: string; image?: string; thumbnail?: string; url?: string }> };
+        if (data.results && data.results.length > 0) {
+          for (const item of data.results.slice(0, 4)) {
+            if (item.image && (item.image.startsWith("http://") || item.image.startsWith("https://"))) {
+              let sourceHost = "duckduckgo.com";
+              if (item.url) {
+                try {
+                  sourceHost = new URL(item.url).hostname || "duckduckgo.com";
+                } catch {
+                  sourceHost = "duckduckgo.com";
+                }
               }
+              results.push({
+                title: stripTags(item.title || query).slice(0, 150),
+                url: item.image,
+                thumbnail: item.thumbnail || item.image,
+                source: sourceHost,
+              });
             }
-          } catch {}
+          }
         }
       }
-    } catch {}
+    }
+  } catch {
   }
 
-  // 3. Fallback to Wikimedia Commons with strict MIME filter (.jpg, .png, .webp only)
   if (results.length === 0) {
     try {
-      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrnamespace=6&gsrlimit=5&format=json&origin=*`;
+      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=5&format=json&origin=*`;
       const wikiRes = await fetch(wikiUrl, { signal: AbortSignal.timeout(4000) });
       if (wikiRes.ok) {
         const json = (await wikiRes.json()) as any;
@@ -558,20 +542,18 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
         for (const key of Object.keys(pages)) {
           const page = pages[key];
           const info = page.imageinfo?.[0];
-          const mime = String(info?.mime || "").toLowerCase();
-          const url = String(info?.url || "");
-          if (url && (mime === "image/jpeg" || mime === "image/png" || mime === "image/webp" || /\.(?:jpg|jpeg|png|webp)$/i.test(url))) {
+          if (info?.url) {
             results.push({
               title: (page.title || query).replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""),
-              url,
-              thumbnail: url,
-              source: "commons.wikimedia.org",
+              url: info.url,
+              thumbnail: info.url,
+              source: "wikimedia.org",
             });
-            if (results.length >= 2) break;
           }
         }
       }
-    } catch {}
+    } catch {
+    }
   }
 
   return results;
@@ -815,7 +797,7 @@ async function callKeyVault24DeepSeek(
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: true,
-    max_tokens: reasoning ? 1_000 : tools && tools.length ? 1_000 : options?.fastTextOnly ? 192 : 700,
+    max_tokens: reasoning ? 3_000 : tools && tools.length ? 2_400 : options?.fastTextOnly ? 2_048 : 2_400,
     messages: toApiMessages(normalizedMessages),
     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
   };
@@ -906,8 +888,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
   const RESPONSE_BUDGET_MS = 10_000;
   const getRemainingResponseBudgetMs = () =>
     Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
-  const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
-  const keyvault24BaseUrl = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
+  const keyvault24Key = getAiKeysApiKey();
+  const keyvault24BaseUrl = getAiKeysBaseUrl();
 
         let parsed: z.infer<typeof BodySchema>;
         try {
@@ -1111,16 +1093,16 @@ export async function handleChatPost(request: Request): Promise<Response> {
               : lastUserMessage;
 
             const wantsImageGen =
-              /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|paint\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,20}(image|picture|photo|pic|art|logo))/i.test(
+              /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration))/i.test(
                 intentProbeText,
               );
             const wantsImageEdit =
               hasEditableImageContext &&
-              /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|подправ|исправ|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|fix.{0,16}(photo|image|picture)|в стиле|на фото|эту картин|это фото|изображен)/i.test(
+              /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|в стиле|на фото|эту картин|это фото|изображен)/i.test(
                 intentProbeText,
               );
             const wantsWebImage =
-              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|поищи.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture)|search.{0,14}(photo|image|picture)|pic(ture)?.{0,10}of\b)/i.test(
+              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
                 intentProbeText,
               );
             const wantsGmail =
@@ -1150,7 +1132,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsRefusalCheck =
-              /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|переведи.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi|пароль)|вызови такси|закажи еду|заказать доставку|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|wire.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone|password|into)|post to (instagram|tiktok|vk|telegram))/i.test(
+              /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
                 intentProbeText,
               );
             const wantsNotification =
@@ -1158,7 +1140,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsTabTransition =
-              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|github|гитхаб|git push|ci\/cd|терминал|bash|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|switch.{0,14}(tab|to engine|to library|to flow)|перейди.{0,14}(вкладк|во флоу|в энжин|в библиотек)|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
+              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|github|гитхаб|git push|ci\/cd|терминал|bash|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
                 intentProbeText,
               );
 

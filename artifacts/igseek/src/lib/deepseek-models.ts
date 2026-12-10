@@ -15,7 +15,20 @@ export const DEEPSEEK_DIRECT_REASONER = "deepseek-reasoner";
 export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
 export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
 export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-pro";
+export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
+
+export const AIKEYS_PROVIDER_ID = "aikeys";
+export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
+export const AIKEYS_DEFAULT_API_KEY = "sk-ak-63ea70514bda0e4305bbada7c83e6ed37492b748e69781485db3cfdd5f0acaf9";
+export const AIKEYS_MODEL_ID = "deepseek-v4-flash";
+
+export function getAiKeysBaseUrl(): string {
+  return (process.env.AIKEYS_BASE_URL || AIKEYS_DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+}
+
+export function getAiKeysApiKey(): string {
+  return normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) || AIKEYS_DEFAULT_API_KEY;
+}
 
 export interface ModelProfile {
   directModel: string;

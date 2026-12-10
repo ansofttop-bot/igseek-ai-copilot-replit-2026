@@ -1,4 +1,4 @@
-import { normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
+import { AIKEYS_PROVIDER_ID, getAiKeysApiKey, type UiModel } from "./deepseek-models";
 import {
   callOpenRouterDeepSeekStream,
   callOpenRouterDeepSeekText,
@@ -76,7 +76,7 @@ function resolveUiModel(modelId?: string): UiModel {
 }
 
 export function hasAnyConfiguredAiProvider(): boolean {
-  return Boolean(normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY));
+  return Boolean(getAiKeysApiKey());
 }
 
 /**
@@ -97,13 +97,13 @@ export async function routeChatStream(params: RouteChatStreamParams): Promise<Ro
     tools: params.tools as any,
     reasoning: Boolean(params.reasoning),
     temperature: params.temperature ?? 0.65,
-    maxTokens: params.maxTokens ?? (params.tier === "free" ? 1024 : 4096),
+    maxTokens: Math.max(2048, params.maxTokens ?? (params.tier === "free" ? 2400 : 4096)),
     signal: params.signal,
   });
 
   return {
     response: result.response,
-    providerId: "keyvault24",
+    providerId: AIKEYS_PROVIDER_ID,
     modelUsed: result.modelUsed,
     tier: params.tier,
   };
@@ -126,7 +126,7 @@ export async function routeTextCompletion(params: {
     tier: params.tier,
     uiModel: resolveUiModel(params.modelId),
     messages: params.messages,
-    maxTokens: params.maxTokens ?? 1500,
+    maxTokens: Math.max(2048, params.maxTokens ?? 2400),
     temperature: params.temperature ?? 0.3,
     jsonMode: params.jsonMode,
     timeoutMs: params.timeoutMs,
@@ -135,7 +135,7 @@ export async function routeTextCompletion(params: {
   if (!text?.trim()) {
     throw new Error("KeyVault24 did not return a text completion.");
   }
-  return { text, providerId: "keyvault24" };
+  return { text, providerId: AIKEYS_PROVIDER_ID };
 }
 
 export function getAiRouterHealthSummary() {
@@ -153,9 +153,9 @@ export function getAiRouterHealthSummary() {
 
   const configured = hasAnyConfiguredAiProvider();
   return {
-    configuredProviders: { keyvault24: configured },
-    freeProvider: configured ? "keyvault24-free" : "unconfigured",
-    proProvider: configured ? "keyvault24-pro" : "unconfigured",
+    configuredProviders: { aikeys: configured },
+    freeProvider: configured ? "aikeys-free" : "unconfigured",
+    proProvider: configured ? "aikeys-pro" : "unconfigured",
     openCircuits,
   };
 }

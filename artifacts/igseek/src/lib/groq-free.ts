@@ -1,4 +1,6 @@
 import {
+  getAiKeysApiKey,
+  getAiKeysBaseUrl,
   KEYVAULT24_NO_REASONING_PARAMS,
   DEEPSEEK_DIRECT_CHAT,
   getKeyVault24FallbackChain,
@@ -928,8 +930,8 @@ export async function buildReferenceAwarePollinationsPrompt(params: {
 
   if (params.useDeepSeekSynthesis && !params.signal?.aborted) {
     const dsKey = (params.deepseekKey || process.env.DEEPSEEK_API_KEY || "").trim();
-    const keyvault24Key = (params.keyvault24Key || process.env.KEYVAULT24_API_KEY || "").trim();
-    const keyvault24Base = (params.keyvault24BaseUrl || process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1")
+    const keyvault24Key = (params.keyvault24Key || getAiKeysApiKey()).trim();
+    const keyvault24Base = (params.keyvault24BaseUrl || getAiKeysBaseUrl())
       .trim()
       .replace(/\/+$/, "");
 

@@ -52,6 +52,8 @@ import {
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
 import {
+  getAiKeysApiKey,
+  getAiKeysBaseUrl,
   KEYVAULT24_NO_REASONING_PARAMS,
   normalizeKeyVault24ApiKey,
   buildPersonalizationDirective,
@@ -795,7 +797,7 @@ async function callKeyVault24DeepSeek(
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: true,
-    max_tokens: reasoning ? 1_000 : tools && tools.length ? 1_000 : options?.fastTextOnly ? 192 : 700,
+    max_tokens: reasoning ? 3_000 : tools && tools.length ? 2_400 : options?.fastTextOnly ? 2_048 : 2_400,
     messages: toApiMessages(normalizedMessages),
     ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
   };
@@ -886,8 +888,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
   const RESPONSE_BUDGET_MS = 10_000;
   const getRemainingResponseBudgetMs = () =>
     Math.max(0, RESPONSE_BUDGET_MS - (Date.now() - requestStartedAt));
-  const keyvault24Key = normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
-  const keyvault24BaseUrl = (process.env.KEYVAULT24_BASE_URL || "https://app.keyvault24.com/v1").trim().replace(/\/+$/, "");
+  const keyvault24Key = getAiKeysApiKey();
+  const keyvault24BaseUrl = getAiKeysBaseUrl();
 
         let parsed: z.infer<typeof BodySchema>;
         try {

@@ -1186,9 +1186,15 @@ html.dark .fx-portal::before {
   filter: blur(26px) !important;
 }
 
-/* Remove any hard horizontal seam from background rays or legacy tiles */
+/* Restore the signature background tile panels with seamless edge fade */
 .igseek-landing .landing-field__tiles {
-  display: none !important;
+  display: block !important;
+  opacity: 0.85;
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, #000 35%, transparent 95%);
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, #000 35%, transparent 95%);
+}
+html.dark .igseek-landing .landing-field__tiles {
+  opacity: 0.72;
 }
 .igseek-landing .landing-field::after {
   display: none !important;

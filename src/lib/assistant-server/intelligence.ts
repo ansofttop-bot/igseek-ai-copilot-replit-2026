@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AssistantPlan, AssistantSettings, AssistantSource, Briefing, InboxItem } from "../assistant-contract";
 import { PlanStepsSchema } from "../assistant-contract";
-import { KEYVAULT24_NO_REASONING_PARAMS, getKeyVault24FallbackChain } from "../deepseek-models";
+import { getAiKeysApiKey, getAiKeysBaseUrl, KEYVAULT24_NO_REASONING_PARAMS, getKeyVault24FallbackChain } from "../deepseek-models";
 import { googleFetch } from "./google";
 import { AssistantError, localClock, read, write } from "./store";
 
@@ -57,7 +57,7 @@ export async function collectSources(token:string,timezone:string):Promise<{sour
   return {sources:limited,warnings};
 }
 export async function aiJson<T>(owner:string,instruction:string,input:unknown,schema:z.ZodType<T>):Promise<T> {
-  const key=process.env.KEYVAULT24_API_KEY;
+  const key=getAiKeysApiKey();
   if (!key) throw new AssistantError(503,"Добавьте KEYVAULT24_API_KEY в Secrets проекта. Без ключа AI-функции недоступны.");
   // Durable daily cost cap, shared across processes.
   const { getPostgresPool }=await import("../../db/postgres");
@@ -70,7 +70,7 @@ export async function aiJson<T>(owner:string,instruction:string,input:unknown,sc
   for(const model of getKeyVault24FallbackChain("instinct",false).slice(0,2)) {
     try {
       // KeyVault24 rejects response_format; request JSON in the prompt and validate it below.
-      response=await fetch(`${(process.env.KEYVAULT24_BASE_URL||"https://app.keyvault24.com/v1").replace(/\/$/,"")}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages:[{role:"system",content:prompt},{role:"user",content:JSON.stringify(input).slice(0,90000)}],...KEYVAULT24_NO_REASONING_PARAMS,max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
+      response=await fetch(`${getAiKeysBaseUrl()}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages:[{role:"system",content:prompt},{role:"user",content:JSON.stringify(input).slice(0,90000)}],...KEYVAULT24_NO_REASONING_PARAMS,max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
       if (response.ok) break;
       if ([401,402,403].includes(response.status)) break;
     } catch { response=undefined; }

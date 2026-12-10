@@ -1,7 +1,7 @@
-import { KEYVAULT24_NO_REASONING_PARAMS, normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
+import { AIKEYS_DEFAULT_BASE_URL, getAiKeysApiKey, getAiKeysBaseUrl, KEYVAULT24_NO_REASONING_PARAMS, normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
-export const KEYVAULT24_BASE_URL = "https://app.keyvault24.com/v1";
+export const KEYVAULT24_BASE_URL = AIKEYS_DEFAULT_BASE_URL;
 export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
 
 /**
@@ -15,14 +15,14 @@ export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
 export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
 export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
 export const OPENROUTER_FREE_F1 = "deepseek-v4-flash";
-export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-pro";
+export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
 
 export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
 export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
 export const OPENROUTER_PRO_F1 = "deepseek-v4-flash";
-export const OPENROUTER_PRO_REASONER = "deepseek-v4-pro";
+export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
 
-export const FREE_TIER_MAX_OUTPUT_TOKENS = 1400;
+export const FREE_TIER_MAX_OUTPUT_TOKENS = 2400;
 export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
 // Never truncate the system prompt on Free tier so tool rules (send_push_notification, generate_image, memory, etc.) stay intact
 export const FREE_TIER_MAX_SYSTEM_CHARS = 36_000;
@@ -30,16 +30,11 @@ export const FREE_TIER_MAX_HISTORY_MSG_CHARS = 1600;
 export const FREE_TIER_MAX_LAST_MSG_CHARS = 4500;
 
 export function getOpenRouterBaseUrl(): string {
-  return (
-    process.env.KEYVAULT24_BASE_URL ||
-    KEYVAULT24_BASE_URL
-  )
-    .trim()
-    .replace(/\/+$/, "");
+  return getAiKeysBaseUrl();
 }
 
 export function getOpenRouterApiKey(): string {
-  return normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY);
+  return getAiKeysApiKey();
 }
 
 export function isOpenRouterConfigured(): boolean {
@@ -72,7 +67,7 @@ export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
   // Accept only exact, case-sensitive IDs currently listed in KeyVault24's catalog.
   // Both listed choices are V4; reject provider aliases, renamed IDs, and >V4 models.
   const id = String(modelId || "").trim();
-  return id === "deepseek-v4-flash" || id === "deepseek-v4-pro";
+  return id === "deepseek-v4-flash" || id === "deepseek-v4.1-flash";
 }
 
 function isValidDeepSeekModelId(modelId: string): boolean {
@@ -231,9 +226,9 @@ function normalizeMessagesForOpenRouter(
   return out;
 }
 
-function modelSupportsToolsOnOpenRouter(modelId: string): boolean {
-  // The KeyVault24 catalog marks DeepSeek V4 Pro as the model with tool support.
-  return modelId === OPENROUTER_PRO_REASONER;
+function modelSupportsToolsOnOpenRouter(_modelId: string): boolean {
+  // KeyVault24 DeepSeek V4.0 and earlier models are expected to support OpenAI-compatible function calling; verify provider capability before enabling advanced tool flows.
+  return true;
 }
 
 function buildOpenRouterPayload(params: {
