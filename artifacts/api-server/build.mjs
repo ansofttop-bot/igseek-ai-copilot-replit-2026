@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { rm, mkdir } from "node:fs/promises";
+import { rm, mkdir, readFile } from "node:fs/promises";
 
 globalThis.require = createRequire(import.meta.url);
 const artifactDir = path.dirname(fileURLToPath(import.meta.url));
@@ -80,11 +80,16 @@ async function buildAll() {
   const liveHandlersPath = path.resolve(artifactDir, "src/imported/_handlers.mjs");
   await mkdir(path.dirname(liveHandlersPath), { recursive: true });
   await esbuild({
-    entryPoints: [path.resolve(artifactDir, "../igseek/src/vercel-entry.ts")],
+    entryPoints: [{
+      in: path.resolve(artifactDir, "../igseek/src/vercel-entry.ts"),
+      out: "_handlers",
+    }],
     platform: "node",
     bundle: true,
     format: "esm",
-    outfile: liveHandlersPath,
+    outdir: path.dirname(liveHandlersPath),
+    outExtension: { ".js": ".mjs" },
+    entryNames: "[name]",
     logLevel: "info",
     external,
     sourcemap: false,
@@ -94,6 +99,10 @@ async function buildAll() {
     ],
     banner,
   });
+  const generatedHandlers = await readFile(liveHandlersPath, "utf8");
+  if (!generatedHandlers.includes("igseek-keyvault24-live-handlers-2026-12-10")) {
+    throw new Error("Generated Vercel handler bundle is missing the current build ID");
+  }
   console.log("[api-server] regenerated live Vercel handlers from current IGseek route source");
 }
 
