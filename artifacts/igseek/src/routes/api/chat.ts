@@ -829,8 +829,19 @@ async function callKeyVault24DeepSeek(
   try {
     const fetchStartedAt = Date.now();
     const serializedBody = JSON.stringify(bodyPayload);
+    const messageShape = Array.isArray(bodyPayload.messages)
+      ? bodyPayload.messages.map((message: any) => {
+          const content = message?.content;
+          const contentChars = typeof content === "string"
+            ? content.length
+            : (() => {
+                try { return JSON.stringify(content ?? "").length; } catch { return -1; }
+              })();
+          return `${String(message?.role || "unknown")}:${contentChars}`;
+        }).join(",")
+      : "none";
     console.info(
-      `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout_ms=${headerTimeoutMs}`,
+      `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout_ms=${headerTimeoutMs}`,
     );
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
