@@ -82,7 +82,9 @@ export function ImmersiveFx() {
       const zone = target?.closest("[data-fx-cursor]");
       ring.classList.toggle("is-visible", Boolean(zone));
       if (zone) {
-        ring.classList.toggle("is-hover", Boolean(target?.closest(INTERACTIVE)));
+        const isText = Boolean(target?.closest("input:not([type=button]):not([type=submit]), textarea, [contenteditable=true]"));
+        ring.classList.toggle("is-text", isText);
+        ring.classList.toggle("is-hover", !isText && Boolean(target?.closest(INTERACTIVE)));
         targetX = e.clientX;
         targetY = e.clientY;
         if (!ringFrame && !reduce) ringFrame = requestAnimationFrame(ringLoop);
@@ -99,10 +101,16 @@ export function ImmersiveFx() {
       ring.classList.remove("is-visible");
     };
 
+    const onDown = () => ring.classList.add("is-pressed");
+    const onUp = () => ring.classList.remove("is-pressed");
+    window.addEventListener("pointerdown", onDown, { passive: true });
+    window.addEventListener("pointerup", onUp, { passive: true });
     window.addEventListener("pointermove", onMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", onLeave);
     return () => {
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointerup", onUp);
       document.documentElement.removeEventListener("pointerleave", onLeave);
       if (frame) cancelAnimationFrame(frame);
       if (ringFrame) cancelAnimationFrame(ringFrame);

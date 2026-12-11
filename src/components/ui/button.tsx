@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "igseek-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "igseek-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium cursor-pointer transition-all duration-200 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -16,9 +16,9 @@ const buttonVariants = cva(
         outline:
           "glass-button text-foreground hover:text-foreground",
         secondary:
-          "glass-button bg-white/[0.08] dark:bg-white/[0.08] text-foreground",
+          "glass-button bg-foreground/[0.05] dark:bg-white/[0.08] text-foreground hover:bg-foreground/[0.08] dark:hover:bg-white/[0.12]",
         ghost:
-          "text-muted-foreground hover:text-foreground hover:bg-white/[0.08] hover:backdrop-blur-md rounded-lg transition-all",
+          "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08] hover:backdrop-blur-md rounded-lg transition-all",
         glass:
           "glass-button text-foreground",
         link:

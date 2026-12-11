@@ -46,9 +46,9 @@ import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { PortalRings } from "@/components/fx/FogSweep";
-import { DotPattern } from "@/components/premium/PremiumPrimitives";
-import { AnimatedCounter, CornerBrackets, DitherNoiseOverlay, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
+import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -643,9 +643,10 @@ function Landing() {
   if (checkingSession || (typeof window !== "undefined" && !(window as any).__igseekCleanSlateAuthReset && auth.currentUser)) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-background text-foreground">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-          <span className="text-xs text-muted-foreground uppercase tracking-widest">IGseek</span>
+        <div className="ig-preloader" role="status" aria-live="polite">
+          <span className="ig-preloader__mark"><Logo size={40} /></span>
+          <span className="ig-preloader__bar ig-skeleton" aria-hidden="true" />
+          <span className="sr-only">Loading</span>
         </div>
       </div>
     );
@@ -663,19 +664,10 @@ function Landing() {
   return (
     <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
     <div data-fx-cursor className="igseek-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
-      <style>{`
-        .font-pixel { font-family: 'basis33', 'JetBrains Mono', monospace; letter-spacing: 0.02em; }
-        .font-serif-i { font-family: 'Instrument Serif', serif; }
-        @keyframes igseek-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-        @keyframes igseek-breathe { 0%,100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.8; transform: scale(1.06); } }
-      `}</style>
-
       <ScrollProgressBar containerRef={landingScrollRef} />
       <div aria-hidden="true" className="landing-field">
         <div className="landing-field__glow" />
         <VolumetricLightRays />
-        <DotPattern />
-        <DitherNoiseOverlay />
         <div className="landing-field__tiles" />
       </div>
 
@@ -847,7 +839,6 @@ function Landing() {
                   <MagneticWrap strength={0.18}>
                     <Link
                       to="/app"
-                      data-magnetic="0.18"
                       className="group landing-primary-cta"
                     >
                       <span>{t("Start chatting")}</span>
@@ -861,6 +852,7 @@ function Landing() {
               {/* Act II: Monumental Interactive Showcase Stage + Bento Spec Strip */}
               <section className="ig-welcome-showcase mt-12 w-full sm:mt-16">
                 <div className="ig-welcome-stage relative mx-auto w-full max-w-[920px] rounded-[28px] p-2 sm:p-3">
+                  <HeroShaderAccent />
                   <Tilt3DCard maxTilt={4} className="relative rounded-[22px]">
                     <CornerBrackets />
                     <ScanlineBeam />

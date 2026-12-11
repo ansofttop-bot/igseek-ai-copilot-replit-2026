@@ -63,6 +63,7 @@ uniform float uTime;
 uniform float uDark;
 uniform vec3 uAccent;
 uniform vec2 uMouse;
+uniform float uEnergy; // pointer speed (0..1), drives caustic ripple
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -85,7 +86,7 @@ float fbm(vec2 p) {
   float v = 0.0;
   float amp = 0.52;
   mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < FBM_OCTAVES; i++) {
     v += amp * noise(p);
     p = rot * p * 2.02 + vec2(1.7, 9.2);
     amp *= 0.5;
@@ -147,6 +148,17 @@ void main() {
 
   vec3 col = mix(lightColor, darkColor, uDark);
 
+  // Pointer caustic ripple: soft ring that follows the cursor, scaled by speed.
+  vec2 pm = (uMouse - 0.5) * vec2(aspect, 1.0);
+  float d = length((uv - 0.5) * vec2(aspect, 1.0) - pm);
+  float ring = sin(d * 38.0 - uTime * 2.4) * exp(-d * 5.5);
+  col += (uDark * 0.5 + 0.2) * uAccent * ring * ring * 0.10 * uEnergy;
+
+  // Architectural micro-grid (screen-space, ~1px hairlines every 64px)
+  vec2 g = abs(fract(gl_FragCoord.xy / 64.0) - 0.5);
+  float line = 1.0 - smoothstep(0.0, 0.012, min(g.x, g.y) - 0.488);
+  col += mix(-0.010, 0.010, uDark) * line * field;
+
   // Ultra-fine dithering to prevent 8-bit gradient banding
   float dither = (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) * (1.2 / 255.0);
   col = clamp(col + dither, 0.0, 1.0);
@@ -199,8 +211,13 @@ export function InterfaceShaderBackdrop() {
       return;
     }
 
+    // Perf budget: coarse pointers / narrow screens get a 3-octave FBM, a lower
+    // DPR cap and a ~30fps frame cap. Desktop keeps 4 octaves at full rate.
+    const isCoarse = window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth < 768;
+    const minFrameMs = isCoarse ? 33 : 0;
+    const octaves = isCoarse ? 3 : 4;
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, `#define FBM_OCTAVES ${octaves}\n${FRAGMENT_SHADER}`);
     if (!vs || !fs) {
       setUseFallback(true);
       return;
@@ -233,6 +250,7 @@ export function InterfaceShaderBackdrop() {
     const uDark = gl.getUniformLocation(program, "uDark");
     const uAccent = gl.getUniformLocation(program, "uAccent");
     const uMouse = gl.getUniformLocation(program, "uMouse");
+    const uEnergy = gl.getUniformLocation(program, "uEnergy");
 
     const initial = readThemeShaderState();
     let targetDark = initial.isDark ? 1 : 0;
@@ -241,6 +259,8 @@ export function InterfaceShaderBackdrop() {
     let currentAccent: RGB = [...initial.accent];
     let targetMouse: [number, number] = [0.5, 0.5];
     let currentMouse: [number, number] = [0.5, 0.5];
+    let energy = 0;
+    let lastFrame = 0;
 
     const syncThemeTarget = () => {
       const next = readThemeShaderState();
@@ -262,13 +282,12 @@ export function InterfaceShaderBackdrop() {
         1 - e.clientY / Math.max(window.innerHeight, 1),
       ];
     };
-    const isCoarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     if (!isCoarse) {
       window.addEventListener("pointermove", onPointerMove, { passive: true });
     }
 
     const resize = () => {
-      const dprCap = isCoarse ? 1.15 : 1.4;
+      const dprCap = isCoarse ? 0.95 : 1.35;
       const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       const w = Math.max(1, Math.floor(window.innerWidth * dpr));
       const h = Math.max(1, Math.floor(window.innerHeight * dpr));
@@ -287,6 +306,11 @@ export function InterfaceShaderBackdrop() {
 
     const render = (now: number) => {
       if (!running) return;
+      if (minFrameMs && now - lastFrame < minFrameMs) {
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
+      lastFrame = now;
       const elapsed = (now - startTs) * 0.001;
 
       // Smoothly interpolate theme, accent, and pointer
@@ -294,8 +318,11 @@ export function InterfaceShaderBackdrop() {
       currentAccent[0] += (targetAccent[0] - currentAccent[0]) * 0.08;
       currentAccent[1] += (targetAccent[1] - currentAccent[1]) * 0.08;
       currentAccent[2] += (targetAccent[2] - currentAccent[2]) * 0.08;
-      currentMouse[0] += (targetMouse[0] - currentMouse[0]) * 0.05;
-      currentMouse[1] += (targetMouse[1] - currentMouse[1]) * 0.05;
+      const dx = targetMouse[0] - currentMouse[0];
+      const dy = targetMouse[1] - currentMouse[1];
+      currentMouse[0] += dx * 0.05;
+      currentMouse[1] += dy * 0.05;
+      energy += (Math.min(1, Math.hypot(dx, dy) * 18) - energy) * 0.08;
 
       gl.useProgram(program);
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -307,6 +334,7 @@ export function InterfaceShaderBackdrop() {
       gl.uniform1f(uDark, currentDark);
       gl.uniform3f(uAccent, currentAccent[0], currentAccent[1], currentAccent[2]);
       gl.uniform2f(uMouse, currentMouse[0], currentMouse[1]);
+      gl.uniform1f(uEnergy, energy);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       rafId = window.requestAnimationFrame(render);
@@ -322,6 +350,17 @@ export function InterfaceShaderBackdrop() {
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
+
+    // GPU context loss: stop drawing; fall back to the CSS gradient. A restored
+    // context needs fresh GL objects, so we simply keep the static fallback.
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      running = false;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      setUseFallback(true);
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost);
 
     const onReducedMotionChange = (ev: MediaQueryListEvent) => {
       if (ev.matches) setUseFallback(true);
@@ -341,6 +380,7 @@ export function InterfaceShaderBackdrop() {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      canvas.removeEventListener("webglcontextlost", onContextLost);
       mq?.removeEventListener?.("change", onReducedMotionChange);
       gl.deleteBuffer(buf);
       gl.deleteProgram(program);

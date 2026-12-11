@@ -7,6 +7,7 @@ import './igseek-presentation.css';
 import './premium-layout.css';
 import './fx.css';
 import './redesign-2026.css';
+import './styles/tokens-polish.css';
 import { ImmersiveFx } from './components/fx/ImmersiveFx';
 import { InterfaceShaderBackdrop } from './components/visuals/InterfaceShaderBackdrop';
 

@@ -1,0 +1,146 @@
+/* ==========================================================================
+   IGseek — Visual polish layer (imported LAST in main.tsx).
+   Unified tokens + typography + states. Does not touch APK shell selectors.
+   Language: editorial type scale, hairline grid, tactile states, calm motion.
+   ========================================================================== */
+
+:root {
+  /* Fluid type scale */
+  --ig-type-hero: clamp(2.75rem, 1.6rem + 5.2vw, 5.5rem);
+  --ig-type-h2: clamp(1.875rem, 1.3rem + 2.4vw, 3.25rem);
+  --ig-type-h3: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+  --ig-type-body: clamp(0.875rem, 0.84rem + 0.2vw, 0.97rem);
+  --ig-type-caption: 0.75rem;
+
+  /* Radii / motion */
+  --ig-radius-sm: 0.625rem;
+  --ig-radius-md: 0.875rem;
+  --ig-radius-lg: 1.25rem;
+  --ig-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ig-ease-tactile: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ig-dur-fast: 150ms;
+  --ig-dur-base: 240ms;
+  --ig-dur-slow: 520ms;
+
+  --ig-code-bg: #f6f6f8;
+  --ig-code-border: rgba(9, 9, 11, 0.09);
+  --ig-skeleton-a: rgba(9, 9, 11, 0.05);
+  --ig-skeleton-b: rgba(9, 9, 11, 0.11);
+  --ig-ok: #059669;
+}
+html.dark {
+  --ig-code-bg: #0b0b0f;
+  --ig-code-border: rgba(255, 255, 255, 0.09);
+  --ig-skeleton-a: rgba(255, 255, 255, 0.05);
+  --ig-skeleton-b: rgba(255, 255, 255, 0.12);
+  --ig-ok: #34d399;
+}
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- Typography ---------- */
+.font-serif-i {
+  font-family: "Instrument Serif", Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.font-pixel {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.22em;
+  font-weight: 500;
+}
+.igseek-landing h2.font-serif-i { font-size: var(--ig-type-h2); }
+.ig-welcome-lead { font-size: var(--ig-type-body); text-wrap: pretty; }
+@keyframes igseek-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes igseek-breathe { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.8; transform: scale(1.06); } }
+
+/* ---------- Focus (a11y) ---------- */
+:where(button, a, select, summary, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+:where(input, textarea):not(.ig-composer-input):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand) 70%, transparent);
+  outline-offset: 1px;
+}
+/* Composer wrappers draw their own ring; keep inner textarea clean. */
+:where(.igseek-chat-composer, .fx-composer, .glass-composer) :where(textarea, input):focus-visible {
+  outline: none;
+}
+
+/* ---------- Skeleton shimmer ---------- */
+.ig-skeleton {
+  background: linear-gradient(100deg, var(--ig-skeleton-a) 30%, var(--ig-skeleton-b) 50%, var(--ig-skeleton-a) 70%);
+  background-size: 220% 100%;
+  animation: ig-skeleton-sweep 1.5s linear infinite;
+}
+@keyframes ig-skeleton-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ig-skeleton { animation: none; background: var(--ig-skeleton-a); }
+}
+
+/* ---------- Preloader ---------- */
+.ig-preloader { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.ig-preloader__mark { animation: igseek-breathe 2.2s var(--ig-ease-tactile) infinite; }
+.ig-preloader__bar { width: 88px; height: 2px; border-radius: 999px; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .ig-preloader__mark { animation: none; } }
+
+/* ---------- Chat prose & code blocks (visual only) ---------- */
+.igseek-app-layer .prose { line-height: 1.65; }
+.igseek-app-layer .prose pre {
+  background: var(--ig-code-bg);
+  border: 1px solid var(--ig-code-border);
+  border-radius: var(--ig-radius-md);
+  padding: 0.9rem 1.05rem;
+  line-height: 1.6;
+  font-size: 0.8125rem;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+.igseek-app-layer .prose :not(pre) > code {
+  background: var(--ig-code-bg);
+  border: 1px solid var(--ig-code-border);
+  border-radius: 6px;
+  padding: 0.08em 0.38em;
+  font-size: 0.86em;
+}
+.igseek-app-layer .prose blockquote {
+  border-left: 2px solid var(--brand);
+  background: var(--brand-soft);
+  border-radius: 0 var(--ig-radius-sm) var(--ig-radius-sm) 0;
+  padding: 0.35rem 0.9rem;
+}
+.igseek-app-layer .prose table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--ig-code-border); border-radius: var(--ig-radius-sm); overflow: hidden; }
+.igseek-app-layer .prose pre::-webkit-scrollbar { height: 6px; }
+
+/* ---------- Cursor states ---------- */
+.fx-cursor.is-pressed { width: 22px; height: 22px; margin: -11px 0 0 -11px; background-color: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.fx-cursor.is-text { width: 2px; height: 26px; margin: -13px 0 0 -1px; border-radius: 2px; background-color: var(--foreground); }
+
+/* ---------- Hero shader accent ---------- */
+.ig-hero-accent { position: absolute; inset: -6%; z-index: 0; pointer-events: none; border-radius: inherit; overflow: hidden; }
+.ig-hero-accent canvas { width: 100%; height: 100%; display: block; }
+.ig-hero-accent--fallback {
+  background:
+    radial-gradient(55% 60% at 80% 10%, rgba(var(--brand-rgb, 9, 9, 11), 0.10), transparent 70%),
+    radial-gradient(50% 55% at 12% 90%, rgba(var(--brand-rgb, 9, 9, 11), 0.07), transparent 72%);
+}
+html.dark .ig-hero-accent--fallback {
+  background:
+    radial-gradient(55% 60% at 80% 10%, rgba(var(--brand-rgb, 229, 36, 48), 0.20), transparent 70%),
+    radial-gradient(50% 55% at 12% 90%, rgba(var(--brand-rgb, 229, 36, 48), 0.13), transparent 72%);
+}
+
+/* ---------- Chat bubbles (visual only; layout rules stay in redesign-2026.css) ---------- */
+.igseek-app-layer .ig-bubble--ai,
+.igseek-app-layer .ig-bubble--user {
+  line-height: 1.62;
+  letter-spacing: -0.003em;
+  transition: border-color var(--ig-dur-base) var(--ig-ease-tactile), box-shadow var(--ig-dur-base) var(--ig-ease-tactile);
+}
+.igseek-app-layer .ig-bubble--ai:hover { border-color: var(--ig-hairline-strong) !important; }
+.igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 12px 26px -16px rgba(9, 9, 11, 0.55) !important; }
+html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(255, 90, 100, 0.16), 0 14px 30px -16px rgba(var(--brand-rgb, 229, 36, 48), 0.25) !important; }

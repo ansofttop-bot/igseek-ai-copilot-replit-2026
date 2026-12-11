@@ -40,7 +40,7 @@ html.light {
   --muted-foreground: #52525b;
   --accent: #ececee;
   --accent-foreground: #09090b;
-  --destructive: #09090b;
+  --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --border: rgba(9, 9, 11, 0.095);
   --input: rgba(9, 9, 11, 0.12);
