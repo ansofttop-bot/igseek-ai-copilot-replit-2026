@@ -313,30 +313,11 @@ function clearOpenRouterModelCooldown(modelId: string): void {
 async function fetchWithHeaderTimeout(
   url: string,
   init: RequestInit,
-  headerTimeoutMs = 8_000,
+  _headerTimeoutMs?: number,
   externalSignal?: AbortSignal,
 ): Promise<Response> {
   if (externalSignal?.aborted) throw createAbortError();
-  const ac = new AbortController();
-  let timedOut = false;
-  const onExternalAbort = () => ac.abort(externalSignal?.reason);
-  if (externalSignal) externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-  const timer = setTimeout(() => {
-    timedOut = true;
-    ac.abort(new Error(`openrouter_header_timeout_${headerTimeoutMs}ms`));
-  }, headerTimeoutMs);
-
-  try {
-    return await fetch(url, { ...init, signal: ac.signal });
-  } catch (err) {
-    if (timedOut) {
-      throw new Error(`IGseek AI did not respond within ${Math.round(headerTimeoutMs / 1000)}s (timeout). Please try again.`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
-  }
+  return await fetch(url, { ...init, signal: externalSignal });
 }
 
 function buildOpenRouterHeaders(apiKey: string): Record<string, string> {
@@ -487,7 +468,6 @@ export async function callOpenRouterDeepSeekStream(params: {
   const upstreamBody = upstream.body;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  const STALL_TIMEOUT_MS = 12_000;
 
   const sseStream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -604,18 +584,7 @@ export async function callOpenRouterDeepSeekStream(params: {
 
       try {
         while (!closed && !params.signal?.aborted) {
-          let stallTimer: ReturnType<typeof setTimeout> | null = null;
-          const { done, value } = await Promise.race([
-            reader.read(),
-            new Promise<never>((_resolve, reject) => {
-              stallTimer = setTimeout(() => {
-                void reader.cancel().catch(() => {});
-                reject(new Error("IGseek AI stream stalled. Please try again."));
-              }, STALL_TIMEOUT_MS);
-            }),
-          ]).finally(() => {
-            if (stallTimer) clearTimeout(stallTimer);
-          });
+          const { done, value } = await reader.read();
 
           if (done) break;
           buffer += decoder.decode(value, { stream: true });

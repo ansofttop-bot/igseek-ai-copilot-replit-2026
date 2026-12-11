@@ -59,7 +59,7 @@
     <script>
       (function () {
         try {
-          var BUILD_ID = 'igseek-2026-12-10-keyvault24-production-routing';
+          var BUILD_ID = 'igseek-2026-12-11-shaders-custom-accent';
           var KEY = 'igseek:build_id';
           var prev = null;
           try { prev = window.localStorage.getItem(KEY); } catch (e) {}
@@ -241,7 +241,34 @@
     </script>
     <title>IGseek — AI copilot for creators & builders</title>
     <meta name="description" content="IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." />
-    <meta name="theme-color" content="#0B0A0A" />
+    <meta name="theme-color" content="#09090B" />
+    <script>
+      (function () {
+        try {
+          var saved = null;
+          try { saved = window.localStorage.getItem('igseek:theme'); } catch (e) {}
+          var theme = saved === 'light' ? 'light' : 'dark';
+          var isDark = theme === 'dark';
+          var bg = isDark ? '#09090B' : '#FFFFFF';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.classList.toggle('light', !isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'only light';
+          root.style.backgroundColor = bg;
+          var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', isDark ? 'dark' : 'only light');
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', bg);
+          var bridge = window.IGseekNativeBridge;
+          if (bridge) {
+            try { if (typeof bridge.setTheme === 'function') bridge.setTheme(theme); } catch (e) {}
+            try { if (typeof bridge.setSystemBars === 'function') bridge.setSystemBars(bg, bg, !isDark); } catch (e) {}
+            try { if (typeof bridge.setStatusBarColor === 'function') bridge.setStatusBarColor(bg, !isDark); } catch (e) {}
+            try { if (typeof bridge.setNavigationBarColor === 'function') bridge.setNavigationBarColor(bg, !isDark); } catch (e) {}
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

@@ -75894,27 +75894,9 @@ function markOpenRouterModelCooldown(modelId, cooldownMs = 6e4) {
 function clearOpenRouterModelCooldown(modelId) {
   getModelCooldownMap().delete(modelId);
 }
-async function fetchWithHeaderTimeout(url2, init, headerTimeoutMs = 8e3, externalSignal) {
+async function fetchWithHeaderTimeout(url2, init, _headerTimeoutMs, externalSignal) {
   if (externalSignal?.aborted) throw createAbortError();
-  const ac = new AbortController();
-  let timedOut = false;
-  const onExternalAbort = () => ac.abort(externalSignal?.reason);
-  if (externalSignal) externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-  const timer2 = setTimeout(() => {
-    timedOut = true;
-    ac.abort(new Error(`openrouter_header_timeout_${headerTimeoutMs}ms`));
-  }, headerTimeoutMs);
-  try {
-    return await fetch(url2, { ...init, signal: ac.signal });
-  } catch (err) {
-    if (timedOut) {
-      throw new Error(`IGseek AI did not respond within ${Math.round(headerTimeoutMs / 1e3)}s (timeout). Please try again.`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer2);
-    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
-  }
+  return await fetch(url2, { ...init, signal: externalSignal });
 }
 function buildOpenRouterHeaders(apiKey) {
   return {
@@ -82811,67 +82793,36 @@ async function callKeyVault24DeepSeek(apiKey, baseUrl, messages, tools, uiModel,
   if (!omitNoReasoningParams) {
     bodyPayload.reasoning_effort = execProfile.reasoningEffort;
   }
-  const ac = new AbortController();
   const externalSignal = options?.signal;
-  const onExternalAbort = () => ac.abort(externalSignal?.reason);
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      ac.abort(externalSignal.reason);
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
-  const headerTimeoutMs = options?.headerTimeoutMs ?? (reasoning ? 9e4 : 3e4);
-  let headerTimedOut = false;
-  const timer2 = setTimeout(() => {
-    headerTimedOut = true;
-    ac.abort(new Error("keyvault24_header_timeout"));
-  }, headerTimeoutMs);
-  try {
-    const fetchStartedAt = Date.now();
-    const serializedBody = JSON.stringify(bodyPayload);
-    const messageShape = Array.isArray(bodyPayload.messages) ? bodyPayload.messages.map((message) => {
-      const content = message?.content;
-      const contentChars = typeof content === "string" ? content.length : (() => {
-        try {
-          return JSON.stringify(content ?? "").length;
-        } catch {
-          return -1;
-        }
-      })();
-      return `${String(message?.role || "unknown")}:${contentChars}`;
-    }).join(",") : "none";
-    console.info(
-      `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout_ms=${headerTimeoutMs}`
-    );
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`
-      },
-      body: serializedBody,
-      signal: ac.signal
-    });
-    console.info(
-      `[kv24] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`
-    );
-    return response;
-  } catch (error62) {
-    if (headerTimedOut && !externalSignal?.aborted) {
-      const timeoutError = new Error(
-        `KeyVault24 did not return HTTP headers within ${Math.round(headerTimeoutMs / 1e3)} seconds.`
-      );
-      timeoutError.name = "KeyVault24HeaderTimeoutError";
-      throw timeoutError;
-    }
-    throw error62;
-  } finally {
-    clearTimeout(timer2);
-    if (externalSignal) {
-      externalSignal.removeEventListener("abort", onExternalAbort);
-    }
-  }
+  const fetchStartedAt = Date.now();
+  const serializedBody = JSON.stringify(bodyPayload);
+  const messageShape = Array.isArray(bodyPayload.messages) ? bodyPayload.messages.map((message) => {
+    const content = message?.content;
+    const contentChars = typeof content === "string" ? content.length : (() => {
+      try {
+        return JSON.stringify(content ?? "").length;
+      } catch {
+        return -1;
+      }
+    })();
+    return `${String(message?.role || "unknown")}:${contentChars}`;
+  }).join(",") : "none";
+  console.info(
+    `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`
+  );
+  const response = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${apiKey}`
+    },
+    body: serializedBody,
+    signal: externalSignal
+  });
+  console.info(
+    `[kv24] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`
+  );
+  return response;
 }
 function isKeyVault24HeaderTimeout(error62) {
   const message = error62 instanceof Error ? `${error62.name} ${error62.message}` : String(error62 ?? "");
@@ -82921,10 +82872,6 @@ function salvageTruncatedArtifactArgs(rawArgs) {
   };
 }
 async function handleChatPost(request) {
-  const requestStartedAt = Date.now();
-  const RESPONSE_BUDGET_MS = 3e4;
-  const TOTAL_PIPELINE_BUDGET_MS = 55e3;
-  const getRemainingResponseBudgetMs = () => Math.max(0, TOTAL_PIPELINE_BUDGET_MS - (Date.now() - requestStartedAt));
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
   let parsed;
@@ -83017,7 +82964,6 @@ data: ${data}
       messages: enhancerMessages,
       maxTokens: 450,
       temperature: 0.35,
-      timeoutMs: 12e3,
       signal: request.signal
     }).catch(() => null) || rawDraft;
     const enhanced = (enhancedRaw || rawDraft).trim().replace(/^["«']+|["»']+$/g, "").trim();
@@ -83118,7 +83064,7 @@ data: ${data}
         intentProbeText
       );
       const wantsLibrary = mentionsFileOrLibrary || wantsGmail || /(из библиотек|в библиотек|мои файлы|моих файлах)/i.test(intentProbeText) || wantsMemory && /(файл|документ|отч[её]т|библиотек|library|report|doc|pdf)/i.test(intentProbeText);
-      const wantsArtifact = /(создай|сделай|подготовь|экспортируй|упакуй|упаков|запакуй|запаков|положи|запиши|выгрузи|оформи|скинь|дай|отдай|пришли|сформируй|собери).{0,40}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|\.[a-z0-9]{1,5}\b)|сохрани.{0,30}(как файл|в файл|файлом)|в\s+виде\s+файла|как\s+файл|в\s+файл|файлом\b|файл\s+с\s+кодом|код\s+в\s+файл|скачай|скачать\s+файл|артефакт|artifact|downloadable\s+file|(create|pack|save|put|export|write|package|wrap).{0,24}(file|artifact|document|spreadsheet)|as\s+a\s+file|into\s+a\s+file/i.test(
+      const wantsArtifact = /(создай|сделай|подготовь|экспортируй|упакуй|упаков|запакуй|запаков|положи|запиши|выгрузи|оформи|скинь|дай|отдай|пришли|сформируй|собери).{0,40}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|\.[a-z0-9]{1,5}\b)|сохрани.{0,30}(как файл|в файл|файлом)|в\s+виде\s+файла|как\s+файл|в\s+файл|файлом\b|файл\s+с\s+кодом|код\s+в\s+файл|скачай|скачать\s+файл|артефакт|artifact|downloadable\s+file|(create|pack|save|put|export|write|package|wrap).{0,24}(file|artifact|document|spreadsheet)|as\s+a\s+file|into\s+a\s+file|(напиши|создай|сделай|сгенерируй|набросай|разработай|собери|write|build|create|make|generate|code).{0,40}(программ\w*|скрипт\w*|приложени\w*|игр[уыа]\b|веб-?страниц\w*|страниц[уы]\b|сайт\w*|лендинг\w*|калькулятор\w*|бот[ау]?\b|парсер\w*|утилит\w*|модул\w*|библиотек\w*|компонент\w*|program|script|app|application|game|web\s*page|landing\s*page|calculator|bot|parser|utility|component|tool)|(напиши|создай|сделай|сгенерируй|write|build|create|generate).{0,30}(код|code).{0,24}(на\s+|in\s+)?(c\+\+|cpp|c#|python|питон|js|javascript|ts|typescript|html|css|rust|go|golang|java|kotlin|swift|php|ruby|bash|sh|sql)/i.test(
         intentProbeText
       );
       const wantsWebSearch = effectiveWebSearch || /(найди\s+в\s+(интернете|сети|вебе)|погугли|поищи\s+в\s+(интернете|сети|вебе)|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+сегодня|курс\s+(доллара|евро|рубля|биткоина|крипт)|погода\s+(в|на|сегодня|завтра)|search\s+the\s+web|look\s+up\s+online|latest\s+news|current\s+price)/i.test(
@@ -83539,7 +83485,6 @@ ${clientSystemBlocks.join("\n\n")}` : "";
             ],
             maxTokens: 420,
             temperature: 0.2,
-            timeoutMs: 12e3,
             signal: streamAbort.signal
           }).catch(() => null),
           callOpenRouterDeepSeekText({
@@ -83554,7 +83499,6 @@ ${clientSystemBlocks.join("\n\n")}` : "";
             ],
             maxTokens: 420,
             temperature: 0.55,
-            timeoutMs: 12e3,
             signal: streamAbort.signal
           }).catch(() => null)
         ]);
@@ -83745,14 +83689,19 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                 assistantText += deltaText;
                 if (forwardText) send("delta", JSON.stringify(deltaText));
               }
-              if (choice?.delta?.tool_calls) {
-                for (let tcPos = 0; tcPos < choice.delta.tool_calls.length; tcPos += 1) {
-                  const tc = choice.delta.tool_calls[tcPos];
+              const rawToolCalls = choice?.delta?.tool_calls ?? choice?.message?.tool_calls;
+              if (Array.isArray(rawToolCalls) && rawToolCalls.length > 0) {
+                for (let tcPos = 0; tcPos < rawToolCalls.length; tcPos += 1) {
+                  const tc = rawToolCalls[tcPos];
                   const idx = typeof tc.index === "number" ? tc.index : tcPos;
                   const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
                   if (tc.id) existing.id = tc.id;
                   if (tc.function?.name) existing.name = tc.function.name;
-                  if (tc.function?.arguments) existing.args += tc.function.arguments;
+                  if (typeof tc.function?.arguments === "string") {
+                    existing.args += tc.function.arguments;
+                  } else if (tc.function?.arguments && typeof tc.function.arguments === "object") {
+                    existing.args += JSON.stringify(tc.function.arguments);
+                  }
                   toolAcc.set(idx, existing);
                 }
               }
@@ -83762,28 +83711,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
         };
         try {
           while (true) {
-            const remainingPipelineMs = getRemainingResponseBudgetMs();
-            if (remainingPipelineMs <= 0) {
-              throw Object.assign(
-                new Error("IGseek exceeded the 30-second response budget."),
-                { name: "IGseekResponseDeadlineError" }
-              );
-            }
-            const chunkTimeoutMs = Math.min(RESPONSE_BUDGET_MS, remainingPipelineMs);
-            let stallTimer = null;
-            const readResult = await Promise.race([
-              reader.read(),
-              new Promise((_resolve, reject) => {
-                stallTimer = setTimeout(() => {
-                  reject(Object.assign(
-                    new Error("IGseek exceeded the 30-second response budget."),
-                    { name: "IGseekResponseDeadlineError" }
-                  ));
-                }, chunkTimeoutMs);
-              })
-            ]).finally(() => {
-              if (stallTimer) clearTimeout(stallTimer);
-            });
+            const readResult = await reader.read();
             if (readResult.done) break;
             buffer += decoder.decode(readResult.value, { stream: true }).replace(/\r\n/g, "\n");
             const lines = buffer.split("\n");
@@ -83813,14 +83741,11 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
         return { finishReason, toolCalls, assistantText, reasoningText };
       }
       async function fetchKeyVault24WithHedge(att) {
-        const remainingBudgetMs = getRemainingResponseBudgetMs();
-        if (remainingBudgetMs <= 1e3 || streamAbort.signal.aborted) {
-          throw Object.assign(
-            new Error("IGseek exceeded the 30-second response budget."),
-            { name: "IGseekResponseDeadlineError" }
-          );
+        if (streamAbort.signal.aborted) {
+          const abortErr = new Error("Request aborted");
+          abortErr.name = "AbortError";
+          throw abortErr;
         }
-        const headerTimeoutMs = Math.max(2e3, Math.min(RESPONSE_BUDGET_MS, remainingBudgetMs - 1e3));
         return callKeyVault24DeepSeek(
           keyvault24Key,
           keyvault24BaseUrl,
@@ -83834,7 +83759,6 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
           false,
           {
             signal: streamAbort.signal,
-            headerTimeoutMs,
             fastTextOnly: fastTextOnlyRequest,
             tier: isProUser ? "pro" : "free",
             effort: parsed.reasoningEffort
@@ -83876,26 +83800,91 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                 att.modelOverride,
                 Boolean(att.stripImages),
                 true,
-                (() => {
-                  const retryBudgetMs = getRemainingResponseBudgetMs();
-                  if (retryBudgetMs <= 1e3) {
-                    throw Object.assign(
-                      new Error("IGseek exceeded the 30-second response budget."),
-                      { name: "IGseekResponseDeadlineError" }
-                    );
-                  }
-                  return {
-                    signal: streamAbort.signal,
-                    headerTimeoutMs: Math.min(15e3, retryBudgetMs - 500)
-                  };
-                })()
+                {
+                  signal: streamAbort.signal,
+                  fastTextOnly: fastTextOnlyRequest,
+                  tier: isProUser ? "pro" : "free",
+                  effort: parsed.reasoningEffort
+                }
               );
             }
             if (upstream.ok && upstream.body) {
               markKeyVault24ModelHealthy(att.modelOverride);
-              const outcome = await consumeOpenAiSse(upstream, forwardText);
+              let outcome = await consumeOpenAiSse(upstream, forwardText);
               if (outcome.assistantText || outcome.toolCalls.length > 0) {
                 return { outcome };
+              }
+              if (!streamClosed && !streamAbort.signal.aborted) {
+                console.warn(`[kv24] empty response from ${att.modelOverride}, retrying without reasoning_effort`);
+                const retryNoReasoning = await callKeyVault24DeepSeek(
+                  keyvault24Key,
+                  keyvault24BaseUrl,
+                  att.msgs,
+                  att.useTools,
+                  parsed.model,
+                  effectiveReasoning,
+                  effectiveTemperature,
+                  att.modelOverride,
+                  Boolean(att.stripImages),
+                  true,
+                  {
+                    signal: streamAbort.signal,
+                    fastTextOnly: fastTextOnlyRequest,
+                    tier: isProUser ? "pro" : "free",
+                    effort: parsed.reasoningEffort
+                  }
+                );
+                if (retryNoReasoning.ok && retryNoReasoning.body) {
+                  const retryOutcome = await consumeOpenAiSse(retryNoReasoning, forwardText);
+                  if (retryOutcome.assistantText || retryOutcome.toolCalls.length > 0) {
+                    return { outcome: retryOutcome };
+                  }
+                  if (!outcome.reasoningText && retryOutcome.reasoningText) {
+                    outcome = retryOutcome;
+                  }
+                }
+              }
+              if (!streamClosed && !streamAbort.signal.aborted && att.useTools && att.useTools.length > 0) {
+                console.warn(`[kv24] still empty with tools on ${att.modelOverride}, retrying without tools`);
+                const retryNoTools = await callKeyVault24DeepSeek(
+                  keyvault24Key,
+                  keyvault24BaseUrl,
+                  att.msgs,
+                  null,
+                  parsed.model,
+                  effectiveReasoning,
+                  effectiveTemperature,
+                  att.modelOverride,
+                  Boolean(att.stripImages),
+                  true,
+                  {
+                    signal: streamAbort.signal,
+                    fastTextOnly: fastTextOnlyRequest,
+                    tier: isProUser ? "pro" : "free",
+                    effort: parsed.reasoningEffort
+                  }
+                );
+                if (retryNoTools.ok && retryNoTools.body) {
+                  const retryNoToolsOutcome = await consumeOpenAiSse(retryNoTools, forwardText);
+                  if (retryNoToolsOutcome.assistantText || retryNoToolsOutcome.toolCalls.length > 0) {
+                    return { outcome: retryNoToolsOutcome };
+                  }
+                  if (!outcome.reasoningText && retryNoToolsOutcome.reasoningText) {
+                    outcome = retryNoToolsOutcome;
+                  }
+                }
+              }
+              if (outcome.reasoningText && outcome.reasoningText.trim()) {
+                const fallbackText = outcome.reasoningText.trim();
+                if (forwardText) {
+                  send("delta", JSON.stringify(fallbackText));
+                }
+                return {
+                  outcome: {
+                    ...outcome,
+                    assistantText: fallbackText
+                  }
+                };
               }
               lastErr = new Error("IGseek AI returned an empty response");
             } else {
@@ -83998,7 +83987,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
         let artifactCreatedInTurn = false;
         const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
         const failedToolCounts = /* @__PURE__ */ new Map();
-        while ((currentOutcome.finishReason === "tool_calls" || !currentOutcome.assistantText && currentOutcome.toolCalls.length > 0) && currentOutcome.toolCalls.length > 0 && toolRound < 4) {
+        while ((currentOutcome.finishReason === "tool_calls" || !currentOutcome.assistantText && currentOutcome.toolCalls.length > 0) && currentOutcome.toolCalls.length > 0 && toolRound < 6) {
           toolRound += 1;
           const followupMessages = [
             ...conversationMessages,
@@ -84073,7 +84062,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                   continue;
                 }
                 reservedFreeSlot = !isProUser;
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 if (!parsedArgs.prompt) throw new Error("missing prompt");
                 const imageTitle = String(parsedArgs.title ?? "Generated image");
                 send("image_start", JSON.stringify({ title: imageTitle, prompt: parsedArgs.prompt }));
@@ -84154,7 +84143,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                   continue;
                 }
                 reservedFreeSlot = !isProUser;
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 if (!parsedArgs.prompt) throw new Error("missing edit prompt");
                 const sourceImages = collectLatestSourceImages(
                   parsed.userAttachments,
@@ -84216,7 +84205,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "send_push_notification") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments || "{}");
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const title = String(parsedArgs.title || "IGseek Notification").trim().slice(0, 80);
                 const body = String(parsedArgs.body || "").trim().slice(0, 240);
                 if (!body) throw new Error("missing notification body");
@@ -84256,7 +84245,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "web_search") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments || "{}");
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const query = String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
                 if (!query) throw new Error("missing query");
                 send("web_search", JSON.stringify({ query }));
@@ -84280,7 +84269,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "find_web_image") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const query = String(parsedArgs.query ?? "").trim();
                 if (!query) throw new Error("missing query");
                 const imgResults = await searchWebImages(query);
@@ -84310,7 +84299,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "manage_calendar_event") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const parseIsoSafe = (raw, fallbackMs) => {
                   if (raw && raw.trim()) {
                     const d = new Date(raw.trim());
@@ -84359,7 +84348,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "manage_google_task") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 let normalizedDue;
                 if (parsedArgs.due && parsedArgs.due.trim()) {
                   const rawDue = parsedArgs.due.trim();
@@ -84397,7 +84386,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "manage_gmail") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const resolvedAttachments = [];
                 if (Array.isArray(parsedArgs.attachments) && parsedArgs.attachments.length > 0) {
                   for (const att of parsedArgs.attachments) {
@@ -84524,7 +84513,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
             } else if (tc.function.name === "search_and_read_library") {
               try {
                 await ensureFullLibraryItems();
-                const parsedArgs = JSON.parse(tc.function.arguments || "{}");
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const matches = findLibraryFiles(libraryItems, {
                   id: parsedArgs.library_id,
                   filename: parsedArgs.filename,
@@ -84567,7 +84556,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
             } else if (tc.function.name === "translate_file_with_deepseek") {
               try {
                 await ensureFullLibraryItems();
-                const parsedArgs = JSON.parse(tc.function.arguments || "{}");
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const res = await translateFileWithDeepSeek(parsedArgs, {
                   useFreeModel: useFreeModels,
                   userAttachments: parsed.userAttachments,
@@ -84615,7 +84604,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                   });
                   continue;
                 }
-                const parsedArgs = JSON.parse(tc.function.arguments || "{}");
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const action = parsedArgs.action || "save";
                 if (action === "list") {
                   const all = await listAllMemories(authed.client, authed.id, authed.token);
@@ -84777,7 +84766,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "search_and_read_memory") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments || "{}");
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 let results = [];
                 if (authed) {
                   const allMemories = await listAllMemories(authed.client, authed.id, authed.token);
@@ -84823,7 +84812,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "refuse_unsupported_request") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const refusalPayload = {
                   id: tc.id,
                   action: String(parsedArgs.action || "Requested action"),
@@ -84849,7 +84838,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
               }
             } else if (tc.function.name === "suggest_tab_transition") {
               try {
-                const parsedArgs = JSON.parse(tc.function.arguments);
+                const parsedArgs = parseToolArgsSafe(tc.function.arguments);
                 const transitionPayload = {
                   id: tc.id,
                   targetTab: parsedArgs.target_tab || "engine",
@@ -84884,7 +84873,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
           }
           conversationMessages = followupMessages;
           try {
-            const baseNextTools = toolRound < 4 ? activeTools : [];
+            const baseNextTools = toolRound < 6 ? activeTools : [];
             const nextTools = baseNextTools.filter((t) => {
               const name = t.function.name;
               if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {

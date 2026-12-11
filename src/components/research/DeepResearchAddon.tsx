@@ -493,13 +493,43 @@ export function DeepResearchAddon() {
     };
   }, []);
 
+  const [uiLang, setUiLang] = useState<"ru" | "en">(() => {
+    if (typeof window === "undefined") return "en";
+    try {
+      const saved = (window.localStorage.getItem("igseek:lang") || document.documentElement.lang || "en").toLowerCase();
+      return saved.startsWith("ru") ? "ru" : "en";
+    } catch {
+      return "en";
+    }
+  });
+
+  useEffect(() => {
+    const syncLang = () => {
+      try {
+        const saved = (window.localStorage.getItem("igseek:lang") || document.documentElement.lang || "en").toLowerCase();
+        setUiLang(saved.startsWith("ru") ? "ru" : "en");
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("igseek:lang-change", syncLang);
+    window.addEventListener("storage", syncLang);
+    return () => {
+      window.removeEventListener("igseek:lang-change", syncLang);
+      window.removeEventListener("storage", syncLang);
+    };
+  }, []);
+
+  const isRu = uiLang === "ru";
+  const baseResearchName = isRu ? "Исследование" : "Deep Research";
+  const onWord = isRu ? "вкл" : "on";
   const researchLabel = isPro
     ? enabled
-      ? "Исследование (вкл · ∞)"
-      : "Исследование (∞)"
+      ? `${baseResearchName} (${onWord} · ∞)`
+      : `${baseResearchName} (∞)`
     : enabled
-      ? `Исследование (вкл · ${remaining}/${FREE_DAILY_LIMIT})`
-      : `Исследование (${remaining}/${FREE_DAILY_LIMIT})`;
+      ? `${baseResearchName} (${onWord} · ${remaining}/${FREE_DAILY_LIMIT})`
+      : `${baseResearchName} (${remaining}/${FREE_DAILY_LIMIT})`;
 
   return (
     <>
@@ -537,8 +567,12 @@ export function DeepResearchAddon() {
             aria-pressed={enabled}
             title={
               isPro
-                ? "Глубокое исследование (Pro — безлимит)"
-                : `Глубокое исследование: осталось ${remaining} из ${FREE_DAILY_LIMIT} сегодня`
+                ? isRu
+                  ? "Глубокое исследование (Pro — безлимит)"
+                  : "Deep Research (Pro — unlimited)"
+                : isRu
+                  ? `Глубокое исследование: осталось ${remaining} из ${FREE_DAILY_LIMIT} сегодня`
+                  : `Deep Research: ${remaining} of ${FREE_DAILY_LIMIT} left today`
             }
             className={`inline-flex items-center transition-colors ${
               enabled ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
@@ -616,10 +650,16 @@ export function DeepResearchAddon() {
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                   <span>
                     {session.active
-                      ? "Глубокое исследование"
+                      ? isRu
+                        ? "Глубокое исследование"
+                        : "Deep Research"
                       : session.phase === "error"
-                        ? "Ошибка исследования"
-                        : "Исследование завершено"}
+                        ? isRu
+                          ? "Ошибка исследования"
+                          : "Research error"
+                        : isRu
+                          ? "Исследование завершено"
+                          : "Research complete"}
                   </span>
                   <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                     {session.elapsedSec}s

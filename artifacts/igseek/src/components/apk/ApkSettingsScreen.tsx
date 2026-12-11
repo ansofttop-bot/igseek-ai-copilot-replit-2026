@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Check, Cloud, Crown, LogOut, Menu, Moon, RefreshCw, Sun, UserRound,
+  Check, Cloud, Crown, LogOut, Menu, Moon, Palette, RefreshCw, RotateCcw, Sun, UserRound,
 } from "lucide-react";
-import { ACCENT_PRESETS } from "@/lib/theme";
+import { ACCENT_PRESETS, applyAccent, applyCustomAccentHex, getStoredCustomAccentHex, type AccentId, type Theme } from "@/lib/theme";
 
 type ThemeMode = "dark" | "light";
 type UserInfo = { id: string; name: string; email: string; since?: string };
@@ -88,6 +88,7 @@ export function ApkSettingsScreen({
   const [welcomeCards, setWelcomeCards] = useState(() => readPreference("welcomeCards", true));
   const [haptics, setHaptics] = useState(() => readPreference("haptics", true));
   const [biometricLock, setBiometricLock] = useState(() => readPreference("biometricLock", false));
+  const [customHex, setCustomHex] = useState(() => getStoredCustomAccentHex());
   const biometricAvailable = useMemo(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -179,18 +180,91 @@ export function ApkSettingsScreen({
         <section className="apk-settings-section">
           <div className="apk-settings-section-heading">
             <h2>{isEn ? "Appearance" : "Оформление"}</h2>
-            <span>{isDark ? (isEn ? "Dark · Crimson" : "Тёмная · Красно-чёрная") : (isEn ? "Light · Monochrome" : "Светлая · Бело-чёрная")}</span>
+            <span>{isDark ? (isEn ? "Black theme" : "Чёрная тема") : (isEn ? "White theme" : "Белая тема")}</span>
           </div>
           <div className="apk-settings-card">
             <div className="apk-theme-grid">
               <ThemePreview mode="dark" title={isEn ? "Dark" : "Тёмная"} selected={isDark} onClick={() => onThemeChange("dark")} />
               <ThemePreview mode="light" title={isEn ? "Light" : "Светлая"} selected={!isDark} onClick={() => onThemeChange("light")} />
             </div>
-            <div className="apk-settings-monochrome-note">
-              <i style={{ background: isDark ? "#e52430" : "#09090b" }} />
-              <span>{isDark
-                ? (isEn ? "Obsidian black canvas with signature crimson accents." : "Глубокий чёрный фон и фирменные красные акценты.")
-                : (isEn ? "Pure alabaster canvas with crisp monochrome ink accents." : "Чистый белый фон и строгие чёрные акценты.")}</span>
+            <div className="mt-3.5 pt-3.5 border-t border-border/60 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
+                  <Palette className="h-3.5 w-3.5 text-brand" />
+                  <span>{isEn ? "Accent color" : "Акцентный цвет"}</span>
+                </div>
+                {accent !== "default" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyAccent("default", (isDark ? "dark" : "light") as Theme);
+                      onAccentChange("default");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    {isEn ? "Reset" : "Сброс"}
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                {isEn
+                  ? "Base canvas stays pure black or white — only accent highlights and shaders change."
+                  : "Фон остаётся чисто чёрным или белым — меняется только акцентный цвет и оттенок шейдера."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {ACCENT_PRESETS.map((preset) => {
+                  const selected = accent === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.name}
+                      aria-label={preset.name}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        applyAccent(preset.id as AccentId, (isDark ? "dark" : "light") as Theme);
+                        onAccentChange(preset.id);
+                      }}
+                      className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition-transform active:scale-95 ${
+                        selected
+                          ? "scale-110 ring-2 ring-offset-2 ring-[var(--brand)] ring-offset-background border-white/40"
+                          : "border-black/15 dark:border-white/20"
+                      }`}
+                      style={{ background: preset.swatch }}
+                    >
+                      {selected && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
+                    </button>
+                  );
+                })}
+                <label
+                  title={isEn ? "Pick custom accent color" : "Выбрать свой цвет акцента"}
+                  className={`relative flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium cursor-pointer transition-all ${
+                    accent === "custom"
+                      ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground ring-1 ring-[var(--brand-border)]"
+                      : "border-border bg-surface text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span
+                    className="h-4 w-4 rounded-full border border-black/15 dark:border-white/25 shrink-0"
+                    style={{ backgroundColor: customHex }}
+                  />
+                  <span>{isEn ? "Custom" : "Свой"}</span>
+                  <span className="font-mono text-[10px] opacity-75 uppercase">{customHex}</span>
+                  <input
+                    type="color"
+                    value={customHex}
+                    aria-label={isEn ? "Custom accent color" : "Свой акцентный цвет"}
+                    onChange={(e) => {
+                      const nextHex = e.target.value;
+                      setCustomHex(nextHex);
+                      applyCustomAccentHex(nextHex, (isDark ? "dark" : "light") as Theme);
+                      onAccentChange("custom");
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
             </div>
             <div className="apk-settings-language">
               <div className="apk-settings-subheading">{isEn ? "Interface language" : "Язык интерфейса"}</div>
