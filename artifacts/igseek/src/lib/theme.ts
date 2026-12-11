@@ -147,6 +147,47 @@ export function applyAccent(_accentId: AccentId = "default", theme: Theme = getS
   window.dispatchEvent(new CustomEvent("igseek:accent-change", { detail: "default" }));
 }
 
+export function syncSystemChromeForTheme(theme: Theme) {
+  if (typeof document === "undefined") return;
+  const isDark = theme === "dark";
+  const bg = isDark ? "#09090B" : "#FFFFFF";
+  const root = document.documentElement;
+
+  root.style.colorScheme = isDark ? "dark" : "only light";
+  root.style.backgroundColor = bg;
+  if (document.body) {
+    document.body.style.backgroundColor = bg;
+  }
+
+  try {
+    const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (colorSchemeMeta) {
+      colorSchemeMeta.setAttribute("content", isDark ? "dark" : "only light");
+    }
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", bg);
+  } catch {
+    // ignore meta errors
+  }
+
+  try {
+    const bridge = (window as any).IGseekNativeBridge;
+    if (bridge) {
+      if (typeof bridge.setTheme === "function") bridge.setTheme(theme);
+      if (typeof bridge.setSystemBars === "function") bridge.setSystemBars(bg, bg, !isDark);
+      if (typeof bridge.setStatusBarColor === "function") bridge.setStatusBarColor(bg, !isDark);
+      if (typeof bridge.setNavigationBarColor === "function") bridge.setNavigationBarColor(bg, !isDark);
+    }
+  } catch {
+    // ignore native bridge errors
+  }
+}
+
 export function applyTheme(theme: Theme) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -159,7 +200,7 @@ export function applyTheme(theme: Theme) {
     root.classList.remove("light");
   }
 
-  root.style.colorScheme = theme === "dark" ? "dark" : "only light";
+  syncSystemChromeForTheme(theme);
 
   try {
     window.localStorage.setItem(STORAGE_KEY, theme);

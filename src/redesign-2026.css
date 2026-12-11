@@ -1385,11 +1385,15 @@ html.apk-shell .igseek-app-layer .apk-appbar:has(.apk-appbar-section-title) .apk
 html.apk-shell .igseek-app-layer .apk-appbar .apk-model-selector {
   flex: 0 1 auto !important;
   min-width: 0 !important;
-  max-width: min(46vw, 192px) !important;
+  max-width: min(62vw, 236px) !important;
   height: 36px !important;
   min-height: 36px !important;
   padding-inline: 10px !important;
   gap: 5px !important;
+}
+
+html.apk-shell .igseek-app-layer .apk-appbar:has(.apk-appbar-actions > button) .apk-model-selector {
+  max-width: min(50vw, 204px) !important;
 }
 
 html.apk-shell .igseek-app-layer .apk-appbar .apk-appbar-actions {
@@ -1432,4 +1436,152 @@ html.apk-shell .igseek-app-layer .apk-appbar .ig-pro-chip {
   max-width: 100%;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+/* ==========================================================================
+   10. Premium Mobile/APK & Web UI Polish (2026-12-11)
+   ========================================================================== */
+
+/* 10.1 Eliminate composer pseudo-element artifacts (no black half-square on focus) */
+.igseek-chat-composer::before,
+.igseek-chat-composer::after,
+.fx-composer::before,
+.fx-composer::after,
+.igseek-app-layer .igseek-chat-composer::before,
+.igseek-app-layer .igseek-chat-composer::after,
+.igseek-app-layer .fx-composer::before,
+.igseek-app-layer .fx-composer::after {
+  content: none !important;
+  display: none !important;
+  animation: none !important;
+}
+
+.igseek-app-layer .igseek-chat-composer,
+.igseek-app-layer .fx-composer {
+  border: 1px solid rgba(9, 9, 11, 0.12) !important;
+  outline: none !important;
+}
+
+.igseek-app-layer .igseek-chat-composer:focus-within,
+.igseek-app-layer .fx-composer:focus-within {
+  border-color: rgba(9, 9, 11, 0.28) !important;
+  box-shadow: 0 14px 36px -22px rgba(9, 9, 11, 0.22), 0 0 0 2px rgba(9, 9, 11, 0.06) !important;
+}
+
+html.dark .igseek-app-layer .igseek-chat-composer,
+html.dark .igseek-app-layer .fx-composer {
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  outline: none !important;
+}
+
+html.dark .igseek-app-layer .igseek-chat-composer:focus-within,
+html.dark .igseek-app-layer .fx-composer:focus-within {
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  box-shadow: 0 18px 44px -22px rgba(0, 0, 0, 0.85), 0 0 0 2px rgba(255, 255, 255, 0.06) !important;
+}
+
+/* 10.2 Seamless status bar, gesture bar, and header backgrounds (no seams/stripes) */
+html,
+html.light,
+html.light body,
+html.light #root {
+  background-color: #ffffff !important;
+}
+
+html.dark,
+html.dark body,
+html.dark #root {
+  background-color: #09090b !important;
+}
+
+.igseek-app-layer .ig-topbar,
+html.apk-shell .igseek-app-layer .apk-appbar {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-top: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid rgba(9, 9, 11, 0.08) !important;
+  box-shadow: none !important;
+}
+
+html.dark .igseek-app-layer .ig-topbar,
+html.dark.apk-shell .igseek-app-layer .apk-appbar {
+  background: #09090b !important;
+  background-color: #09090b !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-top: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+}
+
+/* 10.3 100% opaque "+" tools menu and dropdown menus (no bleed-through, crisp 2-col grid) */
+.apk-tools-menu-content,
+html.apk-shell .igseek-visual-shell .apk-tools-menu-content,
+html.apk-shell .apk-tools-menu-content,
+html.web-shell .apk-tools-details--web:has(> summary) > .apk-tools-menu-content,
+[role="menu"],
+[role="listbox"],
+.ig-dropdown-menu {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid rgba(9, 9, 11, 0.12) !important;
+  box-shadow: 0 20px 48px -16px rgba(9, 9, 11, 0.22), 0 4px 12px rgba(9, 9, 11, 0.06) !important;
+  z-index: 135 !important;
+  opacity: 1 !important;
+}
+
+html.dark .apk-tools-menu-content,
+html.dark.apk-shell .igseek-visual-shell .apk-tools-menu-content,
+html.dark.apk-shell .apk-tools-menu-content,
+html.dark.web-shell .apk-tools-details--web:has(> summary) > .apk-tools-menu-content,
+html.dark [role="menu"],
+html.dark [role="listbox"],
+html.dark .ig-dropdown-menu {
+  background: #141418 !important;
+  background-color: #141418 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.85), 0 4px 14px rgba(0, 0, 0, 0.5) !important;
+  z-index: 135 !important;
+  opacity: 1 !important;
+}
+
+.apk-tools-details[open] > .apk-tools-menu-content,
+html.apk-shell .apk-tools-details[open] > .apk-tools-menu-content {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  padding: 10px !important;
+  z-index: 140 !important;
+}
+
+.apk-tools-menu-content > button,
+html.apk-shell .apk-tools-menu-content > button {
+  background: rgba(9, 9, 11, 0.03) !important;
+  border: 1px solid rgba(9, 9, 11, 0.06) !important;
+  border-radius: 14px !important;
+  min-height: 60px !important;
+  padding: 8px 6px !important;
+}
+
+html.dark .apk-tools-menu-content > button,
+html.dark.apk-shell .apk-tools-menu-content > button {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.apk-tools-menu-content > button[aria-pressed="true"],
+html.apk-shell .apk-tools-menu-content > button[aria-pressed="true"] {
+  border-color: var(--brand-border) !important;
+  background: var(--brand-soft) !important;
+  color: var(--brand) !important;
 }

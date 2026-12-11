@@ -33,7 +33,7 @@ if (missingHandlerExports.length) {
   throw new Error('IGseek Vercel handler bundle is missing exports: ' + missingHandlerExports.join(', '));
 }
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 300 };
 
 const MAX_TOTAL_MESSAGES = 50;
 const MAX_SYSTEM_MESSAGES = 10;

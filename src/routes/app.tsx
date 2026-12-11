@@ -2479,20 +2479,8 @@ function Index() {
       let reasoningBuf = "";
 
       let streamDone = false;
-      const CLIENT_STREAM_STALL_MS = 45_000;
       while (!streamDone) {
-        let clientStallTimer: ReturnType<typeof setTimeout> | null = null;
-        const { done, value } = await Promise.race([
-          reader.read(),
-          new Promise<never>((_resolve, reject) => {
-            clientStallTimer = setTimeout(() => {
-              controller.abort();
-              reject(new Error(t("Server response timed out. Please try again.")));
-            }, CLIENT_STREAM_STALL_MS);
-          }),
-        ]).finally(() => {
-          if (clientStallTimer) clearTimeout(clientStallTimer);
-        });
+        const { done, value } = await reader.read();
         if (done) {
           streamDone = true;
           buffer += decoder.decode();
@@ -2775,7 +2763,7 @@ function Index() {
         );
         if (!hasExistingResult) {
           const cleanErr = err?.message ? sanitizeErrorForUser(err.message, "") : "";
-          const errorDetail = cleanErr ? `: ${cleanErr}` : "";
+          const errorDetail = cleanErr ? ` — ${cleanErr}` : "";
           if (regenMeta?.previousVariants.length) {
             toast.error(t("Something went wrong. Please try again.") + errorDetail);
           } else {
@@ -10841,7 +10829,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       } else {
         const cleanErr = err?.message ? sanitizeErrorForUser(err.message, "") : "";
-        const detail = cleanErr ? `: ${cleanErr}` : "";
+        const detail = cleanErr ? ` — ${cleanErr}` : "";
         if (activeChatIdRef.current === currentChatId) {
           setChatMessages([
             ...newChatMsgs,

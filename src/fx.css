@@ -101,34 +101,10 @@ html.web-shell :is(.ig-spot, .apk-native-prompt, .ig-page-card):hover {
   box-shadow: 0 14px 34px -22px rgb(0 0 0 / 0.35);
 }
 
-/* ---------- Composer: liquid chrome edge ---------- */
-@property --fx-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
+/* ---------- Composer positioning (clean focus ring handled in redesign-2026.css) ---------- */
 :is(.igseek-chat-composer, .fx-composer) {
   position: relative;
 }
-:is(.igseek-chat-composer, .fx-composer)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity .5s ease;
-  background: conic-gradient(from var(--fx-angle),
-    transparent 0deg, var(--fx-chrome-b) 40deg, var(--fx-chrome-a) 80deg,
-    transparent 140deg, transparent 220deg, var(--fx-chrome-b) 280deg, transparent 340deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  z-index: 3;
-}
-:is(.igseek-chat-composer, .fx-composer):focus-within::before { opacity: 1; animation: fx-spin 1.4s var(--fx-ease) 1 both; }
-@keyframes fx-spin { from { --fx-angle: -120deg; } to { --fx-angle: 40deg; } }
 
 /* ---------- Shine sweep on primary buttons ---------- */
 :is(.ig-new-chat, .landing-primary-cta, .glass-button-brand, .fx-shine) {
@@ -369,7 +345,7 @@ html.dark .fx-portal::before {
 /* ---------- Reduced motion: keep fades, drop travel ---------- */
 @media (prefers-reduced-motion: reduce) {
   .fx-cursor, .fx-fog-sweep, .fx-mist { display: none; }
-  .fx-portal::before, :is(.igseek-chat-composer, .fx-composer)::before { animation: none; }
+  .fx-portal::before { animation: none; }
 }
 @media (pointer: coarse) {
   .fx-cursor { display: none; }

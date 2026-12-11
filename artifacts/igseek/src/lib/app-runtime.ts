@@ -116,10 +116,15 @@ export function isBrowserRuntime(): boolean {
   return getAppRuntime() === "browser";
 }
 
-function syncThemeColor(runtime: AppRuntime) {
+function syncThemeColor(_runtime?: AppRuntime) {
   try {
     const isDark = document.documentElement.classList.contains("dark");
-    const color = runtime === "apk" ? (isDark ? "#09090B" : "#F8F8FA") : isDark ? "#0B0A0A" : "#FFFFFF";
+    const theme = isDark ? "dark" : "light";
+    const color = isDark ? "#09090B" : "#FFFFFF";
+    document.documentElement.style.backgroundColor = color;
+    if (document.body) {
+      document.body.style.backgroundColor = color;
+    }
     let meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement("meta");
@@ -127,6 +132,13 @@ function syncThemeColor(runtime: AppRuntime) {
       document.head.appendChild(meta);
     }
     meta.setAttribute("content", color);
+    const bridge = (window as any).IGseekNativeBridge;
+    if (bridge) {
+      try { if (typeof bridge.setTheme === "function") bridge.setTheme(theme); } catch {}
+      try { if (typeof bridge.setSystemBars === "function") bridge.setSystemBars(color, color, !isDark); } catch {}
+      try { if (typeof bridge.setStatusBarColor === "function") bridge.setStatusBarColor(color, !isDark); } catch {}
+      try { if (typeof bridge.setNavigationBarColor === "function") bridge.setNavigationBarColor(color, !isDark); } catch {}
+    }
   } catch {
     /* ignore */
   }
@@ -159,9 +171,9 @@ export function applyAppRuntime(runtime: AppRuntime = getAppRuntime()): AppRunti
     }
   }
 
-  if (runtime === "apk" && !(window as any).__igseekThemeColorHook) {
+  if (!(window as any).__igseekThemeColorHook) {
     (window as any).__igseekThemeColorHook = true;
-    window.addEventListener("igseek:theme-change", () => syncThemeColor("apk"));
+    window.addEventListener("igseek:theme-change", () => syncThemeColor(getAppRuntime()));
   }
 
   return runtime;
