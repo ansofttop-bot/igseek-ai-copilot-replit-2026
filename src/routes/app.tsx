@@ -13,7 +13,7 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { LegalDocModal, type LegalDocType } from "@/components/auth/LegalDocModal";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { sanitizeErrorForUser } from "@/lib/error-sanitizer";
-import { useTheme, useAccent, applyAccent, getStoredTheme, ACCENT_PRESETS, type AccentId } from "@/lib/theme";
+import { useTheme, useAccent, applyAccent, applyCustomAccentHex, getStoredCustomAccentHex, getStoredTheme, ACCENT_PRESETS, type AccentId } from "@/lib/theme";
 import {
   readFlowLibraryFiles,
   upsertFlowLibraryFiles,
@@ -12202,6 +12202,7 @@ function ProfileModal({
     setActiveTab(initialTab);
   }, [initialTab]);
   const [accent, setAccent] = useAccent();
+  const [customAccentHex, setCustomAccentHex] = useState(() => getStoredCustomAccentHex());
   const [theme, setTheme] = useTheme();
   const [selectedModel, setSelectedModel] = useState<ModelId>(() => {
     return (window.localStorage.getItem("igseek:model") as ModelId | null) ?? model ?? "instinct";
@@ -12711,25 +12712,84 @@ function ProfileModal({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border/80 bg-surface-elevated/50 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">
-                    {lang === "ru" ? "Фирменная палитра IGseek" : "IGseek Signature Palette"}
-                  </span>
+              <div className="rounded-2xl border border-border/80 bg-surface-elevated/50 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Palette className="h-3.5 w-3.5 text-brand" />
+                    <span className="text-xs font-semibold text-foreground">
+                      {lang === "ru" ? "Акцентный цвет" : "Accent color"}
+                    </span>
+                  </div>
                   <span
                     className="h-3.5 w-3.5 rounded-full border border-border shadow-sm"
-                    style={{ background: theme === "dark" ? "#e52430" : "#09090b" }}
+                    style={{ background: "var(--brand)" }}
                   />
                 </div>
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  {theme === "dark"
-                    ? (lang === "ru"
-                        ? "Тёмная тема оформлена в строгой красно-чёрной гамме."
-                        : "Dark theme uses the signature obsidian black & crimson red palette.")
-                    : (lang === "ru"
-                        ? "Светлая тема оформлена в строгой бело-чёрной гамме."
-                        : "Light theme uses the signature alabaster white & ink black palette.")}
+                  {lang === "ru"
+                    ? "Сама тема остаётся чисто белой или чёрной — меняется только акцентный цвет элементов и шейдера."
+                    : "The base theme stays pure white or black — only UI accents and shader tint change."}
                 </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {ACCENT_PRESETS.map((preset) => {
+                    const isSelected = accent === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setAccent(preset.id);
+                          applyAccent(preset.id, theme);
+                        }}
+                        className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground font-semibold ring-1 ring-[var(--brand-border)]"
+                            : "border-border/70 bg-surface hover:bg-surface-elevated text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <span
+                          className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-black/15 dark:border-white/25"
+                          style={{ background: preset.swatch }}
+                        >
+                          {isSelected && <Check className="h-3 w-3 text-white drop-shadow" />}
+                        </span>
+                        <span className="text-[11px] truncate">{t(preset.name)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+                  <span className="text-[11px] font-medium text-foreground">
+                    {lang === "ru" ? "Свой цвет акцента" : "Custom accent color"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <label
+                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-all ${
+                        accent === "custom"
+                          ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground ring-1 ring-[var(--brand-border)]"
+                          : "border-border bg-surface hover:bg-surface-elevated text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span
+                        className="h-4 w-4 rounded-full border border-black/15 dark:border-white/25 shrink-0"
+                        style={{ backgroundColor: customAccentHex }}
+                      />
+                      <span className="font-mono uppercase text-[10px]">{customAccentHex}</span>
+                      <input
+                        type="color"
+                        value={customAccentHex}
+                        aria-label={lang === "ru" ? "Выбрать свой цвет акцента" : "Pick custom accent color"}
+                        onChange={(e) => {
+                          const nextHex = e.target.value;
+                          setCustomAccentHex(nextHex);
+                          applyCustomAccentHex(nextHex, theme);
+                          setAccent("custom");
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
           ) : activeTab === "subscription" ? (
