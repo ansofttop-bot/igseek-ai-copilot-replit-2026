@@ -304,6 +304,56 @@ function estimateRequirements(sizeBytes: number): { minRamGb: number; minVramGb:
   };
 }
 
+export interface HfModelSearchResult {
+  id: string;
+  downloads: number;
+  likes: number;
+  license: string;
+  pipelineTag: string;
+}
+
+export async function searchHuggingFaceModels(
+  rawQuery: string,
+  hfToken?: string,
+): Promise<HfModelSearchResult[]> {
+  const query = String(rawQuery || "").trim().slice(0, 120);
+  if (query.length < 2) {
+    throw new Error("Введите минимум 2 символа для поиска модели.");
+  }
+  const headers: Record<string, string> = { accept: "application/json" };
+  const token = (hfToken || process.env.HF_TOKEN || "").trim();
+  if (token) headers.authorization = `Bearer ${token}`;
+
+  const params = new URLSearchParams({
+    search: query,
+    filter: "gguf",
+    sort: "downloads",
+    direction: "-1",
+    limit: "15",
+  });
+  const res = await fetch(`https://huggingface.co/api/models?${params.toString()}`, {
+    headers,
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error("Hugging Face отклонил запрос. Проверьте HF read-токен.");
+  }
+  if (!res.ok) {
+    throw new Error(`Ошибка поиска Hugging Face (HTTP ${res.status}).`);
+  }
+  const data = await res.json() as any;
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((item: any) => typeof item?.id === "string" && item.id.includes("/"))
+    .map((item: any) => ({
+      id: String(item.id),
+      downloads: Number(item.downloads || 0),
+      likes: Number(item.likes || 0),
+      license: String(item.cardData?.license || ""),
+      pipelineTag: String(item.pipeline_tag || ""),
+    }));
+}
+
 export async function inspectHuggingFaceRepo(
   rawRepoId: string,
   hfToken?: string,
@@ -394,6 +444,13 @@ export class LocalModelDownloadManager {
 
   getModelsDir(): string {
     return this.baseDir;
+  }
+
+  getStorageMode(): "ephemeral" | "configured" | "local" {
+    if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+      return (process.env.DATA_DIR || "").trim() ? "configured" : "ephemeral";
+    }
+    return "local";
   }
 
   private getMetaPath(safeFilename: string): string {

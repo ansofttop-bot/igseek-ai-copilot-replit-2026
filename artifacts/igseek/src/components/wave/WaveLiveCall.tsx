@@ -220,37 +220,49 @@ export function WaveLiveCall({
 
     setCallState("speaking");
 
-    // 1. Try server Gemini TTS endpoint first
+    // 1. Try server Gemini TTS. Only treat a real audio response as success:
+    // older deployments returned JSON { audioBase64, mimeType }, which Audio()
+    // cannot decode and which previously prevented the browser fallback.
+    let serverAudioPlayed = false;
     try {
       const ttsRes = await fetch("/api/wave/tts", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: clean, voiceName: "Kore" }),
       });
-      if (ttsRes.ok && callActiveRef.current) {
+      const contentType = (ttsRes.headers.get("content-type") || "").toLowerCase();
+      if (ttsRes.ok && callActiveRef.current && contentType.startsWith("audio/")) {
         const blob = await ttsRes.blob();
-        const url = URL.createObjectURL(blob);
-        await new Promise<void>((resolve) => {
-          const audio = new Audio(url);
-          ttsAudioRef.current = audio;
-          audio.onended = () => {
-            URL.revokeObjectURL(url);
-            resolve();
-          };
-          audio.onerror = () => {
-            URL.revokeObjectURL(url);
-            resolve();
-          };
-          void audio.play().catch(() => resolve());
-        });
-        ttsAudioRef.current = null;
-        if (callActiveRef.current && autoListenRef.current && !mutedRef.current) {
-          startListeningTurn();
+        if (blob.size > 44) {
+          const url = URL.createObjectURL(blob);
+          serverAudioPlayed = await new Promise<boolean>((resolve) => {
+            const audio = new Audio(url);
+            ttsAudioRef.current = audio;
+            let settled = false;
+            const finish = (played: boolean) => {
+              if (settled) return;
+              settled = true;
+              URL.revokeObjectURL(url);
+              resolve(played);
+            };
+            audio.onended = () => finish(true);
+            audio.onerror = () => finish(false);
+            void audio.play().then(() => {
+              // Playback started. Resolve only when it ends so turn-taking stays ordered.
+            }).catch(() => finish(false));
+          });
+          ttsAudioRef.current = null;
         }
-        return;
       }
     } catch {
-      // Fall through cleanly to browser SpeechSynthesis
+      // Fall through to browser SpeechSynthesis.
+    }
+
+    if (serverAudioPlayed) {
+      if (callActiveRef.current && autoListenRef.current && !mutedRef.current) {
+        startListeningTurn();
+      }
+      return;
     }
 
     // 2. Fallback to browser SpeechSynthesis API
@@ -514,29 +526,49 @@ export function WaveLiveCall({
   const handleStartCall = async () => {
     if (isCallActive) return;
     setErrorBanner(null);
-    callActiveRef.current = true;
-    setIsCallActive(true);
-    setCallState("listening");
 
-    if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!callActiveRef.current) {
-          for (const t of stream.getTracks()) t.stop();
-          return;
-        }
-        mediaStreamRef.current = stream;
-        setupAnalyser(stream);
-      } catch {
-        setErrorBanner(
-          isEn
-            ? "Microphone access was denied or unavailable. You can still test Wave via the text input below."
-            : "Микрофон недоступен или доступ отклонён. Вы всё равно можете вести живой Wave-диалог через поле ниже.",
-        );
-      }
+    // Ask for microphone permission directly from the Start button gesture.
+    // In Android WebView this also exposes missing native WebChromeClient grants
+    // instead of silently pretending that listening has started.
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErrorBanner(
+        isEn
+          ? "This app surface cannot access the microphone. Open IGseek over HTTPS or update the Android WebView microphone permission handler."
+          : "Эта среда не предоставляет микрофон. Откройте IGseek по HTTPS или обновите обработчик разрешений микрофона в Android WebView.",
+      );
+      setCallState("error");
+      return;
     }
 
-    startListeningTurn();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (!stream.getAudioTracks().some((track) => track.readyState === "live")) {
+        for (const track of stream.getTracks()) track.stop();
+        throw new Error(isEn ? "No active microphone track was returned." : "Браузер не вернул активный аудиоканал микрофона.");
+      }
+      if (audioCtxRef.current?.state === "suspended") {
+        await audioCtxRef.current.resume().catch(() => {});
+      }
+      mediaStreamRef.current = stream;
+      callActiveRef.current = true;
+      setIsCallActive(true);
+      setCallState("listening");
+      setErrorBanner(null);
+      setupAnalyser(stream);
+      startListeningTurn();
+    } catch (err: any) {
+      callActiveRef.current = false;
+      setIsCallActive(false);
+      const denied = err?.name === "NotAllowedError" || err?.name === "SecurityError";
+      setErrorBanner(
+        denied
+          ? (isEn ? "Microphone permission was denied. Allow microphone access in Android app settings and try again." : "Доступ к микрофону запрещён. Разрешите микрофон в настройках Android и повторите запуск.")
+          : (err?.message || (isEn ? "Microphone is unavailable." : "Микрофон недоступен.")),
+      );
+      setCallState("error");
+    }
   };
 
   const handleEndCall = () => {

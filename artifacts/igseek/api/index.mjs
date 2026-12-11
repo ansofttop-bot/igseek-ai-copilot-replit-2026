@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
 import * as handlers from '../../api-server/src/imported/_handlers.mjs';
+// Keep the Vercel studio endpoints wired to the live source handlers.
+// The legacy generated bundle can lag behind vercel-entry.ts and omit these exports.
+import {
+  handleWaveTtsPost as handleWaveTtsPostLive,
+  handleLocalModelsRequest as handleLocalModelsRequestLive,
+} from '../src/routes/api/studio-routes.ts';
 import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skills.mjs';
 
 const EXPECTED_HANDLER_BUILD_ID = 'igseek-keyvault24-live-handlers-2026-12-10';
@@ -1751,11 +1757,11 @@ async function dispatch(request) {
     if (path.startsWith('/api/video/') && typeof handlers.handleVideoRequest === 'function') {
       return await handlers.handleVideoRequest(request);
     }
-    if (path === '/api/wave/tts' && typeof handlers.handleWaveTtsPost === 'function') {
-      return await handlers.handleWaveTtsPost(request);
+    if (path === '/api/wave/tts') {
+      return await handleWaveTtsPostLive(request);
     }
-    if (path.startsWith('/api/local-models/') && typeof handlers.handleLocalModelsRequest === 'function') {
-      return await handlers.handleLocalModelsRequest(request);
+    if (path.startsWith('/api/local-models/')) {
+      return await handleLocalModelsRequestLive(request);
     }
     if (path === '/api/video/generate' && request.method.toUpperCase() === 'POST') {
       const uid = getRequestUid(request);

@@ -106,6 +106,14 @@ interface HfRepoFile {
   minVramGb: number;
 }
 
+interface HfSearchResult {
+  id: string;
+  downloads: number;
+  likes: number;
+  license: string;
+  pipelineTag: string;
+}
+
 interface HfInspectResult {
   repoId: string;
   license: string;
@@ -139,6 +147,12 @@ function formatEta(sec: number | null): string {
 export function LocalModelsView() {
   const [models, setModels] = useState<CuratedModelEntry[]>([]);
   const [modelsDir, setModelsDir] = useState("");
+  const [storageMode, setStorageMode] = useState<"ephemeral" | "configured" | "local">("local");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [hfSearchQuery, setHfSearchQuery] = useState("");
+  const [hfSearchResults, setHfSearchResults] = useState<HfSearchResult[]>([]);
+  const [hfSearchLoading, setHfSearchLoading] = useState(false);
+  const [hfSearchError, setHfSearchError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<DownloadJobState[]>([]);
   const [storedFiles, setStoredFiles] = useState<StoredFileState[]>([]);
   const [sourceFilter, setSourceFilter] = useState<"all" | LocalModelSource>("all");
@@ -158,12 +172,18 @@ export function LocalModelsView() {
       ]);
       const catJson = await catRes.json();
       const dlJson = await dlRes.json();
+      if (!catRes.ok) throw new Error(catJson?.error || `Каталог недоступен (HTTP ${catRes.status})`);
+      if (!dlRes.ok) throw new Error(dlJson?.error || `Хранилище моделей недоступно (HTTP ${dlRes.status})`);
       if (Array.isArray(catJson?.models)) setModels(catJson.models);
       if (catJson?.modelsDir) setModelsDir(catJson.modelsDir);
+      if (catJson?.storageMode) setStorageMode(catJson.storageMode);
       if (dlJson?.modelsDir) setModelsDir(dlJson.modelsDir);
+      if (dlJson?.storageMode) setStorageMode(dlJson.storageMode);
       if (Array.isArray(dlJson?.jobs)) setJobs(dlJson.jobs);
       if (Array.isArray(dlJson?.files)) setStoredFiles(dlJson.files);
-    } catch {
+      setLoadError(null);
+    } catch (err: any) {
+      setLoadError(err?.message || "Не удалось загрузить каталог локальных моделей.");
     }
   };
 
@@ -196,6 +216,33 @@ export function LocalModelsView() {
     }, 900);
     return () => clearInterval(id);
   }, [hasActiveDownloads]);
+
+  const handleSearchHf = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const query = hfSearchQuery.trim();
+    if (query.length < 2) {
+      setHfSearchError("Введите минимум 2 символа.");
+      return;
+    }
+    setHfSearchLoading(true);
+    setHfSearchError(null);
+    setHfSearchResults([]);
+    try {
+      const headers: Record<string, string> = {};
+      if (hfToken.trim()) headers["x-hf-token"] = hfToken.trim();
+      const res = await fetch(`/api/local-models/search-hf?q=${encodeURIComponent(query)}`, { headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setHfSearchResults(Array.isArray(data?.results) ? data.results : []);
+      if (!Array.isArray(data?.results) || data.results.length === 0) {
+        setHfSearchError("По этому запросу GGUF-модели не найдены.");
+      }
+    } catch (err: any) {
+      setHfSearchError(err?.message || "Поиск Hugging Face не удался.");
+    } finally {
+      setHfSearchLoading(false);
+    }
+  };
 
   const handleInspectHf = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -236,6 +283,20 @@ export function LocalModelsView() {
     expectedSha256?: string | null;
     totalBytes?: number;
   }) => {
+    if (storageMode === "ephemeral") {
+      // A Vercel function's /tmp directory is temporary and is not the user's device.
+      // Open the original Hugging Face download instead of showing a fake server-side job.
+      const link = document.createElement("a");
+      link.href = payload.downloadUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.download = payload.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.info("Загрузка открыта в браузере. Для запуска модели внутри IGseek пока нужен отдельный локальный inference-runtime.");
+      return;
+    }
     try {
       const res = await fetch("/api/local-models/start", {
         method: "POST",
@@ -360,6 +421,16 @@ export function LocalModelsView() {
             <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-[11px] font-mono text-muted-foreground">
               <FolderOpen className="h-3.5 w-3.5 text-brand" />
               <span>Папка моделей: {modelsDir}</span>
+            </div>
+          )}
+          {storageMode === "ephemeral" && (
+            <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              Серверное хранилище временное. Кнопка загрузки откроет исходный файл Hugging Face на устройстве, а не сохранит его на сервере. Запуск GGUF/ONNX-моделей прямо в чате пока требует отдельного локального inference-runtime.
+            </div>
+          )}
+          {loadError && (
+            <div className="mt-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300">
+              {loadError}
             </div>
           )}
         </div>
@@ -597,6 +668,48 @@ export function LocalModelsView() {
           </div>
         </section>
       )}
+
+      {/* Hugging Face model search */}
+      <section className="rounded-2xl border border-border bg-surface p-4 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-foreground">Поиск моделей Hugging Face</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Ищет опубликованные GGUF-модели по названию и описанию. Выберите репозиторий, чтобы открыть список файлов и загрузить нужный вариант.</p>
+        </div>
+        <form onSubmit={handleSearchHf} className="flex flex-col sm:flex-row gap-2">
+          <input
+            value={hfSearchQuery}
+            onChange={(e) => setHfSearchQuery(e.target.value)}
+            placeholder="Например: Qwen 3, Llama 3.2, Gemma"
+            className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-brand/50"
+          />
+          <button type="submit" disabled={hfSearchLoading} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-foreground px-4 py-2 text-xs font-semibold text-background disabled:opacity-50">
+            {hfSearchLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+            Найти модели
+          </button>
+        </form>
+        {hfSearchError && <p className="text-xs text-muted-foreground">{hfSearchError}</p>}
+        {hfSearchResults.length > 0 && (
+          <div className="space-y-2">
+            {hfSearchResults.map((result) => (
+              <div key={result.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/60 p-3">
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold text-foreground">{result.id}</div>
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    {result.downloads.toLocaleString()} downloads · {result.likes.toLocaleString()} likes{result.license ? ` · ${result.license}` : ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHfRepoInput(result.id)}
+                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:bg-surface-elevated"
+                >
+                  Выбрать репозиторий
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Custom Hugging Face Repo Inspector */}
       <section className="rounded-2xl border border-border bg-surface p-4 space-y-3">
