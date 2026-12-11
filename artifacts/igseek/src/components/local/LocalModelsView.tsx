@@ -1,4 +1,13 @@
 import { useEffect, useState } from "react";
+import { auth } from "@/lib/firebase";
+async function getLocalModelsAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const h: Record<string, string> = { ...(extra || {}) };
+  try {
+    const tok = await auth.currentUser?.getIdToken();
+    if (tok) h.authorization = `Bearer ${tok}`;
+  } catch {}
+  return h;
+}
 import {
   AlertCircle,
   CheckCircle2,
@@ -168,7 +177,7 @@ export function LocalModelsView() {
     try {
       const [catRes, dlRes] = await Promise.all([
         fetch("/api/local-models/catalog"),
-        fetch("/api/local-models/downloads"),
+        getLocalModelsAuthHeaders().then((headers) => fetch("/api/local-models/downloads", { headers })),
       ]);
       const catJson = await catRes.json();
       const dlJson = await dlRes.json();
@@ -199,7 +208,7 @@ export function LocalModelsView() {
     if (!hasActiveDownloads) return;
     const id = setInterval(async () => {
       try {
-        const res = await fetch("/api/local-models/progress");
+        const res = await fetch("/api/local-models/progress", { headers: await getLocalModelsAuthHeaders() });
         const data = await res.json();
         if (Array.isArray(data?.jobs)) {
           setJobs(data.jobs);
@@ -254,7 +263,7 @@ export function LocalModelsView() {
     try {
       const res = await fetch("/api/local-models/inspect-hf", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getLocalModelsAuthHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
           repoId,
           ...(hfToken.trim() ? { hfToken: hfToken.trim() } : {}),
@@ -300,7 +309,7 @@ export function LocalModelsView() {
     try {
       const res = await fetch("/api/local-models/start", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getLocalModelsAuthHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
           ...payload,
           ...(hfToken.trim() ? { hfToken: hfToken.trim() } : {}),
@@ -335,7 +344,7 @@ export function LocalModelsView() {
     try {
       const res = await fetch("/api/local-models/cancel", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getLocalModelsAuthHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ jobId, deletePartial: false }),
       });
       if (!res.ok) throw new Error("Не удалось остановить загрузку");
@@ -351,7 +360,7 @@ export function LocalModelsView() {
     try {
       const res = await fetch("/api/local-models/verify", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getLocalModelsAuthHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ filename, ...(expectedSha256 ? { expectedSha256 } : {}) }),
       });
       const data = await res.json();

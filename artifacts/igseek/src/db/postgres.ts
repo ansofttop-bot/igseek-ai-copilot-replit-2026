@@ -58,8 +58,7 @@ export function getPostgresPool(): Pool {
     ...(useSsl
       ? {
           ssl: {
-            rejectUnauthorized:
-              !isHostedCloudPg && process.env.PG_SSL_REJECT_UNAUTHORIZED === "true",
+            rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false",
           },
         }
       : {}),

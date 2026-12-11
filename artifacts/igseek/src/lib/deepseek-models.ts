@@ -19,7 +19,6 @@ export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
 
 export const AIKEYS_PROVIDER_ID = "aikeys";
 export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
-export const AIKEYS_DEFAULT_API_KEY = "sk-ak-63ea70514bda0e4305bbada7c83e6ed37492b748e69781485db3cfdd5f0acaf9";
 export const AIKEYS_MODEL_ID = "deepseek-v4-flash";
 
 export function getAiKeysBaseUrl(): string {
@@ -27,7 +26,11 @@ export function getAiKeysBaseUrl(): string {
 }
 
 export function getAiKeysApiKey(): string {
-  return normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) || AIKEYS_DEFAULT_API_KEY;
+  return (
+    normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) ||
+    normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY) ||
+    ""
+  );
 }
 
 export interface ModelProfile {
@@ -288,19 +291,32 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
     if (!host) return false;
     if (
       host === "localhost" ||
       host === "0.0.0.0" ||
+      host === "::" ||
       host === "::1" ||
+      host === "metadata" ||
+      host === "metadata.google.internal" ||
       host.endsWith(".localhost") ||
       host.endsWith(".local") ||
       host.endsWith(".internal")
     ) {
       return false;
     }
-    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    if (
+      /^0\./.test(host) ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      /^198\.(18|19)\./.test(host) ||
+      /^(22[4-9]|23\d|24\d|25[0-5])\./.test(host)
+    ) {
       return false;
     }
     const m172 = host.match(/^172\.(\d{1,3})\./);
@@ -308,7 +324,7 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
       const second = Number(m172[1]);
       if (second >= 16 && second <= 31) return false;
     }
-    if (/^(fc|fd|fe80:)/i.test(host)) {
+    if (/^(fc|fd|fe[89ab]|ff)/i.test(host) || /^(?:0*:){0,5}ffff:/i.test(host) || host.startsWith("64:ff9b::")) {
       return false;
     }
     return true;

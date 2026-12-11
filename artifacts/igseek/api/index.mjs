@@ -199,21 +199,19 @@ function hashLicenseKey(normalized) {
   return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
 }
 
-function decodeJwtUidUnsafe(token) {
+async function getRequestUid(request) {
   try {
-    const parts = String(token || '').split('.');
-    if (parts.length !== 3) return null;
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return String(payload?.user_id || payload?.sub || '').trim() || null;
+    const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token || token.split('.').length !== 3) return null;
+    if (typeof handlers.verifyFirebaseIdToken === 'function') {
+      const verified = await handlers.verifyFirebaseIdToken(token);
+      return verified?.uid ? String(verified.uid).trim() : null;
+    }
+    return null;
   } catch {
     return null;
   }
-}
-
-function getRequestUid(request) {
-  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
-  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-  return decodeJwtUidUnsafe(token);
 }
 
 function getSupabaseConfig() {
@@ -479,7 +477,7 @@ async function handleProtectedSubscriptionPost(request, targetUrl) {
 
 // --- ApiMira Video Generation + Code-Video Studio Helpers ---
 function getApimiraCredentials() {
-  const apiKey = (process.env.APIMIRA_API_KEY || process.env.OPENROUTER_API_KEY || '').trim();
+  const apiKey = (process.env.APIMIRA_API_KEY || '').trim();
   const baseUrl = (process.env.APIMIRA_BASE_URL || 'https://apimira.com/v1').trim().replace(/\/+$/, '');
   return { apiKey, baseUrl };
 }
@@ -1732,7 +1730,7 @@ async function dispatch(request) {
     }
     const path = url.pathname.replace(/\/+$/, '');
 
-    if (path === '/api/health') {
+    if (path === '/api/health' || path === '/healthz') {
       return Response.json({ ok: true });
     }
 
@@ -1754,17 +1752,28 @@ async function dispatch(request) {
       return Response.json({ query: q, photos });
     }
 
+    const buildForwarded = () =>
+      rewrittenPath
+        ? new Request(url, {
+            method: request.method,
+            headers: request.headers,
+            body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+            duplex: request.method === 'GET' || request.method === 'HEAD' ? undefined : 'half',
+            signal: request.signal,
+          })
+        : request;
+
     if (path.startsWith('/api/video/') && typeof handlers.handleVideoRequest === 'function') {
-      return await handlers.handleVideoRequest(request);
+      return await handlers.handleVideoRequest(buildForwarded());
     }
     if (path === '/api/wave/tts') {
-      return await handleWaveTtsPostLive(request);
+      return await handleWaveTtsPostLive(buildForwarded());
     }
     if (path.startsWith('/api/local-models/')) {
-      return await handleLocalModelsRequestLive(request);
+      return await handleLocalModelsRequestLive(buildForwarded());
     }
     if (path === '/api/video/generate' && request.method.toUpperCase() === 'POST') {
-      const uid = getRequestUid(request);
+      const uid = await getRequestUid(request);
       if (!uid) return Response.json({ error: 'Требуется вход в аккаунт IGseek.' }, { status: 401 });
       const lastLaunch = videoCooldownByUid.get(uid) || 0;
       if (Date.now() - lastLaunch < 30_000) {
@@ -1808,12 +1817,12 @@ async function dispatch(request) {
     }
 
     if (path === '/api/subscription' && request.method.toUpperCase() === 'POST') {
-      return await handleProtectedSubscriptionPost(request, url);
+      return await handlers.handleSubscriptionRequest(buildForwarded());
     }
 
     if (path === '/api/chat' && request.method.toUpperCase() === 'POST') {
       const pristine = request.clone();
-      const uid = getRequestUid(request);
+      const uid = await getRequestUid(request);
       let parsedBody = null;
       let chatReq;
       try {
@@ -1855,15 +1864,7 @@ async function dispatch(request) {
       return Response.json({ error: `Unknown API route: ${path}` }, { status: 404 });
     }
 
-    let forwarded = rewrittenPath
-      ? new Request(url, {
-          method: request.method,
-          headers: request.headers,
-          body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
-          duplex: request.method === 'GET' || request.method === 'HEAD' ? undefined : 'half',
-          signal: request.signal,
-        })
-      : request;
+    let forwarded = buildForwarded();
 
     if (path === '/api/flow' || path === '/api/assistant') {
       forwarded = await injectSkillsIntoGenericTabRequest(forwarded, url);

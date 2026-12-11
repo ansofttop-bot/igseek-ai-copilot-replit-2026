@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { getWritableDataDir } from "./server-data-dir";
+import { assertSafePublicUrl, safeFetchPublicUrl } from "./ssrf-guard";
 
 export type LocalModelSource = "huggingface" | "ollama-gguf" | "onnx-web";
 
@@ -244,30 +245,33 @@ export function isValidHfRepoId(repoId: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,90}\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(repoId.trim());
 }
 
+export function isHuggingFaceHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "huggingface.co" || host.endsWith(".huggingface.co");
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedDownloadUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:") {
-      const host = parsed.hostname.toLowerCase();
-      return (
-        host === "huggingface.co" ||
-        host.endsWith(".huggingface.co") ||
-        host.endsWith(".hf.co") ||
-        host === "cdn-lfs.hf.co" ||
-        host === "cdn-lfs-us-1.hf.co" ||
-        host === "registry.ollama.ai" ||
-        host === "github.com" ||
-        host === "objects.githubusercontent.com" ||
-        host === "127.0.0.1" ||
-        host === "localhost"
-      );
-    }
-    // Allow http only on loopback (for automated tests / local Ollama-style registries)
-    if (parsed.protocol === "http:") {
-      const host = parsed.hostname.toLowerCase();
-      return host === "127.0.0.1" || host === "localhost";
-    }
-    return false;
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "huggingface.co" ||
+      host.endsWith(".huggingface.co") ||
+      host.endsWith(".hf.co") ||
+      host === "cdn-lfs.hf.co" ||
+      host === "cdn-lfs-us-1.hf.co" ||
+      host === "registry.ollama.ai" ||
+      host === "github.com" ||
+      host === "objects.githubusercontent.com"
+    );
   } catch {
     return false;
   }
@@ -302,6 +306,56 @@ function estimateRequirements(sizeBytes: number): { minRamGb: number; minVramGb:
     minRamGb: Math.max(2, Math.ceil(gb * 1.6 + 2)),
     minVramGb: Math.max(1, Math.ceil(gb * 1.25)),
   };
+}
+
+export interface HfModelSearchResult {
+  id: string;
+  downloads: number;
+  likes: number;
+  license: string;
+  pipelineTag: string;
+}
+
+export async function searchHuggingFaceModels(
+  rawQuery: string,
+  hfToken?: string,
+): Promise<HfModelSearchResult[]> {
+  const query = String(rawQuery || "").trim().slice(0, 120);
+  if (query.length < 2) {
+    throw new Error("Введите минимум 2 символа для поиска модели.");
+  }
+  const headers: Record<string, string> = { accept: "application/json" };
+  const token = (hfToken || process.env.HF_TOKEN || "").trim();
+  if (token) headers.authorization = `Bearer ${token}`;
+
+  const params = new URLSearchParams({
+    search: query,
+    filter: "gguf",
+    sort: "downloads",
+    direction: "-1",
+    limit: "15",
+  });
+  const res = await fetch(`https://huggingface.co/api/models?${params.toString()}`, {
+    headers,
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error("Hugging Face отклонил запрос. Проверьте HF read-токен.");
+  }
+  if (!res.ok) {
+    throw new Error(`Ошибка поиска Hugging Face (HTTP ${res.status}).`);
+  }
+  const data = await res.json() as any;
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((item: any) => typeof item?.id === "string" && item.id.includes("/"))
+    .map((item: any) => ({
+      id: String(item.id),
+      downloads: Number(item.downloads || 0),
+      likes: Number(item.likes || 0),
+      license: String(item.cardData?.license || ""),
+      pipelineTag: String(item.pipeline_tag || ""),
+    }));
 }
 
 export async function inspectHuggingFaceRepo(
@@ -396,6 +450,13 @@ export class LocalModelDownloadManager {
     return this.baseDir;
   }
 
+  getStorageMode(): "ephemeral" | "configured" | "local" {
+    if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+      return (process.env.DATA_DIR || "").trim() ? "configured" : "ephemeral";
+    }
+    return "local";
+  }
+
   private getMetaPath(safeFilename: string): string {
     return path.join(this.baseDir, `${safeFilename}.meta.json`);
   }
@@ -458,11 +519,12 @@ export class LocalModelDownloadManager {
   }): Promise<LocalDownloadJob> {
     await fsp.mkdir(this.baseDir, { recursive: true });
     const url = String(params.downloadUrl || "").trim();
-    if (!url || (!params.allowCustomUrl && !isAllowedDownloadUrl(url))) {
+    if (!url || !isAllowedDownloadUrl(url)) {
       throw new Error(
-        "Недопустимый URL источника. Разрешены только Hugging Face, Ollama Registry, GitHub Releases и локальный тестовый сервер.",
+        "Недопустимый URL источника. Разрешены только HTTPS-источники Hugging Face, Ollama Registry и GitHub Releases.",
       );
     }
+    await assertSafePublicUrl(url);
 
     const safeFilename = sanitizeModelFilename(params.filename);
     const filePath = path.join(this.baseDir, safeFilename);
@@ -557,17 +619,17 @@ export class LocalModelDownloadManager {
         "user-agent": "IGseek-LocalModelHub/1.0",
       };
       const effectiveToken = (hfToken || process.env.HF_TOKEN || "").trim();
-      if (effectiveToken && isAllowedDownloadUrl(job.url)) {
+      if (effectiveToken && isHuggingFaceHost(job.url)) {
         headers.authorization = `Bearer ${effectiveToken}`;
       }
       if (job.resumedFromBytes > 0) {
         headers.range = `bytes=${job.resumedFromBytes}-`;
       }
 
-      const res = await fetch(job.url, {
+      const res = await safeFetchPublicUrl(job.url, {
         headers,
-        redirect: "follow",
         signal: controller.signal,
+        maxRedirects: 5,
       });
 
       if (res.status === 401 || res.status === 403) {

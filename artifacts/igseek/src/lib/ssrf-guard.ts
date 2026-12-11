@@ -1,0 +1,167 @@
+import dns from "node:dns/promises";
+import net from "node:net";
+
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((p) => Number(p));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a === 192 && b === 0 && parts[2] === 0) return true; // 192.0.0.0/24
+  if (a === 192 && b === 0 && parts[2] === 2) return true; // TEST-NET-1
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmark
+  if (a >= 224) return true; // multicast & reserved
+  return false;
+}
+
+function extractMappedIpv4(ipv6: string): string | null {
+  const lower = ipv6.toLowerCase().replace(/^\[|\]$/g, "");
+  // Dotted form: ::ffff:127.0.0.1
+  const dotted = lower.match(/^(?:0*:){0,5}ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted) return dotted[1];
+  // Hex form: ::ffff:7f00:1 or ::ffff:a9fe:a9fe
+  const hexForm = lower.match(/^(?:0*:){0,5}ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexForm) {
+    const hi = parseInt(hexForm[1], 16);
+    const lo = parseInt(hexForm[2], 16);
+    return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+  }
+  return null;
+}
+
+export function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = String(rawIp || "").trim().replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
+  if (!ip) return true;
+
+  const ipType = net.isIP(ip);
+  if (ipType === 4) return isPrivateIpv4(ip);
+  if (ipType === 6) {
+    if (ip === "::" || ip === "::1") return true;
+    const mapped = extractMappedIpv4(ip);
+    if (mapped) return isPrivateIpv4(mapped);
+    if (/^(fc|fd)[0-9a-f]{2}:/.test(ip)) return true; // fc00::/7 unique local
+    if (/^fe[89ab][0-9a-f]:/.test(ip)) return true; // fe80::/10 link-local
+    if (/^ff[0-9a-f]{2}:/.test(ip)) return true; // ff00::/8 multicast
+    if (ip.startsWith("64:ff9b::")) return true; // NAT64
+    return false;
+  }
+  return true;
+}
+
+export function isForbiddenHostname(hostname: string): boolean {
+  const host = String(hostname || "").trim().toLowerCase().replace(/\.+$/, "").replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata.google.internal" ||
+    host === "metadata" ||
+    host === "169.254.169.254"
+  ) {
+    return true;
+  }
+  if (net.isIP(host)) {
+    return isPrivateOrReservedIp(host);
+  }
+  return false;
+}
+
+export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http and https URLs are allowed");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Credentials in URL are not allowed");
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (isForbiddenHostname(hostname)) {
+    throw new Error("Access to private or local hosts is blocked");
+  }
+  if (!net.isIP(hostname)) {
+    let records: Array<{ address: string }>;
+    try {
+      records = await dns.lookup(hostname, { all: true });
+    } catch {
+      throw new Error("Unable to resolve target hostname");
+    }
+    if (!records.length) {
+      throw new Error("Hostname resolved to no addresses");
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new Error("Target host resolves to a private or reserved IP address");
+      }
+    }
+  }
+  return parsed;
+}
+
+export async function safeFetchPublicUrl(
+  rawUrl: string,
+  init: RequestInit = {},
+  options?: {
+    maxRedirects?: number;
+    allowedHosts?: string[];
+    stripAuthOnCrossOrigin?: boolean;
+  },
+): Promise<Response> {
+  const maxRedirects = options?.maxRedirects ?? 5;
+  const stripAuth = options?.stripAuthOnCrossOrigin ?? true;
+  let currentUrl = rawUrl;
+  let initialOrigin: string | null = null;
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const validated = await assertSafePublicUrl(currentUrl);
+    if (options?.allowedHosts?.length) {
+      const h = validated.hostname.toLowerCase();
+      const ok = options.allowedHosts.some(
+        (allowed) => h === allowed.toLowerCase() || h.endsWith(`.${allowed.toLowerCase()}`),
+      );
+      if (!ok) {
+        throw new Error(`Host ${h} is not in the allowed host list`);
+      }
+    }
+    if (!initialOrigin) initialOrigin = validated.origin;
+
+    const headers = new Headers(init.headers);
+    if (stripAuth && validated.origin !== initialOrigin) {
+      headers.delete("authorization");
+      headers.delete("cookie");
+    }
+
+    const res = await fetch(validated.toString(), {
+      ...init,
+      headers,
+      redirect: "manual",
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) return res;
+      if (hop === maxRedirects) {
+        throw new Error("Too many redirects");
+      }
+      currentUrl = new URL(location, validated).toString();
+      continue;
+    }
+
+    return res;
+  }
+
+  throw new Error("Too many redirects");
+}

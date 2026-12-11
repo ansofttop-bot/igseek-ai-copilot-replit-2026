@@ -515,12 +515,14 @@ export async function executeFlowStep(
 
     const started = Date.now();
     try {
-      const resp = await fetch(url, {
+      const { safeFetchPublicUrl } = await import("./ssrf-guard");
+      const resp = await safeFetchPublicUrl(url, {
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; IGseekFlowMonitor/1.0)",
           Accept: "text/html,application/json,text/plain,*/*",
         },
         signal: AbortSignal.timeout(10000),
+        maxRedirects: 4,
       });
       const latencyMs = Date.now() - started;
       const contentType = resp.headers.get("content-type") || "unknown";

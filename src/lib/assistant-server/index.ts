@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getUserFromToken } from "../memory-server";
 import { verifyFirebaseIdToken } from "../auth-server";
 import { resolveEffectiveUserTier } from "../subscription-server";
+import { getAiKeysApiKey } from "../deepseek-models";
 import type { AssistantPlan, AssistantSettings, AssistantSource, AssistantStatus, Briefing } from "../assistant-contract";
 import { AssistantError, defaultSettings, encrypt, initStore, list, localClock, read, write } from "./store";
 import { accessToken, assertGoogleIdentity, beginGoogle, disconnectGoogle, finishGoogle, oauthConfigured } from "./google";
@@ -45,9 +46,10 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
     const online=request.headers.get("x-google-access-token")||undefined;
     async function status():Promise<AssistantStatus> {
       const offline=Boolean(await read(owner,"google")), subscribed=Boolean(await read(owner,"push"));
-      const reason=!tier.isPro?"Для помощника нужна подписка Pro.":!process.env.APIMIRA_API_KEY?"Не добавлен ключ ApiMira.":!oauthConfigured()?"Не настроен серверный Google OAuth для фонового доступа.":!offline?"Подключите Google с фоновым доступом.":!pushConfigured()?"Не настроен контакт Web Push.":!subscribed?"Разрешите и подключите уведомления на устройстве.":!backgroundEnabled()?"Серверная доставка не включена администратором.":"Серверная доставка настроена; браузер и ОС управляют показом уведомлений.";
+      const hasAiKey=Boolean(getAiKeysApiKey()||process.env.APIMIRA_API_KEY);
+      const reason=!tier.isPro?"Для помощника нужна подписка Pro.":!hasAiKey?"Не добавлен API-ключ ИИ (AIKEYS_API_KEY / KEYVAULT24_API_KEY).":!oauthConfigured()?"Не настроен серверный Google OAuth для фонового доступа.":!offline?"Подключите Google с фоновым доступом.":!pushConfigured()?"Не настроен контакт Web Push.":!subscribed?"Разрешите и подключите уведомления на устройстве.":!backgroundEnabled()?"Серверная доставка не включена администратором.":"Серверная доставка настроена; браузер и ОС управляют показом уведомлений.";
       const delivery=await read<{lastDelivery:string|null;error:string|null}>(owner,"delivery");
-      return {isPro:tier.isPro,aiConfigured:Boolean(process.env.APIMIRA_API_KEY),googleConnected:Boolean(online||offline),offlineConnected:offline,oauthConfigured:oauthConfigured(),pushConfigured:pushConfigured(),pushSubscribed:subscribed,backgroundReady:tier.isPro&&Boolean(process.env.APIMIRA_API_KEY)&&oauthConfigured()&&offline&&pushConfigured()&&subscribed&&backgroundEnabled(),backgroundReason:reason,settings,latestBriefing:await read<Briefing>(owner,"briefing"),plans:await list<AssistantPlan>(owner,"plan"),lastDelivery:delivery?.lastDelivery||null,deliveryError:delivery?.error||null};
+      return {isPro:tier.isPro,aiConfigured:hasAiKey,googleConnected:Boolean(online||offline),offlineConnected:offline,oauthConfigured:oauthConfigured(),pushConfigured:pushConfigured(),pushSubscribed:subscribed,backgroundReady:tier.isPro&&hasAiKey&&oauthConfigured()&&offline&&pushConfigured()&&subscribed&&backgroundEnabled(),backgroundReason:reason,settings,latestBriefing:await read<Briefing>(owner,"briefing"),plans:await list<AssistantPlan>(owner,"plan"),lastDelivery:delivery?.lastDelivery||null,deliveryError:delivery?.error||null};
     }
     if(input.action==="status") return json(200,{ok:true,data:await status()});
     if(input.action==="disconnect") {

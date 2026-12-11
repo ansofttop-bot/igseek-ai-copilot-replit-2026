@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { getWritableDataDir } from "./server-data-dir";
+import { assertSafePublicUrl, safeFetchPublicUrl } from "./ssrf-guard";
 
 export type LocalModelSource = "huggingface" | "ollama-gguf" | "onnx-web";
 
@@ -244,30 +245,33 @@ export function isValidHfRepoId(repoId: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,90}\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(repoId.trim());
 }
 
+export function isHuggingFaceHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "huggingface.co" || host.endsWith(".huggingface.co");
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedDownloadUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:") {
-      const host = parsed.hostname.toLowerCase();
-      return (
-        host === "huggingface.co" ||
-        host.endsWith(".huggingface.co") ||
-        host.endsWith(".hf.co") ||
-        host === "cdn-lfs.hf.co" ||
-        host === "cdn-lfs-us-1.hf.co" ||
-        host === "registry.ollama.ai" ||
-        host === "github.com" ||
-        host === "objects.githubusercontent.com" ||
-        host === "127.0.0.1" ||
-        host === "localhost"
-      );
-    }
-    // Allow http only on loopback (for automated tests / local Ollama-style registries)
-    if (parsed.protocol === "http:") {
-      const host = parsed.hostname.toLowerCase();
-      return host === "127.0.0.1" || host === "localhost";
-    }
-    return false;
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "huggingface.co" ||
+      host.endsWith(".huggingface.co") ||
+      host.endsWith(".hf.co") ||
+      host === "cdn-lfs.hf.co" ||
+      host === "cdn-lfs-us-1.hf.co" ||
+      host === "registry.ollama.ai" ||
+      host === "github.com" ||
+      host === "objects.githubusercontent.com"
+    );
   } catch {
     return false;
   }
@@ -515,11 +519,12 @@ export class LocalModelDownloadManager {
   }): Promise<LocalDownloadJob> {
     await fsp.mkdir(this.baseDir, { recursive: true });
     const url = String(params.downloadUrl || "").trim();
-    if (!url || (!params.allowCustomUrl && !isAllowedDownloadUrl(url))) {
+    if (!url || !isAllowedDownloadUrl(url)) {
       throw new Error(
-        "Недопустимый URL источника. Разрешены только Hugging Face, Ollama Registry, GitHub Releases и локальный тестовый сервер.",
+        "Недопустимый URL источника. Разрешены только HTTPS-источники Hugging Face, Ollama Registry и GitHub Releases.",
       );
     }
+    await assertSafePublicUrl(url);
 
     const safeFilename = sanitizeModelFilename(params.filename);
     const filePath = path.join(this.baseDir, safeFilename);
@@ -614,17 +619,17 @@ export class LocalModelDownloadManager {
         "user-agent": "IGseek-LocalModelHub/1.0",
       };
       const effectiveToken = (hfToken || process.env.HF_TOKEN || "").trim();
-      if (effectiveToken && isAllowedDownloadUrl(job.url)) {
+      if (effectiveToken && isHuggingFaceHost(job.url)) {
         headers.authorization = `Bearer ${effectiveToken}`;
       }
       if (job.resumedFromBytes > 0) {
         headers.range = `bytes=${job.resumedFromBytes}-`;
       }
 
-      const res = await fetch(job.url, {
+      const res = await safeFetchPublicUrl(job.url, {
         headers,
-        redirect: "follow",
         signal: controller.signal,
+        maxRedirects: 5,
       });
 
       if (res.status === 401 || res.status === 403) {

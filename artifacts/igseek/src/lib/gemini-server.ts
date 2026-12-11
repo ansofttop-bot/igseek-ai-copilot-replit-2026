@@ -1,6 +1,6 @@
-export const GEMINI_TEXT_MODEL = "gemini-4-hydrogen";
-export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
-export const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
+export const GEMINI_TEXT_MODEL = (process.env.GEMINI_TEXT_MODEL || "gemini-2.5-flash").trim();
+export const GEMINI_TRANSCRIBE_MODEL = (process.env.GEMINI_TRANSCRIBE_MODEL || "gemini-2.5-flash").trim();
+export const GEMINI_TTS_MODEL = (process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts").trim();
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 

@@ -90,7 +90,7 @@ export function buildEnginePreviewHtml(files: Record<string, string>): string {
       cssParts.push(`/* ${filePath} */\n${content}`);
     }
   }
-  const combinedCss = cssParts.join("\n\n");
+  const combinedCss = cssParts.join("\n\n").replace(/<\/style>/gi, "<\\/style>");
 
   const appCode = files["src/App.tsx"] || files["src/App.jsx"] || files["App.tsx"] || "";
   const indexHtml = files["index.html"] || "";
@@ -116,7 +116,8 @@ export function buildEnginePreviewHtml(files: Record<string, string>): string {
     `// --- src/App.tsx ---\n${transformedApp}`,
   ]
     .filter(Boolean)
-    .join("\n\n");
+    .join("\n\n")
+    .replace(/<\/script>/gi, "<\\/script>");
 
   return `<!DOCTYPE html>
 <html>
@@ -144,10 +145,27 @@ export function buildEnginePreviewHtml(files: Record<string, string>): string {
 <body>
   <div id="root"></div>
   <script>
+    function __igseekShowBox(root, text, isError) {
+      if (!root) return;
+      root.textContent = "";
+      var box = document.createElement("div");
+      box.style.padding = isError ? "1.25rem" : "1.5rem";
+      box.style.color = isError ? "#f87171" : "#a1a1aa";
+      if (isError) {
+        box.style.background = "#18181b";
+        box.style.border = "1px solid #3f3f46";
+        box.style.borderRadius = "12px";
+        box.style.margin = "1rem";
+      }
+      box.style.fontFamily = "monospace";
+      box.style.fontSize = "12px";
+      box.textContent = text;
+      root.appendChild(box);
+    }
     window.addEventListener("error", function(ev) {
       var root = document.getElementById("root");
-      if (root && !root.innerHTML.trim()) {
-        root.innerHTML = '<div style="padding:1.25rem;color:#f87171;background:#18181b;border:1px solid #3f3f46;border-radius:12px;margin:1rem;font-family:monospace;font-size:12px;">Preview Error: ' + String(ev.message || "Unknown error") + '</div>';
+      if (root && !root.childNodes.length) {
+        __igseekShowBox(root, "Preview Error: " + String(ev.message || "Unknown error"), true);
       }
     });
   </script>
@@ -161,10 +179,10 @@ export function buildEnginePreviewHtml(files: Record<string, string>): string {
       if (RootComp) {
         ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(RootComp));
       } else {
-        document.getElementById('root').innerHTML = '<div style="padding:1.5rem;color:#a1a1aa;font-family:monospace;font-size:12px;">No React App component found to render. Edit src/App.tsx or describe your app in chat.</div>';
+        __igseekShowBox(document.getElementById('root'), 'No React App component found to render. Edit src/App.tsx or describe your app in chat.', false);
       }
     } catch (e) {
-      document.getElementById('root').innerHTML = '<div style="padding:1.25rem;color:#f87171;background:#18181b;border:1px solid #3f3f46;border-radius:12px;margin:1rem;font-family:monospace;font-size:12px;">Render Error: ' + (e && e.message ? e.message : String(e)) + '</div>';
+      __igseekShowBox(document.getElementById('root'), 'Render Error: ' + (e && e.message ? e.message : String(e)), true);
     }
   </script>
 </body>

@@ -15,6 +15,8 @@ import { handleLegalRequest } from "./src/routes/api/legal";
 import { handleTranscribePost } from "./src/routes/api/transcribe";
 import { handleGitHubAuth } from "./src/routes/api/auth-github";
 import { handleAssistantRequest } from "./src/lib/assistant-server";
+import { startAssistantScheduler } from "./src/lib/assistant-server/background";
+import { handleCreateDonation } from "./src/routes/api/create-donation";
 import { getAiRouterHealthSummary } from "./src/lib/ai-router";
 import { isGeminiConfigured, synthesizeWaveSpeechWithGemini } from "./src/lib/gemini-server";
 import {
@@ -37,7 +39,7 @@ import { sanitizeErrorForUser } from "./src/lib/error-sanitizer";
 
 const PORT = Number(process.env.PORT || 3000);
 
-function expressToWebRequest(req: express.Request): Request {
+function expressToWebRequest(req: express.Request, signal?: AbortSignal): Request {
   const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http").split(",")[0].trim();
   const host = String(req.headers["x-forwarded-host"] || req.headers.host || `127.0.0.1:${PORT}`).split(",")[0].trim();
   const url = `${proto}://${host}${req.originalUrl}`;
@@ -68,6 +70,7 @@ function expressToWebRequest(req: express.Request): Request {
     method,
     headers,
     ...(body !== undefined ? { body } : {}),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -122,14 +125,29 @@ function pcmToWav(
 
 function adaptHandler(handler: (request: Request) => Promise<Response>): express.RequestHandler {
   return async (req, res, next) => {
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) ac.abort();
+    });
     try {
-      const webReq = expressToWebRequest(req);
+      const webReq = expressToWebRequest(req, ac.signal);
       const webRes = await handler(webReq);
       await sendWebResponse(res, webRes);
     } catch (err) {
       next(err);
     }
   };
+}
+
+async function requireExpressJwt(req: express.Request, res: express.Response): Promise<{ id: string } | null> {
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+  const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+  if (!authed || !authed.isJwt) {
+    res.status(401).json({ error: "Authentication required" });
+    return null;
+  }
+  return { id: authed.id };
 }
 
 export async function createAppServer() {
@@ -142,8 +160,15 @@ export async function createAppServer() {
     }),
   );
 
+  // Start assistant background scheduler
+  try {
+    startAssistantScheduler((err) => console.error("[IGseek] Assistant scheduler error:", err));
+  } catch (err) {
+    console.warn("[IGseek] Failed to start assistant scheduler:", err);
+  }
+
   // Health & diagnostics
-  app.get("/api/health", (_req, res) => {
+  app.get(["/api/health", "/healthz", "/api/healthz"], (_req, res) => {
     res.json({
       ok: true,
       timestamp: new Date().toISOString(),
@@ -167,14 +192,24 @@ export async function createAppServer() {
         const authHeader = String(req.headers.authorization || "");
         const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
         const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+        if (videoReq.mode === "apimira" && (!authed || !authed.isJwt)) {
+          res.status(401).json({ error: "Authentication required for AI video generation." });
+          return;
+        }
         const origin = `${req.protocol}://${req.headers.host || `127.0.0.1:${PORT}`}`;
         const ac = new AbortController();
-        res.on("close", () => ac.abort());
+        res.on("close", () => {
+          if (!res.writableEnded) ac.abort();
+        });
         const webRes = handleChatVideoStream(videoReq, origin, authed?.id || null, ac.signal);
         await sendWebResponse(res, webRes);
         return;
       }
-      const webReq = expressToWebRequest(req);
+      const ac = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) ac.abort();
+      });
+      const webReq = expressToWebRequest(req, ac.signal);
       const webRes = await handleChatPost(webReq);
       await sendWebResponse(res, webRes);
     } catch (err) {
@@ -191,9 +226,12 @@ export async function createAppServer() {
   app.post("/api/transcribe", adaptHandler(handleTranscribePost));
   app.all("/api/auth/github*", adaptHandler(handleGitHubAuth));
   app.all("/api/assistant*", adaptHandler(handleAssistantRequest));
+  app.post("/api/create-donation", adaptHandler(handleCreateDonation));
 
   // Wave TTS endpoint (Gemini 3.8 Flash Lite TTS v1beta when GEMINI_API_KEY exists; graceful 503 otherwise so client uses Web SpeechSynthesis)
   app.post("/api/wave/tts", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     const voiceName = typeof req.body?.voiceName === "string" ? req.body.voiceName : "Kore";
     if (!text) {
@@ -254,10 +292,17 @@ export async function createAppServer() {
 
   app.get("/api/video/studio", (req, res) => {
     const spec = typeof req.query.spec === "string" ? req.query.spec : undefined;
-    res.status(200).setHeader("content-type", "text/html; charset=utf-8").send(renderCodeVideoStudioHtml(spec));
+    res
+      .status(200)
+      .setHeader("content-type", "text/html; charset=utf-8")
+      .setHeader("content-security-policy", "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob: data:; img-src blob: data:")
+      .setHeader("x-content-type-options", "nosniff")
+      .send(renderCodeVideoStudioHtml(spec));
   });
 
   app.post("/api/video/generate", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     try {
       const prompt = String(req.body?.prompt || "").trim();
       const model = typeof req.body?.model === "string" ? req.body.model : undefined;
@@ -300,7 +345,12 @@ export async function createAppServer() {
       res.status(400).send("Missing video id");
       return;
     }
-    res.status(200).setHeader("content-type", "text/html; charset=utf-8").send(renderVideoWatchHtml(id));
+    res
+      .status(200)
+      .setHeader("content-type", "text/html; charset=utf-8")
+      .setHeader("content-security-policy", "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; media-src https: http: blob:")
+      .setHeader("x-content-type-options", "nosniff")
+      .send(renderVideoWatchHtml(id));
   });
 
   // Skills catalog
@@ -328,6 +378,8 @@ export async function createAppServer() {
   });
 
   app.post("/api/local-models/inspect-hf", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     try {
       const repoId = String(req.body?.repoId || "").trim();
       const hfToken = typeof req.body?.hfToken === "string" ? req.body.hfToken.trim() : undefined;
@@ -338,7 +390,9 @@ export async function createAppServer() {
     }
   });
 
-  app.get("/api/local-models/downloads", async (_req, res) => {
+  app.get("/api/local-models/downloads", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     const manager = getLocalModelManager();
     const files = await manager.listStoredFiles();
     res.json({
@@ -349,6 +403,8 @@ export async function createAppServer() {
   });
 
   app.post("/api/local-models/start", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     try {
       const manager = getLocalModelManager();
       const job = await manager.startOrResumeDownload({
@@ -371,7 +427,9 @@ export async function createAppServer() {
     }
   });
 
-  app.get("/api/local-models/progress", (req, res) => {
+  app.get("/api/local-models/progress", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     const manager = getLocalModelManager();
     const id = typeof req.query.id === "string" ? req.query.id : "";
     if (id) {
@@ -387,6 +445,8 @@ export async function createAppServer() {
   });
 
   app.post("/api/local-models/cancel", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     const manager = getLocalModelManager();
     const jobId = String(req.body?.jobId || "").trim();
     const deletePartial = Boolean(req.body?.deletePartial);
@@ -399,6 +459,8 @@ export async function createAppServer() {
   });
 
   app.post("/api/local-models/verify", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     try {
       const manager = getLocalModelManager();
       const filename = String(req.body?.filename || "").trim();
@@ -411,6 +473,8 @@ export async function createAppServer() {
   });
 
   app.delete("/api/local-models/file", async (req, res) => {
+    const authed = await requireExpressJwt(req, res);
+    if (!authed) return;
     const manager = getLocalModelManager();
     const filename = String(req.body?.filename || req.query?.filename || "").trim();
     if (!filename) {

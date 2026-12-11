@@ -87,7 +87,7 @@ async function loadFirebasePublicKeys(forceRefresh = false): Promise<Map<string,
       if (!jwk.kid || jwk.kty !== "RSA") continue;
       try {
         const keyObj = crypto.createPublicKey({
-          key: jwk as unknown as import("node:crypto").JsonWebKey,
+          key: jwk as unknown as JsonWebKey,
           format: "jwk",
         });
         next.set(jwk.kid, keyObj);

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { isPostgresConfigured, withUserRlsTransaction } from "../db/postgres";
+import { getPostgresPool, isPostgresConfigured, withUserRlsTransaction } from "../db/postgres";
 import {
   assertObjectKeyBelongsToUser,
   buildUserObjectKey,
@@ -28,6 +28,45 @@ export interface PgLibraryRecord {
 
 export function isPgLibraryEnabled(): boolean {
   return isPostgresConfigured();
+}
+
+let pgLibraryTablePromise: Promise<void> | null = null;
+async function ensurePgLibraryTable(): Promise<void> {
+  if (!isPostgresConfigured()) return;
+  if (!pgLibraryTablePromise) {
+    pgLibraryTablePromise = (async () => {
+      const pool = getPostgresPool();
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS library_files (
+          id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          file_type TEXT NOT NULL DEFAULT 'doc',
+          mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+          size_bytes BIGINT NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT 'library',
+          chat_title TEXT NOT NULL DEFAULT 'Library',
+          object_key TEXT,
+          storage_bucket TEXT,
+          inline_content TEXT,
+          inline_data_url TEXT,
+          upload_status TEXT NOT NULL DEFAULT 'ready',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ
+        );
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_library_files_owner_updated
+        ON library_files (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      `);
+    })().catch((err) => {
+      pgLibraryTablePromise = null;
+      throw err;
+    });
+  }
+  await pgLibraryTablePromise;
 }
 
 function mapRow(row: Record<string, any>, ownerId: string): PgLibraryRecord {
@@ -65,15 +104,17 @@ function mapRow(row: Record<string, any>, ownerId: string): PgLibraryRecord {
 }
 
 export async function listLibraryFilesPg(ownerId: string): Promise<PgLibraryRecord[]> {
+  await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `SELECT id, name, file_type, mime_type, size_bytes, source, chat_title,
               object_key, storage_bucket, inline_content, inline_data_url,
               created_at, updated_at
        FROM library_files
-       WHERE deleted_at IS NULL
+       WHERE owner_id = $1 AND deleted_at IS NULL
        ORDER BY updated_at DESC
        LIMIT 300`,
+      [ownerId],
     );
     return res.rows.map((r) => mapRow(r, ownerId));
   });
@@ -99,6 +140,7 @@ export async function upsertLibraryFilePg(
   const objectKey = input.objectKey || buildUserObjectKey(ownerId, id, input.name);
   assertObjectKeyBelongsToUser(ownerId, objectKey);
 
+  await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `INSERT INTO library_files (
@@ -120,6 +162,7 @@ export async function upsertLibraryFilePg(
          upload_status = 'ready',
          deleted_at = NULL,
          updated_at = NOW()
+       WHERE library_files.owner_id = $2
        RETURNING id, name, file_type, mime_type, size_bytes, source, chat_title,
                  object_key, storage_bucket, inline_content, inline_data_url,
                  created_at, updated_at`,
@@ -165,6 +208,7 @@ export async function createPresignedUploadPg(
   const fileId = `lib_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const objectKey = buildUserObjectKey(ownerId, fileId, input.name);
 
+  await ensurePgLibraryTable();
   await withUserRlsTransaction(ownerId, async (client) => {
     await client.query(
       `INSERT INTO library_files (
@@ -209,15 +253,16 @@ export async function confirmPresignedUploadPg(
   ownerId: string,
   fileId: string,
 ): Promise<PgLibraryRecord | null> {
+  await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `UPDATE library_files
        SET upload_status = 'ready', updated_at = NOW()
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
        RETURNING id, name, file_type, mime_type, size_bytes, source, chat_title,
                  object_key, storage_bucket, inline_content, inline_data_url,
                  created_at, updated_at`,
-      [fileId],
+      [fileId, ownerId],
     );
     if (res.rowCount === 0) return null;
     return mapRow(res.rows[0], ownerId);
@@ -231,13 +276,14 @@ export async function getPresignedDownloadPg(
   const s3 = getS3StorageConfig();
   if (!s3) return null;
 
+  await ensurePgLibraryTable();
   const row = await withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `SELECT name, mime_type, object_key
        FROM library_files
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
        LIMIT 1`,
-      [fileId],
+      [fileId, ownerId],
     );
     return res.rows[0] || null;
   });
@@ -259,13 +305,14 @@ export async function getPresignedDownloadPg(
 }
 
 export async function deleteLibraryFilePg(ownerId: string, fileId: string): Promise<boolean> {
+  await ensurePgLibraryTable();
   const deletedKey = await withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `UPDATE library_files
        SET deleted_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
        RETURNING object_key`,
-      [fileId],
+      [fileId, ownerId],
     );
     return res.rows[0]?.object_key ? String(res.rows[0].object_key) : null;
   });

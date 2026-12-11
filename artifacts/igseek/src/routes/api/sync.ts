@@ -1,3 +1,4 @@
+import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
   ALLOWED_SYNC_COLLECTIONS,
@@ -33,7 +34,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
 
   const token = extractBearerToken(req);
   const authed = await getUserFromToken(token);
-  if (!authed) {
+  if (!authed || !authed.isJwt) {
     return jsonResponse({ error: "Требуется авторизация аккаунта." }, 401);
   }
 

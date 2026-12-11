@@ -64,7 +64,7 @@ const DeleteSchema = z.object({
 export async function handleLibraryRequest(request: Request): Promise<Response> {
   const token = bearer(request);
   const authed = token ? await getUserFromToken(token) : null;
-  if (!authed) {
+  if (!authed || !authed.isJwt) {
     return jsonResponse({ error: "Unauthorized" }, 401);
   }
 

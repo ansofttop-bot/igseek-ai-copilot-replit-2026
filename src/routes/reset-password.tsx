@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { confirmPasswordReset, verifyPasswordResetCode } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { useT } from "@/lib/i18n";
 import { LetterReveal } from "@/components/fx/TextReveal";
@@ -17,6 +19,7 @@ export const Route = createFileRoute("/reset-password")({
 function ResetPassword() {
   const t = useT();
   const nav = useNavigate();
+  const [oobCode, setOobCode] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -24,25 +27,61 @@ function ResetPassword() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const code = params?.get("oobCode")?.trim() || "";
+
+    if (code) {
+      setOobCode(code);
+      verifyPasswordResetCode(auth, code)
+        .then(() => {
+          if (active) setReady(true);
+        })
+        .catch(() => {
+          if (active) {
+            setErr(t("This password reset link is invalid or has expired."));
+            setReady(false);
+          }
+        });
+      return () => {
+        active = false;
+      };
+    }
+
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") setReady(true);
     });
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) setReady(true);
+      if (active && data.session) setReady(true);
     });
-    return () => sub.subscription.unsubscribe();
-  }, []);
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [t]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
     setLoading(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-    if (error) setErr(error.message);
-    else {
-      setDone(true);
-      setTimeout(() => nav({ to: "/" }), 1500);
+    try {
+      if (oobCode) {
+        await confirmPasswordReset(auth, oobCode, password);
+        setLoading(false);
+        setDone(true);
+        setTimeout(() => nav({ to: "/" }), 1500);
+        return;
+      }
+      const { error } = await supabase.auth.updateUser({ password });
+      setLoading(false);
+      if (error) setErr(error.message);
+      else {
+        setDone(true);
+        setTimeout(() => nav({ to: "/" }), 1500);
+      }
+    } catch (error: any) {
+      setLoading(false);
+      setErr(error?.message || t("Failed to reset password."));
     }
   };
 

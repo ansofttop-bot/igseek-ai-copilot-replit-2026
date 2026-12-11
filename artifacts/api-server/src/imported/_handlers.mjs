@@ -1387,7 +1387,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "../../node_modules/.pnpm/pg@8.23.1/node_modules/pg/lib/crypto/sasl.js"(exports, module) {
     "use strict";
-    var crypto11 = require_utils2();
+    var crypto12 = require_utils2();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -1405,7 +1405,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto11.randomBytes(18).toString("base64");
+      const clientNonce = crypto12.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -1447,20 +1447,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto11.hashByName(hashName, peerCert);
+        const certHash = await crypto12.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto11.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto11.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto11.sha256(clientKey);
-      const clientSignature = await crypto11.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto12.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto12.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto12.sha256(clientKey);
+      const clientSignature = await crypto12.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto11.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto11.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto12.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto12.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -1795,7 +1795,7 @@ See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode de
 var require_connection_parameters = __commonJS({
   "../../node_modules/.pnpm/pg@8.23.1/node_modules/pg/lib/connection-parameters.js"(exports, module) {
     "use strict";
-    var dns = __require("dns");
+    var dns2 = __require("dns");
     var defaults2 = require_defaults();
     var parse3 = require_pg_connection_string().parse;
     var val = function(key, config2, envVar) {
@@ -1931,7 +1931,7 @@ var require_connection_parameters = __commonJS({
         if (this.client_encoding) {
           params.push("client_encoding=" + quoteParamValue(this.client_encoding));
         }
-        dns.lookup(this.host, function(err, address) {
+        dns2.lookup(this.host, function(err, address) {
           if (err) return cb(err, null);
           params.push("hostaddr=" + quoteParamValue(address));
           return cb(null, params.join(" "));
@@ -3145,8 +3145,8 @@ var require_stream = __commonJS({
     };
     function getNodejsStreamFuncs() {
       function getStream2(ssl) {
-        const net3 = __require("net");
-        return new net3.Socket();
+        const net4 = __require("net");
+        return new net4.Socket();
       }
       function getSecureStream2(options) {
         const tls2 = __require("tls");
@@ -3289,8 +3289,8 @@ var require_connection = __commonJS({
         if (self2.sslNegotiation === "direct") {
           options.ALPNProtocols = ["postgresql"];
         }
-        const net3 = __require("net");
-        if (net3.isIP && net3.isIP(host) === 0) {
+        const net4 = __require("net");
+        if (net4.isIP && net4.isIP(host) === 0) {
           options.servername = host;
         }
         try {
@@ -3699,7 +3699,7 @@ var require_client = __commonJS({
     var Query2 = require_query();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto11 = require_utils2();
+    var crypto12 = require_utils2();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -3954,7 +3954,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto11.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto12.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e) {
             this.emit("error", e);
@@ -5424,7 +5424,7 @@ function getPostgresPool() {
     connectionTimeoutMillis: 8e3,
     ...useSsl ? {
       ssl: {
-        rejectUnauthorized: !isHostedCloudPg && process.env.PG_SSL_REJECT_UNAUTHORIZED === "true"
+        rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false"
       }
     } : {}
   });
@@ -5459,6 +5459,156 @@ var init_postgres = __esm({
     "use strict";
     init_esm();
     sharedPool = null;
+  }
+});
+
+// ../igseek/src/lib/ssrf-guard.ts
+var ssrf_guard_exports = {};
+__export(ssrf_guard_exports, {
+  assertSafePublicUrl: () => assertSafePublicUrl,
+  isForbiddenHostname: () => isForbiddenHostname,
+  isPrivateOrReservedIp: () => isPrivateOrReservedIp,
+  safeFetchPublicUrl: () => safeFetchPublicUrl
+});
+import dns from "node:dns/promises";
+import net from "node:net";
+function isPrivateIpv4(ip) {
+  const parts = ip.split(".").map((p) => Number(p));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0) return true;
+  if (a === 10) return true;
+  if (a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 192 && b === 0 && parts[2] === 0) return true;
+  if (a === 192 && b === 0 && parts[2] === 2) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+function extractMappedIpv4(ipv63) {
+  const lower = ipv63.toLowerCase().replace(/^\[|\]$/g, "");
+  const dotted = lower.match(/^(?:0*:){0,5}ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted) return dotted[1];
+  const hexForm = lower.match(/^(?:0*:){0,5}ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexForm) {
+    const hi = parseInt(hexForm[1], 16);
+    const lo = parseInt(hexForm[2], 16);
+    return `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
+  }
+  return null;
+}
+function isPrivateOrReservedIp(rawIp) {
+  const ip = String(rawIp || "").trim().replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
+  if (!ip) return true;
+  const ipType = net.isIP(ip);
+  if (ipType === 4) return isPrivateIpv4(ip);
+  if (ipType === 6) {
+    if (ip === "::" || ip === "::1") return true;
+    const mapped = extractMappedIpv4(ip);
+    if (mapped) return isPrivateIpv4(mapped);
+    if (/^(fc|fd)[0-9a-f]{2}:/.test(ip)) return true;
+    if (/^fe[89ab][0-9a-f]:/.test(ip)) return true;
+    if (/^ff[0-9a-f]{2}:/.test(ip)) return true;
+    if (ip.startsWith("64:ff9b::")) return true;
+    return false;
+  }
+  return true;
+}
+function isForbiddenHostname(hostname3) {
+  const host = String(hostname3 || "").trim().toLowerCase().replace(/\.+$/, "").replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "metadata.google.internal" || host === "metadata" || host === "169.254.169.254") {
+    return true;
+  }
+  if (net.isIP(host)) {
+    return isPrivateOrReservedIp(host);
+  }
+  return false;
+}
+async function assertSafePublicUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http and https URLs are allowed");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Credentials in URL are not allowed");
+  }
+  const hostname3 = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (isForbiddenHostname(hostname3)) {
+    throw new Error("Access to private or local hosts is blocked");
+  }
+  if (!net.isIP(hostname3)) {
+    let records;
+    try {
+      records = await dns.lookup(hostname3, { all: true });
+    } catch {
+      throw new Error("Unable to resolve target hostname");
+    }
+    if (!records.length) {
+      throw new Error("Hostname resolved to no addresses");
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new Error("Target host resolves to a private or reserved IP address");
+      }
+    }
+  }
+  return parsed;
+}
+async function safeFetchPublicUrl(rawUrl, init = {}, options) {
+  const maxRedirects = options?.maxRedirects ?? 5;
+  const stripAuth = options?.stripAuthOnCrossOrigin ?? true;
+  let currentUrl = rawUrl;
+  let initialOrigin = null;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const validated = await assertSafePublicUrl(currentUrl);
+    if (options?.allowedHosts?.length) {
+      const h = validated.hostname.toLowerCase();
+      const ok = options.allowedHosts.some(
+        (allowed) => h === allowed.toLowerCase() || h.endsWith(`.${allowed.toLowerCase()}`)
+      );
+      if (!ok) {
+        throw new Error(`Host ${h} is not in the allowed host list`);
+      }
+    }
+    if (!initialOrigin) initialOrigin = validated.origin;
+    const headers = new Headers(init.headers);
+    if (stripAuth && validated.origin !== initialOrigin) {
+      headers.delete("authorization");
+      headers.delete("cookie");
+    }
+    const res = await fetch(validated.toString(), {
+      ...init,
+      headers,
+      redirect: "manual"
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) return res;
+      if (hop === maxRedirects) {
+        throw new Error("Too many redirects");
+      }
+      currentUrl = new URL(location, validated).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error("Too many redirects");
+}
+var init_ssrf_guard = __esm({
+  "../igseek/src/lib/ssrf-guard.ts"() {
+    "use strict";
   }
 });
 
@@ -53882,14 +54032,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "../../node_modules/.pnpm/jwa@2.0.1/node_modules/jwa/index.js"(exports, module) {
     var Buffer2 = require_safe_buffer2().Buffer;
-    var crypto11 = __require("crypto");
+    var crypto12 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto11.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto12.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -53979,17 +54129,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto11.createHmac("sha" + bits, secret);
+        var hmac = crypto12.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto11 ? function timingSafeEqual2(a, b) {
+    var timingSafeEqual = "timingSafeEqual" in crypto12 ? function timingSafeEqual2(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto11.timingSafeEqual(a, b);
+      return crypto12.timingSafeEqual(a, b);
     } : function timingSafeEqual2(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -54006,7 +54156,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto11.createSign("RSA-SHA" + bits);
+        var signer = crypto12.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -54016,7 +54166,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto11.createVerify("RSA-SHA" + bits);
+        var verifier = crypto12.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -54025,11 +54175,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto11.createSign("RSA-SHA" + bits);
+        var signer = crypto12.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto11.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto11.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto12.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto12.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -54039,12 +54189,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto11.createVerify("RSA-SHA" + bits);
+        var verifier = crypto12.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto11.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto11.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto12.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto12.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -54343,7 +54493,7 @@ var require_jws = __commonJS({
 var require_ece = __commonJS({
   "../../node_modules/.pnpm/http_ece@1.2.1/node_modules/http_ece/ece.js"(exports, module) {
     "use strict";
-    var crypto11 = __require("crypto");
+    var crypto12 = __require("crypto");
     var AES_GCM = "aes-128-gcm";
     var PAD_SIZE = { "aes128gcm": 1, "aesgcm": 2 };
     var TAG_LENGTH = 16;
@@ -54370,7 +54520,7 @@ var require_ece = __commonJS({
       return b;
     }
     function HMAC_hash(key, input2) {
-      var hmac = crypto11.createHmac("sha256", key);
+      var hmac = crypto12.createHmac("sha256", key);
       hmac.update(input2);
       return hmac.digest();
     }
@@ -54638,7 +54788,7 @@ var require_ece = __commonJS({
     function decryptRecord(key, counter, buffer, header, last) {
       keylog("decrypt", buffer);
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto11.createDecipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto12.createDecipheriv(AES_GCM, key.key, nonce);
       gcm.setAuthTag(buffer.slice(buffer.length - TAG_LENGTH));
       var data = gcm.update(buffer.slice(0, buffer.length - TAG_LENGTH));
       data = Buffer.concat([data, gcm.final()]);
@@ -54686,7 +54836,7 @@ var require_ece = __commonJS({
       keylog("encrypt", buffer);
       pad = pad || 0;
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto11.createCipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto12.createCipheriv(AES_GCM, key.key, nonce);
       var ciphertext = [];
       var padSize = PAD_SIZE[header.version];
       var padding = Buffer.alloc(pad + padSize);
@@ -54729,7 +54879,7 @@ var require_ece = __commonJS({
       }
       var header = parseParams(params);
       if (!header.salt) {
-        header.salt = crypto11.randomBytes(KEY_LENGTH);
+        header.salt = crypto12.randomBytes(KEY_LENGTH);
       }
       var result;
       if (header.version === "aes128gcm") {
@@ -75374,12 +75524,11 @@ var KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
 var KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
 var AIKEYS_PROVIDER_ID = "aikeys";
 var AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
-var AIKEYS_DEFAULT_API_KEY = "sk-ak-63ea70514bda0e4305bbada7c83e6ed37492b748e69781485db3cfdd5f0acaf9";
 function getAiKeysBaseUrl() {
   return (process.env.AIKEYS_BASE_URL || AIKEYS_DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
 }
 function getAiKeysApiKey() {
-  return normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) || AIKEYS_DEFAULT_API_KEY;
+  return normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) || normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY) || "";
 }
 var MODEL_PROFILES = {
   instinct: {
@@ -75507,12 +75656,13 @@ function isSafePublicHttpUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
     if (!host) return false;
-    if (host === "localhost" || host === "0.0.0.0" || host === "::1" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+    if (host === "localhost" || host === "0.0.0.0" || host === "::" || host === "::1" || host === "metadata" || host === "metadata.google.internal" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
       return false;
     }
-    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    if (/^0\./.test(host) || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /^198\.(18|19)\./.test(host) || /^(22[4-9]|23\d|24\d|25[0-5])\./.test(host)) {
       return false;
     }
     const m172 = host.match(/^172\.(\d{1,3})\./);
@@ -75520,7 +75670,7 @@ function isSafePublicHttpUrl(rawUrl) {
       const second = Number(m172[1]);
       if (second >= 16 && second <= 31) return false;
     }
-    if (/^(fc|fd|fe80:)/i.test(host)) {
+    if (/^(fc|fd|fe[89ab]|ff)/i.test(host) || /^(?:0*:){0,5}ffff:/i.test(host) || host.startsWith("64:ff9b::")) {
       return false;
     }
     return true;
@@ -75994,7 +76144,7 @@ async function callOpenRouterDeepSeekText(params) {
 }
 
 // ../igseek/src/lib/auth-server.ts
-import crypto2 from "node:crypto";
+import crypto from "node:crypto";
 var GOOGLE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 function getJwksCache() {
   const g = globalThis;
@@ -76043,7 +76193,7 @@ async function loadFirebasePublicKeys(forceRefresh = false) {
     for (const jwk of json3.keys || []) {
       if (!jwk.kid || jwk.kty !== "RSA") continue;
       try {
-        const keyObj = crypto2.createPublicKey({
+        const keyObj = crypto.createPublicKey({
           key: jwk,
           format: "jwk"
         });
@@ -76111,7 +76261,7 @@ async function verifyFirebaseIdToken(token, options = {}) {
   } catch {
     return null;
   }
-  const verified = crypto2.verify("RSA-SHA256", signingInput, publicKey, sigBytes);
+  const verified = crypto.verify("RSA-SHA256", signingInput, publicKey, sigBytes);
   if (!verified) return null;
   return {
     uid: sub,
@@ -76132,7 +76282,7 @@ import path2 from "node:path";
 // ../igseek/src/lib/supabase-rest.ts
 function getSupabaseRestConfig() {
   const url2 = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
   if (!url2 || !key) return null;
   return { url: url2, key };
 }
@@ -76287,7 +76437,9 @@ function persistLocalSyncStore(store) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(SYNC_DOCS_FILE, JSON.stringify(store), "utf-8");
+    const tmpFile = `${SYNC_DOCS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(store), "utf-8");
+    fs.renameSync(tmpFile, SYNC_DOCS_FILE);
   } catch {
   }
 }
@@ -76498,8 +76650,9 @@ async function deleteSyncedDocs(userId, collection, opts) {
     }
     persistLocalSyncStore(store);
   }
+  const SAFE_FILTER_ID_RE = /^[a-zA-Z0-9_.:-]{1,128}$/;
   if (isSupabaseRestConfigured()) {
-    if (opts.docId) {
+    if (opts.docId && SAFE_FILTER_ID_RE.test(opts.docId)) {
       await supabaseRestDelete(
         "igseek_cloud_docs",
         {
@@ -76509,7 +76662,7 @@ async function deleteSyncedDocs(userId, collection, opts) {
         },
         { "x-igseek-tenant": userId }
       );
-    } else if (opts.chatId) {
+    } else if (opts.chatId && SAFE_FILTER_ID_RE.test(opts.chatId)) {
       await supabaseRestDelete(
         "igseek_cloud_docs",
         {
@@ -76585,9 +76738,7 @@ async function getUserFromToken(token) {
       }
       return null;
     }
-    if (isLocalFallbackToken(token)) {
-      return { id: token, client: null, token, isJwt: false };
-    }
+    return null;
     return null;
   } catch (err) {
     console.error("getUserFromToken verification error", err);
@@ -76610,7 +76761,9 @@ function writeLocalStore(data) {
     if (!fs2.existsSync(dir)) {
       fs2.mkdirSync(dir, { recursive: true });
     }
-    fs2.writeFileSync(LOCAL_MEM_FILE, JSON.stringify(data, null, 2), "utf-8");
+    const tmpFile = `${LOCAL_MEM_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs2.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+    fs2.renameSync(tmpFile, LOCAL_MEM_FILE);
   } catch (err) {
     console.warn("Failed to persist local memory cache:", err);
   }
@@ -76976,6 +77129,11 @@ async function updateMemory(userId, token, id2, input2) {
     }
   }
   try {
+    const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id2)}`, token, { method: "GET" });
+    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner && docOwner !== userId) {
+      throw new Error("Forbidden: memory does not belong to current user");
+    }
     const qs = maskPaths.map((p) => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join("&");
     const updated = await firestoreFetch(`/memories/${encodeURIComponent(id2)}?${qs}`, token, {
       method: "PATCH",
@@ -77010,6 +77168,11 @@ async function deleteMemory(token, id2) {
     return;
   }
   try {
+    const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id2)}`, token, { method: "GET" });
+    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner && docOwner !== userId) {
+      throw new Error("Forbidden: memory does not belong to current user");
+    }
     await firestoreFetch(`/memories/${encodeURIComponent(id2)}`, token, {
       method: "DELETE"
     });
@@ -77121,6 +77284,7 @@ Respond with ONLY a JSON object of shape {"decisions":[...]}. No prose.`;
     return false;
   }
   let changed = false;
+  const ownedIds = new Set(existing.map((m) => m.id));
   for (const d of decisions.slice(0, 3)) {
     try {
       if (d.action === "create") {
@@ -77137,14 +77301,14 @@ Respond with ONLY a JSON object of shape {"decisions":[...]}. No prose.`;
         changed = true;
       } else if (d.action === "update") {
         const content = String(d.content || "").trim().slice(0, 400);
-        if (!content || !d.id) continue;
+        if (!content || !d.id || !ownedIds.has(d.id)) continue;
         await updateMemory(userId, token, d.id, {
           content,
           ...d.kind ? { kind: d.kind } : {}
         });
         changed = true;
       } else if (d.action === "delete") {
-        if (!d.id) continue;
+        if (!d.id || !ownedIds.has(d.id)) continue;
         await deleteMemory(token, d.id);
         changed = true;
       }
@@ -77745,7 +77909,9 @@ function scheduleFlush() {
           obj[k] = norm;
         }
       }
-      fs3.writeFileSync(STORE_FILE, JSON.stringify(obj), "utf8");
+      const tmpFile = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs3.writeFileSync(tmpFile, JSON.stringify(obj), "utf8");
+      fs3.renameSync(tmpFile, STORE_FILE);
     } catch (err) {
       console.warn("Failed to persist photo limits store:", err);
     }
@@ -77769,26 +77935,16 @@ function normalizeState(raw, now) {
   }
   return { used, resetAt };
 }
-function mergeWithHint(serverState, hint, now) {
-  if (!hint) return serverState;
-  const normHint = normalizeState(
-    { used: hint.used ?? 0, resetAt: hint.resetAt ?? 0 },
-    now
-  );
-  const mergedUsed = Math.min(DAILY_PHOTO_LIMIT, Math.max(serverState.used, normHint.used));
-  let mergedResetAt = 0;
-  if (mergedUsed >= DAILY_PHOTO_LIMIT) {
-    const candidates = [serverState.resetAt, normHint.resetAt].filter((t) => t > now);
-    mergedResetAt = candidates.length > 0 ? Math.max(...candidates) : now + PHOTO_RESET_INTERVAL_MS;
-  }
-  return { used: mergedUsed, resetAt: mergedResetAt };
+function mergeWithHint(serverState, _hint, _now) {
+  return serverState;
 }
 function resolvePhotoQuotaActorKey(request, authedUid, deviceFp) {
   if (authedUid && authedUid.trim()) {
     return `uid:${authedUid.trim()}`;
   }
-  const forwarded = request.headers.get("x-forwarded-for") || "";
-  const ip = forwarded.split(",")[0].trim() || request.headers.get("x-real-ip")?.trim() || "";
+  const realIp = (request.headers.get("x-real-ip") || request.headers.get("x-vercel-forwarded-for") || "").trim();
+  const forwardedParts = (request.headers.get("x-forwarded-for") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const ip = realIp || (forwardedParts.length > 0 ? forwardedParts[forwardedParts.length - 1] : "");
   if (ip && ip !== "unknown") {
     return `ip:${ip.slice(0, 64)}`;
   }
@@ -77919,13 +78075,13 @@ function recordProHourlyImageGeneration(actorKey, now = Date.now()) {
 }
 
 // ../igseek/src/lib/subscription-server.ts
-import crypto4 from "node:crypto";
+import crypto3 from "node:crypto";
 import fs4 from "node:fs";
 import path5 from "node:path";
 init_postgres();
 
 // ../igseek/src/lib/license-keys.ts
-import crypto3 from "node:crypto";
+import crypto2 from "node:crypto";
 var PRO_LICENSE_KEY_HASHES = /* @__PURE__ */ new Set([
   "020f5a91944b6b4e47a23aea9d1854ab1f319e5300ab767a8a9d1587a506770f",
   "b96f0424ccc5e0a515afac60342407d0af783d922cd5b8229a348ddf62924e15",
@@ -78005,9 +78161,13 @@ var COMPENSATION_45D_KEY_HASHES = /* @__PURE__ */ new Set([
   "d4f3212ee2393e04925f4559f0f9509f3faf3062501b76784f784f1a5a8a6c16",
   "58da20c53be8fd1a592ca6c81f804af2299399ecd32745c66ef43167205cd652"
 ]);
-var LICENSE_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
+var LICENSE_KEY_REGEX = /^IGSK-(?:[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}|[A-HJ-NP-Z1-9]{6}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4})$/;
+var SIGNED_V2_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{6}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
 var KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-var SELF_VERIFYING_KEY_SECRET = (process.env.LICENSE_KEY_SIGNING_SECRET || "igseek-self-verifying-license-v1-4fd03e11-fc9e-4fa2-be0f-2768555bf9ec").trim();
+function getLicenseKeySigningSecret() {
+  const secret = (process.env.LICENSE_KEY_SIGNING_SECRET || "").trim();
+  return Buffer.byteLength(secret, "utf8") >= 32 ? secret : null;
+}
 var DURATION_CODE_TO_DAYS = {
   D1: 1,
   D2: 2,
@@ -78092,27 +78252,29 @@ var CUSTOM_DURATION_KEY_HASHES = /* @__PURE__ */ new Map([
   ["31b623ef882d332f36a264ee6cd7d43367ee8bb9dd653ff17e3a2d124c712eff", 45],
   ["7ac600c3d38d6ad25fdad02931dfa15ea685e9b9016306beea92c69d71ca7cc8", 45]
 ]);
-function computeKeySignature6(prefix6) {
-  const digest = crypto3.createHmac("sha256", SELF_VERIFYING_KEY_SECRET).update(prefix6, "utf8").digest();
+function computeKeySignature16(prefix6, secret) {
+  const digest = crypto2.createHmac("sha256", secret).update(`igseek-license-v2:${prefix6}`, "utf8").digest();
   let sig = "";
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 16; i++) {
     sig += KEY_ALPHABET[digest[i] % KEY_ALPHABET.length];
   }
   return sig;
 }
 function verifySignedLicenseKey(normalized) {
-  if (!isValidLicenseKeyFormat(normalized)) return null;
-  const body12 = normalized.slice(5).replace(/-/g, "");
-  if (body12.length !== 12) return null;
-  const code = body12.slice(0, 2);
+  const secret = getLicenseKeySigningSecret();
+  if (!secret) return null;
+  if (!SIGNED_V2_KEY_REGEX.test(normalized)) return null;
+  const body22 = normalized.slice(5).replace(/-/g, "");
+  if (body22.length !== 22) return null;
+  const code = body22.slice(0, 2);
   const durationDays = DURATION_CODE_TO_DAYS[code];
   if (!durationDays) return null;
-  const prefix6 = body12.slice(0, 6);
-  const providedSig = body12.slice(6, 12);
-  const expectedSig = computeKeySignature6(prefix6);
+  const prefix6 = body22.slice(0, 6);
+  const providedSig = body22.slice(6, 22);
+  const expectedSig = computeKeySignature16(prefix6, secret);
   const a = Buffer.from(providedSig, "utf8");
   const b = Buffer.from(expectedSig, "utf8");
-  if (a.length !== b.length || !crypto3.timingSafeEqual(a, b)) return null;
+  if (a.length !== b.length || !crypto2.timingSafeEqual(a, b)) return null;
   return { valid: true, durationDays };
 }
 var CYRILLIC_LOOKALIKES = {
@@ -78141,7 +78303,7 @@ function isValidLicenseKeyFormat(normalized) {
   return LICENSE_KEY_REGEX.test(normalized);
 }
 function hashLicenseKey(normalized) {
-  return crypto3.createHash("sha256").update(normalized, "utf8").digest("hex");
+  return crypto2.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 function parseEnvHashSet(rawValue) {
   const raw = (rawValue || "").trim();
@@ -78213,25 +78375,6 @@ var LicenseKeyError = class extends Error {
     this.status = status;
   }
 };
-var STABLE_FALLBACK_SECRET = crypto4.createHash("sha256").update(
-  [
-    "igseek-pro-hmac-v3",
-    PROJECT_ID2,
-    DATABASE_ID2,
-    firebase_applet_config_default.appId || ""
-  ].join("|"),
-  "utf8"
-).digest("hex");
-var LEGACY_FALLBACK_SECRET = crypto4.createHash("sha256").update(
-  [
-    "igseek-pro-hmac-v2",
-    PROJECT_ID2,
-    DATABASE_ID2,
-    firebase_applet_config_default.appId || "",
-    (process.env.OPENROUTER_API_KEY || "").slice(0, 16)
-  ].join("|"),
-  "utf8"
-).digest("hex");
 var TIER_CACHE = /* @__PURE__ */ new Map();
 var TIER_CACHE_TTL_MS = 12e4;
 var SELF_HEAL_COOLDOWN = /* @__PURE__ */ new Map();
@@ -78283,20 +78426,24 @@ async function ensurePostgresSubTables() {
 }
 function getSigningSecret() {
   const explicit = (process.env.SUBSCRIPTION_SIGNING_SECRET || "").trim();
-  if (explicit) return explicit;
-  return STABLE_FALLBACK_SECRET;
+  if (Buffer.byteLength(explicit, "utf8") < 32) {
+    throw new LicenseKeyError(
+      "SUBSCRIPTION_SIGNING_SECRET must be configured with at least 32 bytes.",
+      503
+    );
+  }
+  return explicit;
 }
 function getVerificationSecrets() {
-  const secrets = /* @__PURE__ */ new Set();
   const explicit = (process.env.SUBSCRIPTION_SIGNING_SECRET || "").trim();
-  if (explicit) secrets.add(explicit);
-  secrets.add(STABLE_FALLBACK_SECRET);
-  secrets.add(LEGACY_FALLBACK_SECRET);
-  return Array.from(secrets);
+  if (Buffer.byteLength(explicit, "utf8") < 32) {
+    return [];
+  }
+  return [explicit];
 }
 function signSubscriptionProof(payload) {
   const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
-  const sig = crypto4.createHmac("sha256", getSigningSecret()).update(encoded).digest("base64url");
+  const sig = crypto3.createHmac("sha256", getSigningSecret()).update(encoded).digest("base64url");
   return `${encoded}.${sig}`;
 }
 function verifySubscriptionProof(token, expectedUid) {
@@ -78308,9 +78455,9 @@ function verifySubscriptionProof(token, expectedUid) {
   const sigBuf = Buffer.from(sig);
   let signatureMatched = false;
   for (const secret of getVerificationSecrets()) {
-    const expectedSig = crypto4.createHmac("sha256", secret).update(encoded).digest("base64url");
+    const expectedSig = crypto3.createHmac("sha256", secret).update(encoded).digest("base64url");
     const expectedBuf = Buffer.from(expectedSig);
-    if (sigBuf.length === expectedBuf.length && crypto4.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length === expectedBuf.length && crypto3.timingSafeEqual(sigBuf, expectedBuf)) {
       signatureMatched = true;
       break;
     }
@@ -78446,7 +78593,9 @@ function writeLocalRedeemedStore(store) {
   try {
     const dir = path5.dirname(REDEEMED_KEYS_FILE);
     if (!fs4.existsSync(dir)) fs4.mkdirSync(dir, { recursive: true });
-    fs4.writeFileSync(REDEEMED_KEYS_FILE, JSON.stringify(store, null, 2), "utf-8");
+    const tmp = `${REDEEMED_KEYS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs4.writeFileSync(tmp, JSON.stringify(store, null, 2), "utf-8");
+    fs4.renameSync(tmp, REDEEMED_KEYS_FILE);
   } catch {
   }
 }
@@ -78864,21 +79013,9 @@ async function pgGetUserSubscription(uid) {
       { "x-igseek-tenant": uid }
     );
     const row = restRows?.[0];
-    if (row && row.expires_at) {
-      const verified = row.proof ? verifySubscriptionProof(String(row.proof), uid) : null;
+    if (row && row.proof) {
+      const verified = verifySubscriptionProof(String(row.proof), uid);
       if (verified) return verified;
-      const startedMs = row.started_at ? new Date(row.started_at).getTime() : Date.now();
-      const expiresMs = new Date(row.expires_at).getTime();
-      if (Number.isFinite(expiresMs)) {
-        return {
-          uid,
-          plan: "pro",
-          txnId: String(row.txn_id || "pro"),
-          startedAt: Number.isFinite(startedMs) ? startedMs : expiresMs - PRO_DURATION_MS,
-          expiresAt: expiresMs,
-          durationDays: Number(row.duration_days || PRO_DURATION_DAYS)
-        };
-      }
     }
   }
   if (!await ensurePostgresSubTables()) return null;
@@ -78892,20 +79029,8 @@ async function pgGetUserSubscription(uid) {
       [uid]
     );
     const row = rows[0];
-    if (!row || !row.expires_at) return null;
-    const verified = row.proof ? verifySubscriptionProof(String(row.proof), uid) : null;
-    if (verified) return verified;
-    const startedMs = row.started_at ? new Date(row.started_at).getTime() : Date.now();
-    const expiresMs = new Date(row.expires_at).getTime();
-    if (!Number.isFinite(expiresMs)) return null;
-    return {
-      uid,
-      plan: "pro",
-      txnId: String(row.txn_id || "pro"),
-      startedAt: Number.isFinite(startedMs) ? startedMs : expiresMs - PRO_DURATION_MS,
-      expiresAt: expiresMs,
-      durationDays: Number(row.duration_days || PRO_DURATION_DAYS)
-    };
+    if (!row || !row.proof) return null;
+    return verifySubscriptionProof(String(row.proof), uid);
   } catch (err) {
     console.warn("[subscription-pg] Read error:", err);
     return null;
@@ -79340,7 +79465,7 @@ async function resolveEffectiveUserTier(authed, fallbackProofHeader) {
   return { tier: "free", isPro: false, expiresAt: null };
 }
 async function redeemLicenseKey(authed, rawKey, options) {
-  const actorKey = `${authed.id}:${options?.clientIp || "direct"}`;
+  const actorKey = `uid:${authed.id}`;
   checkRateLimit(actorKey);
   const normalized = normalizeLicenseKey(rawKey);
   if (!isValidLicenseKeyFormat(normalized)) {
@@ -79462,6 +79587,12 @@ async function redeemLicenseKey(authed, rawKey, options) {
         redeemedAtIso,
         defaultDurationDays
       );
+      if (claim2.quotaBypassed) {
+        throw new LicenseKeyError(
+          "\u0425\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435 \u0430\u043A\u0442\u0438\u0432\u0430\u0446\u0438\u0438 \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443 \u0447\u0435\u0440\u0435\u0437 \u043C\u0438\u043D\u0443\u0442\u0443.",
+          503
+        );
+      }
       effectiveDurationDays = claim2.durationDays || effectiveDurationDays;
       if (claim2.alreadyOwnedBySelf) {
         const origMs = claim2.originalRedeemedAt ? Date.parse(claim2.originalRedeemedAt) : now;
@@ -79961,13 +80092,14 @@ async function fetchPageExcerpt(url2) {
   }
   if (url2.includes("vertexaisearch.cloud.google.com") || url2.includes("news.google.com/rss/articles")) return "";
   try {
-    const res = await fetch(url2, {
+    const { safeFetchPublicUrl: safeFetchPublicUrl2 } = await Promise.resolve().then(() => (init_ssrf_guard(), ssrf_guard_exports));
+    const res = await safeFetchPublicUrl2(url2, {
       headers: {
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
         "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8"
       },
-      redirect: "follow",
-      signal: AbortSignal.timeout(2200)
+      signal: AbortSignal.timeout(2200),
+      maxRedirects: 3
     });
     if (!res.ok) return "";
     const ct = res.headers.get("content-type") || "";
@@ -81265,6 +81397,16 @@ python 3.12.3-1`,
   const timeout = Math.min(options.timeoutMs || 12e3, 2e4);
   const wrappedCommand = `( ${command} ) < /dev/null
 echo "__FLOW_PWD__"$(pwd)`;
+  if (process.env.ALLOW_HOST_SHELL_EXEC !== "1") {
+    return {
+      command,
+      exitCode: 126,
+      stdout: "",
+      stderr: "Host shell execution is disabled by server security policy. Enable an isolated sandbox or set ALLOW_HOST_SHELL_EXEC=1 in a trusted container.",
+      executedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs: Date.now() - start
+    };
+  }
   try {
     const { stdout, stderr } = await execAsync(wrappedCommand, {
       cwd: currentRunDir,
@@ -81470,7 +81612,9 @@ function writeLocalLibStore(store) {
     if (!fs6.existsSync(dir)) {
       fs6.mkdirSync(dir, { recursive: true });
     }
-    fs6.writeFileSync(LOCAL_LIB_FILE, JSON.stringify(store, null, 2), "utf-8");
+    const tmpFile = `${LOCAL_LIB_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs6.writeFileSync(tmpFile, JSON.stringify(store, null, 2), "utf-8");
+    fs6.renameSync(tmpFile, LOCAL_LIB_FILE);
   } catch (err) {
     console.warn("Failed to persist local library cache:", err);
   }
@@ -81531,6 +81675,18 @@ async function upsertCloudLibraryItemServer(authed, item) {
     updatedAt: now
   };
   try {
+    const existingRes = await fetch(`${FIRESTORE_REST_BASE3}/library_files/${encodeURIComponent(docId)}`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${authed.token}` },
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (existingRes.ok) {
+      const existingDoc = await existingRes.json().catch(() => null);
+      const existingOwner = existingDoc?.fields?.userId?.stringValue || existingDoc?.fields?.user_id?.stringValue || "";
+      if (existingOwner && existingOwner !== authed.id) {
+        return false;
+      }
+    }
     const res = await fetch(`${FIRESTORE_REST_BASE3}/library_files/${encodeURIComponent(docId)}`, {
       method: "PATCH",
       headers: {
@@ -81556,6 +81712,21 @@ async function deleteCloudLibraryItemServer(authed, id2) {
   if (!authed.isJwt || !authed.token || !id2 || Date.now() < libraryFirestore429Until) return false;
   const docId = id2.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 128);
   try {
+    const existingRes = await fetch(`${FIRESTORE_REST_BASE3}/library_files/${encodeURIComponent(docId)}`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${authed.token}` },
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (existingRes.status === 404) {
+      invalidateServerLibraryCache(authed.id);
+      return true;
+    }
+    if (!existingRes.ok) return false;
+    const existingDoc = await existingRes.json().catch(() => null);
+    const existingOwner = existingDoc?.fields?.userId?.stringValue || existingDoc?.fields?.user_id?.stringValue || "";
+    if (existingOwner && existingOwner !== authed.id) {
+      return false;
+    }
     const res = await fetch(`${FIRESTORE_REST_BASE3}/library_files/${encodeURIComponent(docId)}`, {
       method: "DELETE",
       headers: {
@@ -82874,6 +83045,15 @@ function salvageTruncatedArtifactArgs(rawArgs) {
 async function handleChatPost(request) {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
+  if (!keyvault24Key) {
+    return new Response(
+      JSON.stringify({ error: "AI provider API key is not configured on the server." }),
+      {
+        status: 503,
+        headers: { "content-type": "application/json" }
+      }
+    );
+  }
   let parsed;
   try {
     parsed = BodySchema.parse(await request.json());
@@ -83081,7 +83261,7 @@ data: ${data}
       );
       const needsLibraryPrefetch = isEngineRequest || wantsLibrary || hasFileTranslatorContext;
       const fastTextOnlyRequest = !isEngineRequest && !effectiveReasoning && !wantsWebSearch && !parsed.councilMode && !parsed.imageMode && !hasFileTranslatorContext && !Boolean(parsed.userAttachments?.length) && !wantsImageGen && !wantsImageEdit && !wantsWebImage && !wantsGmail && !wantsCalendar && !wantsTasks && !wantsMemory && !wantsNotification && !wantsLibrary && !wantsArtifact && !wantsRefusalCheck && !wantsTabTransition;
-      const authed = token && !fastTextOnlyRequest ? await Promise.race([
+      const authed = token ? await Promise.race([
         getUserFromToken(token).catch(() => null),
         new Promise((resolve) => setTimeout(() => resolve(null), 1200))
       ]) : null;
@@ -84928,7 +85108,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
           lastUserMessage
         ));
         if (explicitImageIntent && lastUserMessage) {
-          if (!isProUser && freeImageUsed >= FREE_IMAGE_DAILY_LIMIT) {
+          if (!beginFreeImageGeneration()) {
             send(
               "image_limit",
               JSON.stringify({
@@ -84966,6 +85146,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                 dataUrl: generated.dataUrl
               };
               send("image", JSON.stringify(imageObj));
+              sendFreePhotoUsage();
               if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                 const correction = `
 
@@ -84974,6 +85155,7 @@ ${notes.slice(0, isProUser ? 1400 : 800)}`
                 send("delta", JSON.stringify(correction));
               }
             } catch (autoImgErr) {
+              rollbackFreeImageQuota();
               if (!streamAbort.signal.aborted && autoImgErr?.name !== "AbortError") {
                 send(
                   "image_error",
@@ -85094,7 +85276,8 @@ function bearer(request) {
 async function auth(request) {
   const token = bearer(request);
   if (!token) return null;
-  return getUserFromToken(token);
+  const user = await getUserFromToken(token);
+  return user && user.isJwt ? user : null;
 }
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -85202,10 +85385,10 @@ var Route2 = createFileRoute("/api/memory")({
 
 // ../igseek/src/lib/library-pg.ts
 init_postgres();
-import crypto6 from "node:crypto";
+import crypto5 from "node:crypto";
 
 // ../igseek/src/lib/object-storage.ts
-import crypto5 from "node:crypto";
+import crypto4 from "node:crypto";
 import path8 from "node:path";
 function getS3StorageConfig() {
   const endpoint = (process.env.S3_ENDPOINT || "").trim().replace(/\/+$/, "");
@@ -85234,7 +85417,7 @@ function sanitizeOwnerSegment(ownerId) {
 }
 function buildUserObjectKey(ownerId, fileId, filename) {
   const safeOwner = sanitizeOwnerSegment(ownerId);
-  const safeFileId = fileId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || crypto5.randomUUID().replace(/-/g, "");
+  const safeFileId = fileId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || crypto4.randomUUID().replace(/-/g, "");
   const base = path8.basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "file.bin";
   return `users/${safeOwner}/library/${safeFileId}_${base}`;
 }
@@ -85246,10 +85429,10 @@ function assertObjectKeyBelongsToUser(ownerId, objectKey) {
   }
 }
 function sha256Hex(input2) {
-  return crypto5.createHash("sha256").update(input2).digest("hex");
+  return crypto4.createHash("sha256").update(input2).digest("hex");
 }
 function hmacSha256(key, data) {
-  return crypto5.createHmac("sha256", key).update(data, "utf8").digest();
+  return crypto4.createHmac("sha256", key).update(data, "utf8").digest();
 }
 function encodeRfc3986(str) {
   return encodeURIComponent(str).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -85308,7 +85491,7 @@ function createSigV4PresignedUrl(params) {
   const kRegion = hmacSha256(kDate, cfg.region);
   const kService = hmacSha256(kRegion, "s3");
   const kSigning = hmacSha256(kService, "aws4_request");
-  const signature = crypto5.createHmac("sha256", kSigning).update(stringToSign, "utf8").digest("hex");
+  const signature = crypto4.createHmac("sha256", kSigning).update(stringToSign, "utf8").digest("hex");
   const baseProto = parsedEndpoint.protocol;
   const url2 = `${baseProto}//${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
   const expiresAt = new Date(now.getTime() + expiresSec * 1e3).toISOString();
@@ -85334,6 +85517,44 @@ async function deleteS3ObjectForUser(ownerId, objectKey) {
 // ../igseek/src/lib/library-pg.ts
 function isPgLibraryEnabled() {
   return isPostgresConfigured();
+}
+var pgLibraryTablePromise = null;
+async function ensurePgLibraryTable() {
+  if (!isPostgresConfigured()) return;
+  if (!pgLibraryTablePromise) {
+    pgLibraryTablePromise = (async () => {
+      const pool = getPostgresPool();
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS library_files (
+          id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          file_type TEXT NOT NULL DEFAULT 'doc',
+          mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+          size_bytes BIGINT NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT 'library',
+          chat_title TEXT NOT NULL DEFAULT 'Library',
+          object_key TEXT,
+          storage_bucket TEXT,
+          inline_content TEXT,
+          inline_data_url TEXT,
+          upload_status TEXT NOT NULL DEFAULT 'ready',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ
+        );
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_library_files_owner_updated
+        ON library_files (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      `);
+    })().catch((err) => {
+      pgLibraryTablePromise = null;
+      throw err;
+    });
+  }
+  await pgLibraryTablePromise;
 }
 function mapRow(row, ownerId) {
   const s3 = getS3StorageConfig();
@@ -85369,23 +85590,26 @@ function mapRow(row, ownerId) {
   };
 }
 async function listLibraryFilesPg(ownerId) {
+  await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `SELECT id, name, file_type, mime_type, size_bytes, source, chat_title,
               object_key, storage_bucket, inline_content, inline_data_url,
               created_at, updated_at
        FROM library_files
-       WHERE deleted_at IS NULL
+       WHERE owner_id = $1 AND deleted_at IS NULL
        ORDER BY updated_at DESC
-       LIMIT 300`
+       LIMIT 300`,
+      [ownerId]
     );
     return res.rows.map((r) => mapRow(r, ownerId));
   });
 }
 async function upsertLibraryFilePg(ownerId, input2) {
-  const id2 = input2.id?.trim() || `lib_${crypto6.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const id2 = input2.id?.trim() || `lib_${crypto5.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const objectKey = input2.objectKey || buildUserObjectKey(ownerId, id2, input2.name);
   assertObjectKeyBelongsToUser(ownerId, objectKey);
+  await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `INSERT INTO library_files (
@@ -85407,6 +85631,7 @@ async function upsertLibraryFilePg(ownerId, input2) {
          upload_status = 'ready',
          deleted_at = NULL,
          updated_at = NOW()
+       WHERE library_files.owner_id = $2
        RETURNING id, name, file_type, mime_type, size_bytes, source, chat_title,
                  object_key, storage_bucket, inline_content, inline_data_url,
                  created_at, updated_at`,
@@ -85431,8 +85656,9 @@ async function upsertLibraryFilePg(ownerId, input2) {
 async function createPresignedUploadPg(ownerId, input2) {
   const s3 = getS3StorageConfig();
   if (!s3 || !isS3StorageConfigured()) return null;
-  const fileId = `lib_${crypto6.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const fileId = `lib_${crypto5.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const objectKey = buildUserObjectKey(ownerId, fileId, input2.name);
+  await ensurePgLibraryTable();
   await withUserRlsTransaction(ownerId, async (client) => {
     await client.query(
       `INSERT INTO library_files (
@@ -85471,15 +85697,16 @@ async function createPresignedUploadPg(ownerId, input2) {
   };
 }
 async function confirmPresignedUploadPg(ownerId, fileId) {
+  await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `UPDATE library_files
        SET upload_status = 'ready', updated_at = NOW()
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
        RETURNING id, name, file_type, mime_type, size_bytes, source, chat_title,
                  object_key, storage_bucket, inline_content, inline_data_url,
                  created_at, updated_at`,
-      [fileId]
+      [fileId, ownerId]
     );
     if (res.rowCount === 0) return null;
     return mapRow(res.rows[0], ownerId);
@@ -85488,13 +85715,14 @@ async function confirmPresignedUploadPg(ownerId, fileId) {
 async function getPresignedDownloadPg(ownerId, fileId) {
   const s3 = getS3StorageConfig();
   if (!s3) return null;
+  await ensurePgLibraryTable();
   const row = await withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `SELECT name, mime_type, object_key
        FROM library_files
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
        LIMIT 1`,
-      [fileId]
+      [fileId, ownerId]
     );
     return res.rows[0] || null;
   });
@@ -85514,13 +85742,14 @@ async function getPresignedDownloadPg(ownerId, fileId) {
   };
 }
 async function deleteLibraryFilePg(ownerId, fileId) {
+  await ensurePgLibraryTable();
   const deletedKey = await withUserRlsTransaction(ownerId, async (client) => {
     const res = await client.query(
       `UPDATE library_files
        SET deleted_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
        RETURNING object_key`,
-      [fileId]
+      [fileId, ownerId]
     );
     return res.rows[0]?.object_key ? String(res.rows[0].object_key) : null;
   });
@@ -85572,7 +85801,7 @@ var DeleteSchema2 = external_exports.object({
 async function handleLibraryRequest(request) {
   const token = bearer2(request);
   const authed = token ? await getUserFromToken(token) : null;
-  if (!authed) {
+  if (!authed || !authed.isJwt) {
     return jsonResponse2({ error: "Unauthorized" }, 401);
   }
   const usePg = isPgLibraryEnabled();
@@ -85670,6 +85899,9 @@ async function handleLibraryRequest(request) {
   }
   return jsonResponse2({ error: "Method not allowed" }, 405);
 }
+
+// ../igseek/src/routes/api/flow.ts
+import crypto6 from "node:crypto";
 
 // ../igseek/src/lib/ai-router.ts
 function getBreakerRegistry() {
@@ -86101,12 +86333,14 @@ ${formattedHits}`
     }
     const started = Date.now();
     try {
-      const resp = await fetch(url2, {
+      const { safeFetchPublicUrl: safeFetchPublicUrl2 } = await Promise.resolve().then(() => (init_ssrf_guard(), ssrf_guard_exports));
+      const resp = await safeFetchPublicUrl2(url2, {
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; IGseekFlowMonitor/1.0)",
           Accept: "text/html,application/json,text/plain,*/*"
         },
-        signal: AbortSignal.timeout(1e4)
+        signal: AbortSignal.timeout(1e4),
+        maxRedirects: 4
       });
       const latencyMs = Date.now() - started;
       const contentType = resp.headers.get("content-type") || "unknown";
@@ -86679,26 +86913,46 @@ var DeleteLibraryFileSchema = external_exports.object({
 });
 var RenameLibraryFileSchema = external_exports.object({
   action: external_exports.literal("rename_library_file"),
-  oldName: external_exports.string().min(1),
-  newName: external_exports.string().min(1),
+  oldName: external_exports.string().min(1).max(260),
+  newName: external_exports.string().min(1).max(260),
   projectId: external_exports.string().nullable().optional()
 });
-function resolveFlowUserScope(request, authedId) {
-  if (authedId) return `uid_${authedId}`;
+function verifySignedFlowSession(rawHeader) {
+  const secret = (process.env.SUBSCRIPTION_SIGNING_SECRET || process.env.FLOW_SESSION_SECRET || "").trim();
+  if (!secret || Buffer.byteLength(secret, "utf8") < 16) return null;
+  const parts = rawHeader.split(".");
+  if (parts.length !== 2) return null;
+  const [sid, sig] = parts;
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(sid) || !/^[a-f0-9]{32,64}$/i.test(sig)) return null;
+  const expected = crypto6.createHmac("sha256", secret).update(`flow:${sid}`).digest("hex").slice(0, sig.length);
+  const a = Buffer.from(sig.toLowerCase(), "utf8");
+  const b = Buffer.from(expected.toLowerCase(), "utf8");
+  if (a.length !== b.length || !crypto6.timingSafeEqual(a, b)) return null;
+  return sid;
+}
+function resolveFlowUserScope(request, authed) {
+  if (authed?.id && authed.isJwt) return `uid_${authed.id}`;
   const sess = (request.headers.get("x-flow-session") ?? "").trim();
-  if (/^[a-zA-Z0-9._-]{8,80}$/.test(sess)) {
-    return `sess_${sess}`;
+  const verifiedSid = verifySignedFlowSession(sess);
+  if (verifiedSid) {
+    return `sess_${verifiedSid}`;
   }
   return null;
 }
 async function handleFlowRequest(request) {
   const token = bearer3(request);
   const authed = token ? await getUserFromToken(token) : null;
-  const userScope = resolveFlowUserScope(request, authed?.id);
+  const userScope = resolveFlowUserScope(request, authed);
   if (request.method === "POST") {
     try {
       const body = await request.json();
       if (body.action === "terminal") {
+        if (!authed || !authed.isJwt) {
+          return new Response(JSON.stringify({ error: "Authentication required for terminal execution" }), {
+            status: 401,
+            headers: { "content-type": "application/json" }
+          });
+        }
         const parsed = TerminalSchema.parse(body);
         const effectiveScope = userScope || `ephemeral_${Date.now()}`;
         const result = await executeTerminalCommand(parsed.command, {
@@ -86734,6 +86988,12 @@ async function handleFlowRequest(request) {
         });
       }
       if (body.action === "run_step") {
+        if (!authed || !authed.isJwt) {
+          return new Response(JSON.stringify({ error: "Authentication required to run flow steps" }), {
+            status: 401,
+            headers: { "content-type": "application/json" }
+          });
+        }
         const parsed = RunStepSchema.parse(body);
         const effectiveScope = userScope || `ephemeral_${Date.now()}`;
         const tierInfo = authed ? await Promise.race([
@@ -86845,8 +87105,9 @@ function decodeHtmlEntities2(input2) {
 }
 async function handleLegalRequest(req) {
   const url2 = new URL(req.url);
-  const type = url2.searchParams.get("type") || "terms";
-  const entry = DOC_URLS[type] || DOC_URLS.terms;
+  const rawType = (url2.searchParams.get("type") || "terms").trim();
+  const type = Object.prototype.hasOwnProperty.call(DOC_URLS, rawType) ? rawType : "terms";
+  const entry = DOC_URLS[type];
   const cached2 = cache2.get(type);
   if (cached2 && Date.now() - cached2.ts < CACHE_TTL_MS) {
     return new Response(JSON.stringify(cached2), {
@@ -86894,8 +87155,9 @@ function getGroqApiKey() {
 }
 
 // ../igseek/src/lib/gemini-server.ts
-var GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
-var GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
+var GEMINI_TEXT_MODEL = (process.env.GEMINI_TEXT_MODEL || "gemini-2.5-flash").trim();
+var GEMINI_TRANSCRIBE_MODEL = (process.env.GEMINI_TRANSCRIBE_MODEL || "gemini-2.5-flash").trim();
+var GEMINI_TTS_MODEL = (process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts").trim();
 var GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 function getGeminiApiKey() {
   return (process.env.GEMINI_API_KEY || "").trim();
@@ -87008,34 +87270,30 @@ var DEFAULT_GROQ_TRANSCRIBE_MODELS = ["whisper-large-v3-turbo", "whisper-large-v
 var TRANSCRIBE_WINDOW_MS = 5 * 6e4;
 var TRANSCRIBE_MAX_REQ_PER_WINDOW = 40;
 var transcribeRateBuckets = /* @__PURE__ */ new Map();
-function isTranscribeRateLimited(req) {
-  const fwd = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown";
-  const ip = fwd.split(",")[0].trim() || "unknown";
+function isTranscribeRateLimited(actorKey) {
   const now = Date.now();
-  const recent = (transcribeRateBuckets.get(ip) || []).filter((ts) => now - ts < TRANSCRIBE_WINDOW_MS);
+  const recent = (transcribeRateBuckets.get(actorKey) || []).filter((ts) => now - ts < TRANSCRIBE_WINDOW_MS);
   if (recent.length >= TRANSCRIBE_MAX_REQ_PER_WINDOW) {
-    transcribeRateBuckets.set(ip, recent);
+    transcribeRateBuckets.set(actorKey, recent);
     return true;
   }
   recent.push(now);
-  transcribeRateBuckets.set(ip, recent);
+  transcribeRateBuckets.set(actorKey, recent);
   return false;
 }
 async function handleTranscribePost(req) {
   try {
-    if (isTranscribeRateLimited(req)) {
+    const authHeader = req.headers.get("authorization") || "";
+    const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required" }, { status: 401 });
+    }
+    if (isTranscribeRateLimited(`uid:${authed.id}`)) {
       return Response.json(
         { error: "\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F \u0440\u0435\u0447\u0438. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 \u043F\u0430\u0440\u0443 \u043C\u0438\u043D\u0443\u0442." },
         { status: 429 }
       );
-    }
-    const body = await req.json().catch(() => null);
-    const rawBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
-    if (!rawBase64) {
-      return Response.json({ error: "Missing audio payload" }, { status: 400 });
-    }
-    if (rawBase64.length > MAX_AUDIO_BASE64_LEN) {
-      return Response.json({ error: "Audio recording is too large" }, { status: 413 });
     }
     const groqKey = getGroqApiKey();
     const geminiReady = isGeminiConfigured();
@@ -87047,10 +87305,43 @@ async function handleTranscribePost(req) {
         { status: 503 }
       );
     }
-    const base64Data = rawBase64.includes(",") ? rawBase64.split(",").pop().trim() : rawBase64;
-    const { mimeType, ext } = normalizeAudioMimeType(body?.mimeType);
-    const langHint = typeof body?.lang === "string" ? body.lang.trim().split("-")[0].slice(0, 8) : "";
-    const audioBytes = Buffer.from(base64Data, "base64");
+    const contentType = (req.headers.get("content-type") || "").toLowerCase();
+    let audioBytes;
+    let rawMimeType;
+    let rawLang;
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData().catch(() => null);
+      const fileEntry = formData?.get("audio") ?? formData?.get("file");
+      if (!fileEntry || typeof fileEntry === "string") {
+        return Response.json({ error: "Missing audio file in multipart form" }, { status: 400 });
+      }
+      const arrBuf = await fileEntry.arrayBuffer();
+      if (arrBuf.byteLength === 0) {
+        return Response.json({ error: "Empty audio file" }, { status: 400 });
+      }
+      if (arrBuf.byteLength > Math.floor(MAX_AUDIO_BASE64_LEN * 3 / 4)) {
+        return Response.json({ error: "Audio recording is too large" }, { status: 413 });
+      }
+      audioBytes = Buffer.from(arrBuf);
+      rawMimeType = fileEntry.type || (typeof formData?.get("mimeType") === "string" ? String(formData.get("mimeType")) : void 0);
+      const langField = formData?.get("lang") ?? formData?.get("language");
+      rawLang = typeof langField === "string" ? langField : void 0;
+    } else {
+      const body = await req.json().catch(() => null);
+      const rawBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+      if (!rawBase64) {
+        return Response.json({ error: "Missing audio payload" }, { status: 400 });
+      }
+      if (rawBase64.length > MAX_AUDIO_BASE64_LEN) {
+        return Response.json({ error: "Audio recording is too large" }, { status: 413 });
+      }
+      const base64Data = rawBase64.includes(",") ? rawBase64.split(",").pop().trim() : rawBase64;
+      audioBytes = Buffer.from(base64Data, "base64");
+      rawMimeType = body?.mimeType;
+      rawLang = body?.lang;
+    }
+    const { mimeType, ext } = normalizeAudioMimeType(rawMimeType);
+    const langHint = typeof rawLang === "string" ? rawLang.trim().split("-")[0].slice(0, 8) : "";
     let lastErr = null;
     if (groqKey) {
       const configuredModel = (process.env.GROQ_TRANSCRIBE_MODEL || "").trim();
@@ -87106,22 +87397,65 @@ async function handleTranscribePost(req) {
 }
 
 // ../igseek/src/routes/api/auth-github.ts
+import crypto7 from "node:crypto";
+var OAUTH_STATE_COOKIE = "igseek_gh_oauth_state";
+function safeInlineJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+function readCookie(request, name) {
+  const raw = request.headers.get("cookie") || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return "";
+}
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return crypto7.timingSafeEqual(bufA, bufB);
+}
+var CALLBACK_SECURITY_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store"
+};
 async function handleGitHubAuth(request) {
   const url2 = new URL(request.url);
   const path10 = url2.pathname;
+  const isSecure = url2.protocol === "https:";
   if (path10.endsWith("/url") && request.method === "GET") {
-    const customClientId = url2.searchParams.get("client_id");
-    const clientId = customClientId || process.env.GITHUB_CLIENT_ID || "";
-    const requestedScopes = url2.searchParams.get("scopes") || "repo,read:user,user:email";
+    const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
+    const rawScopes = (url2.searchParams.get("scopes") || "repo,read:user,user:email").slice(0, 120);
+    const requestedScopes = rawScopes.replace(/[^a-zA-Z0-9_:,\s-]/g, "");
     const redirectUri = `${url2.origin}/api/auth/github/callback`;
+    const state = crypto7.randomBytes(24).toString("hex");
     const authParams = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: requestedScopes,
-      state: crypto.randomUUID(),
+      scope: requestedScopes || "read:user",
+      state,
       allow_signup: "true"
     });
     const authUrl = `https://github.com/login/oauth/authorize?${authParams.toString()}`;
+    const cookieParts = [
+      `${OAUTH_STATE_COOKIE}=${state}`,
+      "HttpOnly",
+      "SameSite=Lax",
+      "Path=/api/auth/github",
+      "Max-Age=600",
+      ...isSecure ? ["Secure"] : []
+    ];
     return new Response(
       JSON.stringify({
         url: authUrl,
@@ -87130,14 +87464,21 @@ async function handleGitHubAuth(request) {
         clientId: clientId ? `${clientId.slice(0, 4)}...` : null
       }),
       {
-        headers: { "content-type": "application/json" }
+        headers: {
+          "content-type": "application/json",
+          "set-cookie": cookieParts.join("; "),
+          "cache-control": "no-store"
+        }
       }
     );
   }
   if (path10.endsWith("/callback") && request.method === "GET") {
     const code = url2.searchParams.get("code");
+    const state = (url2.searchParams.get("state") || "").trim();
+    const expectedState = readCookie(request, OAUTH_STATE_COOKIE);
     const error62 = url2.searchParams.get("error");
     const errorDescription = url2.searchParams.get("error_description");
+    const clearCookie = `${OAUTH_STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/github; Max-Age=0${isSecure ? "; Secure" : ""}`;
     const escHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     if (error62) {
       const errHtml = `
@@ -87152,21 +87493,33 @@ async function handleGitHubAuth(request) {
             </div>
             <script>
               if (window.opener) {
-                window.opener.postMessage({ type: 'GITHUB_OAUTH_ERROR', error: ${JSON.stringify(error62)} }, window.location.origin);
+                window.opener.postMessage({ type: 'GITHUB_OAUTH_ERROR', error: ${safeInlineJson(String(error62).slice(0, 120))} }, window.location.origin);
               }
             </script>
           </body>
         </html>
       `;
-      return new Response(errHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(errHtml, {
+        headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie }
+      });
+    }
+    if (!state || !expectedState || !timingSafeEqualStr(state, expectedState)) {
+      const csrfHtml = `<!DOCTYPE html><html><head><title>Invalid OAuth State</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#0f0f11;color:#fff;margin:0;"><div style="text-align:center;padding:24px;"><h2 style="color:#ef4444;">Invalid or Expired OAuth State</h2><p style="color:#a1a1aa;font-size:14px;">Please restart GitHub sign-in from the app.</p></div><script>if (window.opener) { window.opener.postMessage({ type: 'GITHUB_OAUTH_ERROR', error: 'invalid_state' }, window.location.origin); }</script></body></html>`;
+      return new Response(csrfHtml, {
+        status: 400,
+        headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie }
+      });
     }
     if (!code) {
-      return new Response("Missing authorization code", { status: 400 });
+      return new Response("Missing authorization code", {
+        status: 400,
+        headers: { "set-cookie": clearCookie }
+      });
     }
     let token = "";
     let userProfile = null;
-    const clientId = process.env.GITHUB_CLIENT_ID || "";
-    const clientSecret = process.env.GITHUB_CLIENT_SECRET || "";
+    const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
+    const clientSecret = (process.env.GITHUB_CLIENT_SECRET || "").trim();
     if (clientId && clientSecret) {
       try {
         const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
@@ -87193,7 +87546,16 @@ async function handleGitHubAuth(request) {
               }
             });
             if (userRes.ok) {
-              userProfile = await userRes.json();
+              const rawUser = await userRes.json();
+              userProfile = {
+                login: rawUser?.login,
+                name: rawUser?.name || rawUser?.login,
+                avatar_url: rawUser?.avatar_url,
+                html_url: rawUser?.html_url,
+                public_repos: rawUser?.public_repos,
+                bio: rawUser?.bio,
+                followers: rawUser?.followers
+              };
             }
           }
         }
@@ -87242,9 +87604,9 @@ async function handleGitHubAuth(request) {
               if (window.opener) {
                 window.opener.postMessage({
                   type: 'GITHUB_OAUTH_SUCCESS',
-                  code: ${JSON.stringify(code)},
-                  token: ${JSON.stringify(token || "")},
-                  user: ${userProfile ? JSON.stringify(userProfile) : "null"}
+                  code: ${safeInlineJson(code)},
+                  token: ${safeInlineJson(token || "")},
+                  user: ${userProfile ? safeInlineJson(userProfile) : "null"}
                 }, window.location.origin);
                 setTimeout(() => window.close(), 600);
               } else {
@@ -87258,7 +87620,7 @@ async function handleGitHubAuth(request) {
       </html>
     `;
     return new Response(html, {
-      headers: { "content-type": "text/html; charset=utf-8" }
+      headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie }
     });
   }
   if (path10.endsWith("/verify") && request.method === "POST") {
@@ -87316,9 +87678,11 @@ async function handleGitHubAuth(request) {
 
 // ../igseek/src/routes/api/subscription.ts
 function getClientIp(request) {
+  const realIp = (request.headers.get("x-real-ip") || request.headers.get("x-vercel-forwarded-for") || "").trim();
+  if (realIp) return realIp.split(",").pop().trim().slice(0, 64);
   const fwd = request.headers.get("x-forwarded-for") || "";
-  if (fwd) return fwd.split(",")[0].trim().slice(0, 64);
-  return (request.headers.get("x-real-ip") || "unknown").trim().slice(0, 64);
+  if (fwd) return fwd.split(",").pop().trim().slice(0, 64);
+  return "unknown";
 }
 async function handleSubscriptionRequest(request) {
   try {
@@ -87410,7 +87774,7 @@ async function handleSyncRequest(req) {
   }
   const token = extractBearerToken(req);
   const authed = await getUserFromToken(token);
-  if (!authed) {
+  if (!authed || !authed.isJwt) {
     return jsonResponse3({ error: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430." }, 401);
   }
   try {
@@ -87857,12 +88221,12 @@ import https from "node:https";
 
 // ../../node_modules/.pnpm/https-proxy-agent@9.1.0/node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
-import * as net2 from "net";
+import * as net3 from "net";
 import * as tls from "tls";
 import assert2 from "assert";
 
 // ../../node_modules/.pnpm/agent-base@9.0.0/node_modules/agent-base/dist/index.js
-import * as net from "net";
+import * as net2 from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
 var INTERNAL = /* @__PURE__ */ Symbol("AgentBaseInternalState");
@@ -87901,7 +88265,7 @@ var Agent2 = class extends http.Agent {
     if (!this.sockets[name]) {
       this.sockets[name] = [];
     }
-    const fakeSocket = new net.Socket({ writable: false });
+    const fakeSocket = new net2.Socket({ writable: false });
     this.sockets[name].push(fakeSocket);
     this.totalSocketCount++;
     return fakeSocket;
@@ -88099,7 +88463,7 @@ function createNegotiateAuth() {
 // ../../node_modules/.pnpm/https-proxy-agent@9.1.0/node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
-  if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {
+  if (options.servername === void 0 && options.host && !net3.isIP(options.host)) {
     return {
       ...options,
       servername: options.host
@@ -88144,10 +88508,10 @@ var HttpsProxyAgent = class extends Agent2 {
       socket = tls.connect(setServernameFromNonIpHost(this.connectOpts));
     } else {
       debug2("Creating `net.Socket`: %o", this.connectOpts);
-      socket = net2.connect(this.connectOpts);
+      socket = net3.connect(this.connectOpts);
     }
     const headers = typeof this.proxyHeaders === "function" ? this.proxyHeaders() : { ...this.proxyHeaders };
-    const host = net2.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
+    const host = net3.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
     let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
 `;
     if (proxy.username || proxy.password) {
@@ -88192,7 +88556,7 @@ var HttpsProxyAgent = class extends Agent2 {
       return this._connectWithAuth(req, opts, authResponse.headers);
     }
     socket.destroy();
-    const fakeSocket = new net2.Socket({ writable: false });
+    const fakeSocket = new net3.Socket({ writable: false });
     fakeSocket.readable = true;
     req.once("socket", (s) => {
       debug2("Replaying proxy buffer for failed request");
@@ -88211,10 +88575,10 @@ var HttpsProxyAgent = class extends Agent2 {
     if (proxy.protocol === "https:") {
       socket = tls.connect(setServernameFromNonIpHost(this.connectOpts));
     } else {
-      socket = net2.connect(this.connectOpts);
+      socket = net3.connect(this.connectOpts);
     }
     const headers = typeof this.proxyHeaders === "function" ? this.proxyHeaders() : { ...this.proxyHeaders };
-    const host = net2.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
+    const host = net3.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
     let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
 `;
     if (proxy.username || proxy.password) {
@@ -88283,7 +88647,7 @@ var WebPushError = class extends Error {
 // ../../node_modules/.pnpm/web-push@4.0.0/node_modules/web-push/src/vapid-helper.js
 var import_asn1 = __toESM(require_asn1(), 1);
 var import_jws = __toESM(require_jws(), 1);
-import crypto7 from "node:crypto";
+import crypto8 from "node:crypto";
 import { URL as URL3 } from "node:url";
 
 // ../../node_modules/.pnpm/web-push@4.0.0/node_modules/web-push/src/web-push-constants.js
@@ -88325,7 +88689,7 @@ function toPEM(key) {
   });
 }
 function generateVAPIDKeys() {
-  const curve = crypto7.createECDH("prime256v1");
+  const curve = crypto8.createECDH("prime256v1");
   curve.generateKeys();
   let publicKeyBuffer = curve.getPublicKey();
   let privateKeyBuffer = curve.getPrivateKey();
@@ -88472,7 +88836,7 @@ function getVapidHeaders(audience, subject, publicKey, privateKey, contentEncodi
 
 // ../../node_modules/.pnpm/web-push@4.0.0/node_modules/web-push/src/encryption-helper.js
 var import_http_ece = __toESM(require_ece(), 1);
-import crypto8 from "node:crypto";
+import crypto9 from "node:crypto";
 function encrypt2(userPublicKey, userAuth, payload, contentEncoding) {
   if (!userPublicKey) {
     throw new Error("No user public key provided for encryption.");
@@ -88498,9 +88862,9 @@ function encrypt2(userPublicKey, userAuth, payload, contentEncoding) {
   if (typeof payload === "string" || payload instanceof String) {
     payload = Buffer.from(payload);
   }
-  const localCurve = crypto8.createECDH("prime256v1");
+  const localCurve = crypto9.createECDH("prime256v1");
   const localPublicKey = localCurve.generateKeys();
-  const salt = crypto8.randomBytes(16).toString("base64url");
+  const salt = crypto9.randomBytes(16).toString("base64url");
   const cipherText = import_http_ece.default.encrypt(payload, {
     version: contentEncoding,
     dh: userPublicKey,
@@ -88882,7 +89246,7 @@ async function sendPush(owner) {
   }
 }
 async function backgroundTick() {
-  if (!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !process.env.APIMIRA_API_KEY) return;
+  if (!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !(getAiKeysApiKey() || process.env.APIMIRA_API_KEY)) return;
   await initStore();
   const schedules = (await getPostgresPool().query("SELECT owner_id,data FROM igseek_assistant_records WHERE kind='schedule' AND data->>'enabled'='true' LIMIT 500")).rows;
   for (const row of schedules) {
@@ -88983,9 +89347,10 @@ async function handleAssistantRequest(request) {
     const online = request.headers.get("x-google-access-token") || void 0;
     async function status() {
       const offline = Boolean(await read(owner, "google")), subscribed = Boolean(await read(owner, "push"));
-      const reason = !tier.isPro ? "\u0414\u043B\u044F \u043F\u043E\u043C\u043E\u0449\u043D\u0438\u043A\u0430 \u043D\u0443\u0436\u043D\u0430 \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 Pro." : !process.env.APIMIRA_API_KEY ? "\u041D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D \u043A\u043B\u044E\u0447 ApiMira." : !oauthConfigured() ? "\u041D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D \u0441\u0435\u0440\u0432\u0435\u0440\u043D\u044B\u0439 Google OAuth \u0434\u043B\u044F \u0444\u043E\u043D\u043E\u0432\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430." : !offline ? "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 Google \u0441 \u0444\u043E\u043D\u043E\u0432\u044B\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u043E\u043C." : !pushConfigured() ? "\u041D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D \u043A\u043E\u043D\u0442\u0430\u043A\u0442 Web Push." : !subscribed ? "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u0435 \u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435." : !backgroundEnabled() ? "\u0421\u0435\u0440\u0432\u0435\u0440\u043D\u0430\u044F \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0430 \u043D\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0430 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u043E\u043C." : "\u0421\u0435\u0440\u0432\u0435\u0440\u043D\u0430\u044F \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0430 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u0430; \u0431\u0440\u0430\u0443\u0437\u0435\u0440 \u0438 \u041E\u0421 \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0442 \u043F\u043E\u043A\u0430\u0437\u043E\u043C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439.";
+      const hasAiKey = Boolean(getAiKeysApiKey() || process.env.APIMIRA_API_KEY);
+      const reason = !tier.isPro ? "\u0414\u043B\u044F \u043F\u043E\u043C\u043E\u0449\u043D\u0438\u043A\u0430 \u043D\u0443\u0436\u043D\u0430 \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 Pro." : !hasAiKey ? "\u041D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D API-\u043A\u043B\u044E\u0447 \u0418\u0418 (AIKEYS_API_KEY / KEYVAULT24_API_KEY)." : !oauthConfigured() ? "\u041D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D \u0441\u0435\u0440\u0432\u0435\u0440\u043D\u044B\u0439 Google OAuth \u0434\u043B\u044F \u0444\u043E\u043D\u043E\u0432\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430." : !offline ? "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 Google \u0441 \u0444\u043E\u043D\u043E\u0432\u044B\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u043E\u043C." : !pushConfigured() ? "\u041D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D \u043A\u043E\u043D\u0442\u0430\u043A\u0442 Web Push." : !subscribed ? "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u0435 \u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435." : !backgroundEnabled() ? "\u0421\u0435\u0440\u0432\u0435\u0440\u043D\u0430\u044F \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0430 \u043D\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0430 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u043E\u043C." : "\u0421\u0435\u0440\u0432\u0435\u0440\u043D\u0430\u044F \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0430 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u0430; \u0431\u0440\u0430\u0443\u0437\u0435\u0440 \u0438 \u041E\u0421 \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0442 \u043F\u043E\u043A\u0430\u0437\u043E\u043C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439.";
       const delivery = await read(owner, "delivery");
-      return { isPro: tier.isPro, aiConfigured: Boolean(process.env.APIMIRA_API_KEY), googleConnected: Boolean(online || offline), offlineConnected: offline, oauthConfigured: oauthConfigured(), pushConfigured: pushConfigured(), pushSubscribed: subscribed, backgroundReady: tier.isPro && Boolean(process.env.APIMIRA_API_KEY) && oauthConfigured() && offline && pushConfigured() && subscribed && backgroundEnabled(), backgroundReason: reason, settings, latestBriefing: await read(owner, "briefing"), plans: await list(owner, "plan"), lastDelivery: delivery?.lastDelivery || null, deliveryError: delivery?.error || null };
+      return { isPro: tier.isPro, aiConfigured: hasAiKey, googleConnected: Boolean(online || offline), offlineConnected: offline, oauthConfigured: oauthConfigured(), pushConfigured: pushConfigured(), pushSubscribed: subscribed, backgroundReady: tier.isPro && hasAiKey && oauthConfigured() && offline && pushConfigured() && subscribed && backgroundEnabled(), backgroundReason: reason, settings, latestBriefing: await read(owner, "briefing"), plans: await list(owner, "plan"), lastDelivery: delivery?.lastDelivery || null, deliveryError: delivery?.error || null };
     }
     if (input2.action === "status") return json2(200, { ok: true, data: await status() });
     if (input2.action === "disconnect") {
@@ -89057,9 +89422,10 @@ async function handleAssistantRequest(request) {
 import fs7 from "node:fs";
 import fsp from "node:fs/promises";
 import path9 from "node:path";
-import crypto9 from "node:crypto";
+import crypto10 from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
+init_ssrf_guard();
 var CURATED_LOCAL_MODELS = [
   {
     id: "qwen2.5-0.5b-instruct-q4_k_m",
@@ -89216,18 +89582,23 @@ function sanitizeModelFilename(raw) {
 function isValidHfRepoId(repoId) {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,90}\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(repoId.trim());
 }
+function isHuggingFaceHost(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "huggingface.co" || host.endsWith(".huggingface.co");
+  } catch {
+    return false;
+  }
+}
 function isAllowedDownloadUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:") {
-      const host = parsed.hostname.toLowerCase();
-      return host === "huggingface.co" || host.endsWith(".huggingface.co") || host.endsWith(".hf.co") || host === "cdn-lfs.hf.co" || host === "cdn-lfs-us-1.hf.co" || host === "registry.ollama.ai" || host === "github.com" || host === "objects.githubusercontent.com" || host === "127.0.0.1" || host === "localhost";
-    }
-    if (parsed.protocol === "http:") {
-      const host = parsed.hostname.toLowerCase();
-      return host === "127.0.0.1" || host === "localhost";
-    }
-    return false;
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "huggingface.co" || host.endsWith(".huggingface.co") || host.endsWith(".hf.co") || host === "cdn-lfs.hf.co" || host === "cdn-lfs-us-1.hf.co" || host === "registry.ollama.ai" || host === "github.com" || host === "objects.githubusercontent.com";
   } catch {
     return false;
   }
@@ -89242,6 +89613,41 @@ function estimateRequirements(sizeBytes) {
     minRamGb: Math.max(2, Math.ceil(gb * 1.6 + 2)),
     minVramGb: Math.max(1, Math.ceil(gb * 1.25))
   };
+}
+async function searchHuggingFaceModels(rawQuery, hfToken) {
+  const query = String(rawQuery || "").trim().slice(0, 120);
+  if (query.length < 2) {
+    throw new Error("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043C\u0438\u043D\u0438\u043C\u0443\u043C 2 \u0441\u0438\u043C\u0432\u043E\u043B\u0430 \u0434\u043B\u044F \u043F\u043E\u0438\u0441\u043A\u0430 \u043C\u043E\u0434\u0435\u043B\u0438.");
+  }
+  const headers = { accept: "application/json" };
+  const token = (hfToken || process.env.HF_TOKEN || "").trim();
+  if (token) headers.authorization = `Bearer ${token}`;
+  const params = new URLSearchParams({
+    search: query,
+    filter: "gguf",
+    sort: "downloads",
+    direction: "-1",
+    limit: "15"
+  });
+  const res = await fetch(`https://huggingface.co/api/models?${params.toString()}`, {
+    headers,
+    signal: AbortSignal.timeout(12e3)
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error("Hugging Face \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u0437\u0430\u043F\u0440\u043E\u0441. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 HF read-\u0442\u043E\u043A\u0435\u043D.");
+  }
+  if (!res.ok) {
+    throw new Error(`\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043E\u0438\u0441\u043A\u0430 Hugging Face (HTTP ${res.status}).`);
+  }
+  const data = await res.json();
+  if (!Array.isArray(data)) return [];
+  return data.filter((item) => typeof item?.id === "string" && item.id.includes("/")).map((item) => ({
+    id: String(item.id),
+    downloads: Number(item.downloads || 0),
+    likes: Number(item.likes || 0),
+    license: String(item.cardData?.license || ""),
+    pipelineTag: String(item.pipeline_tag || "")
+  }));
 }
 async function inspectHuggingFaceRepo(rawRepoId, hfToken) {
   const repoId = String(rawRepoId || "").trim().replace(/^https?:\/\/huggingface\.co\//i, "").replace(/\/+$/, "");
@@ -89297,7 +89703,7 @@ async function inspectHuggingFaceRepo(rawRepoId, hfToken) {
 }
 async function computeFileSha256(filePath) {
   return await new Promise((resolve, reject) => {
-    const hash2 = crypto9.createHash("sha256");
+    const hash2 = crypto10.createHash("sha256");
     const stream = fs7.createReadStream(filePath);
     stream.on("data", (chunk) => hash2.update(chunk));
     stream.on("end", () => resolve(hash2.digest("hex")));
@@ -89314,6 +89720,12 @@ var LocalModelDownloadManager = class {
   }
   getModelsDir() {
     return this.baseDir;
+  }
+  getStorageMode() {
+    if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+      return (process.env.DATA_DIR || "").trim() ? "configured" : "ephemeral";
+    }
+    return "local";
   }
   getMetaPath(safeFilename) {
     return path9.join(this.baseDir, `${safeFilename}.meta.json`);
@@ -89356,11 +89768,12 @@ var LocalModelDownloadManager = class {
   async startOrResumeDownload(params) {
     await fsp.mkdir(this.baseDir, { recursive: true });
     const url2 = String(params.downloadUrl || "").trim();
-    if (!url2 || !params.allowCustomUrl && !isAllowedDownloadUrl(url2)) {
+    if (!url2 || !isAllowedDownloadUrl(url2)) {
       throw new Error(
-        "\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 URL \u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0430. \u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E Hugging Face, Ollama Registry, GitHub Releases \u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u0442\u0435\u0441\u0442\u043E\u0432\u044B\u0439 \u0441\u0435\u0440\u0432\u0435\u0440."
+        "\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 URL \u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0430. \u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E HTTPS-\u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0438 Hugging Face, Ollama Registry \u0438 GitHub Releases."
       );
     }
+    await assertSafePublicUrl(url2);
     const safeFilename = sanitizeModelFilename(params.filename);
     const filePath = path9.join(this.baseDir, safeFilename);
     const partPath = path9.join(this.baseDir, `${safeFilename}.part`);
@@ -89371,7 +89784,7 @@ var LocalModelDownloadManager = class {
     }
     const existingPartStat = await fsp.stat(partPath).catch(() => null);
     const resumeOffset = existingPartStat && existingPartStat.size > 0 ? existingPartStat.size : 0;
-    const jobId = `dl_${crypto9.randomBytes(6).toString("hex")}`;
+    const jobId = `dl_${crypto10.randomBytes(6).toString("hex")}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const expectedSha = params.expectedSha256 ? String(params.expectedSha256).trim().toLowerCase() : null;
     const job = {
@@ -89435,16 +89848,16 @@ var LocalModelDownloadManager = class {
         "user-agent": "IGseek-LocalModelHub/1.0"
       };
       const effectiveToken = (hfToken || process.env.HF_TOKEN || "").trim();
-      if (effectiveToken && isAllowedDownloadUrl(job.url)) {
+      if (effectiveToken && isHuggingFaceHost(job.url)) {
         headers.authorization = `Bearer ${effectiveToken}`;
       }
       if (job.resumedFromBytes > 0) {
         headers.range = `bytes=${job.resumedFromBytes}-`;
       }
-      const res = await fetch(job.url, {
+      const res = await safeFetchPublicUrl(job.url, {
         headers,
-        redirect: "follow",
-        signal: controller.signal
+        signal: controller.signal,
+        maxRedirects: 5
       });
       if (res.status === 401 || res.status === 403) {
         job.status = "error";
@@ -89669,7 +90082,7 @@ function getLocalModelManager() {
 }
 
 // ../igseek/src/lib/video-service.ts
-import crypto10 from "node:crypto";
+import crypto11 from "node:crypto";
 var APIMIRA_VIDEO_MODELS = [
   { id: "alibaba/wan-2.6", label: "Wan 2.6 (Alibaba)", maxSeconds: 10 },
   { id: "google/veo-3.1-fast", label: "Veo 3.1 Fast (Google)", maxSeconds: 8 },
@@ -89780,7 +90193,7 @@ async function createApimiraVideoJob(params) {
         const immediateUrl = extractVideoUrlFromJob(data);
         if (jobId || immediateUrl) {
           return {
-            id: jobId || `direct_${crypto10.randomBytes(4).toString("hex")}`,
+            id: jobId || `direct_${crypto11.randomBytes(4).toString("hex")}`,
             status: String(data.status || (immediateUrl ? "succeeded" : "processing")),
             model: m,
             seconds,
@@ -89969,11 +90382,34 @@ async function generateCodeVideoSpec(prompt, seconds = 12) {
     return fallback;
   }
 }
+function safeInlineJson2(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
 function renderCodeVideoStudioHtml(specBase64) {
   let spec = null;
   if (specBase64) {
     try {
-      spec = JSON.parse(Buffer.from(String(specBase64), "base64url").toString("utf8"));
+      const parsed = JSON.parse(Buffer.from(String(specBase64), "base64url").toString("utf8"));
+      if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
+        spec = {
+          title: String(parsed.title || "IGseek Kinetic Studio").slice(0, 64),
+          bpm: Math.min(180, Math.max(60, Number(parsed.bpm) || 126)),
+          accent: /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : "#e6192e",
+          resolution: "1280x720",
+          fps: 30,
+          generatedBy: parsed.generatedBy === "ai" ? "ai" : "deterministic",
+          scenes: parsed.scenes.slice(0, 12).map((s, idx) => ({
+            bg: /^#[0-9a-f]{3,8}$/i.test(String(s?.bg || "")) ? String(s.bg) : idx % 2 === 0 ? "#08080b" : "#f5f2eb",
+            fg: /^#[0-9a-f]{3,8}$/i.test(String(s?.fg || "")) ? String(s.fg) : idx % 2 === 0 ? "#f6f4ef" : "#101014",
+            accent: /^#[0-9a-f]{3,8}$/i.test(String(s?.accent || "")) ? String(s.accent) : "#e6192e",
+            duration: Math.min(10, Math.max(0.8, Number(s?.duration) || 2.5)),
+            headline: String(s?.headline || "").slice(0, 80),
+            sub: String(s?.sub || "").slice(0, 160),
+            style: ["slash", "counter", "strobe", "shutter"].includes(s?.style) ? s.style : "slash",
+            ...s?.metric ? { metric: String(s.metric).slice(0, 32) } : {}
+          }))
+        };
+      }
     } catch {
     }
   }
@@ -90034,7 +90470,7 @@ function renderCodeVideoStudioHtml(specBase64) {
   <div class="err" id="errBox"></div>
 </div>
 <script>
-let SPEC = ${JSON.stringify(spec)};
+let SPEC = ${safeInlineJson2(spec)};
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 const st = document.getElementById('st');
@@ -90287,7 +90723,7 @@ function renderVideoWatchHtml(jobId) {
   <video id="vid" controls autoplay playsinline loop></video>
   <div class="actions" id="act"><a class="btn" id="dl" href="#" download="igseek-video.mp4">\u0421\u043A\u0430\u0447\u0430\u0442\u044C MP4</a></div>
 </div><script>
-const jobId = ${JSON.stringify(safeId)};
+const jobId = ${safeInlineJson2(safeId)};
 const st = document.getElementById('st');
 const ld = document.getElementById('ld');
 const ldText = document.getElementById('ldText');
@@ -90298,12 +90734,12 @@ async function check() {
   try {
     const r = await fetch('/api/video/status?id=' + encodeURIComponent(jobId));
     const d = await r.json();
-    if (d.videoUrl) {
+    if (d.videoUrl && (/^https?:///i.test(String(d.videoUrl)) || String(d.videoUrl).startsWith('/'))) {
       st.textContent = '\u0413\u043E\u0442\u043E\u0432\u043E';
       ld.style.display = 'none';
-      vid.src = d.videoUrl;
+      vid.src = String(d.videoUrl);
       vid.style.display = 'block';
-      dl.href = d.videoUrl;
+      dl.href = String(d.videoUrl);
       act.style.display = 'flex';
       return;
     }
@@ -90500,8 +90936,11 @@ async function handleChatWithVideoOrTextPost(request) {
   if (videoReq) {
     const token = extractBearerToken2(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
+    }
     const url2 = new URL(request.url);
-    return handleChatVideoStream(videoReq, url2.origin, authed?.id || null, request.signal);
+    return handleChatVideoStream(videoReq, url2.origin, authed.id, request.signal);
   }
   return handleChatPost(
     new Request(request.url, {
@@ -90512,10 +90951,22 @@ async function handleChatWithVideoOrTextPost(request) {
     })
   );
 }
+var waveTtsCooldownByUid = /* @__PURE__ */ new Map();
+var videoGenCooldownByUid = /* @__PURE__ */ new Map();
 async function handleWaveTtsPost(request) {
   if (request.method.toUpperCase() !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
+  const token = extractBearerToken2(request);
+  const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+  if (!authed || !authed.isJwt) {
+    return Response.json({ error: "Authentication required for Wave TTS." }, { status: 401 });
+  }
+  const lastTts = waveTtsCooldownByUid.get(authed.id) || 0;
+  if (Date.now() - lastTts < 1e3) {
+    return Response.json({ error: "Too many TTS requests. Please wait a moment." }, { status: 429 });
+  }
+  waveTtsCooldownByUid.set(authed.id, Date.now());
   const body = await request.json().catch(() => null);
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   const voiceName = typeof body?.voiceName === "string" ? body.voiceName : "Kore";
@@ -90533,7 +90984,34 @@ async function handleWaveTtsPost(request) {
   }
   try {
     const result = await synthesizeWaveSpeechWithGemini({ text, voiceName });
-    return Response.json(result);
+    const pcm = Buffer.from(result.audioBase64, "base64");
+    const sampleRate = Number(result.sampleRate) > 0 ? Number(result.sampleRate) : 24e3;
+    const channels = 1;
+    const bitsPerSample = 16;
+    const blockAlign = channels * bitsPerSample / 8;
+    const byteRate = sampleRate * blockAlign;
+    const wavHeader = Buffer.alloc(44);
+    wavHeader.write("RIFF", 0);
+    wavHeader.writeUInt32LE(36 + pcm.length, 4);
+    wavHeader.write("WAVE", 8);
+    wavHeader.write("fmt ", 12);
+    wavHeader.writeUInt32LE(16, 16);
+    wavHeader.writeUInt16LE(1, 20);
+    wavHeader.writeUInt16LE(channels, 22);
+    wavHeader.writeUInt32LE(sampleRate, 24);
+    wavHeader.writeUInt32LE(byteRate, 28);
+    wavHeader.writeUInt16LE(blockAlign, 32);
+    wavHeader.writeUInt16LE(bitsPerSample, 34);
+    wavHeader.write("data", 36);
+    wavHeader.writeUInt32LE(pcm.length, 40);
+    return new Response(Buffer.concat([wavHeader, pcm]), {
+      status: 200,
+      headers: {
+        "content-type": "audio/wav",
+        "content-length": String(44 + pcm.length),
+        "cache-control": "no-store"
+      }
+    });
   } catch (err) {
     return Response.json(
       { error: sanitizeErrorForUser(err?.message, "Wave TTS synthesis failed.") },
@@ -90575,10 +91053,24 @@ async function handleVideoRequest(request) {
     const spec = url2.searchParams.get("spec") || void 0;
     return new Response(renderCodeVideoStudioHtml(spec), {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" }
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src blob: https:;",
+        "x-content-type-options": "nosniff"
+      }
     });
   }
   if (pathname.endsWith("/generate") && method === "POST") {
+    const token = extractBearerToken2(request);
+    const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
+    }
+    const lastLaunch = videoGenCooldownByUid.get(authed.id) || 0;
+    if (Date.now() - lastLaunch < 3e4) {
+      return Response.json({ error: "Please wait 30 seconds before generating another video." }, { status: 429 });
+    }
+    videoGenCooldownByUid.set(authed.id, Date.now());
     try {
       const body = await request.json().catch(() => null);
       const prompt = String(body?.prompt || "").trim();
@@ -90616,12 +91108,21 @@ async function handleVideoRequest(request) {
     }
     return new Response(renderVideoWatchHtml(id2), {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" }
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src https: blob:; connect-src 'self';",
+        "x-content-type-options": "nosniff"
+      }
     });
   }
   return Response.json({ error: "Not found" }, { status: 404 });
 }
 async function handleLocalModelsRequest(request) {
+  const lmToken = extractBearerToken2(request);
+  const lmAuthed = lmToken ? await getUserFromToken(lmToken).catch(() => null) : null;
+  if (!lmAuthed || !lmAuthed.isJwt) {
+    return Response.json({ error: "Authentication required for local models." }, { status: 401 });
+  }
   const url2 = new URL(request.url);
   const method = request.method.toUpperCase();
   const pathname = url2.pathname.replace(/\/+$/, "");
@@ -90629,8 +91130,22 @@ async function handleLocalModelsRequest(request) {
   if (pathname.endsWith("/catalog") && method === "GET") {
     return Response.json({
       models: CURATED_LOCAL_MODELS,
-      modelsDir: manager.getModelsDir()
+      modelsDir: manager.getModelsDir(),
+      storageMode: manager.getStorageMode()
     });
+  }
+  if (pathname.endsWith("/search-hf") && method === "GET") {
+    try {
+      const query = String(url2.searchParams.get("q") || "").trim();
+      const hfToken = (request.headers.get("x-hf-token") || "").trim() || void 0;
+      const results = await searchHuggingFaceModels(query, hfToken);
+      return Response.json({ results });
+    } catch (err) {
+      return Response.json(
+        { error: err?.message || "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043D\u0430\u0439\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u0438 Hugging Face." },
+        { status: 400 }
+      );
+    }
   }
   if (pathname.endsWith("/inspect-hf")) {
     try {
@@ -90650,6 +91165,7 @@ async function handleLocalModelsRequest(request) {
     const files = await manager.listStoredFiles();
     return Response.json({
       modelsDir: manager.getModelsDir(),
+      storageMode: manager.getStorageMode(),
       jobs: manager.getJobs(),
       files
     });
@@ -90731,6 +91247,21 @@ function handleExtendedHealthSummary() {
   };
 }
 
+// ../igseek/src/routes/api/create-donation.ts
+async function handleCreateDonation(_request) {
+  return new Response(JSON.stringify({ error: "Donations are disabled. IGseek is 100% free." }), {
+    status: 404,
+    headers: { "content-type": "application/json" }
+  });
+}
+var Route3 = createFileRoute("/api/create-donation")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => handleCreateDonation(request)
+    }
+  }
+});
+
 // ../igseek/src/vercel-entry.ts
 var IGSEEK_HANDLER_BUILD_ID = "igseek-keyvault24-live-handlers-2026-12-10";
 export {
@@ -90738,6 +91269,7 @@ export {
   handleAssistantRequest,
   handleChatPost,
   handleChatWithVideoOrTextPost,
+  handleCreateDonation,
   handleExtendedHealthSummary,
   handleFlowRequest,
   handleGitHubAuth,
@@ -90750,7 +91282,8 @@ export {
   handleTranscribePost,
   handleVideoRequest,
   handleWaveTtsPost,
-  startAssistantScheduler
+  startAssistantScheduler,
+  verifyFirebaseIdToken
 };
 /*! Bundled license information:
 

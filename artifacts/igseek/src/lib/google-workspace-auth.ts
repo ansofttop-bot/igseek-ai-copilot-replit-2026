@@ -81,7 +81,13 @@ export async function connectGoogleWorkspace(): Promise<{ accessToken: string; u
       include_granted_scopes: 'true',
     });
 
-    const result = await signInWithPopup(auth, provider);
+    const { getApps, initializeApp } = await import('firebase/app');
+    const { getAuth, signOut: fbSignOut } = await import('firebase/auth');
+    const secondaryName = 'igseek-workspace-oauth';
+    const secondaryApp = getApps().find((a) => a.name === secondaryName) || initializeApp(auth.app.options, secondaryName);
+    const secondaryAuth = getAuth(secondaryApp);
+    const result = await signInWithPopup(secondaryAuth, provider);
+    void fbSignOut(secondaryAuth).catch(() => undefined);
     const credential = GoogleAuthProvider.credentialFromResult(result);
 
     if (!credential?.accessToken) {

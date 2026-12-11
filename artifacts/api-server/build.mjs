@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,10 +101,14 @@ async function buildAll() {
     banner,
   });
   const generatedHandlers = await readFile(liveHandlersPath, "utf8");
-  if (!generatedHandlers.includes("igseek-keyvault24-live-handlers-2026-12-10")) {
-    throw new Error("Generated Vercel handler bundle is missing the current build ID");
+  const requiredExports = ["handleChatPost", "handleSubscriptionRequest", "handleVideoRequest", "verifyFirebaseIdToken"];
+  for (const exp of requiredExports) {
+    if (!generatedHandlers.includes(exp)) {
+      throw new Error(`Generated Vercel handler bundle is missing required export: ${exp}`);
+    }
   }
-  console.log("[api-server] regenerated live Vercel handlers from current IGseek route source");
+  const bundleHash = crypto.createHash("sha256").update(generatedHandlers).digest("hex").slice(0, 12);
+  console.log(`[api-server] regenerated live Vercel handlers (sha256:${bundleHash})`);
 }
 
 buildAll().catch((err) => {

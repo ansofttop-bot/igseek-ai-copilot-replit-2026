@@ -394,11 +394,40 @@ export async function generateCodeVideoSpec(prompt: string, seconds = 12): Promi
   }
 }
 
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 export function renderCodeVideoStudioHtml(specBase64?: string): string {
   let spec: CodeVideoSpec | null = null;
   if (specBase64) {
     try {
-      spec = JSON.parse(Buffer.from(String(specBase64), "base64url").toString("utf8")) as CodeVideoSpec;
+      const parsed = JSON.parse(Buffer.from(String(specBase64), "base64url").toString("utf8")) as any;
+      if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
+        spec = {
+          title: String(parsed.title || "IGseek Kinetic Studio").slice(0, 64),
+          bpm: Math.min(180, Math.max(60, Number(parsed.bpm) || 126)),
+          accent: /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : "#e6192e",
+          resolution: "1280x720",
+          fps: 30,
+          generatedBy: parsed.generatedBy === "ai" ? "ai" : "deterministic",
+          scenes: parsed.scenes.slice(0, 12).map((s: any, idx: number) => ({
+            bg: /^#[0-9a-f]{3,8}$/i.test(String(s?.bg || "")) ? String(s.bg) : idx % 2 === 0 ? "#08080b" : "#f5f2eb",
+            fg: /^#[0-9a-f]{3,8}$/i.test(String(s?.fg || "")) ? String(s.fg) : idx % 2 === 0 ? "#f6f4ef" : "#101014",
+            accent: /^#[0-9a-f]{3,8}$/i.test(String(s?.accent || "")) ? String(s.accent) : "#e6192e",
+            duration: Math.min(10, Math.max(0.8, Number(s?.duration) || 2.5)),
+            headline: String(s?.headline || "").slice(0, 80),
+            sub: String(s?.sub || "").slice(0, 160),
+            style: (["slash", "counter", "strobe", "shutter"].includes(s?.style) ? s.style : "slash") as CodeVideoScene["style"],
+            ...(s?.metric ? { metric: String(s.metric).slice(0, 32) } : {}),
+          })),
+        };
+      }
     } catch {}
   }
   if (!spec || !Array.isArray(spec.scenes) || spec.scenes.length === 0) {
@@ -459,7 +488,7 @@ export function renderCodeVideoStudioHtml(specBase64?: string): string {
   <div class="err" id="errBox"></div>
 </div>
 <script>
-let SPEC = ${JSON.stringify(spec)};
+let SPEC = ${safeInlineJson(spec)};
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 const st = document.getElementById('st');
@@ -713,7 +742,7 @@ export function renderVideoWatchHtml(jobId: string): string {
   <video id="vid" controls autoplay playsinline loop></video>
   <div class="actions" id="act"><a class="btn" id="dl" href="#" download="igseek-video.mp4">Скачать MP4</a></div>
 </div><script>
-const jobId = ${JSON.stringify(safeId)};
+const jobId = ${safeInlineJson(safeId)};
 const st = document.getElementById('st');
 const ld = document.getElementById('ld');
 const ldText = document.getElementById('ldText');
@@ -724,12 +753,12 @@ async function check() {
   try {
     const r = await fetch('/api/video/status?id=' + encodeURIComponent(jobId));
     const d = await r.json();
-    if (d.videoUrl) {
+    if (d.videoUrl && (/^https?:\/\//i.test(String(d.videoUrl)) || String(d.videoUrl).startsWith('/'))) {
       st.textContent = 'Готово';
       ld.style.display = 'none';
-      vid.src = d.videoUrl;
+      vid.src = String(d.videoUrl);
       vid.style.display = 'block';
-      dl.href = d.videoUrl;
+      dl.href = String(d.videoUrl);
       act.style.display = 'flex';
       return;
     }

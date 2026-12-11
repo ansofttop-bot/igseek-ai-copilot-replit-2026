@@ -618,6 +618,17 @@ HOME_URL="https://archlinux.org/"`,
   const timeout = Math.min(options.timeoutMs || 12000, 20000);
   const wrappedCommand = `( ${command} ) < /dev/null\necho "__FLOW_PWD__"$(pwd)`;
 
+  if (process.env.ALLOW_HOST_SHELL_EXEC !== "1") {
+    return {
+      command,
+      exitCode: 126,
+      stdout: "",
+      stderr: "Host shell execution is disabled by server security policy. Enable an isolated sandbox or set ALLOW_HOST_SHELL_EXEC=1 in a trusted container.",
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - start,
+    };
+  }
+
   try {
     const { stdout, stderr } = await execAsync(wrappedCommand, {
       cwd: currentRunDir,

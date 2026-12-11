@@ -111,7 +111,9 @@ function persistLocalSyncStore(store: LocalSyncStore): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(SYNC_DOCS_FILE, JSON.stringify(store), "utf-8");
+    const tmpFile = `${SYNC_DOCS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(store), "utf-8");
+    fs.renameSync(tmpFile, SYNC_DOCS_FILE);
   } catch {
     // Non-fatal on read-only serverless FS; memory + Postgres still hold state
   }
@@ -382,8 +384,9 @@ export async function deleteSyncedDocs(
     persistLocalSyncStore(store);
   }
 
+  const SAFE_FILTER_ID_RE = /^[a-zA-Z0-9_.:-]{1,128}$/;
   if (isSupabaseRestConfigured()) {
-    if (opts.docId) {
+    if (opts.docId && SAFE_FILTER_ID_RE.test(opts.docId)) {
       await supabaseRestDelete(
         "igseek_cloud_docs",
         {
@@ -393,7 +396,7 @@ export async function deleteSyncedDocs(
         },
         { "x-igseek-tenant": userId },
       );
-    } else if (opts.chatId) {
+    } else if (opts.chatId && SAFE_FILTER_ID_RE.test(opts.chatId)) {
       await supabaseRestDelete(
         "igseek_cloud_docs",
         {

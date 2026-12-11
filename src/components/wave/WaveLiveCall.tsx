@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { auth } from "@/lib/firebase";
+async function getWaveAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const h: Record<string, string> = { ...(extra || {}) };
+  try {
+    const tok = await auth.currentUser?.getIdToken();
+    if (tok) h.authorization = `Bearer ${tok}`;
+  } catch {}
+  return h;
+}
 import {
   AlertTriangle,
   AudioLines,
@@ -238,7 +247,7 @@ export function WaveLiveCall({
     try {
       const ttsRes = await fetch("/api/wave/tts", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getWaveAuthHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ text: clean, voiceName: "Kore" }),
       });
       if (ttsRes.ok && callActiveRef.current && !playbackInterruptedRef.current) {
@@ -487,7 +496,7 @@ export function WaveLiveCall({
         const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         const form = new FormData();
         form.append("audio", blob, "wave-turn.webm");
-        const trRes = await fetch("/api/transcribe", { method: "POST", body: form });
+        const trRes = await fetch("/api/transcribe", { method: "POST", headers: await getWaveAuthHeaders(), body: form });
         const trData = await trRes.json();
         if (!trRes.ok) throw new Error(trData?.error || "Ошибка транскрибации");
         const spoken = String(trData?.text || "").trim();

@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { auth } from "@/lib/firebase";
+async function getWaveAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const h: Record<string, string> = { ...(extra || {}) };
+  try {
+    const tok = await auth.currentUser?.getIdToken();
+    if (tok) h.authorization = `Bearer ${tok}`;
+  } catch {}
+  return h;
+}
 import {
   AlertTriangle,
   AudioLines,
@@ -74,6 +83,11 @@ export function WaveLiveCall({
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const transcriptRef = useRef<WaveTranscriptEntry[]>([]);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voicesPrimedRef = useRef(false);
+  // Lets stopPlayback() unblock a speakResponse() that is awaiting audio playback,
+  // and records that the user interrupted so no fallback voice kicks in afterwards.
+  const ttsSettleRef = useRef<((played: boolean) => void) | null>(null);
+  const playbackInterruptedRef = useRef(false);
 
   useEffect(() => {
     mutedRef.current = isMuted;
@@ -116,6 +130,10 @@ export function WaveLiveCall({
       } catch {}
       ttsAudioRef.current = null;
     }
+    // Unblock speakResponse() if it is awaiting playback; otherwise an interrupted
+    // reply would hang forever and the call could never resume listening.
+    playbackInterruptedRef.current = true;
+    if (ttsSettleRef.current) ttsSettleRef.current(false);
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -219,20 +237,22 @@ export function WaveLiveCall({
     }
 
     setCallState("speaking");
+    playbackInterruptedRef.current = false;
 
-    // 1. Try server Gemini TTS. Only treat a real audio response as success:
-    // older deployments returned JSON { audioBase64, mimeType }, which Audio()
-    // cannot decode and which previously prevented the browser fallback.
+    // 1. Try server Gemini TTS endpoint first. A 200 response is not proof that
+    // audio actually played: the browser can reject the blob (unsupported codec,
+    // decode error) or block playback. Only skip the SpeechSynthesis fallback when
+    // sound really was produced, otherwise Wave goes silent for the whole reply.
     let serverAudioPlayed = false;
     try {
       const ttsRes = await fetch("/api/wave/tts", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getWaveAuthHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ text: clean, voiceName: "Kore" }),
       });
-      const contentType = (ttsRes.headers.get("content-type") || "").toLowerCase();
-      if (ttsRes.ok && callActiveRef.current && contentType.startsWith("audio/")) {
+      if (ttsRes.ok && callActiveRef.current && !playbackInterruptedRef.current) {
         const blob = await ttsRes.blob();
+        // 44 bytes is a bare WAV header with no samples — treat it as "no audio".
         if (blob.size > 44) {
           const url = URL.createObjectURL(blob);
           serverAudioPlayed = await new Promise<boolean>((resolve) => {
@@ -242,40 +262,86 @@ export function WaveLiveCall({
             const finish = (played: boolean) => {
               if (settled) return;
               settled = true;
+              if (ttsSettleRef.current === finish) ttsSettleRef.current = null;
               URL.revokeObjectURL(url);
               resolve(played);
             };
+            ttsSettleRef.current = finish;
             audio.onended = () => finish(true);
             audio.onerror = () => finish(false);
-            void audio.play().then(() => {
-              // Playback started. Resolve only when it ends so turn-taking stays ordered.
-            }).catch(() => finish(false));
+            void audio.play().catch(() => finish(false));
           });
           ttsAudioRef.current = null;
         }
       }
     } catch {
-      // Fall through to browser SpeechSynthesis.
+      // Fall through cleanly to browser SpeechSynthesis
     }
 
+    // An interrupted reply must stop here: playing the same text through the
+    // browser voice right after the user hit Interrupt would talk over them.
+    if (playbackInterruptedRef.current || !callActiveRef.current) return;
+
     if (serverAudioPlayed) {
-      if (callActiveRef.current && autoListenRef.current && !mutedRef.current) {
-        startListeningTurn();
+      if (callActiveRef.current) {
+        if (autoListenRef.current && !mutedRef.current) {
+          startListeningTurn();
+        } else {
+          setCallState("idle");
+        }
       }
       return;
     }
 
     // 2. Fallback to browser SpeechSynthesis API
     if (typeof window !== "undefined" && "speechSynthesis" in window && callActiveRef.current) {
+      // Chromium on Windows: getVoices() can return an empty list on the very first
+      // speak() call right after page load, which makes the utterance play silently
+      // or not at all. Prime the voice list once per call session before speaking.
+      if (!voicesPrimedRef.current) {
+        voicesPrimedRef.current = true;
+        if (window.speechSynthesis.getVoices().length === 0) {
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            const onVoices = () => {
+              if (settled) return;
+              settled = true;
+              window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
+              resolve();
+            };
+            window.speechSynthesis.addEventListener("voiceschanged", onVoices);
+            setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
+              resolve();
+            }, 1500);
+          });
+        }
+      }
+
       await new Promise<void>((resolve) => {
         try {
+          const wasSpeaking = window.speechSynthesis.speaking || window.speechSynthesis.pending;
           window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(clean);
-          utter.lang = voiceLangRef.current;
-          utter.rate = 1.03;
-          utter.onend = () => resolve();
-          utter.onerror = () => resolve();
-          window.speechSynthesis.speak(utter);
+
+          const doSpeak = () => {
+            const utter = new SpeechSynthesisUtterance(clean);
+            utter.lang = voiceLangRef.current;
+            utter.rate = 1.03;
+            utter.onend = () => resolve();
+            utter.onerror = () => resolve();
+            window.speechSynthesis.speak(utter);
+          };
+
+          // Known Chrome bug: cancel() followed immediately by speak() in fast
+          // succession can silently drop the first utterance. Give the engine a
+          // brief moment to settle only when it was actually speaking/queued.
+          if (wasSpeaking) {
+            setTimeout(doSpeak, 80);
+          } else {
+            doSpeak();
+          }
         } catch {
           resolve();
         }
@@ -430,7 +496,7 @@ export function WaveLiveCall({
         const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         const form = new FormData();
         form.append("audio", blob, "wave-turn.webm");
-        const trRes = await fetch("/api/transcribe", { method: "POST", body: form });
+        const trRes = await fetch("/api/transcribe", { method: "POST", headers: await getWaveAuthHeaders(), body: form });
         const trData = await trRes.json();
         if (!trRes.ok) throw new Error(trData?.error || "Ошибка транскрибации");
         const spoken = String(trData?.text || "").trim();
@@ -491,7 +557,17 @@ export function WaveLiveCall({
         return;
       }
       if (ev?.error === "not-allowed") {
-        setErrorBanner(isEn ? "Microphone permission denied." : "Доступ к микрофону запрещён браузером.");
+        // If getUserMedia never produced a stream either, the real problem is a
+        // browser/OS-level permission block, not something this app's code did.
+        if (!mediaStreamRef.current) {
+          setErrorBanner(
+            isEn
+              ? "Microphone access is blocked at the browser/OS level (no audio stream was ever obtained). Check your browser site settings and OS privacy settings for microphone access, then retry."
+              : "Доступ к микрофону заблокирован на уровне браузера или ОС (аудиопоток не был получен вообще). Проверьте настройки сайта в браузере и настройки приватности ОС, затем повторите попытку.",
+          );
+        } else {
+          setErrorBanner(isEn ? "Microphone permission denied." : "Доступ к микрофону запрещён браузером.");
+        }
         setCallState("error");
         return;
       }
@@ -526,49 +602,61 @@ export function WaveLiveCall({
   const handleStartCall = async () => {
     if (isCallActive) return;
     setErrorBanner(null);
+    callActiveRef.current = true;
+    setIsCallActive(true);
+    setCallState("listening");
 
-    // Ask for microphone permission directly from the Start button gesture.
-    // In Android WebView this also exposes missing native WebChromeClient grants
-    // instead of silently pretending that listening has started.
-    if (!navigator.mediaDevices?.getUserMedia) {
+    const hasGetUserMedia = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+
+    if (!hasGetUserMedia) {
+      // This is NOT the same as the user denying permission: the browser never even
+      // showed a permission prompt because navigator.mediaDevices is unavailable,
+      // which almost always means the page is not running in a secure context
+      // (HTTPS or localhost) or the browser is too old to support getUserMedia.
       setErrorBanner(
         isEn
-          ? "This app surface cannot access the microphone. Open IGseek over HTTPS or update the Android WebView microphone permission handler."
-          : "Эта среда не предоставляет микрофон. Откройте IGseek по HTTPS или обновите обработчик разрешений микрофона в Android WebView.",
+          ? "Microphone is unavailable: this site must be opened over HTTPS or localhost (a secure browser context) for microphone access to work. The browser never showed a permission prompt — this is not a denied permission."
+          : "Микрофон недоступен: сайт должен открываться через HTTPS или localhost (защищённый контекст браузера), чтобы запрос доступа к микрофону работал. Браузер даже не показал запрос разрешения — это не отказ пользователя.",
       );
-      setCallState("error");
+      startListeningTurn();
       return;
     }
 
+    // Proactively check the Permissions API (not supported by every browser, hence
+    // the try/catch) so we can give a clear, actionable message BEFORE calling
+    // getUserMedia if the permission is already blocked at the browser level.
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      if (!stream.getAudioTracks().some((track) => track.readyState === "live")) {
-        for (const track of stream.getTracks()) track.stop();
-        throw new Error(isEn ? "No active microphone track was returned." : "Браузер не вернул активный аудиоканал микрофона.");
+      const status = await navigator.permissions?.query?.({ name: "microphone" as PermissionName });
+      if (status?.state === "denied") {
+        setErrorBanner(
+          isEn
+            ? "Microphone access is blocked in your browser settings. Open the site settings (click the icon near the address bar) and allow microphone access manually, then retry the call."
+            : "Доступ к микрофону заблокирован в настройках браузера. Откройте настройки сайта (иконка рядом с адресной строкой) и разрешите доступ к микрофону вручную, затем повторите попытку.",
+        );
+        setCallState("error");
+        return;
       }
-      if (audioCtxRef.current?.state === "suspended") {
-        await audioCtxRef.current.resume().catch(() => {});
+    } catch {
+      // Permissions API / "microphone" name not supported in this browser — ignore and fall through to getUserMedia.
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!callActiveRef.current) {
+        for (const t of stream.getTracks()) t.stop();
+        return;
       }
       mediaStreamRef.current = stream;
-      callActiveRef.current = true;
-      setIsCallActive(true);
-      setCallState("listening");
-      setErrorBanner(null);
       setupAnalyser(stream);
-      startListeningTurn();
-    } catch (err: any) {
-      callActiveRef.current = false;
-      setIsCallActive(false);
-      const denied = err?.name === "NotAllowedError" || err?.name === "SecurityError";
+    } catch {
       setErrorBanner(
-        denied
-          ? (isEn ? "Microphone permission was denied. Allow microphone access in Android app settings and try again." : "Доступ к микрофону запрещён. Разрешите микрофон в настройках Android и повторите запуск.")
-          : (err?.message || (isEn ? "Microphone is unavailable." : "Микрофон недоступен.")),
+        isEn
+          ? "Microphone access was denied by you or is unavailable. You can still test Wave via the text input below."
+          : "Доступ к микрофону был отклонён вами или недоступен. Вы всё равно можете вести живой Wave-диалог через поле ниже.",
       );
-      setCallState("error");
     }
+
+    startListeningTurn();
   };
 
   const handleEndCall = () => {
