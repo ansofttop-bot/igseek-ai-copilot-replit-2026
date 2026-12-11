@@ -102,7 +102,9 @@ function writeLocalLibStore(store: LocalLibStore): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(LOCAL_LIB_FILE, JSON.stringify(store, null, 2), "utf-8");
+    const tmpFile = `${LOCAL_LIB_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), "utf-8");
+    fs.renameSync(tmpFile, LOCAL_LIB_FILE);
   } catch (err) {
     console.warn("Failed to persist local library cache:", err);
   }
@@ -170,6 +172,21 @@ export async function upsertCloudLibraryItemServer(
     updatedAt: now,
   };
   try {
+    const existingRes = await fetch(`${FIRESTORE_REST_BASE}/library_files/${encodeURIComponent(docId)}`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${authed.token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (existingRes.ok) {
+      const existingDoc = (await existingRes.json().catch(() => null)) as any;
+      const existingOwner =
+        existingDoc?.fields?.userId?.stringValue ||
+        existingDoc?.fields?.user_id?.stringValue ||
+        "";
+      if (existingOwner && existingOwner !== authed.id) {
+        return false;
+      }
+    }
     const res = await fetch(`${FIRESTORE_REST_BASE}/library_files/${encodeURIComponent(docId)}`, {
       method: "PATCH",
       headers: {
@@ -199,6 +216,24 @@ export async function deleteCloudLibraryItemServer(
   if (!authed.isJwt || !authed.token || !id || Date.now() < libraryFirestore429Until) return false;
   const docId = id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 128);
   try {
+    const existingRes = await fetch(`${FIRESTORE_REST_BASE}/library_files/${encodeURIComponent(docId)}`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${authed.token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (existingRes.status === 404) {
+      invalidateServerLibraryCache(authed.id);
+      return true;
+    }
+    if (!existingRes.ok) return false;
+    const existingDoc = (await existingRes.json().catch(() => null)) as any;
+    const existingOwner =
+      existingDoc?.fields?.userId?.stringValue ||
+      existingDoc?.fields?.user_id?.stringValue ||
+      "";
+    if (existingOwner && existingOwner !== authed.id) {
+      return false;
+    }
     const res = await fetch(`${FIRESTORE_REST_BASE}/library_files/${encodeURIComponent(docId)}`, {
       method: "DELETE",
       headers: {

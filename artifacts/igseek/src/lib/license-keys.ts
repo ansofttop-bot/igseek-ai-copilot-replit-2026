@@ -92,12 +92,14 @@ export const COMPENSATION_45D_KEY_HASHES: ReadonlySet<string> = new Set([
 // NOTE: duration codes (D1, M1, Y1) contain the digit "1", which is outside
 // KEY_ALPHABET. The format check must therefore also accept "1"; authenticity
 // is enforced by the HMAC signature / hash allow-list, not here.
-const LICENSE_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
+const LICENSE_KEY_REGEX = /^IGSK-(?:[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}|[A-HJ-NP-Z1-9]{6}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4})$/;
+const SIGNED_V2_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{6}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
 const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const SELF_VERIFYING_KEY_SECRET = (
-  process.env.LICENSE_KEY_SIGNING_SECRET ||
-  "igseek-self-verifying-license-v1-4fd03e11-fc9e-4fa2-be0f-2768555bf9ec"
-).trim();
+
+function getLicenseKeySigningSecret(): string | null {
+  const secret = (process.env.LICENSE_KEY_SIGNING_SECRET || "").trim();
+  return Buffer.byteLength(secret, "utf8") >= 32 ? secret : null;
+}
 
 const DURATION_CODE_TO_DAYS: Record<string, number> = {
   D1: 1,
@@ -204,23 +206,28 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   ["7ac600c3d38d6ad25fdad02931dfa15ea685e9b9016306beea92c69d71ca7cc8", 45],
 ]);
 
-function computeKeySignature6(prefix6: string): string {
+function computeKeySignature16(prefix6: string, secret: string): string {
+  // 16 base-32 characters = 80 bits of HMAC-SHA256 authentication tag
   const digest = crypto
-    .createHmac("sha256", SELF_VERIFYING_KEY_SECRET)
-    .update(prefix6, "utf8")
+    .createHmac("sha256", secret)
+    .update(`igseek-license-v2:${prefix6}`, "utf8")
     .digest();
   let sig = "";
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 16; i++) {
     sig += KEY_ALPHABET[digest[i] % KEY_ALPHABET.length];
   }
   return sig;
 }
 
 /**
- * Generates a self-verifying HMAC-signed single-use IGseek Pro license key
- * that works immediately without rebuilding the APK or redeploying.
+ * Generates a self-verifying 80-bit HMAC-signed single-use IGseek Pro license key.
+ * Requires LICENSE_KEY_SIGNING_SECRET (>= 32 bytes) in environment.
  */
 export function generateSignedLicenseKey(durationDays = 30, seed?: string): string {
+  const secret = getLicenseKeySigningSecret();
+  if (!secret) {
+    throw new Error("LICENSE_KEY_SIGNING_SECRET (>= 32 bytes) is required to generate license keys");
+  }
   const code = DAYS_TO_DURATION_CODE[durationDays] || "M1";
   const randBytes = seed
     ? crypto.createHash("sha256").update(seed, "utf8").digest()
@@ -230,24 +237,25 @@ export function generateSignedLicenseKey(durationDays = 30, seed?: string): stri
     serial += KEY_ALPHABET[randBytes[i] % KEY_ALPHABET.length];
   }
   const prefix6 = `${code}${serial}`;
-  const sig6 = computeKeySignature6(prefix6);
-  const full12 = `${prefix6}${sig6}`;
-  return `IGSK-${full12.slice(0, 4)}-${full12.slice(4, 8)}-${full12.slice(8, 12)}`;
+  const sig16 = computeKeySignature16(prefix6, secret);
+  return `IGSK-${prefix6}-${sig16.slice(0, 4)}-${sig16.slice(4, 8)}-${sig16.slice(8, 12)}-${sig16.slice(12, 16)}`;
 }
 
 /**
- * Verifies an HMAC-signed IGseek Pro license key and extracts its encoded durationDays.
+ * Verifies an 80-bit HMAC-signed IGseek Pro license key and extracts its encoded durationDays.
  */
 export function verifySignedLicenseKey(normalized: string): { valid: boolean; durationDays: number } | null {
-  if (!isValidLicenseKeyFormat(normalized)) return null;
-  const body12 = normalized.slice(5).replace(/-/g, "");
-  if (body12.length !== 12) return null;
-  const code = body12.slice(0, 2);
+  const secret = getLicenseKeySigningSecret();
+  if (!secret) return null;
+  if (!SIGNED_V2_KEY_REGEX.test(normalized)) return null;
+  const body22 = normalized.slice(5).replace(/-/g, "");
+  if (body22.length !== 22) return null;
+  const code = body22.slice(0, 2);
   const durationDays = DURATION_CODE_TO_DAYS[code];
   if (!durationDays) return null;
-  const prefix6 = body12.slice(0, 6);
-  const providedSig = body12.slice(6, 12);
-  const expectedSig = computeKeySignature6(prefix6);
+  const prefix6 = body22.slice(0, 6);
+  const providedSig = body22.slice(6, 22);
+  const expectedSig = computeKeySignature16(prefix6, secret);
   const a = Buffer.from(providedSig, "utf8");
   const b = Buffer.from(expectedSig, "utf8");
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;

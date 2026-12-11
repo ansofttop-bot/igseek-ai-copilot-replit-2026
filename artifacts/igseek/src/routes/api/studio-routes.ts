@@ -1,14 +1,14 @@
-import { handleChatPost } from "./chat";
-import { getAiRouterHealthSummary } from "../../lib/ai-router";
-import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
-import { isGeminiConfigured, synthesizeWaveSpeechWithGemini } from "../../lib/gemini-server";
+import { handleChatPost } from "./chat.js";
+import { getAiRouterHealthSummary } from "../../lib/ai-router.js";
+import { sanitizeErrorForUser } from "../../lib/error-sanitizer.js";
+import { isGeminiConfigured, synthesizeWaveSpeechWithGemini } from "../../lib/gemini-server.js";
 import {
   CURATED_LOCAL_MODELS,
   getLocalModelManager,
   inspectHuggingFaceRepo,
   searchHuggingFaceModels,
-} from "../../lib/local-models";
-import { getUserFromToken } from "../../lib/memory-server";
+} from "../../lib/local-models.js";
+import { getUserFromToken } from "../../lib/memory-server.js";
 import {
   createApimiraVideoJob,
   generateCodeVideoSpec,
@@ -18,7 +18,7 @@ import {
   pollApimiraVideoJob,
   renderCodeVideoStudioHtml,
   renderVideoWatchHtml,
-} from "../../lib/video-service";
+} from "../../lib/video-service.js";
 
 function extractBearerToken(request: Request): string {
   const h = request.headers.get("authorization") || "";
@@ -36,8 +36,11 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
   if (videoReq) {
     const token = extractBearerToken(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
+    }
     const url = new URL(request.url);
-    return handleChatVideoStream(videoReq, url.origin, authed?.id || null, request.signal);
+    return handleChatVideoStream(videoReq, url.origin, authed.id, request.signal);
   }
 
   return handleChatPost(
@@ -50,10 +53,23 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
   );
 }
 
+const waveTtsCooldownByUid = new Map<string, number>();
+const videoGenCooldownByUid = new Map<string, number>();
+
 export async function handleWaveTtsPost(request: Request): Promise<Response> {
   if (request.method.toUpperCase() !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
+  const token = extractBearerToken(request);
+  const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+  if (!authed || !authed.isJwt) {
+    return Response.json({ error: "Authentication required for Wave TTS." }, { status: 401 });
+  }
+  const lastTts = waveTtsCooldownByUid.get(authed.id) || 0;
+  if (Date.now() - lastTts < 1_000) {
+    return Response.json({ error: "Too many TTS requests. Please wait a moment." }, { status: 429 });
+  }
+  waveTtsCooldownByUid.set(authed.id, Date.now());
   const body = (await request.json().catch(() => null)) as { text?: string; voiceName?: string } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   const voiceName = typeof body?.voiceName === "string" ? body.voiceName : "Kore";
@@ -151,11 +167,25 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
     const spec = url.searchParams.get("spec") || undefined;
     return new Response(renderCodeVideoStudioHtml(spec), {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" },
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src blob: https:;",
+        "x-content-type-options": "nosniff",
+      },
     });
   }
 
   if (pathname.endsWith("/generate") && method === "POST") {
+    const token = extractBearerToken(request);
+    const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
+    }
+    const lastLaunch = videoGenCooldownByUid.get(authed.id) || 0;
+    if (Date.now() - lastLaunch < 30_000) {
+      return Response.json({ error: "Please wait 30 seconds before generating another video." }, { status: 429 });
+    }
+    videoGenCooldownByUid.set(authed.id, Date.now());
     try {
       const body = (await request.json().catch(() => null)) as {
         prompt?: string;
@@ -200,7 +230,11 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
     }
     return new Response(renderVideoWatchHtml(id), {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" },
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src https: blob:; connect-src 'self';",
+        "x-content-type-options": "nosniff",
+      },
     });
   }
 
@@ -208,6 +242,11 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
 }
 
 export async function handleLocalModelsRequest(request: Request): Promise<Response> {
+  const lmToken = extractBearerToken(request);
+  const lmAuthed = lmToken ? await getUserFromToken(lmToken).catch(() => null) : null;
+  if (!lmAuthed || !lmAuthed.isJwt) {
+    return Response.json({ error: "Authentication required for local models." }, { status: 401 });
+  }
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const pathname = url.pathname.replace(/\/+$/, "");

@@ -1,3 +1,4 @@
+import { resolveEffectiveUserTier } from "../../lib/subscription-server";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import {
@@ -17,7 +18,8 @@ function bearer(request: Request) {
 async function auth(request: Request) {
   const token = bearer(request);
   if (!token) return null;
-  return getUserFromToken(token);
+  const user = await getUserFromToken(token);
+  return user && user.isJwt ? user : null;
 }
 
 function jsonResponse(data: unknown, status = 200) {

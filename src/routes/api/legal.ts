@@ -40,8 +40,9 @@ function decodeHtmlEntities(input: string): string {
 
 export async function handleLegalRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  const type = url.searchParams.get("type") || "terms";
-  const entry = DOC_URLS[type] || DOC_URLS.terms;
+  const rawType = (url.searchParams.get("type") || "terms").trim();
+  const type = Object.prototype.hasOwnProperty.call(DOC_URLS, rawType) ? rawType : "terms";
+  const entry = DOC_URLS[type];
 
   const cached = cache.get(type);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {

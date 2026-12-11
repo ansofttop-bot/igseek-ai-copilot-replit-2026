@@ -68,9 +68,8 @@ export async function getUserFromToken(token: string): Promise<AuthedUser | null
       }
       return null;
     }
-    if (isLocalFallbackToken(token)) {
-      return { id: token, client: null, token, isJwt: false };
-    }
+    // Never accept unsigned local_* tokens as authenticated server users
+    return null;
     return null;
   } catch (err) {
     console.error("getUserFromToken verification error", err);
@@ -97,7 +96,9 @@ function writeLocalStore(data: LocalStoreShape): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(LOCAL_MEM_FILE, JSON.stringify(data, null, 2), "utf-8");
+    const tmpFile = `${LOCAL_MEM_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+    fs.renameSync(tmpFile, LOCAL_MEM_FILE);
   } catch (err) {
     console.warn("Failed to persist local memory cache:", err);
   }
@@ -550,6 +551,11 @@ export async function updateMemory(
   }
 
   try {
+    const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
+    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner && docOwner !== userId) {
+      throw new Error("Forbidden: memory does not belong to current user");
+    }
     const qs = maskPaths.map((p) => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join("&");
     const updated = await firestoreFetch(`/memories/${encodeURIComponent(id)}?${qs}`, token, {
       method: "PATCH",
@@ -590,6 +596,11 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
     return;
   }
   try {
+    const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
+    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner && docOwner !== userId) {
+      throw new Error("Forbidden: memory does not belong to current user");
+    }
     await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, {
       method: "DELETE",
     });
@@ -732,6 +743,7 @@ export async function analyzeAndUpdateMemory(
   }
 
   let changed = false;
+  const ownedIds = new Set(existing.map((m) => m.id));
   for (const d of decisions.slice(0, 3)) {
     try {
       if (d.action === "create") {
@@ -748,14 +760,14 @@ export async function analyzeAndUpdateMemory(
         changed = true;
       } else if (d.action === "update") {
         const content = String(d.content || "").trim().slice(0, 400);
-        if (!content || !d.id) continue;
+        if (!content || !d.id || !ownedIds.has(d.id)) continue;
         await updateMemory(userId, token, d.id, {
           content,
           ...(d.kind ? { kind: d.kind } : {}),
         });
         changed = true;
       } else if (d.action === "delete") {
-        if (!d.id) continue;
+        if (!d.id || !ownedIds.has(d.id)) continue;
         await deleteMemory(token, d.id);
         changed = true;
       }

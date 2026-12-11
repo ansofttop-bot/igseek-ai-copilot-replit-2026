@@ -27,9 +27,7 @@ function isSafeMobileRedirectUri(raw: string | undefined): raw is string {
   const trimmed = raw.trim();
   return (
     trimmed.startsWith("app.igseek.mobile://") ||
-    trimmed.startsWith("igseek://") ||
-    trimmed.startsWith("exp://") ||
-    trimmed.startsWith("exps://")
+    trimmed.startsWith("igseek://")
   );
 }
 
@@ -44,7 +42,6 @@ function buildMobileAuthDeepLink(params: {
 }): string {
   const hash = new URLSearchParams({
     firebase_id_token: params.firebaseIdToken,
-    refresh_token: params.refreshToken,
     uid: params.uid,
     email: params.email,
     name: params.name,

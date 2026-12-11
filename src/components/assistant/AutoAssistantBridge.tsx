@@ -264,6 +264,18 @@ export function AutoAssistantBridge() {
     if (!pendingPlan || pendingPlan.executing) return;
     setPendingPlan((p) => (p ? { ...p, executing: true, error: undefined } : p));
     try {
+      const saveRes = await callAssistantApi(
+        window.fetch.bind(window),
+        "savePlan",
+        { planId: pendingPlan.id },
+        lastAuthHeader,
+      );
+      if (!saveRes.ok && saveRes.error && !/already/i.test(saveRes.error)) {
+        setPendingPlan((p) =>
+          p ? { ...p, executing: false, error: saveRes.error || "Не удалось подтвердить план" } : p,
+        );
+        return;
+      }
       const res = await callAssistantApi(
         window.fetch.bind(window),
         "execute",

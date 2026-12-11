@@ -1,8 +1,8 @@
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+export const GEMINI_TEXT_MODEL = (process.env.GEMINI_TEXT_MODEL || "gemini-2.5-flash").trim();
+export const GEMINI_TRANSCRIBE_MODEL = (process.env.GEMINI_TRANSCRIBE_MODEL || "gemini-2.5-flash").trim();
+export const GEMINI_TTS_MODEL = (process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts").trim();
 
-export const GEMINI_TEXT_MODEL = "gemini-4-hydrogen";
-export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
-export const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
+const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export function getGeminiApiKey(): string {
   return (process.env.GEMINI_API_KEY || "").trim();
@@ -12,24 +12,8 @@ export function isGeminiConfigured(): boolean {
   return Boolean(getGeminiApiKey());
 }
 
-function createGeminiClient(apiVersion?: "v1beta"): GoogleGenAI {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-  return new GoogleGenAI({
-    apiKey,
-    ...(apiVersion ? { apiVersion } : {}),
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
-}
-
 function toGeminiContents(messages: Array<Record<string, unknown>>): {
-  systemInstruction?: string;
+  systemInstruction?: { parts: Array<{ text: string }> };
   contents: Array<{ role: "user" | "model"; parts: Array<Record<string, unknown>> }>;
 } {
   const systemParts: string[] = [];
@@ -90,15 +74,11 @@ function toGeminiContents(messages: Array<Record<string, unknown>>): {
   }
 
   return {
-    systemInstruction: systemParts.length > 0 ? systemParts.join("\n\n") : undefined,
+    ...(systemParts.length > 0 ? { systemInstruction: { parts: [{ text: systemParts.join("\n\n") }] } } : {}),
     contents,
   };
 }
 
-/**
- * Generates an OpenAI-compatible SSE Response backed by Gemini so existing
- * stream consumers (Chat, Engine, Wave) work identically without duplicating parsers.
- */
 export async function callGeminiChatStream(params: {
   messages: Array<Record<string, unknown>>;
   reasoning?: boolean;
@@ -106,50 +86,64 @@ export async function callGeminiChatStream(params: {
   maxTokens?: number;
   signal?: AbortSignal;
 }): Promise<{ response: Response; modelUsed: string }> {
-  const ai = createGeminiClient();
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
+
   const { systemInstruction, contents } = toGeminiContents(params.messages);
-
-  const models = [GEMINI_TEXT_MODEL, "gemini-3.1-flash-lite", "gemini-2.5-flash"];
-  let lastErr: any = null;
-  let iterator: any = null;
-  let usedModel = GEMINI_TEXT_MODEL;
-
-  for (const m of models) {
-    try {
-      iterator = await ai.models.generateContentStream({
-        model: m,
-        contents: contents as any,
-        config: {
-          ...(systemInstruction ? { systemInstruction } : {}),
-          thinkingConfig: {
-            thinkingLevel: params.reasoning ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
-          },
-          abortSignal: params.signal,
+  const upstream = await fetch(`${GEMINI_API_BASE}/${GEMINI_TEXT_MODEL}:streamGenerateContent?alt=sse`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": apiKey,
+      "user-agent": "aistudio-build",
+    },
+    body: JSON.stringify({
+      ...(systemInstruction ? { systemInstruction } : {}),
+      contents,
+      generationConfig: {
+        thinkingConfig: {
+          thinkingLevel: params.reasoning ? "HIGH" : "LOW",
         },
-      });
-      usedModel = m;
-      break;
-    } catch (err) {
-      lastErr = err;
-    }
-  }
+      },
+    }),
+    signal: params.signal,
+  });
 
-  if (!iterator) {
-    throw lastErr || new Error("All Gemini models failed");
+  if (!upstream.ok || !upstream.body) {
+    const errText = await upstream.text().catch(() => "");
+    throw new Error(`Gemini stream HTTP ${upstream.status}: ${errText.slice(0, 200)}`);
   }
 
   const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      const reader = upstream.body!.getReader();
+      let buf = "";
       try {
-        for await (const chunk of iterator) {
-          if (params.signal?.aborted) break;
-          const text = chunk?.text;
-          if (text) {
-            const payload = JSON.stringify({
-              choices: [{ delta: { content: text } }],
-            });
-            controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr || jsonStr === "[DONE]") continue;
+            try {
+              const parsed = JSON.parse(jsonStr);
+              const parts = parsed?.candidates?.[0]?.content?.parts || [];
+              const text = parts
+                .filter((p: any) => !p?.thought && typeof p?.text === "string")
+                .map((p: any) => p.text)
+                .join("");
+              if (text) {
+                const payload = JSON.stringify({ choices: [{ delta: { content: text } }] });
+                controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+              }
+            } catch {}
           }
         }
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
@@ -166,7 +160,7 @@ export async function callGeminiChatStream(params: {
       status: 200,
       headers: { "content-type": "text/event-stream; charset=utf-8" },
     }),
-    modelUsed: usedModel,
+    modelUsed: GEMINI_TEXT_MODEL,
   };
 }
 
@@ -177,27 +171,39 @@ export async function callGeminiTextCompletion(params: {
   jsonMode?: boolean;
   timeoutMs?: number;
 }): Promise<string | null> {
-  if (!isGeminiConfigured()) return null;
-  const ai = createGeminiClient();
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) return null;
+
   const { systemInstruction, contents } = toGeminiContents(params.messages);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 14_000);
-  try {
-    const response = await ai.models.generateContent({
-      model: GEMINI_TEXT_MODEL,
-      contents: contents as any,
-      config: {
-        ...(systemInstruction ? { systemInstruction } : {}),
+  const res = await fetch(`${GEMINI_API_BASE}/${GEMINI_TEXT_MODEL}:generateContent`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": apiKey,
+      "user-agent": "aistudio-build",
+    },
+    body: JSON.stringify({
+      ...(systemInstruction ? { systemInstruction } : {}),
+      contents,
+      generationConfig: {
         ...(params.jsonMode ? { responseMimeType: "application/json" } : {}),
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        abortSignal: controller.signal,
+        thinkingConfig: { thinkingLevel: "LOW" },
       },
-    });
-    const text = (response.text || "").trim();
-    return text || null;
-  } finally {
-    clearTimeout(timer);
+    }),
+    signal: AbortSignal.timeout(params.timeoutMs ?? 14_000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Gemini generateContent HTTP ${res.status}`);
   }
+  const data = (await res.json()) as any;
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const text = parts
+    .filter((p: any) => !p?.thought && typeof p?.text === "string")
+    .map((p: any) => p.text)
+    .join("")
+    .trim();
+  return text || null;
 }
 
 export async function transcribeAudioWithGemini(params: {
@@ -205,53 +211,61 @@ export async function transcribeAudioWithGemini(params: {
   mimeType: string;
   langHint?: string;
 }): Promise<string> {
-  const ai = createGeminiClient();
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
   const instruction = params.langHint
     ? `Transcribe the speech accurately verbatim (language hint: ${params.langHint}). Output ONLY the transcript text.`
     : "Transcribe the speech accurately verbatim. Output ONLY the transcript text.";
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_TRANSCRIBE_MODEL,
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            inlineData: {
-              mimeType: params.mimeType,
-              data: params.audioBytes.toString("base64"),
-            },
-          },
-          { text: instruction },
-        ],
-      },
-    ],
+  const res = await fetch(`${GEMINI_API_BASE}/${GEMINI_TRANSCRIBE_MODEL}:generateContent`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": apiKey,
+      "user-agent": "aistudio-build",
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { inlineData: { mimeType: params.mimeType, data: params.audioBytes.toString("base64") } },
+            { text: instruction },
+          ],
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(25_000),
   });
-  return (response.text || "").trim();
+
+  if (!res.ok) throw new Error(`Gemini transcribe HTTP ${res.status}`);
+  const data = (await res.json()) as any;
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  return parts
+    .map((p: any) => (typeof p?.text === "string" ? p.text : ""))
+    .join("")
+    .trim();
 }
 
 export async function synthesizeWaveSpeechWithGemini(params: {
   text: string;
   voiceName?: string;
-  timeoutMs?: number;
 }): Promise<{ audioBase64: string; mimeType: string; sampleRate: number }> {
-  const ai = createGeminiClient("v1beta");
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
   const cleanText = String(params.text || "").trim().slice(0, 2000);
-  if (!cleanText) {
-    throw new Error("Empty TTS text.");
-  }
+  if (!cleanText) throw new Error("Empty TTS text.");
 
-  // Keep this call fast and bounded: Wave's live-call UX depends on quickly
-  // falling back to the browser's built-in speechSynthesis when the server TTS
-  // model/key is unavailable or slow, instead of hanging the call.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 8_000);
-  let response;
-  try {
-    response = await ai.models.generateContent({
-      model: GEMINI_TTS_MODEL,
-      contents: cleanText,
-      config: {
+  const res = await fetch(`${GEMINI_API_BASE}/${GEMINI_TTS_MODEL}:generateContent`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": apiKey,
+      "user-agent": "aistudio-build",
+    },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: cleanText }] }],
+      generationConfig: {
         responseModalities: ["AUDIO"],
         speechConfig: {
           voiceConfig: {
@@ -260,14 +274,14 @@ export async function synthesizeWaveSpeechWithGemini(params: {
             },
           },
         },
-        abortSignal: controller.signal,
       },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
 
-  const parts = response.candidates?.[0]?.content?.parts || [];
+  if (!res.ok) throw new Error(`Gemini TTS HTTP ${res.status}`);
+  const data = (await res.json()) as any;
+  const parts = data?.candidates?.[0]?.content?.parts || [];
   const audioPart = parts.find((p: any) => p?.inlineData?.data);
   if (!audioPart?.inlineData?.data) {
     throw new Error("TTS response contained no audio payload.");

@@ -79,34 +79,7 @@ export class LicenseKeyError extends Error {
   }
 }
 
-// Primary deterministic secret independent of mutable LLM keys so rotating OPENROUTER_API_KEY
-// never invalidates active customer proofs; legacy OPENROUTER-salted secret stays accepted on verify.
-const STABLE_FALLBACK_SECRET = crypto
-  .createHash("sha256")
-  .update(
-    [
-      "igseek-pro-hmac-v3",
-      PROJECT_ID,
-      DATABASE_ID,
-      (firebaseConfig as any).appId || "",
-    ].join("|"),
-    "utf8",
-  )
-  .digest("hex");
-
-const LEGACY_FALLBACK_SECRET = crypto
-  .createHash("sha256")
-  .update(
-    [
-      "igseek-pro-hmac-v2",
-      PROJECT_ID,
-      DATABASE_ID,
-      (firebaseConfig as any).appId || "",
-      (process.env.OPENROUTER_API_KEY || "").slice(0, 16),
-    ].join("|"),
-    "utf8",
-  )
-  .digest("hex");
+// SUBSCRIPTION_SIGNING_SECRET (>= 32 bytes) must be set in environment; no public fallback secrets.
 
 const TIER_CACHE = new Map<
   string,
@@ -175,17 +148,21 @@ async function ensurePostgresSubTables(): Promise<boolean> {
 
 function getSigningSecret(): string {
   const explicit = (process.env.SUBSCRIPTION_SIGNING_SECRET || "").trim();
-  if (explicit) return explicit;
-  return STABLE_FALLBACK_SECRET;
+  if (Buffer.byteLength(explicit, "utf8") < 32) {
+    throw new LicenseKeyError(
+      "SUBSCRIPTION_SIGNING_SECRET must be configured with at least 32 bytes.",
+      503,
+    );
+  }
+  return explicit;
 }
 
 function getVerificationSecrets(): string[] {
-  const secrets = new Set<string>();
   const explicit = (process.env.SUBSCRIPTION_SIGNING_SECRET || "").trim();
-  if (explicit) secrets.add(explicit);
-  secrets.add(STABLE_FALLBACK_SECRET);
-  secrets.add(LEGACY_FALLBACK_SECRET);
-  return Array.from(secrets);
+  if (Buffer.byteLength(explicit, "utf8") < 32) {
+    return [];
+  }
+  return [explicit];
 }
 
 export function signSubscriptionProof(payload: SignedProofPayload): string {
@@ -391,7 +368,9 @@ function writeLocalRedeemedStore(store: Record<string, LocalRedeemedRecord>): vo
   try {
     const dir = path.dirname(REDEEMED_KEYS_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(REDEEMED_KEYS_FILE, JSON.stringify(store, null, 2), "utf-8");
+    const tmp = `${REDEEMED_KEYS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), "utf-8");
+    fs.renameSync(tmp, REDEEMED_KEYS_FILE);
   } catch {
     // Non-fatal on read-only serverless FS; Postgres / Firestore remains authoritative.
   }
@@ -944,21 +923,9 @@ async function pgGetUserSubscription(uid: string): Promise<SignedProofPayload | 
       { "x-igseek-tenant": uid },
     );
     const row = restRows?.[0];
-    if (row && row.expires_at) {
-      const verified = row.proof ? verifySubscriptionProof(String(row.proof), uid) : null;
+    if (row && row.proof) {
+      const verified = verifySubscriptionProof(String(row.proof), uid);
       if (verified) return verified;
-      const startedMs = row.started_at ? new Date(row.started_at).getTime() : Date.now();
-      const expiresMs = new Date(row.expires_at).getTime();
-      if (Number.isFinite(expiresMs)) {
-        return {
-          uid,
-          plan: "pro",
-          txnId: String(row.txn_id || "pro"),
-          startedAt: Number.isFinite(startedMs) ? startedMs : expiresMs - PRO_DURATION_MS,
-          expiresAt: expiresMs,
-          durationDays: Number(row.duration_days || PRO_DURATION_DAYS),
-        };
-      }
     }
   }
 
@@ -973,20 +940,8 @@ async function pgGetUserSubscription(uid: string): Promise<SignedProofPayload | 
       [uid],
     );
     const row = rows[0];
-    if (!row || !row.expires_at) return null;
-    const verified = row.proof ? verifySubscriptionProof(String(row.proof), uid) : null;
-    if (verified) return verified;
-    const startedMs = row.started_at ? new Date(row.started_at).getTime() : Date.now();
-    const expiresMs = new Date(row.expires_at).getTime();
-    if (!Number.isFinite(expiresMs)) return null;
-    return {
-      uid,
-      plan: "pro",
-      txnId: String(row.txn_id || "pro"),
-      startedAt: Number.isFinite(startedMs) ? startedMs : expiresMs - PRO_DURATION_MS,
-      expiresAt: expiresMs,
-      durationDays: Number(row.duration_days || PRO_DURATION_DAYS),
-    };
+    if (!row || !row.proof) return null;
+    return verifySubscriptionProof(String(row.proof), uid);
   } catch (err) {
     console.warn("[subscription-pg] Read error:", err);
     return null;
@@ -1539,7 +1494,7 @@ export async function redeemLicenseKey(
   profileSynced: boolean;
   subscription: SubscriptionState;
 }> {
-  const actorKey = `${authed.id}:${options?.clientIp || "direct"}`;
+  const actorKey = `uid:${authed.id}`;
   checkRateLimit(actorKey);
 
   const normalized = normalizeLicenseKey(rawKey);
@@ -1683,6 +1638,12 @@ export async function redeemLicenseKey(
         redeemedAtIso,
         defaultDurationDays,
       );
+      if (claim.quotaBypassed) {
+        throw new LicenseKeyError(
+          "Хранилище активации временно недоступно. Повторите попытку через минуту.",
+          503,
+        );
+      }
       effectiveDurationDays = claim.durationDays || effectiveDurationDays;
       if (claim.alreadyOwnedBySelf) {
         const origMs = claim.originalRedeemedAt ? Date.parse(claim.originalRedeemedAt) : now;

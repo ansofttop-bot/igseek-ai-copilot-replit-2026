@@ -266,14 +266,15 @@ async function fetchPageExcerpt(url: string): Promise<string> {
   }
   if (url.includes("vertexaisearch.cloud.google.com") || url.includes("news.google.com/rss/articles")) return "";
   try {
-    const res = await fetch(url, {
+    const { safeFetchPublicUrl } = await import("./ssrf-guard");
+    const res = await safeFetchPublicUrl(url, {
       headers: {
         "user-agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
         "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8",
       },
-      redirect: "follow",
       signal: AbortSignal.timeout(2200),
+      maxRedirects: 3,
     });
     if (!res.ok) return "";
     const ct = res.headers.get("content-type") || "";

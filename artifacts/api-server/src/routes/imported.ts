@@ -24,11 +24,16 @@ function bridge(handler: Handler) {
         : req.body && typeof req.body === "object"
           ? Buffer.from(JSON.stringify(req.body))
           : undefined;
+      const ac = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) ac.abort();
+      });
       const request = new Request(
         `${req.protocol}://${req.get("host") || "localhost"}${req.originalUrl}`,
         {
           method,
           headers,
+          signal: ac.signal,
           body: method === "GET" || method === "HEAD" || !body?.length
             ? undefined
             : new Uint8Array(body),

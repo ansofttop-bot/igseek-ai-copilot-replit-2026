@@ -62,7 +62,9 @@ function scheduleFlush(): void {
           obj[k] = norm;
         }
       }
-      fs.writeFileSync(STORE_FILE, JSON.stringify(obj), "utf8");
+      const tmpFile = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(obj), "utf8");
+      fs.renameSync(tmpFile, STORE_FILE);
     } catch (err) {
       console.warn("Failed to persist photo limits store:", err);
     }
@@ -92,21 +94,11 @@ function normalizeState(raw: ServerPhotoQuotaState | undefined, now: number): Se
 
 function mergeWithHint(
   serverState: ServerPhotoQuotaState,
-  hint: ClientPhotoQuotaHint | undefined,
-  now: number,
+  _hint: ClientPhotoQuotaHint | undefined,
+  _now: number,
 ): ServerPhotoQuotaState {
-  if (!hint) return serverState;
-  const normHint = normalizeState(
-    { used: hint.used ?? 0, resetAt: hint.resetAt ?? 0 },
-    now,
-  );
-  const mergedUsed = Math.min(DAILY_PHOTO_LIMIT, Math.max(serverState.used, normHint.used));
-  let mergedResetAt = 0;
-  if (mergedUsed >= DAILY_PHOTO_LIMIT) {
-    const candidates = [serverState.resetAt, normHint.resetAt].filter((t) => t > now);
-    mergedResetAt = candidates.length > 0 ? Math.max(...candidates) : now + PHOTO_RESET_INTERVAL_MS;
-  }
-  return { used: mergedUsed, resetAt: mergedResetAt };
+  // Never trust client-supplied quota hints to alter server quota state
+  return serverState;
 }
 
 export function resolvePhotoQuotaActorKey(
@@ -117,12 +109,12 @@ export function resolvePhotoQuotaActorKey(
   if (authedUid && authedUid.trim()) {
     return `uid:${authedUid.trim()}`;
   }
-  // Anonymous quota must be anchored to the network address first: the device
-  // fingerprint is supplied by the client and can be rotated on every request
-  // to mint unlimited free images. Only fall back to it when no real IP is
-  // available (e.g. a local/offline runtime).
-  const forwarded = request.headers.get("x-forwarded-for") || "";
-  const ip = forwarded.split(",")[0].trim() || request.headers.get("x-real-ip")?.trim() || "";
+  const realIp = (request.headers.get("x-real-ip") || request.headers.get("x-vercel-forwarded-for") || "").trim();
+  const forwardedParts = (request.headers.get("x-forwarded-for") || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const ip = realIp || (forwardedParts.length > 0 ? forwardedParts[forwardedParts.length - 1] : "");
   if (ip && ip !== "unknown") {
     return `ip:${ip.slice(0, 64)}`;
   }

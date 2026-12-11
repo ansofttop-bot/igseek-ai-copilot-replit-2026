@@ -1,6 +1,7 @@
 import { GROQ_BASE_URL, getGroqApiKey } from "../../lib/groq-free";
 import { isGeminiConfigured, transcribeAudioWithGemini } from "../../lib/gemini-server";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
+import { getUserFromToken } from "../../lib/memory-server";
 
 const MAX_AUDIO_BASE64_LEN = 12 * 1024 * 1024; // ~9 MB raw audio
 
@@ -43,41 +44,32 @@ const TRANSCRIBE_WINDOW_MS = 5 * 60_000;
 const TRANSCRIBE_MAX_REQ_PER_WINDOW = 40;
 const transcribeRateBuckets = new Map<string, number[]>();
 
-function isTranscribeRateLimited(req: Request): boolean {
-  const fwd = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown";
-  const ip = fwd.split(",")[0].trim() || "unknown";
+function isTranscribeRateLimited(actorKey: string): boolean {
   const now = Date.now();
-  const recent = (transcribeRateBuckets.get(ip) || []).filter((ts) => now - ts < TRANSCRIBE_WINDOW_MS);
+  const recent = (transcribeRateBuckets.get(actorKey) || []).filter((ts) => now - ts < TRANSCRIBE_WINDOW_MS);
   if (recent.length >= TRANSCRIBE_MAX_REQ_PER_WINDOW) {
-    transcribeRateBuckets.set(ip, recent);
+    transcribeRateBuckets.set(actorKey, recent);
     return true;
   }
   recent.push(now);
-  transcribeRateBuckets.set(ip, recent);
+  transcribeRateBuckets.set(actorKey, recent);
   return false;
 }
 
 export async function handleTranscribePost(req: Request): Promise<Response> {
   try {
-    if (isTranscribeRateLimited(req)) {
+    const authHeader = req.headers.get("authorization") || "";
+    const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    if (isTranscribeRateLimited(`uid:${authed.id}`)) {
       return Response.json(
         { error: "Слишком много запросов распознавания речи. Повторите через пару минут." },
         { status: 429 },
       );
-    }
-
-    const body = (await req.json().catch(() => null)) as {
-      audioBase64?: string;
-      mimeType?: string;
-      lang?: string;
-    } | null;
-
-    const rawBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
-    if (!rawBase64) {
-      return Response.json({ error: "Missing audio payload" }, { status: 400 });
-    }
-    if (rawBase64.length > MAX_AUDIO_BASE64_LEN) {
-      return Response.json({ error: "Audio recording is too large" }, { status: 413 });
     }
 
     const groqKey = getGroqApiKey();
@@ -92,10 +84,50 @@ export async function handleTranscribePost(req: Request): Promise<Response> {
       );
     }
 
-    const base64Data = rawBase64.includes(",") ? rawBase64.split(",").pop()!.trim() : rawBase64;
-    const { mimeType, ext } = normalizeAudioMimeType(body?.mimeType);
-    const langHint = typeof body?.lang === "string" ? body.lang.trim().split("-")[0].slice(0, 8) : "";
-    const audioBytes = Buffer.from(base64Data, "base64");
+    const contentType = (req.headers.get("content-type") || "").toLowerCase();
+    let audioBytes: Buffer;
+    let rawMimeType: string | undefined;
+    let rawLang: string | undefined;
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData().catch(() => null);
+      const fileEntry = formData?.get("audio") ?? formData?.get("file");
+      if (!fileEntry || typeof fileEntry === "string") {
+        return Response.json({ error: "Missing audio file in multipart form" }, { status: 400 });
+      }
+      const arrBuf = await fileEntry.arrayBuffer();
+      if (arrBuf.byteLength === 0) {
+        return Response.json({ error: "Empty audio file" }, { status: 400 });
+      }
+      if (arrBuf.byteLength > Math.floor((MAX_AUDIO_BASE64_LEN * 3) / 4)) {
+        return Response.json({ error: "Audio recording is too large" }, { status: 413 });
+      }
+      audioBytes = Buffer.from(arrBuf);
+      rawMimeType = fileEntry.type || (typeof formData?.get("mimeType") === "string" ? String(formData.get("mimeType")) : undefined);
+      const langField = formData?.get("lang") ?? formData?.get("language");
+      rawLang = typeof langField === "string" ? langField : undefined;
+    } else {
+      const body = (await req.json().catch(() => null)) as {
+        audioBase64?: string;
+        mimeType?: string;
+        lang?: string;
+      } | null;
+
+      const rawBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+      if (!rawBase64) {
+        return Response.json({ error: "Missing audio payload" }, { status: 400 });
+      }
+      if (rawBase64.length > MAX_AUDIO_BASE64_LEN) {
+        return Response.json({ error: "Audio recording is too large" }, { status: 413 });
+      }
+      const base64Data = rawBase64.includes(",") ? rawBase64.split(",").pop()!.trim() : rawBase64;
+      audioBytes = Buffer.from(base64Data, "base64");
+      rawMimeType = body?.mimeType;
+      rawLang = body?.lang;
+    }
+
+    const { mimeType, ext } = normalizeAudioMimeType(rawMimeType);
+    const langHint = typeof rawLang === "string" ? rawLang.trim().split("-")[0].slice(0, 8) : "";
 
     let lastErr: Error | null = null;
 

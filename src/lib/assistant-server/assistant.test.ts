@@ -26,7 +26,7 @@ function jwt(uid=owner) {
 }
 const proof=signSubscriptionProof({uid:owner,plan:"pro",txnId:"test-only",startedAt:Date.now()-1000,expiresAt:Date.now()+3600000,durationDays:1});
 const response=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
-function mock(handler?:(url:string,init?:RequestInit)=>Response|Promise<Response | undefined>|undefined) {
+function mock(handler?:(url:string,init?:RequestInit)=>Response|Promise<Response>|undefined) {
   globalThis.fetch=async(input,init)=>{
     const url=String(input);
     if(url.includes("service_accounts/v1/jwk/securetoken")) return response({keys:[jwk]});

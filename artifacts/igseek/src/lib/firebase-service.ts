@@ -456,10 +456,18 @@ function writeSessionCookiePayload(localUserPayload: { uid: string; email: strin
       document.cookie = `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax${secureFlag}`;
       return;
     }
+    // Never store raw JWT/access tokens in non-HttpOnly document.cookie
+    const safeUserMeta = localUserPayload
+      ? {
+          uid: localUserPayload.uid,
+          email: localUserPayload.email,
+          displayName: localUserPayload.displayName,
+        }
+      : null;
     const payload = {
       v: 1,
       h: hasLoggedIn ? 1 : 0,
-      ...(localUserPayload ? { u: localUserPayload } : {}),
+      ...(safeUserMeta ? { u: safeUserMeta } : {}),
     };
     const encoded = encodeURIComponent(JSON.stringify(payload));
     if (encoded.length <= 3500) {
@@ -2395,6 +2403,29 @@ export const firebaseClient = {
         nativePersistRemove('igseek:has_logged_in');
         nativePersistRemove('igseek:cloud_uid');
         writeSessionCookiePayload(null, false);
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const toClear: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const k = window.localStorage.key(i);
+            if (
+              k &&
+              (k.startsWith('igseek:local_db:') ||
+                k.startsWith('igseek:engine_proj:') ||
+                k === 'igseek:guest-store' ||
+                k === 'igseek:cloud_backup_queue_v1' ||
+                k === 'igseek:flow_library' ||
+                k === 'igseek:flow_tasks' ||
+                k === 'igseek:engine_chat_ids' ||
+                k === 'igseek:github_token' ||
+                k === 'igseek:github_user')
+            ) {
+              toClear.push(k);
+            }
+          }
+          for (const k of toClear) {
+            window.localStorage.removeItem(k);
+          }
+        }
       } catch {}
       notifyAuthListeners('SIGNED_OUT', null);
       return { error: null };

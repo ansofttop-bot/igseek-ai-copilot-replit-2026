@@ -402,6 +402,7 @@ export function FlowView({
 
   useEffect(() => {
     const handleMessage = async (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === "GITHUB_OAUTH_SUCCESS") {
         const { token, user: userProfile } = e.data;
         if (token) {

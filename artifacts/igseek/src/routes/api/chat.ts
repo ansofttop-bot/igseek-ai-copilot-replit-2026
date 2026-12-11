@@ -922,6 +922,15 @@ function salvageTruncatedArtifactArgs(rawArgs: string): {
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
+  if (!keyvault24Key) {
+    return new Response(
+      JSON.stringify({ error: "AI provider API key is not configured on the server." }),
+      {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      },
+    );
+  }
 
         let parsed: z.infer<typeof BodySchema>;
         try {
@@ -1206,7 +1215,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               !wantsRefusalCheck &&
               !wantsTabTransition;
 
-            const authed = token && !fastTextOnlyRequest
+            const authed = token
               ? await Promise.race([
                   getUserFromToken(token).catch(() => null),
                   new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
@@ -3436,7 +3445,7 @@ ${capabilityRules.join("\n")}\n`
                   ));
 
               if (explicitImageIntent && lastUserMessage) {
-                if (!isProUser && freeImageUsed >= FREE_IMAGE_DAILY_LIMIT) {
+                if (!beginFreeImageGeneration()) {
                   send(
                     "image_limit",
                     JSON.stringify({
@@ -3478,12 +3487,14 @@ ${capabilityRules.join("\n")}\n`
                       dataUrl: generated.dataUrl,
                     };
                     send("image", JSON.stringify(imageObj));
+                    sendFreePhotoUsage();
                     if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                       const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
                       finalAssistantText += correction;
                       send("delta", JSON.stringify(correction));
                     }
                   } catch (autoImgErr) {
+                    rollbackFreeImageQuota();
                     if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
                       send(
                         "image_error",

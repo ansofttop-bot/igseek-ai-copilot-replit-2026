@@ -2,6 +2,7 @@ import * as webpush from "web-push";
 import { z } from "zod";
 import type { AssistantSettings } from "../assistant-contract";
 import { resolveEffectiveUserTier } from "../subscription-server";
+import { getAiKeysApiKey } from "../deepseek-models";
 import { getPostgresPool } from "../../db/postgres";
 import { refreshAccessToken, oauthConfigured } from "./google";
 import { briefing } from "./intelligence";
@@ -45,7 +46,7 @@ async function sendPush(owner:string) {
   }
 }
 export async function backgroundTick() {
-  if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !process.env.APIMIRA_API_KEY) return;
+  if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !(getAiKeysApiKey() || process.env.APIMIRA_API_KEY)) return;
   await initStore();
   const schedules=(await getPostgresPool().query("SELECT owner_id,data FROM igseek_assistant_records WHERE kind='schedule' AND data->>'enabled'='true' LIMIT 500")).rows;
   for(const row of schedules) {

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { z } from "zod";
 import {
   executeTerminalCommand,
@@ -117,16 +118,31 @@ const DeleteLibraryFileSchema = z.object({
 
 const RenameLibraryFileSchema = z.object({
   action: z.literal("rename_library_file"),
-  oldName: z.string().min(1),
-  newName: z.string().min(1),
+  oldName: z.string().min(1).max(260),
+  newName: z.string().min(1).max(260),
   projectId: z.string().nullable().optional(),
 });
 
-function resolveFlowUserScope(request: Request, authedId?: string | null): string | null {
-  if (authedId) return `uid_${authedId}`;
+function verifySignedFlowSession(rawHeader: string): string | null {
+  const secret = (process.env.SUBSCRIPTION_SIGNING_SECRET || process.env.FLOW_SESSION_SECRET || "").trim();
+  if (!secret || Buffer.byteLength(secret, "utf8") < 16) return null;
+  const parts = rawHeader.split(".");
+  if (parts.length !== 2) return null;
+  const [sid, sig] = parts;
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(sid) || !/^[a-f0-9]{32,64}$/i.test(sig)) return null;
+  const expected = crypto.createHmac("sha256", secret).update(`flow:${sid}`).digest("hex").slice(0, sig.length);
+  const a = Buffer.from(sig.toLowerCase(), "utf8");
+  const b = Buffer.from(expected.toLowerCase(), "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return sid;
+}
+
+function resolveFlowUserScope(request: Request, authed?: { id: string; isJwt?: boolean } | null): string | null {
+  if (authed?.id && authed.isJwt) return `uid_${authed.id}`;
   const sess = (request.headers.get("x-flow-session") ?? "").trim();
-  if (/^[a-zA-Z0-9._-]{8,80}$/.test(sess)) {
-    return `sess_${sess}`;
+  const verifiedSid = verifySignedFlowSession(sess);
+  if (verifiedSid) {
+    return `sess_${verifiedSid}`;
   }
   return null;
 }
@@ -134,13 +150,19 @@ function resolveFlowUserScope(request: Request, authedId?: string | null): strin
 export async function handleFlowRequest(request: Request): Promise<Response> {
   const token = bearer(request);
   const authed = token ? await getUserFromToken(token) : null;
-  const userScope = resolveFlowUserScope(request, authed?.id);
+  const userScope = resolveFlowUserScope(request, authed);
 
   if (request.method === "POST") {
     try {
       const body = await request.json();
 
       if (body.action === "terminal") {
+        if (!authed || !authed.isJwt) {
+          return new Response(JSON.stringify({ error: "Authentication required for terminal execution" }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          });
+        }
         const parsed = TerminalSchema.parse(body);
         const effectiveScope = userScope || `ephemeral_${Date.now()}`;
         const result = await executeTerminalCommand(parsed.command, {
@@ -180,6 +202,12 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
       }
 
       if (body.action === "run_step") {
+        if (!authed || !authed.isJwt) {
+          return new Response(JSON.stringify({ error: "Authentication required to run flow steps" }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          });
+        }
         const parsed = RunStepSchema.parse(body);
         const effectiveScope = userScope || `ephemeral_${Date.now()}`;
         const tierInfo = authed

@@ -611,7 +611,15 @@ export function clearLocalUserCaches(): void {
     const toRemove: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key && key.startsWith(ENGINE_PROJ_PREFIX)) {
+      if (
+        key &&
+        (key.startsWith(ENGINE_PROJ_PREFIX) ||
+          key.startsWith("igseek:local_db:") ||
+          key === "igseek:guest-store" ||
+          key === "igseek:cloud_backup_queue_v1" ||
+          key === "igseek:github_token" ||
+          key === "igseek:github_user")
+      ) {
         toRemove.push(key);
       }
     }
@@ -1807,8 +1815,13 @@ export async function migrateLocalDataToCloud(
         }
       } catch {}
 
+      const isForeignOwner = (rec: any): boolean => {
+        const owner = String(rec?.ownerUid || rec?.user_id || rec?.userId || "").trim();
+        return Boolean(owner && owner !== activeUid && owner !== "guest" && owner !== "local" && !owner.startsWith("local_"));
+      };
       const seenProjIds = new Set<string>();
       for (const proj of localProjects) {
+        if (isForeignOwner(proj)) continue;
         const docId = sanitizeDocId(proj.id);
         if (seenProjIds.has(docId) || existingProjects.has(docId)) continue;
         seenProjIds.add(docId);

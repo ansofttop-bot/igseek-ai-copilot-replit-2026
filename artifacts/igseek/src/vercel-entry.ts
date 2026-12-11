@@ -18,3 +18,5 @@ export {
   handleLocalModelsRequest,
   handleExtendedHealthSummary,
 } from "./routes/api/studio-routes";
+export { verifyFirebaseIdToken } from "./lib/auth-server";
+export { handleCreateDonation } from "./routes/api/create-donation";

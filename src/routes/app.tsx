@@ -5716,6 +5716,35 @@ const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; la
   );
 });
 
+function sanitizeMermaidSvg(rawSvg: string): string {
+  if (typeof window === "undefined" || !rawSvg) return "";
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(rawSvg, "image/svg+xml");
+    const svgEl = doc.querySelector("svg");
+    if (!svgEl) return "";
+    svgEl.querySelectorAll("script, iframe, object, embed, foreignObject, link, meta").forEach((el) => el.remove());
+    const allEls = [svgEl, ...Array.from(svgEl.querySelectorAll("*"))];
+    for (const el of allEls) {
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        const val = attr.value.trim().toLowerCase();
+        if (name.startsWith("on")) {
+          el.removeAttribute(attr.name);
+        } else if (
+          (name === "href" || name === "xlink:href" || name === "src") &&
+          (val.startsWith("javascript:") || val.startsWith("vbscript:") || val.startsWith("data:text/html"))
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+    return new XMLSerializer().serializeToString(svgEl);
+  } catch {
+    return "";
+  }
+}
+
 const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
   const t = useT();
   const [svg, setSvg] = useState<string>("");
@@ -5731,13 +5760,13 @@ const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
         mermaid.initialize({
           startOnLoad: false,
           theme: isDark ? "dark" : "default",
-          securityLevel: "loose",
+          securityLevel: "strict",
           fontFamily: "inherit",
         });
         const renderId = `${uniqueId.current}-${++renderSeqRef.current}`;
         const { svg: renderedSvg } = await mermaid.render(renderId, code);
         if (active) {
-          setSvg(renderedSvg);
+          setSvg(sanitizeMermaidSvg(renderedSvg));
           setError(false);
         }
       } catch {
@@ -11554,6 +11583,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   <iframe
                     title={t("Live preview")}
                     srcDoc={previewHtml}
+                    sandbox="allow-scripts allow-forms"
+                    referrerPolicy="no-referrer"
                     className="h-full w-full bg-zinc-950 border-0"
                   />
                 </div>

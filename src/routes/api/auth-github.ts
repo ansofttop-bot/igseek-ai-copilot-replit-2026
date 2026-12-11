@@ -1,23 +1,78 @@
+import crypto from "node:crypto";
+
+const OAUTH_STATE_COOKIE = "igseek_gh_oauth_state";
+
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function readCookie(request: Request, name: string): string {
+  const raw = request.headers.get("cookie") || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return "";
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+const CALLBACK_SECURITY_HEADERS: Record<string, string> = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+};
+
 export async function handleGitHubAuth(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
+  const isSecure = url.protocol === "https:";
 
   if (path.endsWith("/url") && request.method === "GET") {
-    const customClientId = url.searchParams.get("client_id");
-    const clientId = customClientId || process.env.GITHUB_CLIENT_ID || "";
-    const requestedScopes = url.searchParams.get("scopes") || "repo,read:user,user:email";
+    // Never accept client_id from untrusted query parameters
+    const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
+    const rawScopes = (url.searchParams.get("scopes") || "repo,read:user,user:email").slice(0, 120);
+    const requestedScopes = rawScopes.replace(/[^a-zA-Z0-9_:,\s-]/g, "");
 
     const redirectUri = `${url.origin}/api/auth/github/callback`;
+    const state = crypto.randomBytes(24).toString("hex");
 
     const authParams = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: requestedScopes,
-      state: crypto.randomUUID(),
+      scope: requestedScopes || "read:user",
+      state,
       allow_signup: "true",
     });
 
     const authUrl = `https://github.com/login/oauth/authorize?${authParams.toString()}`;
+    const cookieParts = [
+      `${OAUTH_STATE_COOKIE}=${state}`,
+      "HttpOnly",
+      "SameSite=Lax",
+      "Path=/api/auth/github",
+      "Max-Age=600",
+      ...(isSecure ? ["Secure"] : []),
+    ];
 
     return new Response(
       JSON.stringify({
@@ -27,15 +82,22 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
         clientId: clientId ? `${clientId.slice(0, 4)}...` : null,
       }),
       {
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "set-cookie": cookieParts.join("; "),
+          "cache-control": "no-store",
+        },
       }
     );
   }
 
   if (path.endsWith("/callback") && request.method === "GET") {
     const code = url.searchParams.get("code");
+    const state = (url.searchParams.get("state") || "").trim();
+    const expectedState = readCookie(request, OAUTH_STATE_COOKIE);
     const error = url.searchParams.get("error");
     const errorDescription = url.searchParams.get("error_description");
+    const clearCookie = `${OAUTH_STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/github; Max-Age=0${isSecure ? "; Secure" : ""}`;
 
     const escHtml = (s: string) =>
       s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -53,24 +115,37 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
             </div>
             <script>
               if (window.opener) {
-                window.opener.postMessage({ type: 'GITHUB_OAUTH_ERROR', error: ${JSON.stringify(error)} }, window.location.origin);
+                window.opener.postMessage({ type: 'GITHUB_OAUTH_ERROR', error: ${safeInlineJson(String(error).slice(0, 120))} }, window.location.origin);
               }
             </script>
           </body>
         </html>
       `;
-      return new Response(errHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(errHtml, {
+        headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie },
+      });
+    }
+
+    if (!state || !expectedState || !timingSafeEqualStr(state, expectedState)) {
+      const csrfHtml = `<!DOCTYPE html><html><head><title>Invalid OAuth State</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#0f0f11;color:#fff;margin:0;"><div style="text-align:center;padding:24px;"><h2 style="color:#ef4444;">Invalid or Expired OAuth State</h2><p style="color:#a1a1aa;font-size:14px;">Please restart GitHub sign-in from the app.</p></div><script>if (window.opener) { window.opener.postMessage({ type: 'GITHUB_OAUTH_ERROR', error: 'invalid_state' }, window.location.origin); }</script></body></html>`;
+      return new Response(csrfHtml, {
+        status: 400,
+        headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie },
+      });
     }
 
     if (!code) {
-      return new Response("Missing authorization code", { status: 400 });
+      return new Response("Missing authorization code", {
+        status: 400,
+        headers: { "set-cookie": clearCookie },
+      });
     }
 
     let token = "";
     let userProfile: any = null;
 
-    const clientId = process.env.GITHUB_CLIENT_ID || "";
-    const clientSecret = process.env.GITHUB_CLIENT_SECRET || "";
+    const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
+    const clientSecret = (process.env.GITHUB_CLIENT_SECRET || "").trim();
 
     if (clientId && clientSecret) {
       try {
@@ -100,7 +175,16 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
               },
             });
             if (userRes.ok) {
-              userProfile = await userRes.json();
+              const rawUser = await userRes.json();
+              userProfile = {
+                login: rawUser?.login,
+                name: rawUser?.name || rawUser?.login,
+                avatar_url: rawUser?.avatar_url,
+                html_url: rawUser?.html_url,
+                public_repos: rawUser?.public_repos,
+                bio: rawUser?.bio,
+                followers: rawUser?.followers,
+              };
             }
           }
         }
@@ -150,9 +234,9 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
               if (window.opener) {
                 window.opener.postMessage({
                   type: 'GITHUB_OAUTH_SUCCESS',
-                  code: ${JSON.stringify(code)},
-                  token: ${JSON.stringify(token || "")},
-                  user: ${userProfile ? JSON.stringify(userProfile) : "null"}
+                  code: ${safeInlineJson(code)},
+                  token: ${safeInlineJson(token || "")},
+                  user: ${userProfile ? safeInlineJson(userProfile) : "null"}
                 }, window.location.origin);
                 setTimeout(() => window.close(), 600);
               } else {
@@ -167,7 +251,7 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
     `;
 
     return new Response(html, {
-      headers: { "content-type": "text/html; charset=utf-8" },
+      headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie },
     });
   }
 

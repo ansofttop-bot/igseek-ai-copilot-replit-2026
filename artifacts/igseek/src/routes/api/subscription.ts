@@ -8,9 +8,11 @@ import {
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 
 function getClientIp(request: Request): string {
+  const realIp = (request.headers.get("x-real-ip") || request.headers.get("x-vercel-forwarded-for") || "").trim();
+  if (realIp) return realIp.split(",").pop()!.trim().slice(0, 64);
   const fwd = request.headers.get("x-forwarded-for") || "";
-  if (fwd) return fwd.split(",")[0].trim().slice(0, 64);
-  return (request.headers.get("x-real-ip") || "unknown").trim().slice(0, 64);
+  if (fwd) return fwd.split(",").pop()!.trim().slice(0, 64);
+  return "unknown";
 }
 
 export async function handleSubscriptionRequest(request: Request): Promise<Response> {

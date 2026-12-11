@@ -1,13 +1,14 @@
-import { handleChatPost } from "./chat";
-import { getAiRouterHealthSummary } from "../../lib/ai-router";
-import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
-import { isGeminiConfigured, synthesizeWaveSpeechWithGemini } from "../../lib/gemini-server";
+import { handleChatPost } from "./chat.js";
+import { getAiRouterHealthSummary } from "../../lib/ai-router.js";
+import { sanitizeErrorForUser } from "../../lib/error-sanitizer.js";
+import { isGeminiConfigured, synthesizeWaveSpeechWithGemini } from "../../lib/gemini-server.js";
 import {
   CURATED_LOCAL_MODELS,
   getLocalModelManager,
   inspectHuggingFaceRepo,
-} from "../../lib/local-models";
-import { getUserFromToken } from "../../lib/memory-server";
+  searchHuggingFaceModels,
+} from "../../lib/local-models.js";
+import { getUserFromToken } from "../../lib/memory-server.js";
 import {
   createApimiraVideoJob,
   generateCodeVideoSpec,
@@ -17,7 +18,7 @@ import {
   pollApimiraVideoJob,
   renderCodeVideoStudioHtml,
   renderVideoWatchHtml,
-} from "../../lib/video-service";
+} from "../../lib/video-service.js";
 
 function extractBearerToken(request: Request): string {
   const h = request.headers.get("authorization") || "";
@@ -35,8 +36,11 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
   if (videoReq) {
     const token = extractBearerToken(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
+    }
     const url = new URL(request.url);
-    return handleChatVideoStream(videoReq, url.origin, authed?.id || null, request.signal);
+    return handleChatVideoStream(videoReq, url.origin, authed.id, request.signal);
   }
 
   return handleChatPost(
@@ -49,10 +53,23 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
   );
 }
 
+const waveTtsCooldownByUid = new Map<string, number>();
+const videoGenCooldownByUid = new Map<string, number>();
+
 export async function handleWaveTtsPost(request: Request): Promise<Response> {
   if (request.method.toUpperCase() !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
+  const token = extractBearerToken(request);
+  const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+  if (!authed || !authed.isJwt) {
+    return Response.json({ error: "Authentication required for Wave TTS." }, { status: 401 });
+  }
+  const lastTts = waveTtsCooldownByUid.get(authed.id) || 0;
+  if (Date.now() - lastTts < 1_000) {
+    return Response.json({ error: "Too many TTS requests. Please wait a moment." }, { status: 429 });
+  }
+  waveTtsCooldownByUid.set(authed.id, Date.now());
   const body = (await request.json().catch(() => null)) as { text?: string; voiceName?: string } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   const voiceName = typeof body?.voiceName === "string" ? body.voiceName : "Kore";
@@ -70,7 +87,36 @@ export async function handleWaveTtsPost(request: Request): Promise<Response> {
   }
   try {
     const result = await synthesizeWaveSpeechWithGemini({ text, voiceName });
-    return Response.json(result);
+    // Gemini returns raw 16-bit PCM, not a browser-playable audio file.
+    // Wrap it in a WAV container before returning it to HTMLAudioElement.
+    const pcm = Buffer.from(result.audioBase64, "base64");
+    const sampleRate = Number(result.sampleRate) > 0 ? Number(result.sampleRate) : 24_000;
+    const channels = 1;
+    const bitsPerSample = 16;
+    const blockAlign = channels * bitsPerSample / 8;
+    const byteRate = sampleRate * blockAlign;
+    const wavHeader = Buffer.alloc(44);
+    wavHeader.write("RIFF", 0);
+    wavHeader.writeUInt32LE(36 + pcm.length, 4);
+    wavHeader.write("WAVE", 8);
+    wavHeader.write("fmt ", 12);
+    wavHeader.writeUInt32LE(16, 16);
+    wavHeader.writeUInt16LE(1, 20);
+    wavHeader.writeUInt16LE(channels, 22);
+    wavHeader.writeUInt32LE(sampleRate, 24);
+    wavHeader.writeUInt32LE(byteRate, 28);
+    wavHeader.writeUInt16LE(blockAlign, 32);
+    wavHeader.writeUInt16LE(bitsPerSample, 34);
+    wavHeader.write("data", 36);
+    wavHeader.writeUInt32LE(pcm.length, 40);
+    return new Response(Buffer.concat([wavHeader, pcm]), {
+      status: 200,
+      headers: {
+        "content-type": "audio/wav",
+        "content-length": String(44 + pcm.length),
+        "cache-control": "no-store",
+      },
+    });
   } catch (err: any) {
     return Response.json(
       { error: sanitizeErrorForUser(err?.message, "Wave TTS synthesis failed.") },
@@ -121,11 +167,25 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
     const spec = url.searchParams.get("spec") || undefined;
     return new Response(renderCodeVideoStudioHtml(spec), {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" },
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src blob: https:;",
+        "x-content-type-options": "nosniff",
+      },
     });
   }
 
   if (pathname.endsWith("/generate") && method === "POST") {
+    const token = extractBearerToken(request);
+    const authed = token ? await getUserFromToken(token).catch(() => null) : null;
+    if (!authed || !authed.isJwt) {
+      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
+    }
+    const lastLaunch = videoGenCooldownByUid.get(authed.id) || 0;
+    if (Date.now() - lastLaunch < 30_000) {
+      return Response.json({ error: "Please wait 30 seconds before generating another video." }, { status: 429 });
+    }
+    videoGenCooldownByUid.set(authed.id, Date.now());
     try {
       const body = (await request.json().catch(() => null)) as {
         prompt?: string;
@@ -170,7 +230,11 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
     }
     return new Response(renderVideoWatchHtml(id), {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" },
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src https: blob:; connect-src 'self';",
+        "x-content-type-options": "nosniff",
+      },
     });
   }
 
@@ -178,6 +242,11 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
 }
 
 export async function handleLocalModelsRequest(request: Request): Promise<Response> {
+  const lmToken = extractBearerToken(request);
+  const lmAuthed = lmToken ? await getUserFromToken(lmToken).catch(() => null) : null;
+  if (!lmAuthed || !lmAuthed.isJwt) {
+    return Response.json({ error: "Authentication required for local models." }, { status: 401 });
+  }
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const pathname = url.pathname.replace(/\/+$/, "");
@@ -187,7 +256,22 @@ export async function handleLocalModelsRequest(request: Request): Promise<Respon
     return Response.json({
       models: CURATED_LOCAL_MODELS,
       modelsDir: manager.getModelsDir(),
+      storageMode: manager.getStorageMode(),
     });
+  }
+
+  if (pathname.endsWith("/search-hf") && method === "GET") {
+    try {
+      const query = String(url.searchParams.get("q") || "").trim();
+      const hfToken = (request.headers.get("x-hf-token") || "").trim() || undefined;
+      const results = await searchHuggingFaceModels(query, hfToken);
+      return Response.json({ results });
+    } catch (err: any) {
+      return Response.json(
+        { error: err?.message || "Не удалось найти модели Hugging Face." },
+        { status: 400 },
+      );
+    }
   }
 
   if (pathname.endsWith("/inspect-hf")) {
@@ -212,6 +296,7 @@ export async function handleLocalModelsRequest(request: Request): Promise<Respon
     const files = await manager.listStoredFiles();
     return Response.json({
       modelsDir: manager.getModelsDir(),
+      storageMode: manager.getStorageMode(),
       jobs: manager.getJobs(),
       files,
     });
