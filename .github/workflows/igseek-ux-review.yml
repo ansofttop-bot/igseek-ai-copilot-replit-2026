@@ -18,6 +18,20 @@ jobs:
   build-and-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: igseek_test
+          POSTGRES_PASSWORD: ci_test_only
+          POSTGRES_DB: igseek_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U igseek_test -d igseek_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       PORT: '5173'
       BASE_PATH: '/'
@@ -41,7 +55,11 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           export SUBSCRIPTION_SIGNING_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          export SESSION_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          export DATABASE_URL="postgresql://igseek_test:ci_test_only@127.0.0.1:5432/igseek_test"
           pnpm --filter @workspace/igseek run test:assistant
       - name: Application feature regression
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          ALLOW_HOST_SHELL_EXEC: '1'
         run: pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/app-features.test.ts
