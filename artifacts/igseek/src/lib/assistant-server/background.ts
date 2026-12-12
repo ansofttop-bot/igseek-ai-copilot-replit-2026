@@ -58,20 +58,23 @@ export async function backgroundTick() {
         if(!current?.enabled) return;
         const clock=localClock(current.timezone);
         if(clock.time<current.time) return;
-        const delivery=await read<{date?:string;lastDelivery?:string|null;attemptedAt?:string;attempts?:number;error?:string|null}>(owner,"delivery");
+        const delivery=await read<{date?:string;lastDelivery?:string|null;attemptedAt?:string;attempts?:number;error?:string|null;phase?:string}>(owner,"delivery");
         const attempts=delivery?.date===clock.date?(delivery.attempts||1):0;
-        if(delivery?.date===clock.date && (delivery.lastDelivery || !delivery.error || attempts>=3 || Date.now()-Date.parse(delivery.attemptedAt||"")<15*60000)) return;
+        if(delivery?.date===clock.date && (delivery.lastDelivery || delivery.phase==="sending" || !delivery.error || attempts>=3 || Date.now()-Date.parse(delivery.attemptedAt||"")<15*60000)) return;
         const proof=current.proofEncrypted?decrypt<string>(owner,current.proofEncrypted):undefined;
         const pro=await resolveEffectiveUserTier({id:owner,isJwt:true,client:null,token:""},proof);
         if(!pro.isPro) return;
         await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:null,attemptedAt:new Date().toISOString(),attempts:attempts+1});
+        let sending=false;
         try {
           const token=await refreshAccessToken(owner);
           await briefing(owner,token,current);
+          await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:null,phase:"sending",attemptedAt:new Date().toISOString(),attempts:attempts+1});
+          sending=true;
           await sendPush(owner);
           await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:new Date().toISOString(),error:null});
         } catch(err) {
-          await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:err instanceof AssistantError?err.message:"Брифинг не доставлен. Проверьте настройки.",attemptedAt:new Date().toISOString(),attempts:attempts+1});
+          await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:err instanceof AssistantError?err.message:"Брифинг не доставлен. Проверьте настройки.",phase:sending?"sending":"retryable",attemptedAt:new Date().toISOString(),attempts:attempts+1});
         }
       });
     } catch(err) {

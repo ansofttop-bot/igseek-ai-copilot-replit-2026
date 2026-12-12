@@ -290,7 +290,7 @@ export async function getPresignedDownloadPg(
     const res = await client.query(
       `SELECT name, mime_type, object_key
        FROM library_files
-       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL AND upload_status = 'ready'
        LIMIT 1`,
       [fileId, ownerId],
     );

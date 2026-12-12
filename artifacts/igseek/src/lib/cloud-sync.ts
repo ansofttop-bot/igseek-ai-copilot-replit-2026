@@ -1790,6 +1790,7 @@ export async function migrateLocalDataToCloud(
         fetchExistingIdsForOwner("library_files", activeUid),
       ]);
 
+      if(auth.currentUser?.uid!==activeUid) return summary;
       // 1. Collect local Projects (guest + local_db fallback)
       const localProjects: Array<{ id: string; name: string; created_at?: string; updated_at?: string }> = [];
       try {
@@ -2044,6 +2045,7 @@ export async function migrateLocalDataToCloud(
         }
       } catch {}
 
+      if(auth.currentUser?.uid!==activeUid) return summary;
       // Clear guest buffers once safely uploaded so they don't re-upload on another account
       if (summary.projects > 0 || summary.chats > 0 || summary.messages > 0) {
         try {

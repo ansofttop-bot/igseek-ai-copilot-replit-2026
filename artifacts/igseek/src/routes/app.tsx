@@ -5804,6 +5804,10 @@ const MARKDOWN_REHYPE_PLUGINS = [rehypeKatex];
 const ENGINE_REMARK_PLUGINS = [remarkGfm];
 
 const MARKDOWN_COMPONENTS = {
+  img({src,alt}:any){
+    // Search results and generated images use verified structured cards, not arbitrary model-supplied URLs.
+    return typeof src==="string"&&/^https:\/\//i.test(src)?<a href={src} target="_blank" rel="noopener noreferrer" className="underline break-all">{alt||src}</a>:<span>{alt||""}</span>;
+  },
   table({ children }: any) {
     return (
       <div className="not-prose my-3 w-full max-w-full min-w-0 overflow-x-auto rounded-[14px] border border-zinc-200/80 dark:border-white/[0.09] bg-white/85 dark:bg-black/25">

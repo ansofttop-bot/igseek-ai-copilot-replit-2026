@@ -13,6 +13,8 @@ test("SSE event names do not leak across frames",()=>{const d=new SseDecoder();a
 test("strip provider control syntax while preserving code and Markdown",()=>{
  assert.equal(cleanAssistantMarkdown("<think>internal\nnotes</think>\n##Заголовок\n**важно**\n[[PHOTO: test]]\n```ts\nconst x = '<think>';\n```"),"\n\n## Заголовок\n**важно**\n\n```ts\nconst x = '<think>';\n```");
  assert.equal(cleanAssistantMarkdown("Use `<think>` literally"),"Use `<think>` literally");
+ assert.equal(cleanAssistantMarkdown("** жирный **"),"**жирный**");
+ assert.equal(cleanAssistantMarkdown("<think>\n```\nprivate reasoning\n```\n</think>\nAnswer"),"\n\n\n\n\nAnswer");
 });
 test("photos distinguish retrieval from generation, reject unrelated titles and insecure URLs",()=>{
  assert.equal(explicitPhotoSubject("Покажи фото красной панды"),"красной панды");

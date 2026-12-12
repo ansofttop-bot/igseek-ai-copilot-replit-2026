@@ -563,6 +563,22 @@ export async function searchWebImages(query: string): Promise<WebImageResult[]> 
     }
   }
 
+  if(!results.length){
+    // Localized page titles are useful when the original Commons filename is English.
+    const lang=/[а-яё]/i.test(query)?"ru":"en";
+    try{
+      const params=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"0",gsrlimit:"6",prop:"pageimages",piprop:"thumbnail|original",pithumbsize:"960",format:"json",origin:"*"});
+      const res=await fetch("https://"+lang+".wikipedia.org/w/api.php?"+params,{signal:AbortSignal.timeout(4000)});
+      if(res.ok){
+        const body=await res.json() as {query?:{pages?:Record<string,{title?:string;thumbnail?:{source?:string};original?:{source?:string}}>}};
+        for(const page of Object.values(body.query?.pages||{})){
+          const url=page.original?.source||page.thumbnail?.source;
+          if(page.title&&photoMatches(query,page.title)&&safePhotoUrl(url))results.push({title:page.title,url,thumbnail:safePhotoUrl(page.thumbnail?.source)?page.thumbnail?.source:url,source:lang+".wikipedia.org"});
+          if(results.length>=4)break;
+        }
+      }
+    }catch{}
+  }
   const checked = await Promise.all(results.map(async item=>{
     async function available(url:string):Promise<boolean>{
       try{
@@ -1153,7 +1169,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
             const requestedPhoto = explicitPhotoSubject(lastUserMessage);
             const wantsImageGen = !requestedPhoto &&
-              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
+              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
               );
             const wantsImageEdit =
@@ -1162,7 +1178,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsWebImage = Boolean(requestedPhoto) ||
-              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
+              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|покажи.{0,18}(схем|черт[её]ж)|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
                 intentProbeText,
               );
             const wantsGmail =
@@ -2042,7 +2058,7 @@ ${capabilityRules.join("\n")}\n`
               if (buffer.trim()) processLines(buffer.split("\n"));
               assistantText = cleanAssistantMarkdown(assistantText);
               if (forwardText && assistantText.startsWith(displayedText) && assistantText.length > displayedText.length) send("delta", JSON.stringify(assistantText.slice(displayedText.length)));
-              if ((streamChunkError || (!upstreamDone && !finishReason)) && assistantText.trim() && forwardText) send("stream_warning", JSON.stringify("partial"));
+              if ((streamChunkError || (!upstreamDone && !finishReason)) && (assistantText.trim()||toolAcc.size) && forwardText) send("stream_warning", JSON.stringify("partial"));
 
               const toolCalls: ToolCall[] = (streamChunkError||(!upstreamDone&&!finishReason)?[]:Array.from(toolAcc.entries()))
                 .sort(([a], [b]) => a - b)
