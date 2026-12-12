@@ -353,7 +353,7 @@ async function fetchMemoriesFromFirestore(userId: string, token: string): Promis
       const row = docToMemoryRow(r.document);
       if (row.id) {
         byId.set(row.id, row);
-        void upsertSyncedDoc(userId, "memories", row.id, row).catch(() => {});
+        if(cloudConfirmed)await upsertSyncedDoc(userId,"memories",row.id,row).catch(()=>{});else await upsertSyncedDoc(userId,"memories",row.id,row);
       }
     }
 
@@ -439,7 +439,7 @@ export async function createMemory(
   },
 ): Promise<MemoryRow> {
   const now = new Date().toISOString();
-  const saveLocally = (customId?: string): MemoryRow => {
+  const saveLocally = async (customId?: string,cloudConfirmed=false): Promise<MemoryRow> => {
     const store = readLocalStore();
     const list = Array.isArray(store[userId]) ? store[userId] : [];
     const row: MemoryRow = {
@@ -480,9 +480,10 @@ export async function createMemory(
       body: JSON.stringify({ fields: encodeFields(payload) }),
     });
     const row = docToMemoryRow(created);
-    saveLocally(row.id);
+    await saveLocally(row.id,true);
     return row;
-  } catch {
+  } catch (error) {
+    if([401,403].includes((error as {status?:number})?.status||0))throw error;
     return saveLocally();
   }
 }
@@ -498,7 +499,7 @@ export async function updateMemory(
   },
 ): Promise<MemoryRow> {
   const now = new Date().toISOString();
-  const updateLocally = (): MemoryRow | null => {
+  const updateLocally = async (cloudConfirmed=false): Promise<MemoryRow | null> => {
     const store = readLocalStore();
     const list = Array.isArray(store[userId]) ? store[userId] : [];
     let updatedRow: MemoryRow | null = null;
@@ -518,14 +519,14 @@ export async function updateMemory(
     });
     if (updatedRow) {
       writeLocalStore(store);
-      void upsertSyncedDoc(userId, "memories", id, updatedRow).catch(() => {});
+      if(cloudConfirmed)await upsertSyncedDoc(userId,"memories",id,updatedRow).catch(()=>{});else await upsertSyncedDoc(userId,"memories",id,updatedRow);
       invalidateMemoryCache(userId);
     }
     return updatedRow;
   };
 
   if (isLocalFallbackToken(token) || Date.now() < memoryFirestore429Until) {
-    const localUpdated = updateLocally();
+    const localUpdated = await updateLocally();
     if (localUpdated) return localUpdated;
     throw new Error("Memory item not found");
   }
@@ -560,11 +561,12 @@ export async function updateMemory(
       method: "PATCH",
       body: JSON.stringify({ fields: encodeFields(fieldsObj) }),
     });
-    updateLocally();
+    await updateLocally(true);
     invalidateMemoryCache(userId);
     return docToMemoryRow(updated);
   } catch (err) {
-    const localUpdated = updateLocally();
+    if([401,403].includes((err as {status?:number})?.status||0)||String((err as Error)?.message).startsWith("Forbidden"))throw err;
+    const localUpdated = await updateLocally();
     if (localUpdated) return localUpdated;
     throw err;
   }

@@ -1,5 +1,8 @@
 import dns from "node:dns/promises";
 import net from "node:net";
+import http from "node:http";
+import https from "node:https";
+import { Readable } from "node:stream";
 
 function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split(".").map((p) => Number(p));
@@ -16,7 +19,9 @@ function isPrivateIpv4(ip: string): boolean {
   if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
   if (a === 192 && b === 0 && parts[2] === 0) return true; // 192.0.0.0/24
   if (a === 192 && b === 0 && parts[2] === 2) return true; // TEST-NET-1
-  if (a === 198 && (b === 18 || b === 19)) return true; // benchmark
+  if (a === 198 && (b === 18 || b === 19 || (b===51&&parts[2]===100))) return true;
+  if(a===203&&b===0&&parts[2]===113)return true;
+  if(a===192&&b===88&&parts[2]===99)return true; // benchmark
   if (a >= 224) return true; // multicast & reserved
   return false;
 }
@@ -49,7 +54,7 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     if (/^(fc|fd)[0-9a-f]{2}:/.test(ip)) return true; // fc00::/7 unique local
     if (/^fe[89ab][0-9a-f]:/.test(ip)) return true; // fe80::/10 link-local
     if (/^ff[0-9a-f]{2}:/.test(ip)) return true; // ff00::/8 multicast
-    if (ip.startsWith("64:ff9b::")) return true; // NAT64
+    if (ip.startsWith("64:ff9b::") || ip.startsWith("2001:db8:") || ip.startsWith("2002:") || ip.startsWith("2001:0:") || !/^[23][0-9a-f]{3}:/i.test(ip)) return true; // NAT64
     return false;
   }
   return true;
@@ -75,7 +80,7 @@ export function isForbiddenHostname(hostname: string): boolean {
   return false;
 }
 
-export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+export async function resolveSafePublicUrl(rawUrl: string): Promise<{url:URL;address:string;family:4|6}> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -92,6 +97,7 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   if (isForbiddenHostname(hostname)) {
     throw new Error("Access to private or local hosts is blocked");
   }
+  let address=hostname;
   if (!net.isIP(hostname)) {
     let records: Array<{ address: string }>;
     try {
@@ -107,8 +113,27 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
         throw new Error("Target host resolves to a private or reserved IP address");
       }
     }
+    address=records.find(r=>net.isIP(r.address)===4)?.address||records[0].address;
   }
-  return parsed;
+  return {url:parsed,address,family:net.isIP(address) as 4|6};
+}
+export async function assertSafePublicUrl(rawUrl:string):Promise<URL>{return (await resolveSafePublicUrl(rawUrl)).url;}
+
+/** Connect directly to the vetted address while preserving Host and TLS SNI. */
+async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl>>,init:RequestInit,headers:Headers):Promise<Response>{
+  if(init.body || !["GET","HEAD"].includes((init.method||"GET").toUpperCase()))throw new Error("Only GET/HEAD are supported for external fetches");
+  const {url,address,family}=target;
+  headers.delete("host");headers.set("accept-encoding","identity");
+  return new Promise((resolve,reject)=>{
+    const request=(url.protocol==="https:"?https:http).request(url,{method:init.method||"GET",headers:Object.fromEntries(headers),agent:false,family,signal:init.signal||undefined,lookup:(_host,options,callback)=>{if(options.all)(callback as any)(null,[{address,family}]);else callback(null,address,family);}},response=>{
+      const h=new Headers();for(const [k,v] of Object.entries(response.headers)){if(Array.isArray(v))v.forEach(x=>h.append(k,x));else if(v!==undefined)h.set(k,String(v));}
+      const status=response.statusCode||502;const empty=init.method==="HEAD"||[204,205,304].includes(status);
+      if(empty)response.resume();
+      try{resolve(new Response(empty?null:Readable.toWeb(response) as ReadableStream<Uint8Array>,{status,headers:h}));}catch(e){response.destroy();reject(e);}
+    });
+    request.setTimeout(15000,()=>request.destroy(new Error("External request timed out")));
+    request.on("error",reject);request.end();
+  });
 }
 
 export async function safeFetchPublicUrl(
@@ -126,7 +151,8 @@ export async function safeFetchPublicUrl(
   let initialOrigin: string | null = null;
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
-    const validated = await assertSafePublicUrl(currentUrl);
+    const target = await resolveSafePublicUrl(currentUrl);
+    const validated=target.url;
     if (options?.allowedHosts?.length) {
       const h = validated.hostname.toLowerCase();
       const ok = options.allowedHosts.some(
@@ -144,11 +170,7 @@ export async function safeFetchPublicUrl(
       headers.delete("cookie");
     }
 
-    const res = await fetch(validated.toString(), {
-      ...init,
-      headers,
-      redirect: "manual",
-    });
+    const res = await pinnedFetch(target,init,headers);
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
@@ -156,7 +178,9 @@ export async function safeFetchPublicUrl(
       if (hop === maxRedirects) {
         throw new Error("Too many redirects");
       }
+      await res.body?.cancel().catch(()=>{});
       currentUrl = new URL(location, validated).toString();
+      if(validated.protocol==="https:"&&new URL(currentUrl).protocol!=="https:")throw new Error("HTTPS downgrade denied");
       continue;
     }
 

@@ -33,8 +33,7 @@ export function loadSkillsCatalog() {
   if (cachedCatalog) return cachedCatalog;
   const dir = resolveSkillsDir();
   if (!dir) {
-    cachedCatalog = { dir: null, items: [], byId: new Map() };
-    return cachedCatalog;
+    return { dir: null, items: [] as SkillEntry[], byId: new Map<string,SkillEntry>() };
   }
   try {
     const raw = fs.readFileSync(path.join(dir, "registry.json"), "utf8");
@@ -57,8 +56,7 @@ export function loadSkillsCatalog() {
     return cachedCatalog;
   } catch (err) {
     console.warn("[skills] Failed to load skills catalog:", err);
-    cachedCatalog = { dir: null, items: [], byId: new Map() };
-    return cachedCatalog;
+    return { dir: null, items: [] as SkillEntry[], byId: new Map<string,SkillEntry>() };
   }
 }
 
@@ -92,5 +90,7 @@ export async function handleSkillsRequest(request: Request): Promise<Response> {
     const entry = getSkillById(id);
     return entry ? Response.json(entry) : Response.json({ error: "Skill not found" }, { status: 404 });
   }
+  const catalog=loadSkillsCatalog();
+  if(!catalog.dir)return Response.json({error:"Skills catalog unavailable"},{status:503});
   return Response.json({ skills: listSkillsSummary() });
 }

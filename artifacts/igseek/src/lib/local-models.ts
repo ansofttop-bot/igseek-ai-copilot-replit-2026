@@ -441,7 +441,7 @@ export class LocalModelDownloadManager {
   private readonly jobs = new Map<string, LocalDownloadJob>();
   private readonly aborters = new Map<string, AbortController>();
 
-  constructor(customBaseDir?: string) {
+  constructor(customBaseDir?: string, private readonly transport: typeof safeFetchPublicUrl = safeFetchPublicUrl) {
     this.baseDir = customBaseDir || path.join(getWritableDataDir(), "local-models");
     fs.mkdirSync(this.baseDir, { recursive: true });
   }
@@ -631,11 +631,7 @@ export class LocalModelDownloadManager {
         headers.range = `bytes=${job.resumedFromBytes}-`;
       }
 
-      const res = await safeFetchPublicUrl(job.url, {
-        headers,
-        signal: controller.signal,
-        maxRedirects: 5,
-      });
+      const res = await this.transport(job.url, {headers,signal:controller.signal}, {maxRedirects:5});
 
       if (res.status === 401 || res.status === 403) {
         job.status = "error";

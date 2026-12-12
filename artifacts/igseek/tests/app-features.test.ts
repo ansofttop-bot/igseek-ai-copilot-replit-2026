@@ -233,14 +233,14 @@ test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 
     assert.equal(hostname, "huggingface.co");
     return [{ address: "93.184.216.34", family: 4 }];
   });
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const fixtureTransport = async (input: string, init?: RequestInit) => {
     const url = new URL(String(input));
     assert.equal(url.origin, baseUrl);
     return realFetch(`${localFixtureUrl}${url.pathname}`, init);
-  });
+  };
 
   try {
-    const manager = new LocalModelDownloadManager(tmpRoot);
+    const manager = new LocalModelDownloadManager(tmpRoot,fixtureTransport);
     await assert.rejects(() => manager.startOrResumeDownload({modelId:'blocked',source:'huggingface',repoId:'test/blocked',filename:'blocked.gguf',downloadUrl:`${localFixtureUrl}/model.gguf`,license:'MIT'}), /Недопустимый URL/);
 
     // 1. Start and cancel mid-stream to verify .part preservation
