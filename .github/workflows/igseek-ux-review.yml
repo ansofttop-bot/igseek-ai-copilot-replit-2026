@@ -1,0 +1,65 @@
+name: IGseek UX review
+on:
+  push:
+    branches:
+      - ux/igseek-evolution-2026
+permissions:
+  contents: read
+jobs:
+  ux-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-transform-types --test artifacts/igseek/tests/ux-regression.test.ts
+  build-and-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: igseek_test
+          POSTGRES_PASSWORD: ci_test_only
+          POSTGRES_DB: igseek_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U igseek_test -d igseek_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PORT: '5173'
+      BASE_PATH: '/'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm --filter @workspace/igseek run build
+      - name: Backend build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter @workspace/api-server run build
+      - name: Assistant regression (ephemeral test-only key)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          export SUBSCRIPTION_SIGNING_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          export SESSION_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          export DATABASE_URL="postgresql://igseek_test:ci_test_only@127.0.0.1:5432/igseek_test"
+          pnpm --filter @workspace/igseek run test:assistant
+      - name: Application feature regression
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          ALLOW_HOST_SHELL_EXEC: '1'
+        run: pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/app-features.test.ts

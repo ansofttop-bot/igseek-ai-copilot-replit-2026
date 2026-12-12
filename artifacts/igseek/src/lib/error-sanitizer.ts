@@ -4,7 +4,7 @@
  */
 const INVALID_API_KEY_PATTERN = /(?:invalid_api_key|incorrect\s+api\s+key|invalid\s+api\s+key|api\s+key.{0,24}\binvalid\b)/i;
 const INVALID_API_KEY_USER_MESSAGE =
-  "The configured chat provider API key was rejected (HTTP 401). Replace the server-side KEYVAULT24_API_KEY in Vercel Production with a valid key from the provider dashboard (/app/keys). Do not share the secret in chat.";
+  "IGseek AI is temporarily unavailable because the service could not authenticate. Please try again later.";
 
 const THIRD_PARTY_PATTERNS: Array<[RegExp, string]> = [
   [/\b(?:OPENROUTER|GROQ|DEEPSEEK|APIMIRA|OPENAI|ANTHROPIC|GEMINI|GOOGLE_AI|FIREBASE|SUPABASE)_API_KEY\b/gi, "IGseek API key"],
@@ -39,13 +39,13 @@ export function sanitizeErrorForUser(raw: unknown, fallback = "IGseek AI request
       code === "quota_exhausted" ||
       /your balance is empty|insufficient.*balance|top it up.*billing|quota_exhausted/i.test(message)
     ) {
-      return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the API key and quota at the provider.";
+      return "The AI service is temporarily unavailable due to a provider quota. This is not an IGseek subscription requirement. Please try again later.";
     }
   } catch {
     // The upstream error may be plain text or truncated JSON rather than valid JSON.
     if (INVALID_API_KEY_PATTERN.test(cleaned)) return INVALID_API_KEY_USER_MESSAGE;
     if (/your balance is empty|insufficient.*balance|top it up.*\/app\/billing/i.test(cleaned)) {
-      return "The AI provider rejected this request because its API balance or quota is insufficient (HTTP 402). This is a provider-side response, not an IGseek subscription requirement. Check the API key and quota at the provider.";
+      return "The AI service is temporarily unavailable due to a provider quota. This is not an IGseek subscription requirement. Please try again later.";
     }
   }
 

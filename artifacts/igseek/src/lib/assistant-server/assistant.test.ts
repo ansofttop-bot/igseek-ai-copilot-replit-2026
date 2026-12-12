@@ -144,16 +144,16 @@ test("parallel clicks cannot execute a plan twice",async()=>{
   await Promise.allSettled([executePlan(owner,"mock",p.id),executePlan(owner,"mock",p.id)]);
   assert.equal(sends,1);
 });
-test("missing ApiMira key fails clearly, never returns a fabricated result",async()=>{
+test("missing KeyVault24 key fails clearly, never returns a fabricated result",async()=>{
   mock(); await initStore();
   // The test process only; no workspace secret is modified.
-  const previous=process.env.APIMIRA_API_KEY;delete process.env.APIMIRA_API_KEY;
-  try {await assert.rejects(()=>aiJson(owner,"test",{},z.object({body:z.string()})),e=>e instanceof AssistantError && e.status===503 && e.message.includes("APIMIRA_API_KEY"));}
-  finally {if(previous!==undefined) process.env.APIMIRA_API_KEY=previous;}
+  const previous=process.env.KEYVAULT24_API_KEY, previousAlias=process.env.AIKEYS_API_KEY;delete process.env.KEYVAULT24_API_KEY;delete process.env.AIKEYS_API_KEY;
+  try {await assert.rejects(()=>aiJson(owner,"test",{},z.object({body:z.string()})),e=>e instanceof AssistantError && e.status===503 && e.message.includes("KEYVAULT24_API_KEY"));}
+  finally {if(previous!==undefined) process.env.KEYVAULT24_API_KEY=previous; if(previousAlias!==undefined) process.env.AIKEYS_API_KEY=previousAlias;}
 });
-test("ApiMira JSON requests omit unsupported response_format and still validate the result",async()=>{
-  const previous=process.env.APIMIRA_API_KEY;
-  process.env.APIMIRA_API_KEY="unit-test-only";
+test("KeyVault24 JSON requests omit unsupported response_format and still validate the result",async()=>{
+  const previous=process.env.KEYVAULT24_API_KEY;
+  process.env.KEYVAULT24_API_KEY="unit-test-only";
   let called=false;
   mock((url,init)=>{
     if(url.includes("/chat/completions")) {
@@ -168,7 +168,7 @@ test("ApiMira JSON requests omit unsupported response_format and still validate 
     assert.equal(called,true);
     assert.equal(result.body,"validated");
   } finally {
-    if(previous!==undefined) process.env.APIMIRA_API_KEY=previous; else delete process.env.APIMIRA_API_KEY;
+    if(previous!==undefined) process.env.KEYVAULT24_API_KEY=previous; else delete process.env.KEYVAULT24_API_KEY;
   }
 });
 test("Google collection surfaces partial errors instead of presenting failed services as empty",async()=>{

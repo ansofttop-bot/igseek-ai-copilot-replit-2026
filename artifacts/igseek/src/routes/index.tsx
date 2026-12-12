@@ -1,6 +1,7 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Play,
@@ -49,6 +50,7 @@ import { PortalRings } from "@/components/fx/FogSweep";
 import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
 import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
+import { InterfaceShaderBackdrop } from "@/components/visuals/InterfaceShaderBackdrop";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -79,7 +81,7 @@ export const Route = createFileRoute("/")({
     } catch (e) {
       if (e && typeof e === "object" && "to" in e) throw e;
     }
-    const { data } = await firebaseClient.auth.getSession();
+    const { data } = await firebaseClient.auth.getSession().catch(() => ({ data: { session: null } }));
     if (data.session?.user) {
       try {
         window.localStorage.setItem("igseek:has_logged_in", "1");
@@ -388,20 +390,20 @@ function TrailerShowcase() {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [muted, setMuted] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
-  const playingRef = useRef(true);
+  const playingRef = useRef(false);
   playingRef.current = playing;
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    v.play().catch(() => {});
-    // Decode video only while it is on screen and the tab is visible.
-    let inView = true;
+    // Do not autoplay the heavy trailer on initial load.
+    let inView = false;
     const sync = () => {
       if (inView && !document.hidden && playingRef.current) v.play().catch(() => {});
       else v.pause();
@@ -425,8 +427,7 @@ function TrailerShowcase() {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      v.play();
-      setPlaying(true);
+      void v.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     } else {
       v.pause();
       setPlaying(false);
@@ -448,7 +449,7 @@ function TrailerShowcase() {
 
   const onMove = (e: React.MouseEvent) => {
     const el = wrapRef.current;
-    if (!el) return;
+    if (!el || reduceMotion) return;
     const r = el.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width - 0.5;
     const py = (e.clientY - r.top) / r.height - 0.5;
@@ -523,7 +524,7 @@ function TrailerShowcase() {
             <video
               ref={videoRef}
               src={trailerAsset.url}
-              autoPlay
+              preload="none"
               muted
               loop
               playsInline
@@ -585,12 +586,20 @@ function Landing() {
   const lang = useLang();
   const navigate = useNavigate();
   const [theme, setTheme] = useTheme();
+  const reduceMotion = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const landingScrollRef = useRef<HTMLDivElement>(null);
   const [langOpen, setLangOpen] = useState(false);
   const [tab, setTab] = useState<TabKey | null>(null);
+  useEffect(() => {
+    if (!langOpen) return;
+    const close = (e: PointerEvent) => { if (e.target instanceof Element && !e.target.closest("[data-ig-language]")) setLangOpen(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [langOpen]);
   const changeLang = (code: LangCode) => {
-    window.localStorage.setItem("igseek:lang", code);
+    try { window.localStorage.setItem("igseek:lang", code); } catch {}
     syncDocumentLang(code);
     window.dispatchEvent(new Event("igseek:lang-change"));
     setLangOpen(false);
@@ -598,7 +607,7 @@ function Landing() {
   const [checkingSession, setCheckingSession] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     if ((window as any).__igseekCleanSlateAuthReset) return false;
-    return Boolean(auth.currentUser) || window.localStorage.getItem("igseek:has_logged_in") === "1";
+    try { return Boolean(auth.currentUser) || window.localStorage.getItem("igseek:has_logged_in") === "1"; } catch { return Boolean(auth.currentUser); }
   });
 
   useEffect(() => {
@@ -626,7 +635,7 @@ function Landing() {
       } else {
         setCheckingSession(false);
       }
-    });
+    }).catch(() => { if (!cancelled) setCheckingSession(false); });
 
     const { data: sub } = firebaseClient.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
@@ -655,19 +664,20 @@ function Landing() {
   const openTab = (k: TabKey) => {
     setTab(k);
     setMenuOpen(false);
+    landingScrollRef.current?.scrollTo({ top: 0 });
   };
-  const closeTab = () => setTab(null);
+  const closeTab = () => { setTab(null); landingScrollRef.current?.scrollTo({ top: 0 }); };
 
-  const landingScrollRef = useRef<HTMLDivElement>(null);
   const ActivePanel = tab ? PANELS[tab] : null;
 
   return (
     <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
-    <div data-fx-cursor className="igseek-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+    <div data-fx-cursor className="igseek-landing ig-ux-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+      <InterfaceShaderBackdrop />
       <ScrollProgressBar containerRef={landingScrollRef} />
-      <div aria-hidden="true" className="landing-field">
+      <div aria-hidden="true" className="landing-field ig-ux-decor">
         <div className="landing-field__glow" />
-        <VolumetricLightRays />
+        <div className="ig-ux-light-rays"><VolumetricLightRays /></div>
         <div className="landing-field__tiles" />
       </div>
 
@@ -703,11 +713,12 @@ function Landing() {
             >
               APP
             </Link>
-            <div className="relative">
+            <div data-ig-language className="relative">
               <button
                 type="button"
                 onClick={() => setLangOpen((v) => !v)}
-                onBlur={() => setTimeout(() => setLangOpen(false), 120)}
+                aria-expanded={langOpen}
+                onKeyDown={(e) => { if (e.key === "Escape") setLangOpen(false); }}
                 className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
                 title={t("Language")}
                 aria-label={t("Change language")}
@@ -721,10 +732,8 @@ function Landing() {
                     <button
                       key={l.code}
                       type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        changeLang(l.code);
-                      }}
+                      onClick={() => changeLang(l.code)}
+                      onKeyDown={(e) => { if (e.key === "Escape") setLangOpen(false); }}
                       className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs rounded-xl transition-colors cursor-pointer ${
                         lang === l.code
                           ? "bg-foreground/10 font-semibold text-foreground"
@@ -748,11 +757,12 @@ function Landing() {
             </button>
           </div>
           <div className="flex items-center gap-2 sm:hidden">
-            <div className="relative">
+            <div data-ig-language className="relative">
               <button
                 type="button"
                 onClick={() => setLangOpen((v) => !v)}
-                onBlur={() => setTimeout(() => setLangOpen(false), 120)}
+                aria-expanded={langOpen}
+                onKeyDown={(e) => { if (e.key === "Escape") setLangOpen(false); }}
                 className="flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
                 title={t("Language")}
                 aria-label={t("Change language")}
@@ -765,10 +775,8 @@ function Landing() {
                     <button
                       key={l.code}
                       type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        changeLang(l.code);
-                      }}
+                      onClick={() => changeLang(l.code)}
+                      onKeyDown={(e) => { if (e.key === "Escape") setLangOpen(false); }}
                       className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs rounded-xl transition-colors cursor-pointer ${
                         lang === l.code
                           ? "bg-foreground/10 font-semibold text-foreground"
@@ -832,7 +840,7 @@ function Landing() {
                 </h1>
 
                 <p className="fx-rise fx-rise-2 ig-welcome-lead mt-5 max-w-[600px] px-2 text-[14px] leading-[1.65] text-muted-foreground sm:mt-6 sm:text-[15.5px]">
-                  {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
+                  {t("Research, write, build and talk to AI in one workspace. Specialized agents help you move from a question to a useful result.")}
                 </p>
 
                 <div className="ig-welcome-cta-row mt-8 flex w-full flex-wrap items-center justify-center gap-3 sm:mt-9 sm:w-auto">
@@ -845,12 +853,13 @@ function Landing() {
                       <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} strokeWidth={2.2} /></span>
                     </Link>
                   </MagneticWrap>
+                  <button type="button" className="ig-ux-secondary" onClick={() => document.getElementById("ig-product-tour")?.scrollIntoView({ block: "start" })}><Play size={15} aria-hidden="true" />{t("See how it works")}</button>
                   <PWAInstallButton variant="inline" />
                 </div>
               </section>
 
               {/* Act II: Monumental Interactive Showcase Stage + Bento Spec Strip */}
-              <section className="ig-welcome-showcase mt-12 w-full sm:mt-16">
+              <section id="ig-product-tour" aria-label={t("Product demo")} className="ig-welcome-showcase mt-12 w-full sm:mt-16">
                 <div className="ig-welcome-stage relative mx-auto w-full max-w-[920px] rounded-[28px] p-2 sm:p-3">
                   <HeroShaderAccent />
                   <Tilt3DCard maxTilt={4} className="relative rounded-[22px]">
@@ -883,6 +892,24 @@ function Landing() {
                 </dl>
               </section>
 
+              <section className="ig-ux-tour" aria-label={t("Features")}>
+                <h2 className="font-serif-i">{t("Features")}</h2>
+                <div className="ig-ux-tour-grid">
+                  {([{ key: "engine", icon: Code2, title: "Engine", description: "Vibe-code entire projects." }, { key: "wave", icon: AudioLines, title: "Wave", description: "Real-time AI voice conversation." }, { key: "models", icon: Brain, title: "Models", description: "Three IGseek models + R1." }] as const).map(({ key, icon: Icon, title, description }) => (
+                    <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card" onClick={() => openTab(key)}>
+                      <Icon size={22} aria-hidden="true" /><strong>{t(title)}</strong><span>{t(description)}</span><ArrowUpRight size={17} aria-hidden="true" />
+                    </motion.button>
+                  ))}
+                </div>
+                <div className="ig-ux-bento">
+                  {([{ icon: Layers, title: "Skills", description: "Choose specialized instructions for your task." }, { icon: Wand2, title: "Video Studio", description: "Create motion with code or supported cloud tools." }, { icon: MessageSquare, title: "Image search", description: "Explore real images and their sources in chat." }, { icon: Zap, title: "Flow", description: "Organize repeatable work in one place." }] as const).map(({icon: Icon,title,description}) => (
+                    <motion.div key={title} className="ig-ux-bento-card" initial={reduceMotion ? false : { opacity: 0, y: 10 }} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:0.15}}>
+                      <Icon size={22} aria-hidden="true" className="text-brand"/><h3>{t(title)}</h3><p>{t(description)}</p>
+                    </motion.div>
+                  ))}
+                </div>
+              </section>
+
               {/* Act III: Cinematic Trailer Theater + Companion Link */}
               <section className="ig-welcome-theater mt-14 flex w-full max-w-[920px] flex-col items-center sm:mt-20">
                 <PolygonWipeReveal className="w-full flex justify-center">
@@ -901,6 +928,8 @@ function Landing() {
                   <ArrowUpRight size={12} aria-hidden="true" />
                 </a>
               </section>
+              <section className="ig-ux-final"><h2 className="font-serif-i">{t("One chat.")} {t("Many")} {t("minds")}.</h2><GoToChatButton label={t("Start chatting")} /></section>
+              <footer className="ig-ux-footer"><span>IGseek</span><a href={USER_AGREEMENT_URL} target="_blank" rel="noopener noreferrer">{t("User agreement")}</a><a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">{t("Privacy policy")}</a></footer>
             </motion.div>
           ) : (
             <motion.div

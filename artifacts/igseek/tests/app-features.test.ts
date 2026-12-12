@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import dns from "node:dns/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -156,7 +157,7 @@ test("Video: honest capabilities, intent parsing, and Code Video Studio renderin
   }
 });
 
-test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 verification, error mapping", async () => {
+test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 verification, error mapping", async (t) => {
   assert.ok(CURATED_LOCAL_MODELS.length >= 5);
   for (const m of CURATED_LOCAL_MODELS) {
     assert.ok(m.license.length > 0);
@@ -223,10 +224,24 @@ test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const localFixtureUrl = `http://127.0.0.1:${addr.port}`;
+  const baseUrl = "https://huggingface.co";
+  // Exercise the real URL policy and downloader without external network access.
+  // Only test-local DNS and transport are mocked; production SSRF checks are unchanged.
+  const realFetch = globalThis.fetch;
+  t.mock.method(dns, "lookup", async (hostname: string) => {
+    assert.equal(hostname, "huggingface.co");
+    return [{ address: "93.184.216.34", family: 4 }];
+  });
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, baseUrl);
+    return realFetch(`${localFixtureUrl}${url.pathname}`, init);
+  });
 
   try {
     const manager = new LocalModelDownloadManager(tmpRoot);
+    await assert.rejects(() => manager.startOrResumeDownload({modelId:'blocked',source:'huggingface',repoId:'test/blocked',filename:'blocked.gguf',downloadUrl:`${localFixtureUrl}/model.gguf`,license:'MIT'}), /Недопустимый URL/);
 
     // 1. Start and cancel mid-stream to verify .part preservation
     const job1 = await manager.startOrResumeDownload({

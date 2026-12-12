@@ -8,7 +8,8 @@
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:assistant": "node scripts/test-assistant.mjs"
+    "test:assistant": "node scripts/test-assistant.mjs",
+    "test:ux": "node --experimental-transform-types --test tests/ux-regression.test.ts"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

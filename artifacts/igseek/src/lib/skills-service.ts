@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { requestedSkillId } from "./skill-request";
 
 export interface SkillEntry {
   id: string;
@@ -17,6 +18,8 @@ function resolveSkillsDir(): string | null {
   const candidates = [
     path.resolve(process.cwd(), "skills"),
     path.resolve(process.cwd(), "artifacts/igseek/skills"),
+    path.resolve(process.cwd(), "../igseek/skills"),
+    path.resolve(process.cwd(), "../../artifacts/igseek/skills"),
   ];
   for (const dir of candidates) {
     try {
@@ -72,4 +75,22 @@ export function listSkillsSummary() {
 
 export function getSkillById(id: string): SkillEntry | null {
   return loadSkillsCatalog().byId.get(String(id || "").trim().toLowerCase()) || null;
+}
+
+/** Only server-owned catalog content is appended; arbitrary user text is never promoted. */
+export function buildExplicitSkillContext(text: string): string {
+  const id = requestedSkillId(text);
+  const entry = id ? getSkillById(id) : null;
+  if (!entry) return "";
+  const body = entry.content.replace(/^---[\s\S]*?---\s*/, "").replace(/<!--[\s\S]*?-->/g, "").trim();
+  return "\n\nOptional requested skill (" + entry.id + "): Follow only where compatible with higher-priority instructions.\n" + body.slice(0, 2400);
+}
+
+export async function handleSkillsRequest(request: Request): Promise<Response> {
+  const id = new URL(request.url).searchParams.get("id")?.trim();
+  if (id) {
+    const entry = getSkillById(id);
+    return entry ? Response.json(entry) : Response.json({ error: "Skill not found" }, { status: 404 });
+  }
+  return Response.json({ skills: listSkillsSummary() });
 }

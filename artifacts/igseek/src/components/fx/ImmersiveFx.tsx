@@ -20,6 +20,7 @@ export function ImmersiveFx() {
     const fine = window.matchMedia?.("(pointer: fine)")?.matches ?? false;
     if (!fine) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+    if (reduce) return;
 
     const ring = document.createElement("div");
     ring.className = "fx-cursor";
@@ -59,6 +60,11 @@ export function ImmersiveFx() {
       const e = lastEvent;
       if (!e) return;
       const target = e.target instanceof Element ? e.target : null;
+      if (!target?.closest(".igseek-landing")) {
+        releaseMagnet();
+        ring.classList.remove("is-visible");
+        return;
+      }
 
       const spot = target?.closest<HTMLElement>(SPOT_SELECTOR) ?? null;
       if (spot) {

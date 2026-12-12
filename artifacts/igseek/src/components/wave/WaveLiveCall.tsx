@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { auth } from "@/lib/firebase";
+import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
+import { useT } from "@/lib/i18n";
 async function getWaveAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const h: Record<string, string> = { ...(extra || {}) };
   try {
@@ -57,10 +59,12 @@ export function WaveLiveCall({
   agent?: "universal" | "coder" | "hacker" | "mentor" | "psy" | "creative";
   onAppendToChat?: (userText: string, assistantText: string) => void;
 }) {
-  const isEn = lang === "en";
+  const t = useT();
+  const isEn = lang !== "ru";
   const [callState, setCallState] = useState<WaveCallState>("idle");
   const [isCallActive, setIsCallActive] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const sessionEpochRef = useRef(0);
   const [autoListen, setAutoListen] = useState(true);
   const [voiceLang, setVoiceLang] = useState<"ru-RU" | "en-US">(isEn ? "en-US" : "ru-RU");
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -117,9 +121,9 @@ export function WaveLiveCall({
 
   // Cleanup on unmount
   useEffect(() => {
-    return () => {
-      endCallCleanup();
-    };
+    const onPageHide = () => { endCallCleanup(); setIsCallActive(false); setCallState("idle"); };
+    window.addEventListener("pagehide", onPageHide);
+    return () => { window.removeEventListener("pagehide", onPageHide); endCallCleanup(); };
   }, []);
 
   const stopPlayback = () => {
@@ -157,6 +161,7 @@ export function WaveLiveCall({
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       try {
+        mediaRecorderRef.current.onstop = null;
         mediaRecorderRef.current.stop();
       } catch {}
     }
@@ -165,6 +170,7 @@ export function WaveLiveCall({
 
   const endCallCleanup = () => {
     callActiveRef.current = false;
+    sessionEpochRef.current += 1;
     stopListeningHardware();
     stopPlayback();
     if (chatAbortRef.current) {
@@ -359,7 +365,8 @@ export function WaveLiveCall({
 
   const submitVoiceTurn = async (userUtterance: string) => {
     const clean = userUtterance.trim();
-    if (!clean) return;
+    if (!clean || !callActiveRef.current || chatAbortRef.current) return;
+    const epoch = sessionEpochRef.current;
     stopListeningHardware();
     stopPlayback();
 
@@ -393,7 +400,7 @@ export function WaveLiveCall({
 
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getWaveAuthHeaders({ "content-type": "application/json" }),
         signal: controller.signal,
         body: JSON.stringify({
           messages: apiMessages,
@@ -404,10 +411,8 @@ export function WaveLiveCall({
         }),
       });
 
-      if (!res.ok || !res.body) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson?.error || `HTTP ${res.status}`);
-      }
+      if (!res.ok) throw await readApiError(res);
+      if (!res.body || !res.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Unexpected voice response");
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -417,7 +422,7 @@ export function WaveLiveCall({
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || controller.signal.aborted || epoch !== sessionEpochRef.current) break;
         buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
         const chunks = buf.split("\n\n");
         buf = chunks.pop() ?? "";
@@ -432,7 +437,7 @@ export function WaveLiveCall({
                   setLiveCaption(fullReply.slice(-180));
                 } catch {}
               } else if (evt === "error") {
-                let errMsg = "Ошибка ИИ при голосовом ответе";
+                let errMsg = t("Voice request failed");
                 try {
                   const p = JSON.parse(raw);
                   if (typeof p === "string" && p.trim()) errMsg = p.trim();
@@ -444,8 +449,9 @@ export function WaveLiveCall({
         }
       }
 
+      if (controller.signal.aborted || epoch !== sessionEpochRef.current || !callActiveRef.current) return;
       if (!fullReply.trim()) {
-        throw new Error(isEn ? "Empty reply from AI" : "Сервер вернул пустой ответ");
+        throw new Error(t("Empty reply from AI"));
       }
 
       const botEntry: WaveTranscriptEntry = {
@@ -459,13 +465,13 @@ export function WaveLiveCall({
       onAppendToChat?.(clean, fullReply.trim());
       await speakResponse(fullReply.trim());
     } catch (err: any) {
-      if (err?.name === "AbortError") return;
-      const msg = err?.message || "Ошибка голосового запроса";
+      if (err?.name === "AbortError" || epoch !== sessionEpochRef.current || controller.signal.aborted) return;
+      const msg = apiErrorMessage(err, t);
       setErrorBanner(msg);
       setCallState("error");
       toast.error(msg);
     } finally {
-      chatAbortRef.current = null;
+      if (chatAbortRef.current === controller) chatAbortRef.current = null;
     }
   };
 
@@ -473,9 +479,7 @@ export function WaveLiveCall({
     const stream = mediaStreamRef.current;
     if (!stream || typeof MediaRecorder === "undefined") {
       setErrorBanner(
-        isEn
-          ? "Browser speech recognition is unavailable and MediaRecorder is not supported. Type a message below during the call."
-          : "Распознавание речи браузера недоступно. Используйте поле ввода ниже во время звонка.",
+        t("Browser speech recognition is unavailable and MediaRecorder is not supported. Type a message below during the call."),
       );
       setCallState("error");
       return;
@@ -489,16 +493,17 @@ export function WaveLiveCall({
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
+    const epoch = sessionEpochRef.current;
     rec.onstop = async () => {
-      if (!callActiveRef.current || chunks.length === 0) return;
+      if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current || chunks.length === 0) return;
       setCallState("transcribing");
       try {
         const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         const form = new FormData();
         form.append("audio", blob, "wave-turn.webm");
         const trRes = await fetch("/api/transcribe", { method: "POST", headers: await getWaveAuthHeaders(), body: form });
-        const trData = await trRes.json();
-        if (!trRes.ok) throw new Error(trData?.error || "Ошибка транскрибации");
+        const trData = await readApiJson<{ text?: string }>(trRes);
+        if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
         const spoken = String(trData?.text || "").trim();
         if (spoken) {
           await submitVoiceTurn(spoken);
@@ -506,7 +511,8 @@ export function WaveLiveCall({
           setCallState("listening");
         }
       } catch (e: any) {
-        setErrorBanner(e?.message || "Транскрибация недоступна. Введите реплику текстом ниже.");
+        if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
+        setErrorBanner(apiErrorMessage(e, t));
         setCallState("error");
       }
     };
@@ -561,12 +567,10 @@ export function WaveLiveCall({
         // browser/OS-level permission block, not something this app's code did.
         if (!mediaStreamRef.current) {
           setErrorBanner(
-            isEn
-              ? "Microphone access is blocked at the browser/OS level (no audio stream was ever obtained). Check your browser site settings and OS privacy settings for microphone access, then retry."
-              : "Доступ к микрофону заблокирован на уровне браузера или ОС (аудиопоток не был получен вообще). Проверьте настройки сайта в браузере и настройки приватности ОС, затем повторите попытку.",
+            t("Microphone access is blocked at the browser/OS level (no audio stream was ever obtained). Check your browser site settings and OS privacy settings for microphone access, then retry."),
           );
         } else {
-          setErrorBanner(isEn ? "Microphone permission denied." : "Доступ к микрофону запрещён браузером.");
+          setErrorBanner(t("Microphone permission denied."));
         }
         setCallState("error");
         return;
@@ -600,8 +604,9 @@ export function WaveLiveCall({
   };
 
   const handleStartCall = async () => {
-    if (isCallActive) return;
+    if (callActiveRef.current) return;
     setErrorBanner(null);
+    const epoch = ++sessionEpochRef.current;
     callActiveRef.current = true;
     setIsCallActive(true);
     setCallState("listening");
@@ -614,9 +619,7 @@ export function WaveLiveCall({
       // which almost always means the page is not running in a secure context
       // (HTTPS or localhost) or the browser is too old to support getUserMedia.
       setErrorBanner(
-        isEn
-          ? "Microphone is unavailable: this site must be opened over HTTPS or localhost (a secure browser context) for microphone access to work. The browser never showed a permission prompt — this is not a denied permission."
-          : "Микрофон недоступен: сайт должен открываться через HTTPS или localhost (защищённый контекст браузера), чтобы запрос доступа к микрофону работал. Браузер даже не показал запрос разрешения — это не отказ пользователя.",
+        t("Microphone is unavailable: this site must be opened over HTTPS or localhost (a secure browser context) for microphone access to work. The browser never showed a permission prompt — this is not a denied permission."),
       );
       startListeningTurn();
       return;
@@ -627,12 +630,13 @@ export function WaveLiveCall({
     // getUserMedia if the permission is already blocked at the browser level.
     try {
       const status = await navigator.permissions?.query?.({ name: "microphone" as PermissionName });
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
       if (status?.state === "denied") {
         setErrorBanner(
-          isEn
-            ? "Microphone access is blocked in your browser settings. Open the site settings (click the icon near the address bar) and allow microphone access manually, then retry the call."
-            : "Доступ к микрофону заблокирован в настройках браузера. Откройте настройки сайта (иконка рядом с адресной строкой) и разрешите доступ к микрофону вручную, затем повторите попытку.",
+          t("Microphone access is blocked in your browser settings. Open the site settings (click the icon near the address bar) and allow microphone access manually, then retry the call."),
         );
+        endCallCleanup();
+        setIsCallActive(false);
         setCallState("error");
         return;
       }
@@ -640,19 +644,20 @@ export function WaveLiveCall({
       // Permissions API / "microphone" name not supported in this browser — ignore and fall through to getUserMedia.
     }
 
+    if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!callActiveRef.current) {
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) {
         for (const t of stream.getTracks()) t.stop();
         return;
       }
       mediaStreamRef.current = stream;
+      for (const track of stream.getAudioTracks()) track.enabled = !mutedRef.current;
       setupAnalyser(stream);
     } catch {
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
       setErrorBanner(
-        isEn
-          ? "Microphone access was denied by you or is unavailable. You can still test Wave via the text input below."
-          : "Доступ к микрофону был отклонён вами или недоступен. Вы всё равно можете вести живой Wave-диалог через поле ниже.",
+        t("Microphone access was denied by you or is unavailable. You can still test Wave via the text input below."),
       );
     }
 
@@ -664,6 +669,19 @@ export function WaveLiveCall({
     setIsCallActive(false);
     setCallState("idle");
     setLiveCaption("");
+  };
+
+  const toggleMicrophone = () => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setIsMuted(next);
+    for (const track of mediaStreamRef.current?.getAudioTracks() || []) track.enabled = !next;
+    if (next) {
+      stopListeningHardware();
+      setLiveCaption("");
+    } else if (callActiveRef.current && (callState === "listening" || callState === "idle" || callState === "error")) {
+      startListeningTurn();
+    }
   };
 
   const handleInterrupt = () => {
@@ -686,38 +704,38 @@ export function WaveLiveCall({
   const statusText =
     callState === "listening"
       ? isMuted
-        ? (isEn ? "Microphone muted" : "Микрофон выключен")
-        : (isEn ? "Listening to you..." : "Слушаю вас...")
+        ? (t("Microphone muted"))
+        : (t("Listening to you..."))
       : callState === "transcribing"
-        ? (isEn ? "Transcribing audio..." : "Распознаю речь...")
+        ? (t("Transcribing audio..."))
         : callState === "thinking"
-          ? (isEn ? "IGseek is thinking..." : "IGseek формирует ответ...")
+          ? (t("IGseek is thinking..."))
           : callState === "speaking"
-            ? (isEn ? "IGseek is speaking (tap Interrupt to chime in)" : "IGseek отвечает голосом (можно перебить)")
+            ? (t("IGseek is speaking (tap Interrupt to chime in)"))
             : callState === "error"
-              ? (isEn ? "Attention required" : "Требуется внимание")
-              : (isEn ? "Ready for a live voice call" : "Готово к живому голосовому звонку");
+              ? (t("Attention required"))
+              : (t("Ready for a live voice call"));
 
   const capabilities = [
     {
       icon: Mic,
-      title: isEn ? "Voice without typing" : "Голос без печати",
-      desc: isEn ? "Hands-free continuous dialogue with Web Speech & server Whisper/Gemini STT fallback." : "Живой разговор без клавиатуры (Web Speech + серверное распознавание).",
+      title: t("Voice without typing"),
+      desc: t("Hands-free continuous dialogue with Web Speech & server Whisper/Gemini STT fallback."),
     },
     {
       icon: Volume2,
-      title: isEn ? "Spoken AI replies" : "Живые голосовые ответы ИИ",
-      desc: isEn ? "Server Gemini TTS audio with instant browser SpeechSynthesis fallback." : "Озвучка ответов через серверный синтез или встроенный голос браузера.",
+      title: t("Spoken AI replies"),
+      desc: t("Server Gemini TTS audio with instant browser SpeechSynthesis fallback."),
     },
     {
       icon: Radio,
-      title: isEn ? "Two-way real-time flow" : "Двусторонний диалог",
-      desc: isEn ? "Automatic turn-taking with live microphone spectrum bars and call timer." : "Автоматический цикл «вопрос → ответ → прослушивание» и индикатор уровня.",
+      title: t("Two-way real-time flow"),
+      desc: t("Automatic turn-taking with live microphone spectrum bars and call timer."),
     },
     {
       icon: AudioLines,
-      title: isEn ? "Natural interruptions" : "Естественное перебивание",
-      desc: isEn ? "Stop AI playback mid-sentence in one tap and steer the conversation immediately." : "Остановите озвучку в любой момент и сразу продолжите мысль.",
+      title: t("Natural interruptions"),
+      desc: t("Stop AI playback mid-sentence in one tap and steer the conversation immediately."),
     },
   ];
 
@@ -734,9 +752,7 @@ export function WaveLiveCall({
             </span>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-            {isEn
-              ? "Live two-way voice conversation mode with IGseek — just like a regular phone call."
-              : "Полноценный режим живого голосового общения с ИИ — как обычный телефонный звонок."}
+            {t("Live two-way voice conversation mode with IGseek — just like a regular phone call.")}
           </p>
         </div>
 
@@ -745,13 +761,14 @@ export function WaveLiveCall({
             value={voiceLang}
             onChange={(e) => setVoiceLang(e.target.value as "ru-RU" | "en-US")}
             className="rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-foreground"
-            aria-label="Voice recognition language"
+            aria-label={t("Voice recognition language")}
           >
             <option value="ru-RU">Русский (ru-RU)</option>
             <option value="en-US">English (en-US)</option>
           </select>
           <button
             type="button"
+            aria-pressed={autoListen}
             onClick={() => setAutoListen((v) => !v)}
             className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               autoListen
@@ -759,13 +776,13 @@ export function WaveLiveCall({
                 : "border-border bg-surface text-muted-foreground"
             }`}
           >
-            {autoListen ? (isEn ? "Auto-listen: ON" : "Авто-слушание: ВКЛ") : (isEn ? "Auto-listen: OFF" : "Авто-слушание: ВЫКЛ")}
+            {autoListen ? (t("Auto-listen: ON")) : (t("Auto-listen: OFF"))}
           </button>
         </div>
       </div>
 
       {/* Live Waveform Card */}
-      <div className="ig-page-card rounded-2xl border border-border bg-surface p-5">
+      <div className="ig-page-card ig-ux-wave rounded-2xl border border-border bg-surface p-5" data-wave-state={callState}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
@@ -782,13 +799,13 @@ export function WaveLiveCall({
               )}
             </div>
             <div>
-              <div className="text-sm font-semibold text-foreground">{statusText}</div>
+              <div role="status" aria-live="polite" className="text-sm font-semibold text-foreground">{statusText}</div>
               <div className="text-xs text-muted-foreground">
                 {liveCaption
                   ? liveCaption
                   : isCallActive
-                    ? (isEn ? `Session active · ${formattedTime}` : `Активный звонок · ${formattedTime}`)
-                    : (isEn ? "Press the Start Wave button below to connect." : "Нажмите кнопку запуска внизу, чтобы начать звонок.")}
+                    ? `${t("Session active")} · ${formattedTime}`
+                    : (t("Press the Start Wave button below to connect."))}
               </div>
             </div>
           </div>
@@ -797,7 +814,8 @@ export function WaveLiveCall({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setIsMuted((m) => !m)}
+                aria-pressed={isMuted}
+                onClick={toggleMicrophone}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                   isMuted
                     ? "border-red-500/40 bg-red-500/10 text-red-500"
@@ -805,7 +823,7 @@ export function WaveLiveCall({
                 }`}
               >
                 {isMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                <span>{isMuted ? (isEn ? "Unmute" : "Вкл. мик") : (isEn ? "Mute" : "Выкл. мик")}</span>
+                <span>{isMuted ? (t("Unmute")) : (t("Mute"))}</span>
               </button>
               <button
                 type="button"
@@ -813,14 +831,14 @@ export function WaveLiveCall({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 cursor-pointer"
               >
                 <VolumeX className="h-3.5 w-3.5" />
-                <span>{isEn ? "Interrupt / Send" : "Перебить"}</span>
+                <span>{t("Interrupt / Send")}</span>
               </button>
             </div>
           )}
         </div>
 
         {/* Dynamic equalizer bars */}
-        <div className="mt-5 flex h-16 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-surface-elevated/40 px-4">
+        <div aria-hidden="true" className="ig-ux-waveform mt-5 flex h-16 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-surface-elevated/40 px-4">
           {bars.map((val, idx) => (
             <span
               key={idx}
@@ -843,7 +861,7 @@ export function WaveLiveCall({
         </div>
 
         {errorBanner && (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorBanner}</span>
           </div>
@@ -869,9 +887,7 @@ export function WaveLiveCall({
             value={typedTurn}
             onChange={(e) => setTypedTurn(e.target.value)}
             placeholder={
-              isEn
-                ? "Or send a phrase directly into the live Wave dialogue..."
-                : "Или отправьте фразу голосом/текстом в живой диалог Wave..."
+              t("Or send a phrase directly into the live Wave dialogue...")
             }
             className="flex-1 rounded-xl border border-border bg-background px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-brand/50"
           />
@@ -881,7 +897,7 @@ export function WaveLiveCall({
             className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-medium text-foreground hover:border-brand/40 disabled:opacity-40 cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" />
-            <span>{isEn ? "Send" : "Сказать"}</span>
+            <span>{t("Send")}</span>
           </button>
         </form>
       </div>
@@ -890,13 +906,13 @@ export function WaveLiveCall({
       {transcript.length > 0 && (
         <div className="rounded-2xl border border-border bg-surface p-4 space-y-2.5 max-h-72 overflow-y-auto">
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-            <span>{isEn ? "Live Call Transcript" : "Живая расшифровка звонка"}</span>
+            <span>{t("Live Call Transcript")}</span>
             <button
               type="button"
               onClick={() => setTranscript([])}
               className="text-[11px] hover:text-foreground cursor-pointer"
             >
-              {isEn ? "Clear" : "Очистить"}
+              {t("Clear")}
             </button>
           </div>
           {transcript.map((item) => (
@@ -909,7 +925,7 @@ export function WaveLiveCall({
               }`}
             >
               <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <span>{item.role === "user" ? (isEn ? "You" : "Вы") : "IGseek Wave"}</span>
+                <span>{item.role === "user" ? (t("You")) : "IGseek Wave"}</span>
                 <span>{item.timestamp}</span>
               </div>
               <div>{item.text}</div>
@@ -944,8 +960,8 @@ export function WaveLiveCall({
           <Sparkles className="h-4 w-4 text-brand shrink-0" />
           <span>
             {isCallActive
-              ? (isEn ? "Wave voice call is active — speak naturally." : "Звонок Wave активен — говорите свободно.")
-              : (isEn ? "Click Start Wave Call to begin a real-time voice dialogue." : "Нажмите «Запустить Wave», чтобы начать живой голосовой диалог.")}
+              ? (t("Wave voice call is active — speak naturally."))
+              : (t("Click Start Wave Call to begin a real-time voice dialogue."))}
           </span>
         </div>
 
@@ -957,7 +973,7 @@ export function WaveLiveCall({
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2.5 text-xs font-bold text-white shadow-md transition-all cursor-pointer"
             >
               <PhoneCall className="h-4 w-4" />
-              <span>{isEn ? "Start Wave Call" : "Запустить Wave"}</span>
+              <span>{t("Start Wave Call")}</span>
             </button>
           ) : (
             <button
@@ -966,7 +982,7 @@ export function WaveLiveCall({
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white shadow-md transition-all cursor-pointer"
             >
               <PhoneOff className="h-4 w-4" />
-              <span>{isEn ? "End Call" : "Завершить звонок"}</span>
+              <span>{t("End Call")}</span>
             </button>
           )}
           {onOpenLibrary && (
@@ -985,7 +1001,7 @@ export function WaveLiveCall({
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2.5 text-xs font-semibold text-background transition-opacity hover:opacity-90 cursor-pointer"
           >
             <MessageSquare className="h-3.5 w-3.5" />
-            <span>{isEn ? "Open Chat" : "В чат"}</span>
+            <span>{t("Open Chat")}</span>
           </button>
         </div>
       </div>
