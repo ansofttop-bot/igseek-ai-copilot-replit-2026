@@ -70,7 +70,6 @@ export async function getUserFromToken(token: string): Promise<AuthedUser | null
     }
     // Never accept unsigned local_* tokens as authenticated server users
     return null;
-    return null;
   } catch (err) {
     console.error("getUserFromToken verification error", err);
     return null;
@@ -589,12 +588,11 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
     writeLocalStore(store);
   }
 
-  void deleteSyncedDocs(userId, "memories", { docId: id }).catch(() => {});
+  await deleteSyncedDocs(userId, "memories", { docId: id });
   invalidateMemoryCache(userId);
 
-  if (!user.isJwt || Date.now() < memoryFirestore429Until) {
-    return;
-  }
+  if (!user.isJwt) return;
+  if (Date.now() < memoryFirestore429Until) throw new Error("Cloud memory deletion not confirmed; retry later");
   try {
     const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
     const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
@@ -604,8 +602,8 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
     await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, {
       method: "DELETE",
     });
-  } catch {
-    // Already removed from local mirror
+  } catch (error) {
+    if((error as {status?:number})?.status!==404)throw error;
   }
 }
 

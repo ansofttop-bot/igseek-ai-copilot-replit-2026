@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { createVideoProof, ensureVideoSigning } from "./video-access";
 import { routeTextCompletion } from "./ai-router";
 import { isGeminiConfigured } from "./gemini-server";
 
@@ -719,7 +720,7 @@ replayBtn.onclick = () => { renderBtn.style.display = 'inline-block'; renderBtn.
 </html>`;
 }
 
-export function renderVideoWatchHtml(jobId: string): string {
+export function renderVideoWatchHtml(jobId: string, proof = ""): string {
   const safeId = String(jobId || "").replace(/[^a-zA-Z0-9_.:-]/g, "");
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>IGseek · Video Player</title><style>
   body { margin:0; min-height:100vh; background:#08080b; color:#f6f4ef; font-family:system-ui,-apple-system,sans-serif; display:grid; place-items:center; padding:20px; }
@@ -743,6 +744,7 @@ export function renderVideoWatchHtml(jobId: string): string {
   <div class="actions" id="act"><a class="btn" id="dl" href="#" download="igseek-video.mp4">Скачать MP4</a></div>
 </div><script>
 const jobId = ${safeInlineJson(safeId)};
+const proof = ${safeInlineJson(proof)};
 const st = document.getElementById('st');
 const ld = document.getElementById('ld');
 const ldText = document.getElementById('ldText');
@@ -751,7 +753,9 @@ const act = document.getElementById('act');
 const dl = document.getElementById('dl');
 async function check() {
   try {
-    const r = await fetch('/api/video/status?id=' + encodeURIComponent(jobId));
+    const r = await fetch('/api/video/status?id=' + encodeURIComponent(jobId) + '&proof=' + encodeURIComponent(proof), {credentials:'omit',cache:'no-store'});
+    if(r.status===401||r.status===403){st.textContent="Link expired or access denied";return;}
+    if(!r.ok)throw new Error("Status unavailable");
     const d = await r.json();
     if (d.videoUrl && (/^https?:\/\//i.test(String(d.videoUrl)) || String(d.videoUrl).startsWith('/'))) {
       st.textContent = 'Готово';
@@ -831,7 +835,9 @@ export function handleChatVideoStream(
       const emit = (text: string) => {
         controller.enqueue(encoder.encode(`event: delta\ndata: ${JSON.stringify(text)}\n\n`));
       };
+      let closed=false;
       const done = () => {
+        if(closed)return;closed=true;
         controller.enqueue(encoder.encode("event: done\ndata: 1\n\n"));
         try {
           controller.close();
@@ -855,7 +861,7 @@ export function handleChatVideoStream(
             );
           }
 
-          const spec = await generateCodeVideoSpec(videoReq.prompt, videoReq.seconds);
+          const spec = uid ? await generateCodeVideoSpec(videoReq.prompt.slice(0,4000), videoReq.seconds) : buildDeterministicCodeVideoSpec(videoReq.prompt.slice(0,4000), videoReq.seconds);
           const encoded = Buffer.from(JSON.stringify(spec), "utf8").toString("base64url");
           const studioUrl = `${origin}/api/video/studio?spec=${encodeURIComponent(encoded)}`;
           const sceneList = spec.scenes
@@ -885,8 +891,10 @@ export function handleChatVideoStream(
         videoCooldownByUid.set(uid, Date.now());
 
         emit(`Облачная генерация видео запущена (**${videoReq.seconds} сек**)...\n\n`);
+        ensureVideoSigning();
         const created = await createApimiraVideoJob(videoReq);
-        const watchUrl = `${origin}/api/video/watch?id=${encodeURIComponent(created.id)}`;
+        const proof=createVideoProof(created.id,uid);
+        const watchUrl = `${origin}/api/video/watch?id=${encodeURIComponent(created.id)}&proof=${encodeURIComponent(proof)}`;
         if (created.videoUrl) {
           emit(
             `Видео готово (${created.model}, ${created.seconds} сек):\n\n[Смотреть в плеере IGseek](${watchUrl}) · [Скачать MP4](${created.videoUrl})\n`,

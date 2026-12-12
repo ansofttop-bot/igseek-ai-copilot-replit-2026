@@ -3,6 +3,8 @@ import * as handlers from '../../api-server/src/imported/_handlers.mjs';
 // Keep the Vercel studio endpoints wired to the live source handlers.
 // The legacy generated bundle can lag behind vercel-entry.ts and omit these exports.
 import {
+  handleVideoRequest as handleVideoRequestLive,
+  handleChatWithVideoOrTextPost as handleChatWithVideoOrTextPostLive,
   handleWaveTtsPost as handleWaveTtsPostLive,
   handleLocalModelsRequest as handleLocalModelsRequestLive,
 } from '../src/routes/api/studio-routes.ts';
@@ -1760,8 +1762,8 @@ async function dispatch(request) {
           })
         : request;
 
-    if (path.startsWith('/api/video/') && typeof handlers.handleVideoRequest === 'function') {
-      return await handlers.handleVideoRequest(buildForwarded());
+    if (path.startsWith('/api/video/')) {
+      return await handleVideoRequestLive(buildForwarded());
     }
     if (path === '/api/wave/tts') {
       return await handleWaveTtsPostLive(buildForwarded());
@@ -1828,7 +1830,7 @@ async function dispatch(request) {
 
         const videoReq = parseChatVideoRequest(parsedBody);
         if (videoReq) {
-          return handleChatVideoStream(videoReq, url.origin, uid, request.signal);
+          return handleChatWithVideoOrTextPostLive(pristine);
         }
 
         const explicitSubject = extractExplicitVisualSubject(parsedBody);

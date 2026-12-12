@@ -264,6 +264,7 @@ import { LocalModelsView } from "@/components/local/LocalModelsView";
 import { parseEngineFileBlocks, buildEnginePreviewHtml } from "@/lib/engine-preview";
 
 export const Route = createFileRoute("/app")({
+  validateSearch: (search:Record<string,unknown>):{tab?:"engine"|"wave"} => search.tab==="engine"||search.tab==="wave"?{tab:search.tab}:{},
   head: () => ({
     meta: [
       { title: "IGseek App — AI chat" },
@@ -604,7 +605,7 @@ function Index() {
   const [showRegProOffer, setShowRegProOffer] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryPulse, setMemoryPulse] = useState(0);
-  const [tab, setTab] = useState<TabId>("chat");
+  const [tab, setTab] = useState<TabId>(()=>{const target=typeof window!=="undefined"?new URLSearchParams(window.location.search).get("tab"):null;return target==="engine"||target==="wave"?target:"chat";});
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   /**
    * "browser" — the regular web UI, untouched.

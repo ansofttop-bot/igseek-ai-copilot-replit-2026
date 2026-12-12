@@ -1,0 +1,6 @@
+import crypto from "node:crypto";
+/** A signed, time-limited playback capability, never an upstream job ID alone. */
+function secret(){const key=(process.env.VIDEO_PLAYBACK_SECRET||process.env.SUBSCRIPTION_SIGNING_SECRET||process.env.SESSION_SECRET||"").trim();if(key.length<16)throw new Error("Video playback signing unavailable");return key;}
+export function createVideoProof(id:string,owner:string,now=Date.now()){const body=Buffer.from(JSON.stringify({id,owner,exp:now+7*86400000}),"utf8").toString("base64url");return body+"."+crypto.createHmac("sha256",secret()).update(body).digest("base64url");}
+export function verifyVideoProof(proof:string,id:string,now=Date.now()):{owner:string}|null{try{if(proof.length>2048)return null;const [body,sig,extra]=proof.split(".");if(!body||!sig||extra)return null;const expected=crypto.createHmac("sha256",secret()).update(body).digest();const actual=Buffer.from(sig,"base64url");if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))return null;const parsed=JSON.parse(Buffer.from(body,"base64url").toString("utf8"));return parsed.id===id&&typeof parsed.owner==="string"&&Number.isFinite(parsed.exp)&&parsed.exp>now?{owner:parsed.owner}:null;}catch{return null;}}
+export function ensureVideoSigning(){secret();}

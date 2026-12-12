@@ -49,7 +49,7 @@ export function extractIdempotencyKey(
 }
 
 /**
- * Guarantees that concurrent or repeated calls sharing (scope, actorId, key)
+ * Within this process, concurrent or repeated calls sharing (scope, actorId, key)
  * execute `work()` at most once within `ttlMs` and return the same result.
  * Failures are evicted immediately so legitimate retries can proceed.
  */
@@ -72,11 +72,11 @@ export async function withIdempotentExecution<T>(
   const now = Date.now();
   pruneExpired(store, now);
 
-  const compositeKey = `${opts.scope}:${opts.actorId}:${cleanKey}`;
+  const compositeKey = JSON.stringify([opts.scope,opts.actorId,cleanKey]);
   const ttlMs = Math.max(5_000, opts.ttlMs ?? 5 * 60_000);
   const existing = store.records.get(compositeKey);
 
-  if (existing && existing.expiresAtMs > now) {
+  if (existing && (existing.status === "pending" || existing.expiresAtMs > now)) {
     if (existing.status === "completed") {
       return { value: existing.value as T, replayed: true };
     }

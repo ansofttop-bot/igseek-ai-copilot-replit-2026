@@ -130,7 +130,7 @@ export async function handleLibraryRequest(request: Request): Promise<Response> 
       } catch {
         return jsonResponse({ error: "Invalid confirm_upload payload" }, 400);
       }
-      const item = await confirmPresignedUploadPg(authed.id, parsed.fileId);
+      let item;try{item=await confirmPresignedUploadPg(authed.id,parsed.fileId);}catch{return jsonResponse({error:"Upload not confirmed; retry after file transfer completes"},409);}
       if (!item) return jsonResponse({ error: "Upload not found" }, 404);
       const items = await listLibraryFilesPg(authed.id);
       return jsonResponse({ item, items });

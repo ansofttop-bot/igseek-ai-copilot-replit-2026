@@ -1,4 +1,6 @@
 import { handleChatPost } from "./chat.js";
+import { createVideoProof, verifyVideoProof, ensureVideoSigning } from "../../lib/video-access.js";
+import { z } from "zod";
 import { getAiRouterHealthSummary } from "../../lib/ai-router.js";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer.js";
 import { isGeminiConfigured, synthesizeWaveSpeechWithGemini } from "../../lib/gemini-server.js";
@@ -36,11 +38,9 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
   if (videoReq) {
     const token = extractBearerToken(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
-    if (!authed || !authed.isJwt) {
-      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
-    }
+    if (videoReq.mode !== "code" && (!authed || !authed.isJwt)) return Response.json({error:"Authentication required for video generation."},{status:401});
     const url = new URL(request.url);
-    return handleChatVideoStream(videoReq, url.origin, authed.id, request.signal);
+    return handleChatVideoStream(videoReq, url.origin, authed?.isJwt ? authed.id : null, request.signal);
   }
 
   return handleChatPost(
@@ -144,9 +144,14 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
       } | null;
       let spec: any;
       if (body?.spec && typeof body.spec === "object" && Array.isArray(body.spec.scenes) && body.spec.scenes.length > 0) {
-        spec = body.spec;
+        const checked=z.object({title:z.string().max(120),bpm:z.number().min(60).max(180),accent:z.string().max(20),resolution:z.string().max(30),fps:z.number().min(1).max(60),generatedBy:z.string().max(60).optional(),scenes:z.array(z.object({bg:z.string().max(20),fg:z.string().max(20),accent:z.string().max(20),duration:z.number().min(.8).max(10),headline:z.string().max(120),sub:z.string().max(300).optional(),style:z.enum(["slash","counter","strobe","shutter"]),metric:z.string().max(40).optional()})).min(1).max(12)}).safeParse(body.spec);
+        if(!checked.success)return Response.json({error:"Invalid video scene specification"},{status:400});
+        spec = checked.data;
       } else {
-        const prompt = String(body?.prompt || "").trim() || "IGseek Motion Promo";
+        const token=extractBearerToken(request);const user=token?await getUserFromToken(token):null;
+        if(!user?.isJwt)return Response.json({error:"Sign in to generate video scripts with AI"},{status:401});
+        const last=videoGenCooldownByUid.get(user.id)||0;if(Date.now()-last<10000)return Response.json({error:"Please retry in a few seconds"},{status:429});videoGenCooldownByUid.set(user.id,Date.now());
+        const prompt = String(body?.prompt || "").trim().slice(0,4000) || "IGseek Motion Promo";
         const seconds = Number(body?.seconds ?? body?.durationSec ?? 10);
         spec = await generateCodeVideoSpec(prompt, seconds);
       }
@@ -196,11 +201,14 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
       const prompt = String(body?.prompt || "").trim();
       const model = typeof body?.model === "string" ? body.model : undefined;
       const seconds = Number(body?.seconds ?? body?.duration ?? 5);
-      const created = await createApimiraVideoJob({ prompt, model, seconds });
+      ensureVideoSigning();
+      const created = await createApimiraVideoJob({ prompt:prompt.slice(0,4000), model, seconds });
+      const proof=createVideoProof(created.id,authed.id);
       return Response.json({
         ...created,
         jobId: created.id,
-        watchUrl: `/api/video/watch?id=${encodeURIComponent(created.id)}`,
+        proof,
+        watchUrl: `/api/video/watch?id=${encodeURIComponent(created.id)}&proof=${encodeURIComponent(proof)}`,
       });
     } catch (err: any) {
       const msg = String(err?.message || "Failed to generate video.");
@@ -214,9 +222,11 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
     if (!id) {
       return Response.json({ error: "Missing id query parameter" }, { status: 400 });
     }
+    const proof=url.searchParams.get("proof")||"";
+    if(!verifyVideoProof(proof,id))return Response.json({error:"Video link expired or access denied"},{status:403,headers:{"cache-control":"no-store","access-control-allow-origin":"null"}});
     try {
       const st = await pollApimiraVideoJob(id);
-      return Response.json(st);
+      return Response.json(st,{headers:{"cache-control":"no-store","access-control-allow-origin":"null"}});
     } catch (err: any) {
       const msg = String(err?.message || "Failed to poll video status.");
       return Response.json({ error: msg }, { status: msg.includes("не настроен") ? 503 : 500 });
@@ -228,11 +238,15 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
     if (!id) {
       return new Response("Missing video id", { status: 400 });
     }
-    return new Response(renderVideoWatchHtml(id), {
+    const proof=url.searchParams.get("proof")||"";
+    if(!verifyVideoProof(proof,id))return new Response("Video link expired or access denied",{status:403});
+    return new Response(renderVideoWatchHtml(id,proof), {
       status: 200,
       headers: {
         "content-type": "text/html; charset=utf-8",
-        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src https: blob:; connect-src 'self';",
+        "content-security-policy": `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src https: blob:; connect-src ${url.origin};`,
+        "referrer-policy":"no-referrer",
+        "cache-control":"no-store",
         "x-content-type-options": "nosniff",
       },
     });
@@ -250,7 +264,7 @@ export async function handleLocalModelsRequest(request: Request): Promise<Respon
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const pathname = url.pathname.replace(/\/+$/, "");
-  const manager = getLocalModelManager();
+  const manager = getLocalModelManager(lmAuthed.id);
 
   if (pathname.endsWith("/catalog") && method === "GET") {
     return Response.json({
@@ -363,8 +377,7 @@ export async function handleLocalModelsRequest(request: Request): Promise<Respon
     const body = (await request.json().catch(() => null)) as any;
     const filename = String(body?.filename || url.searchParams.get("filename") || "").trim();
     if (!filename) return Response.json({ error: "Missing filename" }, { status: 400 });
-    const ok = await manager.deleteStoredFile(filename);
-    return Response.json({ ok });
+    try {const ok = await manager.deleteStoredFile(filename);return Response.json({ok});} catch {return Response.json({error:"Cancel the active download before deleting it"},{status:409});}
   }
 
   return Response.json({ error: "Not found" }, { status: 404 });
@@ -381,6 +394,6 @@ export function handleExtendedHealthSummary() {
       serverSttConfigured: Boolean(process.env.GROQ_API_KEY?.trim() || isGeminiConfigured()),
       geminiTtsConfigured: isGeminiConfigured(),
     },
-    localModelsDir: getLocalModelManager().getModelsDir(),
+    localModelsDir: "account-scoped",
   };
 }
