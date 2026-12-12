@@ -5,6 +5,8 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "See how it works": { ru: "Смотреть демо", es: "Ver demostración", fr: "Voir la démo", ar: "شاهد العرض" },
+  "Product demo": { ru: "Демонстрация продукта", es: "Demostración del producto", fr: "Démonstration du produit", ar: "عرض المنتج" },
   "Start chatting": { ru: "Начать чат", es: "Empezar a chatear", fr: "Commencer", ar: "ابدأ المحادثة" },
   "Open in Expo Go": {
     en: "Open in Expo Go",

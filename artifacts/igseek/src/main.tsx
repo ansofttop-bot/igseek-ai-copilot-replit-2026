@@ -8,12 +8,12 @@ import './premium-layout.css';
 import './fx.css';
 import './redesign-2026.css';
 import './styles/tokens-polish.css';
+import './styles/ux-evolution.css';
 import { ImmersiveFx } from './components/fx/ImmersiveFx';
-import { InterfaceShaderBackdrop } from './components/visuals/InterfaceShaderBackdrop';
+
 
 createRoot(document.getElementById('root')!).render(
   <div className="igseek-visual-shell">
-    <InterfaceShaderBackdrop />
     <div className="igseek-app-layer">
       <MotionConfig reducedMotion="user">
         <ImmersiveFx />
