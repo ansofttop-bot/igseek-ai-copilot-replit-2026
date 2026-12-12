@@ -25,13 +25,10 @@ import { callOpenRouterDeepSeekStream, callOpenRouterDeepSeekText } from "../../
 import { generateImageWithOpenRouter } from "../../lib/openrouter-image";
 import {
   DAILY_PHOTO_LIMIT,
-  checkServerPhotoQuota,
-  consumeServerPhotoQuota,
-  evaluateProHourlyImageRoute,
-  recordProHourlyImageGeneration,
-  releaseServerPhotoQuota,
+
   resolvePhotoQuotaActorKey,
 } from "../../lib/photo-limits-server";
+import { reserveImageSlot, refundImageSlot, completeImageSlot } from "../../lib/image-quota-store";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
 import { searchWebLive, searchWebRich } from "../../lib/web-search";
@@ -1267,41 +1264,17 @@ export async function handleChatPost(request: Request): Promise<Response> {
               authed?.id,
               parsed.deviceFp,
             );
-            const initialPhotoQuota = !isProUser
-              ? checkServerPhotoQuota(photoQuotaActorKey, parsed.imageQuota)
-              : null;
-            let freeImageUsed = initialPhotoQuota?.used ?? 0;
-            let freeImageResetAt =
-              initialPhotoQuota?.resetAt ||
-              (parsed.imageQuota?.resetAt && parsed.imageQuota.resetAt > Date.now()
-                ? parsed.imageQuota.resetAt
-                : Date.now() + 24 * 60 * 60 * 1000);
-            let proFallbackNotified = false;
-
-            /**
-             * Atomically checks the free daily quota and reserves one slot
-             * before the (slow) image request starts. Reserving synchronously
-             * prevents two parallel requests from both passing the check and
-             * generating a 6th/7th image.
-             */
-            const beginFreeImageGeneration = (): boolean => {
-              if (isProUser) return true;
-              const checked = checkServerPhotoQuota(
-                photoQuotaActorKey,
-                parsed.imageQuota,
-              );
-              freeImageUsed = checked.used;
-              if (checked.resetAt > 0) freeImageResetAt = checked.resetAt;
-              if (!checked.allowed) return false;
-              const reserved = consumeServerPhotoQuota(
-                photoQuotaActorKey,
-                parsed.imageQuota,
-              );
-              freeImageUsed = reserved.used;
-              if (reserved.resetAt > 0) freeImageResetAt = reserved.resetAt;
-              return true;
+            let freeImageUsed=0;
+            let freeImageResetAt=Date.now()+24*60*60*1000;
+            let freeReservation:string|null=null;
+            let proReservation:string|null=null;
+            let proFallbackNotified=false;
+            const beginFreeImageGeneration=async():Promise<boolean>=>{
+              if(isProUser)return true;
+              const slot=await reserveImageSlot(photoQuotaActorKey,"free");
+              freeImageUsed=slot.used;if(slot.resetAt)freeImageResetAt=slot.resetAt;
+              freeReservation=slot.id;return slot.allowed;
             };
-
             const sendFreePhotoUsage = (): void => {
               if (isProUser) return;
               send(
@@ -1314,36 +1287,25 @@ export async function handleChatPost(request: Request): Promise<Response> {
               );
             };
 
-            const rollbackFreeImageQuota = (): void => {
-              if (isProUser) return;
-              const released = releaseServerPhotoQuota(photoQuotaActorKey);
-              freeImageUsed = released.used;
-              if (released.resetAt > 0) freeImageResetAt = released.resetAt;
+            const rollbackFreeImageQuota=async():Promise<void>=>{
+              const id=freeReservation;freeReservation=null;
+              if(id)await refundImageSlot(photoQuotaActorKey,"free",id).catch(e=>console.error("Image quota refund not confirmed",e));
             };
-
-            const shouldUseProImageFallback = (): boolean => {
-              if (!isProUser) return false;
-              const route = evaluateProHourlyImageRoute(photoQuotaActorKey);
-              if (!route.usePollinationsFallback) return false;
-              if (!proFallbackNotified) {
-                proFallbackNotified = true;
-                send(
-                  "image_fallback_notice",
-                  JSON.stringify({
-                    message: `IGseek Pro studio limit (${route.limit} images/hour) reached. Using the fast IGseek image model — full quality returns in ~${route.retryAfterMinutes} min.`,
-                    retryAfterMinutes: route.retryAfterMinutes,
-                    limit: route.limit,
-                  }),
-                );
-              }
+            const shouldUseProImageFallback=async():Promise<boolean>=>{
+              if(!isProUser)return false;
+              const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
+              proReservation=slot.id;
+              if(slot.allowed)return false;
+              if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
               return true;
             };
-
+            const completeImageQuota=()=>{completeImageSlot(freeReservation);completeImageSlot(proReservation);freeReservation=null;proReservation=null;sendFreePhotoUsage();};
             const explicitImgCmd =
               parsed.imageMode ||
               /^\/(img|imagine)\s+/i.test(lastUserMessage.trim());
             if (!isEngineRequest && explicitImgCmd) {
-              if (!beginFreeImageGeneration()) {
+              let reserved=false;try{reserved=await beginFreeImageGeneration();}catch(e){send("error",JSON.stringify("Image quota storage unavailable. Try again later."));safeClose();return;}
+              if (!reserved) {
                 send(
                   "image_limit",
                   JSON.stringify({
@@ -1373,7 +1335,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const imageTitle = rawImgPrompt.slice(0, 64);
                 send("image_start", JSON.stringify({ title: imageTitle, prompt: rawImgPrompt }));
 
-                const useFallbackModel = shouldUseProImageFallback();
+                const useFallbackModel = await shouldUseProImageFallback();
                 const imgResult = await generateImageWithOpenRouter({
                   prompt: rawImgPrompt,
                   tier: isProUser ? "pro" : "free",
@@ -1391,10 +1353,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 };
                 send("image", JSON.stringify(imageObj));
                 imageDelivered = true;
-                if (!useFallbackModel) {
-                  if (isProUser) recordProHourlyImageGeneration(photoQuotaActorKey);
-                  else sendFreePhotoUsage();
-                }
+                completeImageQuota();
                 const refNote =
                   !isProUser && refImages.length > 0
                     ? "\n\n*(Reference-image conditioning is available on IGseek Pro — generated from text prompt on Free plan.)*"
@@ -1407,7 +1366,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 safeClose();
                 return;
               } catch (imgErr: any) {
-                if (reservedFreeSlot && !imageDelivered) rollbackFreeImageQuota();
+                if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                 if (streamAbort.signal.aborted || imgErr?.name === "AbortError") {
                   safeClose();
                   return;
@@ -2441,7 +2400,7 @@ ${capabilityRules.join("\n")}\n`
                     let reservedFreeSlot = false;
                     let imageDelivered = false;
                     try {
-                      if (!beginFreeImageGeneration()) {
+                      if (!await beginFreeImageGeneration()) {
                         send(
                           "image_limit",
                           JSON.stringify({
@@ -2475,7 +2434,7 @@ ${capabilityRules.join("\n")}\n`
                         .filter((a) => a.dataUrl?.startsWith("data:image/"))
                         .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
 
-                      const useFallbackModel = shouldUseProImageFallback();
+                      const useFallbackModel = await shouldUseProImageFallback();
                       const generated = await generateImageWithOpenRouter({
                         prompt: parsedArgs.prompt,
                         tier: isProUser ? "pro" : "free",
@@ -2503,10 +2462,7 @@ ${capabilityRules.join("\n")}\n`
                       };
                       send("image", JSON.stringify(image));
                       imageDelivered = true;
-                      if (!useFallbackModel) {
-                        if (isProUser) recordProHourlyImageGeneration(photoQuotaActorKey);
-                        else sendFreePhotoUsage();
-                      }
+                      completeImageQuota();
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -2519,7 +2475,7 @@ ${capabilityRules.join("\n")}\n`
                         }),
                       });
                     } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) rollbackFreeImageQuota();
+                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                       if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
                       const errMsg = (e as Error).message || "Image generation failed";
                       send("image_error", JSON.stringify({ message: errMsg }));
@@ -2533,7 +2489,7 @@ ${capabilityRules.join("\n")}\n`
                     let reservedFreeSlot = false;
                     let imageDelivered = false;
                     try {
-                      if (!beginFreeImageGeneration()) {
+                      if (!await beginFreeImageGeneration()) {
                         send(
                           "image_limit",
                           JSON.stringify({
@@ -2569,7 +2525,7 @@ ${capabilityRules.join("\n")}\n`
                       const imageTitle = String(parsedArgs.title ?? "Edited image");
                       send("image_start", JSON.stringify({ title: imageTitle, prompt: parsedArgs.prompt }));
 
-                      const useFallbackModel = shouldUseProImageFallback();
+                      const useFallbackModel = await shouldUseProImageFallback();
                       const edited = await generateImageWithOpenRouter({
                         prompt: parsedArgs.prompt,
                         tier: isProUser ? "pro" : "free",
@@ -2597,10 +2553,7 @@ ${capabilityRules.join("\n")}\n`
                       };
                       send("image", JSON.stringify(image));
                       imageDelivered = true;
-                      if (!useFallbackModel) {
-                        if (isProUser) recordProHourlyImageGeneration(photoQuotaActorKey);
-                        else sendFreePhotoUsage();
-                      }
+                      completeImageQuota();
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -2613,7 +2566,7 @@ ${capabilityRules.join("\n")}\n`
                         }),
                       });
                     } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) rollbackFreeImageQuota();
+                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                       if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
                       const errMsg = (e as Error).message || "Image editing failed";
                       send("image_error", JSON.stringify({ message: errMsg }));
@@ -3466,7 +3419,7 @@ ${capabilityRules.join("\n")}\n`
                   ));
 
               if (explicitImageIntent && lastUserMessage) {
-                if (!beginFreeImageGeneration()) {
+                if (!await beginFreeImageGeneration()) {
                   send(
                     "image_limit",
                     JSON.stringify({
@@ -3493,7 +3446,9 @@ ${capabilityRules.join("\n")}\n`
                       cleanMessages,
                       lastGeneratedImageState,
                     );
+                    const useFallbackModel=await shouldUseProImageFallback();
                     const generated = await generateImageWithOpenRouter({
+                      forcePollinations:useFallbackModel,
                       prompt: fallbackPrompt,
                       tier: isProUser ? "pro" : "free",
                       referenceImages: isProUser ? sourceImages : [],
@@ -3508,14 +3463,14 @@ ${capabilityRules.join("\n")}\n`
                       dataUrl: generated.dataUrl,
                     };
                     send("image", JSON.stringify(imageObj));
-                    sendFreePhotoUsage();
+                    completeImageQuota();
                     if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                       const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
                       finalAssistantText += correction;
                       send("delta", JSON.stringify(correction));
                     }
                   } catch (autoImgErr) {
-                    rollbackFreeImageQuota();
+                    await rollbackFreeImageQuota();
                     if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
                       send(
                         "image_error",

@@ -353,7 +353,7 @@ async function fetchMemoriesFromFirestore(userId: string, token: string): Promis
       const row = docToMemoryRow(r.document);
       if (row.id) {
         byId.set(row.id, row);
-        if(cloudConfirmed)await upsertSyncedDoc(userId,"memories",row.id,row).catch(()=>{});else await upsertSyncedDoc(userId,"memories",row.id,row);
+        void upsertSyncedDoc(userId, "memories", row.id, row).catch(() => {});
       }
     }
 
@@ -451,7 +451,7 @@ export async function createMemory(
     };
     store[userId] = [row, ...list.filter((m) => m.id !== row.id)];
     writeLocalStore(store);
-    void upsertSyncedDoc(userId, "memories", row.id, row).catch(() => {});
+    if(cloudConfirmed)await upsertSyncedDoc(userId,"memories",row.id,row).catch(()=>{});else await upsertSyncedDoc(userId,"memories",row.id,row);
     invalidateMemoryCache(userId);
     return row;
   };
