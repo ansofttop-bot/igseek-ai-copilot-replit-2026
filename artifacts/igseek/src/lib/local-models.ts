@@ -441,7 +441,7 @@ export class LocalModelDownloadManager {
   private readonly jobs = new Map<string, LocalDownloadJob>();
   private readonly aborters = new Map<string, AbortController>();
 
-  constructor(customBaseDir?: string) {
+  constructor(customBaseDir?: string, private readonly transport: typeof safeFetchPublicUrl = safeFetchPublicUrl) {
     this.baseDir = customBaseDir || path.join(getWritableDataDir(), "local-models");
     fs.mkdirSync(this.baseDir, { recursive: true });
   }
@@ -541,11 +541,16 @@ export class LocalModelDownloadManager {
     }
 
     const existingPartStat = await fsp.stat(partPath).catch(() => null);
-    const resumeOffset = existingPartStat && existingPartStat.size > 0 ? existingPartStat.size : 0;
+    let resumeOffset = existingPartStat && existingPartStat.size > 0 ? existingPartStat.size : 0;
+    if(resumeOffset){
+      const meta=await fsp.readFile(this.getMetaPath(safeFilename),"utf8").then(JSON.parse).catch(()=>null);
+      if(!meta || meta.downloadUrl!==url || (params.expectedSha256 && meta.expectedSha256!==String(params.expectedSha256).toLowerCase())){await fsp.unlink(partPath);resumeOffset=0;}
+    }
 
     const jobId = `dl_${crypto.randomBytes(6).toString("hex")}`;
     const now = new Date().toISOString();
     const expectedSha = params.expectedSha256 ? String(params.expectedSha256).trim().toLowerCase() : null;
+    if(expectedSha && !/^[a-f0-9]{64}$/.test(expectedSha)) throw new Error("Invalid SHA-256");
 
     const job: LocalDownloadJob = {
       id: jobId,
@@ -626,11 +631,7 @@ export class LocalModelDownloadManager {
         headers.range = `bytes=${job.resumedFromBytes}-`;
       }
 
-      const res = await safeFetchPublicUrl(job.url, {
-        headers,
-        signal: controller.signal,
-        maxRedirects: 5,
-      });
+      const res = await this.transport(job.url, {headers,signal:controller.signal}, {maxRedirects:5});
 
       if (res.status === 401 || res.status === 403) {
         job.status = "error";
@@ -660,8 +661,9 @@ export class LocalModelDownloadManager {
       }
 
       if (res.status === 416 && job.resumedFromBytes > 0) {
-        // Already downloaded completely in .part
-        await fsp.rename(job.partPath, job.filePath);
+        const complete = /^bytes \*\/(\d+)$/.exec(res.headers.get("content-range")||"");
+        if(!complete || Number(complete[1])!==job.resumedFromBytes || !job.expectedSha256) throw new Error("Unconfirmed partial download; restart required");
+        job.totalBytes=Number(complete[1]);
         await this.finalizeIntegrity(job);
         return;
       }
@@ -675,6 +677,7 @@ export class LocalModelDownloadManager {
       }
 
       const isPartial = res.status === 206;
+      if(isPartial){const range=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get("content-range")||"");if(!range || Number(range[1])!==job.resumedFromBytes || Number(range[2])<Number(range[1]) || Number(range[2])>=Number(range[3])) throw new Error("Invalid Content-Range");}
       job.supportsRange = isPartial || res.headers.get("accept-ranges") === "bytes";
 
       // If server ignored Range header and sent HTTP 200, restart write from byte 0
@@ -727,8 +730,8 @@ export class LocalModelDownloadManager {
       });
 
       await pipeline(res.body as any, meter, writeStream, { signal: controller.signal });
-
-      await fsp.rename(job.partPath, job.filePath);
+      const downloaded=await fsp.stat(job.partPath);
+      if(job.totalBytes>0 && downloaded.size!==job.totalBytes)throw new Error("Incomplete model download");
       await this.finalizeIntegrity(job);
     } catch (err: any) {
       if (controller.signal.aborted || err?.name === "AbortError") {
@@ -750,8 +753,9 @@ export class LocalModelDownloadManager {
     job.etaSec = 0;
     job.updatedAt = new Date().toISOString();
 
-    const actual = await computeFileSha256(job.filePath);
-    const stat = await fsp.stat(job.filePath);
+    const actual = await computeFileSha256(job.partPath);
+    const stat = await fsp.stat(job.partPath);
+    if(job.totalBytes>0 && stat.size!==job.totalBytes)throw new Error("Incomplete model download");
     job.actualSha256 = actual;
     job.bytesDownloaded = stat.size;
     if (!job.totalBytes || job.totalBytes < stat.size) {
@@ -773,6 +777,12 @@ export class LocalModelDownloadManager {
       job.status = "completed";
     }
 
+    if(job.integrityStatus === "mismatch") {
+      await fsp.rm(job.partPath,{force:true});
+      job.updatedAt = new Date().toISOString();
+      return;
+    }
+    await fsp.rename(job.partPath,job.filePath);
     await fsp.writeFile(
       this.getMetaPath(job.filename),
       JSON.stringify(
@@ -876,6 +886,7 @@ export class LocalModelDownloadManager {
 
   async deleteStoredFile(rawFilename: string): Promise<boolean> {
     const base = sanitizeModelFilename(rawFilename.replace(/\.part$/i, ""));
+    if([...this.jobs.values()].some(j=>j.filename===base && ["queued","downloading","verifying"].includes(j.status)))throw new Error("Cancel the active download before deleting it");
     let removed = false;
     for (const candidate of [
       path.join(this.baseDir, base),
@@ -891,10 +902,11 @@ export class LocalModelDownloadManager {
   }
 }
 
-let sharedManager: LocalModelDownloadManager | null = null;
-export function getLocalModelManager(): LocalModelDownloadManager {
-  if (!sharedManager) {
-    sharedManager = new LocalModelDownloadManager();
-  }
-  return sharedManager;
+const userManagers = new Map<string, LocalModelDownloadManager>();
+export function getLocalModelManager(ownerId: string): LocalModelDownloadManager {
+  if(!ownerId || ownerId.length>128) throw new Error("Missing model storage owner");
+  const key=crypto.createHash("sha256").update(ownerId).digest("hex");
+  let manager=userManagers.get(key);
+  if(!manager){manager=new LocalModelDownloadManager(path.join(getWritableDataDir(),"local-models","users",key));userManagers.set(key,manager);}
+  return manager;
 }

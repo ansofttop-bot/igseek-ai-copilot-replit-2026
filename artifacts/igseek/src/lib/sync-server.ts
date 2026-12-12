@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
 import { getWritableDataDir } from "./server-data-dir";
@@ -105,7 +106,7 @@ function getMemorySyncStore(): LocalSyncStore {
   return g.__igseekCloudSyncStore;
 }
 
-function persistLocalSyncStore(store: LocalSyncStore): void {
+function persistLocalSyncStore(store: LocalSyncStore): boolean {
   try {
     const dir = path.dirname(SYNC_DOCS_FILE);
     if (!fs.existsSync(dir)) {
@@ -114,8 +115,10 @@ function persistLocalSyncStore(store: LocalSyncStore): void {
     const tmpFile = `${SYNC_DOCS_FILE}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify(store), "utf-8");
     fs.renameSync(tmpFile, SYNC_DOCS_FILE);
+    return true;
   } catch {
-    // Non-fatal on read-only serverless FS; memory + Postgres still hold state
+    // Non-fatal only when remote persistence confirms the write.
+    return false;
   }
 }
 
@@ -280,7 +283,8 @@ export async function upsertSyncedDoc(
   if (!userId || !ALLOWED_SYNC_COLLECTIONS.has(collection)) {
     throw new Error("Invalid sync collection");
   }
-  const cleanId = String(docId || `${collection}_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 128);
+  const cleanId = String(docId || `${collection}_${crypto.randomUUID()}`);
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)||["__proto__","constructor","prototype"].includes(cleanId))throw new Error("Invalid sync document ID");
   const nowIso = new Date().toISOString();
 
   const store = getMemorySyncStore();
@@ -303,7 +307,7 @@ export async function upsertSyncedDoc(
   if (merged.chatId && !merged.chat_id) merged.chat_id = merged.chatId;
 
   store[userId][collection][cleanId] = merged;
-  persistLocalSyncStore(store);
+  const localPersisted=persistLocalSyncStore(store);
 
   const chatId = merged.chat_id || merged.chatId || null;
   let persistedRemotely = false;
@@ -353,6 +357,7 @@ export async function upsertSyncedDoc(
     throw new Error("Cloud storage write failed");
   }
 
+  if(!persistedRemotely&&(!localPersisted||!isSyncStorageDurable()))throw new Error("Durable cloud storage unavailable");
   return merged;
 }
 
@@ -370,6 +375,7 @@ export async function deleteSyncedDocs(
       : null;
   const store = getMemorySyncStore();
   const userCol = store[userId]?.[collection];
+  const deleteIds:string[]=[];
   if (userCol) {
     for (const [id, raw] of Object.entries(userCol)) {
       const matchDoc = opts.docId && id === opts.docId;
@@ -377,17 +383,20 @@ export async function deleteSyncedDocs(
         opts.chatId && (raw?.chat_id === opts.chatId || raw?.chatId === opts.chatId || (collection === "chats" && id === opts.chatId));
       const matchField = safeField && raw?.[safeField] === opts.value;
       if (matchDoc || matchChat || matchField) {
-        delete userCol[id];
+        deleteIds.push(id);
         removed += 1;
       }
     }
-    persistLocalSyncStore(store);
   }
 
   const SAFE_FILTER_ID_RE = /^[a-zA-Z0-9_.:-]{1,128}$/;
+  if(!opts.docId&&!opts.chatId&&!safeField)throw new Error("Missing delete selector");
+  if((opts.docId&&!SAFE_FILTER_ID_RE.test(opts.docId))||(opts.chatId&&!SAFE_FILTER_ID_RE.test(opts.chatId)))throw new Error("Invalid delete selector");
+  let restOk=!isSupabaseRestConfigured();
+  let pgOk=!isPostgresConfigured();
   if (isSupabaseRestConfigured()) {
     if (opts.docId && SAFE_FILTER_ID_RE.test(opts.docId)) {
-      await supabaseRestDelete(
+      restOk = await supabaseRestDelete(
         "igseek_cloud_docs",
         {
           user_id: `eq.${userId}`,
@@ -397,7 +406,7 @@ export async function deleteSyncedDocs(
         { "x-igseek-tenant": userId },
       );
     } else if (opts.chatId && SAFE_FILTER_ID_RE.test(opts.chatId)) {
-      await supabaseRestDelete(
+      restOk = await supabaseRestDelete(
         "igseek_cloud_docs",
         {
           user_id: `eq.${userId}`,
@@ -419,7 +428,7 @@ export async function deleteSyncedDocs(
         collection: `eq.${collection}`,
         [`data->>${opts.field}`]: opts.value === null ? "is.null" : `eq.${String(opts.value)}`,
       };
-      await supabaseRestDelete("igseek_cloud_docs", filter, {
+      restOk = await supabaseRestDelete("igseek_cloud_docs", filter, {
         "x-igseek-tenant": userId,
       });
     }
@@ -456,10 +465,10 @@ export async function deleteSyncedDocs(
           );
         }
       }
-    } catch {
-      // ignore
-    }
+      pgOk=true;
+    } catch (error) { console.error("[sync] remote delete failed",error); }
   }
-
+  if(!restOk||!pgOk)throw new Error("Cloud deletion not confirmed; retry required");
+  if(userCol){for(const id of deleteIds)delete userCol[id];persistLocalSyncStore(store);}
   return removed;
 }

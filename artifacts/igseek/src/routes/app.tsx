@@ -186,6 +186,8 @@ import {
   HardDriveDownload,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
+import { cleanAssistantMarkdown } from "@/lib/assistant-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
@@ -262,6 +264,7 @@ import { LocalModelsView } from "@/components/local/LocalModelsView";
 import { parseEngineFileBlocks, buildEnginePreviewHtml } from "@/lib/engine-preview";
 
 export const Route = createFileRoute("/app")({
+  validateSearch: (search:Record<string,unknown>):{tab?:"engine"|"wave"} => search.tab==="engine"||search.tab==="wave"?{tab:search.tab}:{},
   head: () => ({
     meta: [
       { title: "IGseek App — AI chat" },
@@ -602,7 +605,7 @@ function Index() {
   const [showRegProOffer, setShowRegProOffer] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryPulse, setMemoryPulse] = useState(0);
-  const [tab, setTab] = useState<TabId>("chat");
+  const [tab, setTab] = useState<TabId>(()=>{const target=typeof window!=="undefined"?new URLSearchParams(window.location.search).get("tab"):null;return target==="engine"||target==="wave"?target:"chat";});
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   /**
    * "browser" — the regular web UI, untouched.
@@ -2458,44 +2461,31 @@ function Index() {
       const streamBody = await runStreamAttempt();
 
       const reader = streamBody.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let currentEvent = "delta";
+      const sse = new SseDecoder();
+      let receivedDone = false;
+      let partialWarning = false;
       let contentBuf = "";
       let reasoningBuf = "";
 
       let streamDone = false;
       while (!streamDone) {
         const { done, value } = await reader.read();
-        if (done) {
-          streamDone = true;
-          buffer += decoder.decode();
-        } else {
-          buffer += decoder.decode(value, { stream: true });
-        }
-        buffer = buffer.replace(/\r\n/g, "\n");
-        const parts = buffer.split("\n\n");
-        buffer = streamDone ? "" : (parts.pop() ?? "");
-        if (streamDone && buffer.trim()) {
-          parts.push(buffer);
-          buffer = "";
-        }
-        for (const chunk of parts) {
-          for (const line of chunk.split("\n")) {
-            if (line.startsWith("event:")) {
-              currentEvent = line.slice(6).trim();
-            } else if (line.startsWith("data:")) {
-              const raw = line.slice(5).trim();
+        streamDone = done;
+        for (const {event:currentEvent,data:raw} of sse.push(value,done)) {
+          {
+            {
+              if(currentEvent==="done"){receivedDone=true;continue;}
+              if(currentEvent==="stream_warning"){partialWarning=true;continue;}
               if (currentEvent === "delta") {
                 try {
-                  contentBuf += JSON.parse(raw) as string;
+                  contentBuf += readTextDelta(raw);
                   currentAssistantMsg.content = contentBuf;
                   if (reasoningBuf) currentAssistantMsg.reasoning = reasoningBuf;
                   updateLiveUi();
                 } catch {  }
               } else if (currentEvent === "reasoning") {
                 try {
-                  reasoningBuf += JSON.parse(raw) as string;
+                  reasoningBuf += readTextDelta(raw);
                   currentAssistantMsg.reasoning = reasoningBuf;
                   updateLiveUi();
                 } catch {  }
@@ -2699,6 +2689,7 @@ function Index() {
                   currentAssistantMsg.notifications?.length ||
                   contentBuf.trim()
                 );
+                partialWarning = true;
                 if (!hasExistingResult) {
                   let errMsg = "IGseek AI stream error";
                   try {
@@ -2714,10 +2705,10 @@ function Index() {
           }
         }
       }
+      if (!controller.signal.aborted && (partialWarning || !receivedDone) && (contentBuf.trim() || currentAssistantMsg.artifacts?.length || currentAssistantMsg.webImages?.length || currentAssistantMsg.images?.length)) toast.warning(t("Response interrupted. Partial result preserved."));
       if (
         !controller.signal.aborted &&
         !contentBuf.trim() &&
-        !reasoningBuf.trim() &&
         !currentAssistantMsg.limitCooldown &&
         !currentAssistantMsg.artifacts?.length &&
         !currentAssistantMsg.images?.length &&
@@ -2747,6 +2738,7 @@ function Index() {
           currentAssistantMsg.refusals?.length ||
           currentAssistantMsg.tabTransitions?.length
         );
+        if (hasExistingResult) toast.warning(t("Response interrupted. Partial result preserved."));
         if (!hasExistingResult) {
           const cleanErr = apiErrorMessage(err, t);
           const errorDetail = cleanErr ? ` — ${cleanErr}` : "";
@@ -5812,6 +5804,10 @@ const MARKDOWN_REHYPE_PLUGINS = [rehypeKatex];
 const ENGINE_REMARK_PLUGINS = [remarkGfm];
 
 const MARKDOWN_COMPONENTS = {
+  img({src,alt}:any){
+    // Search results and generated images use verified structured cards, not arbitrary model-supplied URLs.
+    return typeof src==="string"&&/^https:\/\//i.test(src)?<a href={src} target="_blank" rel="noopener noreferrer" className="underline break-all">{alt||src}</a>:<span>{alt||""}</span>;
+  },
   table({ children }: any) {
     return (
       <div className="not-prose my-3 w-full max-w-full min-w-0 overflow-x-auto rounded-[14px] border border-zinc-200/80 dark:border-white/[0.09] bg-white/85 dark:bg-black/25">
@@ -5879,13 +5875,13 @@ const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }
       rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
       components={MARKDOWN_COMPONENTS}
     >
-      {content}
+      {cleanAssistantMarkdown(content)}
     </ReactMarkdown>
   );
 });
 
 const EngineMarkdown = memo(function EngineMarkdown({ content }: { content: string }) {
-  return <ReactMarkdown remarkPlugins={ENGINE_REMARK_PLUGINS}>{content}</ReactMarkdown>;
+  return <ReactMarkdown remarkPlugins={ENGINE_REMARK_PLUGINS}>{cleanAssistantMarkdown(content)}</ReactMarkdown>;
 });
 
 async function downloadBrowserFile(name: string, source: string | undefined, content?: string): Promise<void> {
@@ -10655,9 +10651,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
       pushStreamingBubble(true);
 
       const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let sseBuffer = "";
-      let currentEvent = "delta";
+      const engineSse = new SseDecoder();
+      let engineDone = false;
+      let engineInterrupted = false;
       let streamDone = false;
       const ENGINE_STREAM_STALL_MS = 45_000;
 
@@ -10676,33 +10672,20 @@ Engine Studio automatically parses these blocks and writes files directly into t
         ]).finally(() => {
           if (engineStallTimer) clearTimeout(engineStallTimer);
         });
-        if (done) {
-          streamDone = true;
-          sseBuffer += decoder.decode();
-        } else {
-          sseBuffer += decoder.decode(value, { stream: true });
-        }
-        sseBuffer = sseBuffer.replace(/\r\n/g, "\n");
-        const parts = sseBuffer.split("\n\n");
-        sseBuffer = streamDone ? "" : (parts.pop() ?? "");
-        if (streamDone && sseBuffer.trim()) {
-          parts.push(sseBuffer);
-          sseBuffer = "";
-        }
-        for (const chunk of parts) {
-          for (const line of chunk.split("\n")) {
-            if (line.startsWith("event:")) {
-              currentEvent = line.slice(6).trim();
-            } else if (line.startsWith("data:")) {
-              const raw = line.slice(5).trim();
+        streamDone=done;
+        for(const {event:currentEvent,data:raw} of engineSse.push(value,done)){
+          {
+            {
+              if(currentEvent==="done"){engineDone=true;continue;}
+              if(currentEvent==="stream_warning"){engineInterrupted=true;toast.warning(t("Response interrupted. Partial result preserved."));continue;}
               if (currentEvent === "delta") {
                 try {
-                  fullText += JSON.parse(raw) as string;
+                  fullText += readTextDelta(raw);
                   pushStreamingBubble(false);
                 } catch {}
               } else if (currentEvent === "reasoning") {
                 try {
-                  reasoningText += JSON.parse(raw) as string;
+                  reasoningText += readTextDelta(raw);
                   pushStreamingBubble(false);
                 } catch {}
               } else if (currentEvent === "artifact") {
@@ -10713,6 +10696,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   }
                 } catch {}
               } else if (currentEvent === "error") {
+                engineInterrupted=true;
                 if (!fullText.trim()) {
                   let errMsg = "IGseek Engine stream error";
                   try {
@@ -10729,6 +10713,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       }
 
+      if(!engineDone||engineInterrupted) throw new Error(t("Response interrupted. Retry before applying files."));
       if (!fullText.trim() && collectedArtifacts.length === 0) {
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }

@@ -1,5 +1,10 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { getPostgresPool } from "../../db/postgres";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { PoolClient } from "pg";
+const lockedClient=new AsyncLocalStorage<PoolClient>();
+export const getAssistantDb=()=>lockedClient.getStore()||getPostgresPool();
+const db=getAssistantDb;
 import type { AssistantSettings } from "../assistant-contract";
 
 export class AssistantError extends Error {
@@ -19,30 +24,31 @@ export async function initStore() {
 }
 export async function read<T>(owner: string, id: string): Promise<T | null> {
   await initStore();
-  const r = await getPostgresPool().query("SELECT data FROM igseek_assistant_records WHERE owner_id=$1 AND id=$2", [owner,id]);
+  const r = await db().query("SELECT data FROM igseek_assistant_records WHERE owner_id=$1 AND id=$2", [owner,id]);
   return r.rows[0]?.data ?? null;
 }
 export async function write(owner: string, id: string, kind: string, data: unknown) {
   await initStore();
-  await getPostgresPool().query("INSERT INTO igseek_assistant_records(owner_id,id,kind,data) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,id) DO UPDATE SET kind=$3,data=$4,updated_at=now()", [owner,id,kind,JSON.stringify(data)]);
+  await db().query("INSERT INTO igseek_assistant_records(owner_id,id,kind,data) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,id) DO UPDATE SET kind=$3,data=$4,updated_at=now()", [owner,id,kind,JSON.stringify(data)]);
 }
 export async function remove(owner: string, id: string) {
   await initStore();
-  await getPostgresPool().query("DELETE FROM igseek_assistant_records WHERE owner_id=$1 AND id=$2", [owner,id]);
+  await db().query("DELETE FROM igseek_assistant_records WHERE owner_id=$1 AND id=$2", [owner,id]);
 }
 export async function list<T>(owner: string, kind: string): Promise<T[]> {
   await initStore();
-  return (await getPostgresPool().query("SELECT data FROM igseek_assistant_records WHERE owner_id=$1 AND kind=$2 ORDER BY updated_at DESC LIMIT 20", [owner,kind])).rows.map(r=>r.data);
+  return (await db().query("SELECT data FROM igseek_assistant_records WHERE owner_id=$1 AND kind=$2 ORDER BY updated_at DESC LIMIT 20", [owner,kind])).rows.map(r=>r.data);
 }
 export async function locked<T>(owner: string, key: string, fn:()=>Promise<T>): Promise<T> {
   await initStore();
-  const client = await getPostgresPool().connect();
+  const inherited=lockedClient.getStore();
+  const client = inherited||await getPostgresPool().connect();
   const lock = `${owner}:${key}`;
   try {
     const result = await client.query("SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired", [lock]);
     if (!result.rows[0].acquired) throw new AssistantError(409,"Действие уже выполняется. Обновите статус.");
-    try { return await fn(); } finally { await client.query("SELECT pg_advisory_unlock(hashtextextended($1,0))", [lock]); }
-  } finally { client.release(); }
+    try { return await lockedClient.run(client,fn); } finally { await client.query("SELECT pg_advisory_unlock(hashtextextended($1,0))", [lock]); }
+  } finally { if(!inherited)client.release(); }
 }
 function encryptionKey() {
   const secret = process.env.SESSION_SECRET;

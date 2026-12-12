@@ -220,6 +220,7 @@ export function VideoStudioModal({
     videoUrl?: string | null;
     error?: string | null;
     watchUrl?: string;
+    proof?: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
@@ -268,7 +269,7 @@ export function VideoStudioModal({
       if (pending) return;
       pending = true;
       try {
-        const res = await fetch(`/api/video/status?id=${encodeURIComponent(cloudJob.id)}`, { signal: controller.signal, headers: await videoHeaders() });
+        const res = await fetch(`/api/video/status?id=${encodeURIComponent(cloudJob.id)}&proof=${encodeURIComponent(cloudJob.proof||"")}`, { signal: controller.signal, headers: await videoHeaders() });
         const data = await res.json();
         if (controller.signal.aborted) return;
         if (!res.ok) { setStatusUnavailable(true); return; }
@@ -362,7 +363,7 @@ export function VideoStudioModal({
             seconds: Math.min(10, Math.max(4, seconds)),
           }),
         });
-        const data = await readApiJson<{ id?: string; jobId?: string; model?: string; status?: string; videoUrl?: string; watchUrl?: string }>(res);
+        const data = await readApiJson<{ id?: string; jobId?: string; model?: string; status?: string; videoUrl?: string; watchUrl?: string; proof?: string }>(res);
         const jobId = data.id || data.jobId;
         if (!jobId) throw new Error(t("Invalid API response"));
         setCloudJob({
@@ -371,6 +372,7 @@ export function VideoStudioModal({
           status: data.status || "processing",
           videoUrl: data.videoUrl || null,
           watchUrl: data.watchUrl,
+          proof:data.proof,
         });
         toast.success(t("Cloud video job submitted"));
       }

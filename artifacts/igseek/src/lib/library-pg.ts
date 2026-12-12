@@ -111,7 +111,7 @@ export async function listLibraryFilesPg(ownerId: string): Promise<PgLibraryReco
               object_key, storage_bucket, inline_content, inline_data_url,
               created_at, updated_at
        FROM library_files
-       WHERE owner_id = $1 AND deleted_at IS NULL
+       WHERE owner_id = $1 AND deleted_at IS NULL AND upload_status = 'ready'
        ORDER BY updated_at DESC
        LIMIT 300`,
       [ownerId],
@@ -255,6 +255,15 @@ export async function confirmPresignedUploadPg(
 ): Promise<PgLibraryRecord | null> {
   await ensurePgLibraryTable();
   return withUserRlsTransaction(ownerId, async (client) => {
+    const pending=await client.query("SELECT object_key,size_bytes,upload_status FROM library_files WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE",[fileId,ownerId]);
+    if(!pending.rowCount)return null;
+    const row=pending.rows[0];
+    if(row.upload_status!=="ready"){
+      const config=getS3StorageConfig();if(!config)throw new Error("Object storage unavailable");
+      const signed=createSigV4PresignedUrl({config,method:"HEAD",ownerId,objectKey:row.object_key});
+      const head=await fetch(signed.url,{method:"HEAD",headers:signed.headers,signal:AbortSignal.timeout(8000),redirect:"error"});
+      if(!head.ok||!head.headers.has("content-length")||Number(head.headers.get("content-length"))!==Number(row.size_bytes))throw new Error("Uploaded file is missing or size does not match");
+    }
     const res = await client.query(
       `UPDATE library_files
        SET upload_status = 'ready', updated_at = NOW()
@@ -281,7 +290,7 @@ export async function getPresignedDownloadPg(
     const res = await client.query(
       `SELECT name, mime_type, object_key
        FROM library_files
-       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL AND upload_status = 'ready'
        LIMIT 1`,
       [fileId, ownerId],
     );

@@ -80,7 +80,7 @@ function encodeS3Path(key: string): string {
  */
 export function createSigV4PresignedUrl(params: {
   config: S3StorageConfig;
-  method: "GET" | "PUT" | "DELETE";
+  method: "GET" | "PUT" | "DELETE" | "HEAD";
   ownerId: string;
   objectKey: string;
   expiresSec?: number;

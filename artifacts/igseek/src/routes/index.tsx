@@ -207,12 +207,13 @@ function PanelShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function GoToChatButton({ label }: { label?: string }) {
+function GoToChatButton({ label, target }: { label?: string; target?: "engine" | "wave" }) {
   const t = useT();
   const text = label ?? t("Go to chat");
   return (
     <Link
       to="/app"
+      search={target ? {tab:target} : {}}
       className="group relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-foreground px-6 py-3 text-sm font-semibold text-background shadow-md transition-transform duration-300 hover:-translate-y-0.5 hover:opacity-90"
     >
       <Play size={14} fill="currentColor" />
@@ -279,7 +280,7 @@ function EnginePanel() {
             {t("A tool where AI writes real files and you download the finished project.")}
           </p>
         </div>
-        <GoToChatButton label={t("Open Engine")} />
+        <GoToChatButton label={t("Open Engine")} target="engine" />
       </div>
       <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {ENGINE_FEATURES.map((f) => (
@@ -318,7 +319,7 @@ function WavePanel() {
             {t("IGseek Wave lets you speak directly with AI in a two-way real-time voice conversation, just like a regular phone call.")}
           </p>
         </div>
-        <GoToChatButton label={t("Open Wave")} />
+        <GoToChatButton label={t("Open Wave")} target="wave" />
       </div>
       <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {WAVE_FEATURES.map((f) => (

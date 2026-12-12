@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SseDecoder, readTextDelta } from "../src/lib/sse-decoder.ts";
+import { cleanAssistantMarkdown } from "../src/lib/assistant-markdown.ts";
+import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../src/lib/photo-relevance.ts";
+import { createVideoProof, verifyVideoProof } from "../src/lib/video-access.ts";
+test("SSE: arbitrary UTF8 chunks, CRLF split, comments, multiple data lines and EOF",()=>{
+ const text=': ping\r\nevent: delta\r\ndata: "Привет 🌍"\r\n\r\nevent: done\ndata: 1\n\n';
+ const bytes=new TextEncoder().encode(text);const d=new SseDecoder();const events=Array.from(bytes).flatMap(b=>d.push(new Uint8Array([b]))).concat(d.push(undefined,true));
+ assert.deepEqual(events,[{event:"delta",data:'"Привет 🌍"'},{event:"done",data:"1"}]);assert.equal(readTextDelta(events[0].data),"Привет 🌍");
+});
+test("SSE event names do not leak across frames",()=>{const d=new SseDecoder();assert.deepEqual(d.push(new TextEncoder().encode("event: delta\ndata: one\n\ndata: two\n\n")), [{event:"delta",data:"one"},{event:"message",data:"two"}]);});
+test("strip provider control syntax while preserving code and Markdown",()=>{
+ assert.equal(cleanAssistantMarkdown("<think>internal\nnotes</think>\n##Заголовок\n**важно**\n[[PHOTO: test]]\n```ts\nconst x = '<think>';\n```"),"\n\n## Заголовок\n**важно**\n\n```ts\nconst x = '<think>';\n```");
+ assert.equal(cleanAssistantMarkdown("Use `<think>` literally"),"Use `<think>` literally");
+ assert.equal(cleanAssistantMarkdown("** жирный **"),"**жирный**");
+ assert.equal(cleanAssistantMarkdown("<think>\n```\nprivate reasoning\n```\n</think>\nAnswer"),"\n\n\n\n\nAnswer");
+});
+test("photos distinguish retrieval from generation, reject unrelated titles and insecure URLs",()=>{
+ assert.equal(explicitPhotoSubject("Покажи фото красной панды"),"красной панды");
+ assert.equal(explicitPhotoSubject("Нарисуй фото панды"),null);
+ assert.equal(photoMatches("красной панды","Красная панда"),true);
+ assert.equal(photoMatches("red panda","Giant panda"),false);
+ assert.equal(photoMatches("Mars rover","Mars chocolate bar"),false);
+ assert.equal(safePhotoUrl("http://example.org/a.jpg"),false);assert.equal(safePhotoUrl("https://example.org/icon.svg"),false);
+});
+test("video capability is scoped to job, signed and expires",()=>{
+ process.env.VIDEO_PLAYBACK_SECRET="fixture-secret-for-tests-only";
+ const token=createVideoProof("job-1","owner-a",1000);
+ assert.deepEqual(verifyVideoProof(token,"job-1",1001),{owner:"owner-a"});
+ assert.equal(verifyVideoProof(token,"job-2",1001),null);
+ assert.equal(verifyVideoProof(token+"x","job-1",1001),null);
+ assert.equal(verifyVideoProof(token,"job-1",1000+8*86400000),null);
+});

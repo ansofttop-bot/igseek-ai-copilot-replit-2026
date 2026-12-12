@@ -1,4 +1,5 @@
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
+import { SyncMutationSchema } from "../../lib/sync-contract";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
   ALLOWED_SYNC_COLLECTIONS,
@@ -72,16 +73,10 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
-      const body = (await req.json().catch(() => ({}))) as {
-        action?: "upsert" | "batch_upsert" | "delete";
-        collection?: string;
-        docId?: string;
-        chatId?: string;
-        field?: string;
-        value?: any;
-        data?: Record<string, any>;
-        docs?: Array<{ collection?: string; id?: string; docId?: string; data?: Record<string, any> }>;
-      };
+      const raw=await req.json().catch(()=>null);
+      const parsed=SyncMutationSchema.safeParse(raw);
+      if(!parsed.success)return jsonResponse({error:"Invalid sync mutation"},400);
+      const body=parsed.data;
 
       const action = body.action || "upsert";
 
@@ -89,9 +84,9 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
         const saved: Array<Record<string, any>> = [];
         for (const item of body.docs.slice(0, 200)) {
           const col = String(item.collection || body.collection || "");
-          if (!ALLOWED_SYNC_COLLECTIONS.has(col)) continue;
+          if (!ALLOWED_SYNC_COLLECTIONS.has(col)) return jsonResponse({error:"Invalid collection"},400);
           const payload = (item.data && typeof item.data === "object" ? item.data : item) as Record<string, any>;
-          const id = String(item.docId || item.id || payload.id || `${col}_${Date.now()}`);
+          const id = String(item.docId || item.id || payload.id);
           const doc = await upsertSyncedDoc(authed.id, col, id, payload);
           saved.push(doc);
         }
@@ -114,7 +109,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
       }
 
       const payload = (body.data && typeof body.data === "object" ? body.data : {}) as Record<string, any>;
-      const docId = String(body.docId || payload.id || `${collection}_${Date.now()}`);
+      const docId = String(body.docId || payload.id);
       const saved = await upsertSyncedDoc(authed.id, collection, docId, payload);
       return jsonResponse({ ok: true, doc: saved });
     }
@@ -126,6 +121,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
       if (!ALLOWED_SYNC_COLLECTIONS.has(collection)) {
         return jsonResponse({ error: "Invalid collection" }, 400);
       }
+      if(Boolean(docId)===Boolean(chatId))return jsonResponse({error:"Exactly one delete selector required"},400);
       const removed = await deleteSyncedDocs(authed.id, collection, { docId, chatId });
       return jsonResponse({ ok: true, removed });
     }
@@ -133,6 +129,6 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
     return jsonResponse({ error: "Method not allowed" }, 405);
   } catch (err: any) {
     console.error("[api/sync] error:", err);
-    return jsonResponse({ error: err?.message || "Sync request failed" }, 500);
+    return jsonResponse({ error: sanitizeErrorForUser(err?.message,"Sync request failed") }, 503);
   }
 }

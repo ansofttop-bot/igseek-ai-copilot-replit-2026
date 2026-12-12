@@ -46,9 +46,9 @@ async function sendPush(owner:string) {
   }
 }
 export async function backgroundTick() {
-  if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !(getAiKeysApiKey() || process.env.APIMIRA_API_KEY)) return;
+  if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) return;
   await initStore();
-  const schedules=(await getPostgresPool().query("SELECT owner_id,data FROM igseek_assistant_records WHERE kind='schedule' AND data->>'enabled'='true' LIMIT 500")).rows;
+  const schedules=(await getPostgresPool().query("SELECT owner_id,data FROM igseek_assistant_records WHERE kind='schedule' AND data->>'enabled'='true' ORDER BY owner_id")).rows;
   for(const row of schedules) {
     const owner=String(row.owner_id), settings=row.data as AssistantSettings & {proofEncrypted?:string};
     try {
@@ -58,19 +58,23 @@ export async function backgroundTick() {
         if(!current?.enabled) return;
         const clock=localClock(current.timezone);
         if(clock.time<current.time) return;
-        const delivery=await read<{date?:string}>(owner,"delivery");
-        if(delivery?.date===clock.date) return;
+        const delivery=await read<{date?:string;lastDelivery?:string|null;attemptedAt?:string;attempts?:number;error?:string|null;phase?:string}>(owner,"delivery");
+        const attempts=delivery?.date===clock.date?(delivery.attempts||1):0;
+        if(delivery?.date===clock.date && (delivery.lastDelivery || delivery.phase==="sending" || !delivery.error || attempts>=3 || Date.now()-Date.parse(delivery.attemptedAt||"")<15*60000)) return;
         const proof=current.proofEncrypted?decrypt<string>(owner,current.proofEncrypted):undefined;
         const pro=await resolveEffectiveUserTier({id:owner,isJwt:true,client:null,token:""},proof);
         if(!pro.isPro) return;
-        await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:null});
+        await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:null,attemptedAt:new Date().toISOString(),attempts:attempts+1});
+        let sending=false;
         try {
           const token=await refreshAccessToken(owner);
           await briefing(owner,token,current);
+          await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:null,phase:"sending",attemptedAt:new Date().toISOString(),attempts:attempts+1});
+          sending=true;
           await sendPush(owner);
           await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:new Date().toISOString(),error:null});
         } catch(err) {
-          await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:err instanceof AssistantError?err.message:"Брифинг не доставлен. Проверьте настройки."});
+          await write(owner,"delivery","delivery",{date:clock.date,lastDelivery:null,error:err instanceof AssistantError?err.message:"Брифинг не доставлен. Проверьте настройки.",phase:sending?"sending":"retryable",attemptedAt:new Date().toISOString(),attempts:attempts+1});
         }
       });
     } catch(err) {

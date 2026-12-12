@@ -1,14 +1,16 @@
 import crypto from 'node:crypto';
-import * as handlers from '../../api-server/src/imported/_handlers.mjs';
+import * as handlers from '../src/vercel-entry.ts';
 // Keep the Vercel studio endpoints wired to the live source handlers.
 // The legacy generated bundle can lag behind vercel-entry.ts and omit these exports.
 import {
+  handleVideoRequest as handleVideoRequestLive,
+  handleChatWithVideoOrTextPost as handleChatWithVideoOrTextPostLive,
   handleWaveTtsPost as handleWaveTtsPostLive,
   handleLocalModelsRequest as handleLocalModelsRequestLive,
 } from '../src/routes/api/studio-routes.ts';
 import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skills.mjs';
 
-const EXPECTED_HANDLER_BUILD_ID = 'igseek-keyvault24-live-handlers-2026-12-10';
+const EXPECTED_HANDLER_BUILD_ID = 'igseek-global-stability-v2';
 if (handlers.IGSEEK_HANDLER_BUILD_ID !== EXPECTED_HANDLER_BUILD_ID) {
   throw new Error(
     'Stale IGseek Vercel handlers: expected ' + EXPECTED_HANDLER_BUILD_ID +
@@ -1195,10 +1197,7 @@ function injectDirectivesIntoBody(body) {
 
   const additions = [];
   let used = 0;
-  if (!currentStyle.includes('[[PHOTO:') && remaining >= PHOTO_DIRECTIVE.length + 20) {
-    additions.push(PHOTO_DIRECTIVE);
-    used += PHOTO_DIRECTIVE.length + 2;
-  }
+  // Photo selection is handled by the shared chat route, not injected markup.
 
   const skillBudget = Math.max(0, remaining - used - 4);
   if (skillBudget >= 260 && !currentStyle.includes('[IGSEEK')) {
@@ -1734,21 +1733,14 @@ async function dispatch(request) {
       return Response.json({ ok: true });
     }
 
-    if (path === '/api/skills' && request.method.toUpperCase() === 'GET') {
-      const id = (url.searchParams.get('id') || '').trim();
-      if (id) {
-        const skill = getSkillById(id);
-        if (!skill) return Response.json({ error: `Skill not found: ${id}` }, { status: 404 });
-        return Response.json(skill);
-      }
-      return Response.json({ skills: listSkillsSummary() });
-    }
+    if (path === '/api/skills' && request.method.toUpperCase() === 'GET') return await handlers.handleSkillsRequest(request);
+
 
     if (path === '/api/photo-search' && request.method.toUpperCase() === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
       const limit = Math.min(4, Math.max(1, Number(url.searchParams.get('limit') || 2)));
       if (!q) return Response.json({ error: 'Missing query parameter q' }, { status: 400 });
-      const photos = await searchRealPhotos(q, limit);
+      const photos = (await handlers.searchWebImages(q.slice(0,160))).slice(0,limit);
       return Response.json({ query: q, photos });
     }
 
@@ -1763,8 +1755,8 @@ async function dispatch(request) {
           })
         : request;
 
-    if (path.startsWith('/api/video/') && typeof handlers.handleVideoRequest === 'function') {
-      return await handlers.handleVideoRequest(buildForwarded());
+    if (path.startsWith('/api/video/')) {
+      return await handleVideoRequestLive(buildForwarded());
     }
     if (path === '/api/wave/tts') {
       return await handleWaveTtsPostLive(buildForwarded());
@@ -1772,50 +1764,6 @@ async function dispatch(request) {
     if (path.startsWith('/api/local-models/')) {
       return await handleLocalModelsRequestLive(buildForwarded());
     }
-    if (path === '/api/video/generate' && request.method.toUpperCase() === 'POST') {
-      const uid = await getRequestUid(request);
-      if (!uid) return Response.json({ error: 'Требуется вход в аккаунт IGseek.' }, { status: 401 });
-      const lastLaunch = videoCooldownByUid.get(uid) || 0;
-      if (Date.now() - lastLaunch < 30_000) {
-        return Response.json({ error: 'Подождите 30 секунд перед следующим запуском.' }, { status: 429 });
-      }
-      videoCooldownByUid.set(uid, Date.now());
-      const body = await request.json().catch(() => null);
-      const created = await createApimiraVideoJob({
-        prompt: body?.prompt,
-        seconds: body?.seconds,
-        model: body?.model,
-      });
-      return Response.json({
-        ...created,
-        watchUrl: `${url.origin}/api/video/watch?id=${encodeURIComponent(created.id)}`,
-      });
-    }
-
-    if (path === '/api/video/status' && request.method.toUpperCase() === 'GET') {
-      const id = (url.searchParams.get('id') || '').trim();
-      if (!id) return Response.json({ error: 'Missing query parameter id' }, { status: 400 });
-      const st = await pollApimiraVideoJob(id);
-      return Response.json(st);
-    }
-
-    if (path === '/api/video/watch' && request.method.toUpperCase() === 'GET') {
-      const id = (url.searchParams.get('id') || '').trim();
-      if (!id) return new Response('Missing video id', { status: 400 });
-      return new Response(renderVideoWatchHtml(id), {
-        status: 200,
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
-    }
-
-    if (path === '/api/video/studio' && request.method.toUpperCase() === 'GET') {
-      const spec = (url.searchParams.get('spec') || '').trim();
-      return new Response(renderCodeVideoStudioHtml(spec), {
-        status: 200,
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
-    }
-
     if (path === '/api/subscription' && request.method.toUpperCase() === 'POST') {
       return await handlers.handleSubscriptionRequest(buildForwarded());
     }
@@ -1831,7 +1779,7 @@ async function dispatch(request) {
 
         const videoReq = parseChatVideoRequest(parsedBody);
         if (videoReq) {
-          return handleChatVideoStream(videoReq, url.origin, uid, request.signal);
+          return handleChatWithVideoOrTextPostLive(pristine);
         }
 
         const explicitSubject = extractExplicitVisualSubject(parsedBody);
@@ -1853,7 +1801,7 @@ async function dispatch(request) {
 
       const explicitSubject = extractExplicitVisualSubject(parsedBody);
       const primaryRes = await handlers.handleChatPost(chatReq);
-      return wrapChatStreamWithPhotos(primaryRes, explicitSubject, request.signal);
+      return primaryRes;
     }
 
     const handler =

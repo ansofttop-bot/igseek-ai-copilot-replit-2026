@@ -1,5 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../../lib/photo-relevance";
+import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
+import { safeFetchPublicUrl } from "../../lib/ssrf-guard";
 import { buildExplicitSkillContext } from "../../lib/skills-service";
 import {
   buildEffectiveWorkspacePrompt,
@@ -23,13 +26,10 @@ import { callOpenRouterDeepSeekStream, callOpenRouterDeepSeekText } from "../../
 import { generateImageWithOpenRouter } from "../../lib/openrouter-image";
 import {
   DAILY_PHOTO_LIMIT,
-  checkServerPhotoQuota,
-  consumeServerPhotoQuota,
-  evaluateProHourlyImageRoute,
-  recordProHourlyImageGeneration,
-  releaseServerPhotoQuota,
+
   resolvePhotoQuotaActorKey,
 } from "../../lib/photo-limits-server";
+import { reserveImageSlot, refundImageSlot, completeImageSlot } from "../../lib/image-quota-store";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
 import { searchWebLive, searchWebRich } from "../../lib/web-search";
@@ -488,7 +488,7 @@ type WebImageResult = {
   source?: string;
 };
 
-async function searchWebImages(query: string): Promise<WebImageResult[]> {
+export async function searchWebImages(query: string): Promise<WebImageResult[]> {
   const results: WebImageResult[] = [];
 
   try {
@@ -499,11 +499,11 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
       },
       signal: AbortSignal.timeout(4000),
     });
-    const html = await htmlRes.text();
+    const html = htmlRes.ok ? await htmlRes.text() : "";
     const vqdMatch = html.match(/vqd=['"]?([^'"&]+)/) || html.match(/vqd=([\d-]+)/);
     if (vqdMatch) {
       const vqd = vqdMatch[1];
-      const imgRes = await fetch(`https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${vqd}`, {
+      const imgRes = await fetch(`https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${encodeURIComponent(vqd)}`, {
         headers: {
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
           "referer": "https://duckduckgo.com/",
@@ -513,8 +513,9 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
       if (imgRes.ok) {
         const data = (await imgRes.json()) as { results?: Array<{ title?: string; image?: string; thumbnail?: string; url?: string }> };
         if (data.results && data.results.length > 0) {
-          for (const item of data.results.slice(0, 4)) {
-            if (item.image && (item.image.startsWith("http://") || item.image.startsWith("https://"))) {
+          for (const item of data.results.slice(0, 30)) {
+            if (results.length >= 4) break;
+            if (safePhotoUrl(item.image) && typeof item.title === "string" && photoMatches(query,item.title) && !results.some(r=>r.url===item.image)) {
               let sourceHost = "duckduckgo.com";
               if (item.url) {
                 try {
@@ -524,9 +525,9 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
                 }
               }
               results.push({
-                title: stripTags(item.title || query).slice(0, 150),
+                title: stripTags(item.title).slice(0, 150),
                 url: item.image,
-                thumbnail: item.thumbnail || item.image,
+                thumbnail: safePhotoUrl(item.thumbnail) ? item.thumbnail : item.image,
                 source: sourceHost,
               });
             }
@@ -539,7 +540,7 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
 
   if (results.length === 0) {
     try {
-      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=5&format=json&origin=*`;
+      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=20&format=json&origin=*`;
       const wikiRes = await fetch(wikiUrl, { signal: AbortSignal.timeout(4000) });
       if (wikiRes.ok) {
         const json = (await wikiRes.json()) as any;
@@ -547,11 +548,12 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
         for (const key of Object.keys(pages)) {
           const page = pages[key];
           const info = page.imageinfo?.[0];
-          if (info?.url) {
+          if (results.length >= 4) break;
+          if (safePhotoUrl(info?.url) && ["image/jpeg","image/png","image/webp"].includes(info.mime) && info.width>=280 && typeof page.title==="string" && photoMatches(query,page.title.replace(/^File:/i,"").replace(/\.[a-z0-9]+$/i,""))) {
             results.push({
               title: (page.title || query).replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""),
               url: info.url,
-              thumbnail: info.url,
+              thumbnail: safePhotoUrl(info.thumburl) ? info.thumburl : info.url,
               source: "wikimedia.org",
             });
           }
@@ -561,7 +563,37 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
     }
   }
 
-  return results;
+  if(!results.length){
+    // Localized page titles are useful when the original Commons filename is English.
+    const lang=/[а-яё]/i.test(query)?"ru":"en";
+    try{
+      const params=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"0",gsrlimit:"6",prop:"pageimages",piprop:"thumbnail|original",pithumbsize:"960",format:"json",origin:"*"});
+      const res=await fetch("https://"+lang+".wikipedia.org/w/api.php?"+params,{signal:AbortSignal.timeout(4000)});
+      if(res.ok){
+        const body=await res.json() as {query?:{pages?:Record<string,{title?:string;thumbnail?:{source?:string};original?:{source?:string}}>}};
+        for(const page of Object.values(body.query?.pages||{})){
+          const url=page.original?.source||page.thumbnail?.source;
+          if(page.title&&photoMatches(query,page.title)&&safePhotoUrl(url))results.push({title:page.title,url,thumbnail:safePhotoUrl(page.thumbnail?.source)?page.thumbnail?.source:url,source:lang+".wikipedia.org"});
+          if(results.length>=4)break;
+        }
+      }
+    }catch{}
+  }
+  const checked = await Promise.all(results.map(async item=>{
+    async function available(url:string):Promise<boolean>{
+      try{
+        const res=await safeFetchPublicUrl(url,{headers:{range:"bytes=0-0",accept:"image/*"},signal:AbortSignal.timeout(3500)},{maxRedirects:3});
+        const ok=res.ok&&/^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i.test(res.headers.get("content-type")||"");
+        await res.body?.cancel().catch(()=>{});
+        return ok;
+      }catch{return false;}
+    }
+    const thumb=item.thumbnail||item.url;
+    if(await available(thumb))return item;
+    if(thumb!==item.url&&await available(item.url))return {...item,thumbnail:item.url};
+    return null;
+  }));
+  return checked.filter((item):item is WebImageResult=>item!==null);
 }
 
 type GeneratedImage = {
@@ -788,7 +820,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro"; effort?: ReasoningEffort },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro"; effort?: ReasoningEffort; nonStreaming?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = options?.effort ?? "medium";
@@ -809,7 +841,7 @@ async function callKeyVault24DeepSeek(
   );
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
-    stream: true,
+    stream: !options?.nonStreaming,
     max_tokens: hasArtifactTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
@@ -838,6 +870,8 @@ async function callKeyVault24DeepSeek(
   console.info(
     `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`,
   );
+  const headerController=new AbortController();
+  const headerTimer=setTimeout(()=>headerController.abort(new Error("keyvault24_header_timeout")),options?.headerTimeoutMs??30000);
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -845,8 +879,8 @@ async function callKeyVault24DeepSeek(
       authorization: `Bearer ${apiKey}`,
     },
     body: serializedBody,
-    signal: externalSignal,
-  });
+    signal: externalSignal?AbortSignal.any([externalSignal,headerController.signal]):headerController.signal,
+  }).finally(()=>clearTimeout(headerTimer));
   console.info(
     `[kv24] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`,
   );
@@ -1133,8 +1167,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 ].join("\n")
               : lastUserMessage;
 
-            const wantsImageGen =
-              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
+            const requestedPhoto = explicitPhotoSubject(lastUserMessage);
+            const wantsImageGen = !requestedPhoto &&
+              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
               );
             const wantsImageEdit =
@@ -1142,8 +1177,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|в стиле|на фото|эту картин|это фото|изображен)/i.test(
                 intentProbeText,
               );
-            const wantsWebImage =
-              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
+            const wantsWebImage = Boolean(requestedPhoto) ||
+              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|покажи.{0,18}(схем|черт[её]ж)|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
                 intentProbeText,
               );
             const wantsGmail =
@@ -1262,41 +1297,17 @@ export async function handleChatPost(request: Request): Promise<Response> {
               authed?.id,
               parsed.deviceFp,
             );
-            const initialPhotoQuota = !isProUser
-              ? checkServerPhotoQuota(photoQuotaActorKey, parsed.imageQuota)
-              : null;
-            let freeImageUsed = initialPhotoQuota?.used ?? 0;
-            let freeImageResetAt =
-              initialPhotoQuota?.resetAt ||
-              (parsed.imageQuota?.resetAt && parsed.imageQuota.resetAt > Date.now()
-                ? parsed.imageQuota.resetAt
-                : Date.now() + 24 * 60 * 60 * 1000);
-            let proFallbackNotified = false;
-
-            /**
-             * Atomically checks the free daily quota and reserves one slot
-             * before the (slow) image request starts. Reserving synchronously
-             * prevents two parallel requests from both passing the check and
-             * generating a 6th/7th image.
-             */
-            const beginFreeImageGeneration = (): boolean => {
-              if (isProUser) return true;
-              const checked = checkServerPhotoQuota(
-                photoQuotaActorKey,
-                parsed.imageQuota,
-              );
-              freeImageUsed = checked.used;
-              if (checked.resetAt > 0) freeImageResetAt = checked.resetAt;
-              if (!checked.allowed) return false;
-              const reserved = consumeServerPhotoQuota(
-                photoQuotaActorKey,
-                parsed.imageQuota,
-              );
-              freeImageUsed = reserved.used;
-              if (reserved.resetAt > 0) freeImageResetAt = reserved.resetAt;
-              return true;
+            let freeImageUsed=0;
+            let freeImageResetAt=Date.now()+24*60*60*1000;
+            let freeReservation:string|null=null;
+            let proReservation:string|null=null;
+            let proFallbackNotified=false;
+            const beginFreeImageGeneration=async():Promise<boolean>=>{
+              if(isProUser)return true;
+              const slot=await reserveImageSlot(photoQuotaActorKey,"free");
+              freeImageUsed=slot.used;if(slot.resetAt)freeImageResetAt=slot.resetAt;
+              freeReservation=slot.id;return slot.allowed;
             };
-
             const sendFreePhotoUsage = (): void => {
               if (isProUser) return;
               send(
@@ -1309,36 +1320,25 @@ export async function handleChatPost(request: Request): Promise<Response> {
               );
             };
 
-            const rollbackFreeImageQuota = (): void => {
-              if (isProUser) return;
-              const released = releaseServerPhotoQuota(photoQuotaActorKey);
-              freeImageUsed = released.used;
-              if (released.resetAt > 0) freeImageResetAt = released.resetAt;
+            const rollbackFreeImageQuota=async():Promise<void>=>{
+              const id=freeReservation;freeReservation=null;
+              if(id)await refundImageSlot(photoQuotaActorKey,"free",id).catch(e=>console.error("Image quota refund not confirmed",e));
             };
-
-            const shouldUseProImageFallback = (): boolean => {
-              if (!isProUser) return false;
-              const route = evaluateProHourlyImageRoute(photoQuotaActorKey);
-              if (!route.usePollinationsFallback) return false;
-              if (!proFallbackNotified) {
-                proFallbackNotified = true;
-                send(
-                  "image_fallback_notice",
-                  JSON.stringify({
-                    message: `IGseek Pro studio limit (${route.limit} images/hour) reached. Using the fast IGseek image model — full quality returns in ~${route.retryAfterMinutes} min.`,
-                    retryAfterMinutes: route.retryAfterMinutes,
-                    limit: route.limit,
-                  }),
-                );
-              }
+            const shouldUseProImageFallback=async():Promise<boolean>=>{
+              if(!isProUser)return false;
+              const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
+              proReservation=slot.id;
+              if(slot.allowed)return false;
+              if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
               return true;
             };
-
+            const completeImageQuota=()=>{completeImageSlot(freeReservation);completeImageSlot(proReservation);freeReservation=null;proReservation=null;sendFreePhotoUsage();};
             const explicitImgCmd =
               parsed.imageMode ||
               /^\/(img|imagine)\s+/i.test(lastUserMessage.trim());
             if (!isEngineRequest && explicitImgCmd) {
-              if (!beginFreeImageGeneration()) {
+              let reserved=false;try{reserved=await beginFreeImageGeneration();}catch(e){send("error",JSON.stringify("Image quota storage unavailable. Try again later."));safeClose();return;}
+              if (!reserved) {
                 send(
                   "image_limit",
                   JSON.stringify({
@@ -1368,7 +1368,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const imageTitle = rawImgPrompt.slice(0, 64);
                 send("image_start", JSON.stringify({ title: imageTitle, prompt: rawImgPrompt }));
 
-                const useFallbackModel = shouldUseProImageFallback();
+                const useFallbackModel = await shouldUseProImageFallback();
                 const imgResult = await generateImageWithOpenRouter({
                   prompt: rawImgPrompt,
                   tier: isProUser ? "pro" : "free",
@@ -1386,10 +1386,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 };
                 send("image", JSON.stringify(imageObj));
                 imageDelivered = true;
-                if (!useFallbackModel) {
-                  if (isProUser) recordProHourlyImageGeneration(photoQuotaActorKey);
-                  else sendFreePhotoUsage();
-                }
+                completeImageQuota();
                 const refNote =
                   !isProUser && refImages.length > 0
                     ? "\n\n*(Reference-image conditioning is available on IGseek Pro — generated from text prompt on Free plan.)*"
@@ -1402,7 +1399,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 safeClose();
                 return;
               } catch (imgErr: any) {
-                if (reservedFreeSlot && !imageDelivered) rollbackFreeImageQuota();
+                if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                 if (streamAbort.signal.aborted || imgErr?.name === "AbortError") {
                   safeClose();
                   return;
@@ -1555,7 +1552,7 @@ ${memoryRowsForPrompt
                   ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
                   ...(wantsImageGen ? [IMAGE_TOOL] : []),
                   ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
-                  ...(wantsWebImage ? [WEB_IMAGE_TOOL] : []),
+                  ...(wantsWebImage && !requestedPhoto ? [WEB_IMAGE_TOOL] : []),
                   ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
                   ...(wantsTasksTool ? [TASKS_TOOL] : []),
                   ...(wantsGmail ? [GMAIL_TOOL] : []),
@@ -1672,7 +1669,7 @@ ${capabilityRules.join("\n")}\n`
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            ) + buildExplicitSkillContext(lastUserMessage);
+            ) + buildExplicitSkillContext(lastUserMessage) + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             if (fastTextOnlyRequest) {
               const fastBaseChars = [
                 "You are IGseek, a helpful AI assistant.",
@@ -1885,7 +1882,7 @@ ${capabilityRules.join("\n")}\n`
                   let thinking = "";
                   for (const part of rawContent) {
                     if (!part || typeof part !== "object") continue;
-                    if (part.type === "text" && typeof part.text === "string") {
+                    if ((part.type === "text" || part.type === "output_text") && typeof part.text === "string") {
                       text += part.text;
                     } else if (part.type === "thinking") {
                       if (typeof part.thinking === "string") {
@@ -1899,6 +1896,7 @@ ${capabilityRules.join("\n")}\n`
                   }
                   return { text, thinking };
                 }
+                if (rawContent && typeof rawContent === "object" && "text" in rawContent && typeof rawContent.text === "string") return { text: rawContent.text, thinking: "" };
                 return { text: "", thinking: "" };
               };
 
@@ -1907,7 +1905,9 @@ ${capabilityRules.join("\n")}\n`
                 const json = (await upstream.json().catch(() => null)) as any;
                 const choice = json?.choices?.[0];
                 const msg = choice?.message;
-                const { text, thinking } = extractDeltaText(msg?.content);
+                const extracted = extractDeltaText(msg?.content ?? choice?.text);
+                const text = cleanAssistantMarkdown(extracted.text);
+                const thinking = extracted.thinking;
                 const reasoningText = String(msg?.reasoning_content ?? msg?.reasoning ?? thinking ?? "");
                 if (reasoningText && forwardText && effectiveReasoning) {
                   send("reasoning", JSON.stringify(reasoningText));
@@ -1946,13 +1946,16 @@ ${capabilityRules.join("\n")}\n`
               // Each chunk wait is bounded by the 30-second stall budget (and 55s overall pipeline budget).
 
               let streamChunkError: string | null = null;
+              let upstreamDone = false;
+              let displayedText = "";
 
               const processLines = (lines: string[]) => {
                 for (const raw of lines) {
                   const line = raw.trim();
                   if (!line.startsWith("data:")) continue;
                   const payload = line.slice(5).trim();
-                  if (!payload || payload === "[DONE]") continue;
+                  if (payload === "[DONE]") { upstreamDone = true; continue; }
+                  if (!payload) continue;
                   try {
                     const json = JSON.parse(payload) as {
                       error?: { message?: string };
@@ -1996,8 +1999,16 @@ ${capabilityRules.join("\n")}\n`
                       }
                     }
                     if (deltaText) {
-                      assistantText += deltaText;
-                      if (forwardText) send("delta", JSON.stringify(deltaText));
+                      const snapshot=!choice?.delta&&Boolean(choice?.message);
+                      if(snapshot&&deltaText.startsWith(assistantText))assistantText=deltaText;
+                      else if(!snapshot||!assistantText)assistantText += deltaText;
+                      // Hold the unfinished line so split protocol tags cannot flash in the chat.
+                      const lastNewline = assistantText.lastIndexOf("\n");
+                      const safePrefix = cleanAssistantMarkdown(assistantText.slice(0, lastNewline + 1));
+                      if (forwardText && safePrefix.startsWith(displayedText) && safePrefix.length > displayedText.length) {
+                        send("delta", JSON.stringify(safePrefix.slice(displayedText.length)));
+                        displayedText = safePrefix;
+                      }
                     }
                     const rawToolCalls = choice?.delta?.tool_calls ?? choice?.message?.tool_calls;
                     if (Array.isArray(rawToolCalls) && rawToolCalls.length > 0) {
@@ -2021,8 +2032,9 @@ ${capabilityRules.join("\n")}\n`
               };
 
               try {
-                while (true) {
-                  const readResult = await reader.read();
+                while (!upstreamDone) {
+                  let stallTimer:ReturnType<typeof setTimeout>|undefined;
+                  const readResult=await Promise.race([reader.read(),new Promise<never>((_,reject)=>{stallTimer=setTimeout(()=>reject(new Error("Upstream stream stalled")),45000);})]).finally(()=>clearTimeout(stallTimer));
 
                   if (readResult.done) break;
                   buffer += decoder.decode(readResult.value, { stream: true }).replace(/\r\n/g, "\n");
@@ -2034,17 +2046,21 @@ ${capabilityRules.join("\n")}\n`
                 try {
                   await reader.cancel();
                 } catch {}
-                // If we already streamed usable content before a trailing stall, return what we have cleanly
+                streamChunkError = streamReadErr instanceof Error ? streamReadErr.message : "Upstream stream interrupted";
+                // Preserve already received content without retrying a partially delivered answer.
                 if (!assistantText && toolAcc.size === 0) {
                   throw streamReadErr;
                 }
               }
 
-              if (buffer.trim()) {
-                processLines(buffer.split("\n"));
-              }
+              if(upstreamDone)await reader.cancel().catch(()=>{});
+              buffer += decoder.decode();
+              if (buffer.trim()) processLines(buffer.split("\n"));
+              assistantText = cleanAssistantMarkdown(assistantText);
+              if (forwardText && assistantText.startsWith(displayedText) && assistantText.length > displayedText.length) send("delta", JSON.stringify(assistantText.slice(displayedText.length)));
+              if ((streamChunkError || (!upstreamDone && !finishReason)) && (assistantText.trim()||toolAcc.size) && forwardText) send("stream_warning", JSON.stringify("partial"));
 
-              const toolCalls: ToolCall[] = Array.from(toolAcc.entries())
+              const toolCalls: ToolCall[] = (streamChunkError||(!upstreamDone&&!finishReason)?[]:Array.from(toolAcc.entries()))
                 .sort(([a], [b]) => a - b)
                 .map(([, v]) => ({
                   id: v.id || `call_${Math.random().toString(36).slice(2, 10)}`,
@@ -2157,7 +2173,7 @@ ${capabilityRules.join("\n")}\n`
                   if (upstream.ok && upstream.body) {
                     markKeyVault24ModelHealthy(att.modelOverride);
                     let outcome = await consumeOpenAiSse(upstream, forwardText);
-                    if (outcome.assistantText || outcome.toolCalls.length > 0) {
+                    if (outcome.assistantText.trim() || outcome.toolCalls.length > 0) {
                       return { outcome };
                     }
                     // Recovery retry #1: omit reasoning_effort
@@ -2183,7 +2199,7 @@ ${capabilityRules.join("\n")}\n`
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
                         const retryOutcome = await consumeOpenAiSse(retryNoReasoning, forwardText);
-                        if (retryOutcome.assistantText || retryOutcome.toolCalls.length > 0) {
+                        if (retryOutcome.assistantText.trim() || retryOutcome.toolCalls.length > 0) {
                           return { outcome: retryOutcome };
                         }
                         if (!outcome.reasoningText && retryOutcome.reasoningText) {
@@ -2214,7 +2230,7 @@ ${capabilityRules.join("\n")}\n`
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
                         const retryNoToolsOutcome = await consumeOpenAiSse(retryNoTools, forwardText);
-                        if (retryNoToolsOutcome.assistantText || retryNoToolsOutcome.toolCalls.length > 0) {
+                        if (retryNoToolsOutcome.assistantText.trim() || retryNoToolsOutcome.toolCalls.length > 0) {
                           return { outcome: retryNoToolsOutcome };
                         }
                         if (!outcome.reasoningText && retryNoToolsOutcome.reasoningText) {
@@ -2222,18 +2238,13 @@ ${capabilityRules.join("\n")}\n`
                         }
                       }
                     }
-                    // Fallback: if reasoningText arrived, deliver it instead of throwing an empty response error
-                    if (outcome.reasoningText && outcome.reasoningText.trim()) {
-                      const fallbackText = outcome.reasoningText.trim();
-                      if (forwardText) {
-                        send("delta", JSON.stringify(fallbackText));
+                    // Never substitute internal reasoning for the final answer. Try a JSON completion once.
+                    if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, att.useTools, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,tier:isProUser?"pro":"free",effort:parsed.reasoningEffort,nonStreaming:true});
+                      if(recovery.ok && recovery.body){
+                        const recovered=await consumeOpenAiSse(recovery,forwardText);
+                        if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
                       }
-                      return {
-                        outcome: {
-                          ...outcome,
-                          assistantText: fallbackText,
-                        },
-                      };
                     }
                     lastErr = new Error("IGseek AI returned an empty response");
                   } else {
@@ -2352,6 +2363,11 @@ ${capabilityRules.join("\n")}\n`
               }
 
               let conversationMessages: ChatMessage[] = [...baseMessages];
+              if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
+                const photos = await searchWebImages(requestedPhoto);
+                send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos}));
+                conversationMessages.push({role:"system",content:photos.length ? "The server displayed matching photo cards. Do not repeat image URLs or claim visual details you cannot verify." : "No confidently matching photos were found. Say this plainly; never invent or substitute unrelated photos."});
+              }
               let currentOutcome = await runStream(conversationMessages, activeTools, true);
               finalAssistantText = currentOutcome.assistantText;
 
@@ -2421,7 +2437,7 @@ ${capabilityRules.join("\n")}\n`
                     let reservedFreeSlot = false;
                     let imageDelivered = false;
                     try {
-                      if (!beginFreeImageGeneration()) {
+                      if (!await beginFreeImageGeneration()) {
                         send(
                           "image_limit",
                           JSON.stringify({
@@ -2455,7 +2471,7 @@ ${capabilityRules.join("\n")}\n`
                         .filter((a) => a.dataUrl?.startsWith("data:image/"))
                         .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
 
-                      const useFallbackModel = shouldUseProImageFallback();
+                      const useFallbackModel = await shouldUseProImageFallback();
                       const generated = await generateImageWithOpenRouter({
                         prompt: parsedArgs.prompt,
                         tier: isProUser ? "pro" : "free",
@@ -2483,10 +2499,7 @@ ${capabilityRules.join("\n")}\n`
                       };
                       send("image", JSON.stringify(image));
                       imageDelivered = true;
-                      if (!useFallbackModel) {
-                        if (isProUser) recordProHourlyImageGeneration(photoQuotaActorKey);
-                        else sendFreePhotoUsage();
-                      }
+                      completeImageQuota();
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -2499,7 +2512,7 @@ ${capabilityRules.join("\n")}\n`
                         }),
                       });
                     } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) rollbackFreeImageQuota();
+                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                       if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
                       const errMsg = (e as Error).message || "Image generation failed";
                       send("image_error", JSON.stringify({ message: errMsg }));
@@ -2513,7 +2526,7 @@ ${capabilityRules.join("\n")}\n`
                     let reservedFreeSlot = false;
                     let imageDelivered = false;
                     try {
-                      if (!beginFreeImageGeneration()) {
+                      if (!await beginFreeImageGeneration()) {
                         send(
                           "image_limit",
                           JSON.stringify({
@@ -2549,7 +2562,7 @@ ${capabilityRules.join("\n")}\n`
                       const imageTitle = String(parsedArgs.title ?? "Edited image");
                       send("image_start", JSON.stringify({ title: imageTitle, prompt: parsedArgs.prompt }));
 
-                      const useFallbackModel = shouldUseProImageFallback();
+                      const useFallbackModel = await shouldUseProImageFallback();
                       const edited = await generateImageWithOpenRouter({
                         prompt: parsedArgs.prompt,
                         tier: isProUser ? "pro" : "free",
@@ -2577,10 +2590,7 @@ ${capabilityRules.join("\n")}\n`
                       };
                       send("image", JSON.stringify(image));
                       imageDelivered = true;
-                      if (!useFallbackModel) {
-                        if (isProUser) recordProHourlyImageGeneration(photoQuotaActorKey);
-                        else sendFreePhotoUsage();
-                      }
+                      completeImageQuota();
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -2593,7 +2603,7 @@ ${capabilityRules.join("\n")}\n`
                         }),
                       });
                     } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) rollbackFreeImageQuota();
+                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                       if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
                       const errMsg = (e as Error).message || "Image editing failed";
                       send("image_error", JSON.stringify({ message: errMsg }));
@@ -2689,7 +2699,7 @@ ${capabilityRules.join("\n")}\n`
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string; caption?: string };
                       const query = String(parsedArgs.query ?? "").trim();
                       if (!query) throw new Error("missing query");
-                      const imgResults = await searchWebImages(query);
+                      const imgResults = await searchWebImages(requestedPhoto || query);
                       const webImagePayload = {
                         id: tc.id,
                         query,
@@ -2701,10 +2711,10 @@ ${capabilityRules.join("\n")}\n`
                         role: "tool",
                         tool_call_id: tc.id,
                         content: JSON.stringify({
-                          ok: true,
+                          ok: imgResults.length > 0,
                           query,
                           count: imgResults.length,
-                          message: `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены пользователю карточкой.`,
+                          message: imgResults.length ? `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены карточкой.` : "Не найдено достаточно релевантных фотографий. Не выдумывай изображения.",
                         }),
                       });
                     } catch (e) {
@@ -3446,7 +3456,7 @@ ${capabilityRules.join("\n")}\n`
                   ));
 
               if (explicitImageIntent && lastUserMessage) {
-                if (!beginFreeImageGeneration()) {
+                if (!await beginFreeImageGeneration()) {
                   send(
                     "image_limit",
                     JSON.stringify({
@@ -3473,7 +3483,9 @@ ${capabilityRules.join("\n")}\n`
                       cleanMessages,
                       lastGeneratedImageState,
                     );
+                    const useFallbackModel=await shouldUseProImageFallback();
                     const generated = await generateImageWithOpenRouter({
+                      forcePollinations:useFallbackModel,
                       prompt: fallbackPrompt,
                       tier: isProUser ? "pro" : "free",
                       referenceImages: isProUser ? sourceImages : [],
@@ -3488,14 +3500,14 @@ ${capabilityRules.join("\n")}\n`
                       dataUrl: generated.dataUrl,
                     };
                     send("image", JSON.stringify(imageObj));
-                    sendFreePhotoUsage();
+                    completeImageQuota();
                     if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                       const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
                       finalAssistantText += correction;
                       send("delta", JSON.stringify(correction));
                     }
                   } catch (autoImgErr) {
-                    rollbackFreeImageQuota();
+                    await rollbackFreeImageQuota();
                     if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
                       send(
                         "image_error",

@@ -118,6 +118,8 @@ export function resolvePhotoQuotaActorKey(
   if (ip && ip !== "unknown") {
     return `ip:${ip.slice(0, 64)}`;
   }
+  // Client-controlled fingerprints are not trusted as quota identities in production.
+  if(process.env.VERCEL==="1"||process.env.NODE_ENV==="production")return "ip:anon";
   const cleanFp = (deviceFp || request.headers.get("x-device-fp") || "").trim();
   if (cleanFp && /^[a-zA-Z0-9_-]{16,128}$/.test(cleanFp)) {
     return `dev:${cleanFp}`;

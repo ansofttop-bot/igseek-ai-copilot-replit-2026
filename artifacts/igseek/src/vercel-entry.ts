@@ -1,5 +1,5 @@
 // Bumped whenever the Vercel catch-all handler bundle contract changes.
-export const IGSEEK_HANDLER_BUILD_ID = "igseek-keyvault24-live-handlers-2026-12-10";
+export const IGSEEK_HANDLER_BUILD_ID = "igseek-global-stability-v2";
 export { handleChatPost } from "./routes/api/chat";
 export { handleMemoryRequest } from "./routes/api/memory";
 export { handleLibraryRequest } from "./routes/api/library";
@@ -22,3 +22,5 @@ export { verifyFirebaseIdToken } from "./lib/auth-server";
 export { handleCreateDonation } from "./routes/api/create-donation";
 
 export { handleSkillsRequest } from "./lib/skills-service";
+
+export { searchWebImages } from "./routes/api/chat";
