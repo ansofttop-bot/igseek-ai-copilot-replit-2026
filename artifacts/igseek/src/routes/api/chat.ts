@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { buildExplicitSkillContext } from "../../lib/skills-service";
 import {
   buildEffectiveWorkspacePrompt,
   getCustomGlobalPromptForWorkspace,
@@ -1671,7 +1672,7 @@ ${capabilityRules.join("\n")}\n`
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            );
+            ) + buildExplicitSkillContext(lastUserMessage);
             if (fastTextOnlyRequest) {
               const fastBaseChars = [
                 "You are IGseek, a helpful AI assistant.",

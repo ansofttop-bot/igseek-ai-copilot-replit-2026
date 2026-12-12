@@ -5,6 +5,12 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "Skills": {"ru":"Навыки","es":"Habilidades","fr":"Compétences","ar":"المهارات"},
+  "Choose a skill to request in your next message. Selection does not confirm server execution.": {"ru":"Выберите навык для следующего сообщения. Выбор не подтверждает выполнение на сервере.","es":"Elige una habilidad para solicitarla en el próximo mensaje. La selección no confirma su ejecución.","fr":"Choisissez une compétence pour le prochain message. La sélection ne confirme pas son exécution.","ar":"اختر مهارة لطلبها في الرسالة التالية. الاختيار لا يؤكد التنفيذ."},
+  "Search skills": {"ru":"Поиск навыков","es":"Buscar habilidades","fr":"Rechercher des compétences","ar":"البحث عن مهارات"},
+  "You are offline. Your draft is still here.": {"ru":"Нет подключения. Черновик сохранён в поле ввода.","es":"Sin conexión. Tu borrador sigue aquí.","fr":"Hors ligne. Votre brouillon est toujours ici.","ar":"لا يوجد اتصال. مسودتك لا تزال هنا."},
+  "Video methods unavailable": {"ru":"Не удалось загрузить методы видео","es":"No se pudieron cargar los métodos de vídeo","fr":"Méthodes vidéo indisponibles","ar":"تعذر تحميل طرق الفيديو"},
+  "Next example": {"ru":"Следующий пример","es":"Siguiente ejemplo","fr":"Exemple suivant","ar":"المثال التالي"},
   "Quick actions": {"ru":"Быстрые действия","es":"Acciones rápidas","fr":"Actions rapides","ar":"إجراءات سريعة"},
   "Workspace navigation": {"ru":"Навигация по рабочей области","es":"Navegación del espacio","fr":"Navigation de l’espace","ar":"التنقل في مساحة العمل"},
   "Make IGseek yours": {"ru":"Настройте IGseek под себя","es":"Personaliza IGseek","fr":"Personnalisez IGseek","ar":"خصص IGseek"},

@@ -591,6 +591,12 @@ function Landing() {
   const landingScrollRef = useRef<HTMLDivElement>(null);
   const [langOpen, setLangOpen] = useState(false);
   const [tab, setTab] = useState<TabKey | null>(null);
+  useEffect(() => {
+    if (!langOpen) return;
+    const close = (e: PointerEvent) => { if (e.target instanceof Element && !e.target.closest("[data-ig-language]")) setLangOpen(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [langOpen]);
   const changeLang = (code: LangCode) => {
     try { window.localStorage.setItem("igseek:lang", code); } catch {}
     syncDocumentLang(code);
@@ -706,7 +712,7 @@ function Landing() {
             >
               APP
             </Link>
-            <div className="relative">
+            <div data-ig-language className="relative">
               <button
                 type="button"
                 onClick={() => setLangOpen((v) => !v)}
@@ -750,7 +756,7 @@ function Landing() {
             </button>
           </div>
           <div className="flex items-center gap-2 sm:hidden">
-            <div className="relative">
+            <div data-ig-language className="relative">
               <button
                 type="button"
                 onClick={() => setLangOpen((v) => !v)}

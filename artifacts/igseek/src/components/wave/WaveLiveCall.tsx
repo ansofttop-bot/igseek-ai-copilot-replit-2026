@@ -57,7 +57,7 @@ export function WaveLiveCall({
   agent?: "universal" | "coder" | "hacker" | "mentor" | "psy" | "creative";
   onAppendToChat?: (userText: string, assistantText: string) => void;
 }) {
-  const isEn = lang === "en";
+  const isEn = lang !== "ru";
   const [callState, setCallState] = useState<WaveCallState>("idle");
   const [isCallActive, setIsCallActive] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -117,9 +117,9 @@ export function WaveLiveCall({
 
   // Cleanup on unmount
   useEffect(() => {
-    return () => {
-      endCallCleanup();
-    };
+    const onPageHide = () => { endCallCleanup(); setIsCallActive(false); setCallState("idle"); };
+    window.addEventListener("pagehide", onPageHide);
+    return () => { window.removeEventListener("pagehide", onPageHide); endCallCleanup(); };
   }, []);
 
   const stopPlayback = () => {
@@ -600,7 +600,7 @@ export function WaveLiveCall({
   };
 
   const handleStartCall = async () => {
-    if (isCallActive) return;
+    if (callActiveRef.current) return;
     setErrorBanner(null);
     callActiveRef.current = true;
     setIsCallActive(true);
@@ -633,6 +633,8 @@ export function WaveLiveCall({
             ? "Microphone access is blocked in your browser settings. Open the site settings (click the icon near the address bar) and allow microphone access manually, then retry the call."
             : "Доступ к микрофону заблокирован в настройках браузера. Откройте настройки сайта (иконка рядом с адресной строкой) и разрешите доступ к микрофону вручную, затем повторите попытку.",
         );
+        endCallCleanup();
+        setIsCallActive(false);
         setCallState("error");
         return;
       }
@@ -752,6 +754,7 @@ export function WaveLiveCall({
           </select>
           <button
             type="button"
+            aria-pressed={autoListen}
             onClick={() => setAutoListen((v) => !v)}
             className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               autoListen
@@ -765,7 +768,7 @@ export function WaveLiveCall({
       </div>
 
       {/* Live Waveform Card */}
-      <div className="ig-page-card rounded-2xl border border-border bg-surface p-5">
+      <div className="ig-page-card ig-ux-wave rounded-2xl border border-border bg-surface p-5" data-wave-state={callState}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
@@ -782,7 +785,7 @@ export function WaveLiveCall({
               )}
             </div>
             <div>
-              <div className="text-sm font-semibold text-foreground">{statusText}</div>
+              <div role="status" aria-live="polite" className="text-sm font-semibold text-foreground">{statusText}</div>
               <div className="text-xs text-muted-foreground">
                 {liveCaption
                   ? liveCaption
@@ -797,6 +800,7 @@ export function WaveLiveCall({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-pressed={isMuted}
                 onClick={() => setIsMuted((m) => !m)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                   isMuted
@@ -820,7 +824,7 @@ export function WaveLiveCall({
         </div>
 
         {/* Dynamic equalizer bars */}
-        <div className="mt-5 flex h-16 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-surface-elevated/40 px-4">
+        <div aria-hidden="true" className="ig-ux-waveform mt-5 flex h-16 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-surface-elevated/40 px-4">
           {bars.map((val, idx) => (
             <span
               key={idx}
@@ -843,7 +847,7 @@ export function WaveLiveCall({
         </div>
 
         {errorBanner && (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorBanner}</span>
           </div>

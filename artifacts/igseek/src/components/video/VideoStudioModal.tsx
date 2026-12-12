@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { readApiJson } from "@/lib/api-response";
+import { useT } from "@/lib/i18n";
 
 interface VideoMethodCapability {
   id: "code-studio" | "apimira-cloud" | "gemini-omni";
@@ -191,6 +193,7 @@ export function VideoStudioModal({
   onClose: () => void;
   initialPrompt?: string;
 }) {
+  const t = useT();
   const [capabilities, setCapabilities] = useState<VideoMethodCapability[]>([]);
   const [capLoading, setCapLoading] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState<"code-studio" | "apimira-cloud" | "gemini-omni">("code-studio");
@@ -220,18 +223,21 @@ export function VideoStudioModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const controller = new AbortController();
     setCapLoading(true);
-    fetch("/api/video/capabilities")
-      .then((r) => r.json())
+    setErrorMsg(null);
+    fetch("/api/video/capabilities", { signal: controller.signal })
+      .then((r) => readApiJson<VideoCapabilitiesResponse>(r))
       .then((data: VideoCapabilitiesResponse) => {
-        if (Array.isArray(data?.methods)) {
+        if (!controller.signal.aborted && Array.isArray(data?.methods)) {
           setCapabilities(data.methods);
         }
       })
       .catch(() => {
-        setErrorMsg("Не удалось получить статус методов генерации видео.");
+        if (!controller.signal.aborted) setErrorMsg(t("Video methods unavailable"));
       })
-      .finally(() => setCapLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setCapLoading(false); });
+    return () => controller.abort();
   }, [isOpen]);
 
   // Poll ApiMira job when running
@@ -280,6 +286,7 @@ export function VideoStudioModal({
   const isSelectedEnabled = activeCap ? activeCap.enabled : selectedMethod === "code-studio";
 
   const handleGenerate = async () => {
+    if (submitting || capLoading) return;
     if (!isSelectedEnabled) {
       toast.error(activeCap?.reason || "Выбранный способ недоступен.");
       return;
@@ -383,7 +390,7 @@ export function VideoStudioModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="IGseek Video Studio" className="relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 dark:bg-[var(--brand)] text-white">
@@ -399,6 +406,7 @@ export function VideoStudioModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label={t("Close")}
             className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
           >
             <X className="h-5 w-5" />
@@ -635,7 +643,7 @@ export function VideoStudioModal({
                 <span className="font-semibold">Cloud Job #{cloudJob.id}</span>
                 <span className="uppercase font-mono">{cloudJob.status}</span>
               </div>
-              {statusUnavailable && <p role="status" className="text-amber-700 dark:text-amber-300">Не удалось обновить статус видео. Повторяем проверку.</p>}
+              {statusUnavailable && <p role="status" className="text-amber-700 dark:text-amber-300">{t("Video status unavailable")}</p>}
               {cloudJob.error && <div role="alert" className="text-red-500">{cloudJob.error}</div>}
               {cloudJob.videoUrl && (
                 <video src={cloudJob.videoUrl} controls className="w-full max-h-[320px] rounded-lg bg-black" />
@@ -664,7 +672,7 @@ export function VideoStudioModal({
           </button>
           <button
             type="button"
-            disabled={submitting || !isSelectedEnabled}
+            disabled={submitting || capLoading || !isSelectedEnabled}
             onClick={handleGenerate}
             className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 dark:bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
           >

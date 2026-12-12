@@ -92,9 +92,10 @@ export function HeroChatPreview() {
   const t = useT();
   const reduceMotion = useReducedMotion();
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || paused) return;
     let timer = 0;
     const schedule = () => {
       window.clearInterval(timer);
@@ -108,7 +109,7 @@ export function HeroChatPreview() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [reduceMotion]);
+  }, [reduceMotion, paused]);
 
   const scene = SCENES[index];
   const SceneIcon = scene.icon;
@@ -123,6 +124,7 @@ export function HeroChatPreview() {
         </span>
       </div>
 
+      <div className="ig-ux-demo-controls"><span>{t("Product demo")}</span><button type="button" aria-pressed={paused} onClick={() => setPaused((v) => !v)}>{t(paused ? "Play" : "Pause")}</button><button type="button" onClick={() => { setPaused(true); setIndex((i) => (i + 1) % SCENES.length); }}>{t("Next example")}</button></div>
       <div className="hero-preview__agents" role="list" aria-label={t("Agents")}>
         {AGENTS.map((a) => {
           const active = a.name === scene.agent;

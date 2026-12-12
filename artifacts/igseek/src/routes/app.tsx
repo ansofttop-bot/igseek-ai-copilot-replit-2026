@@ -88,6 +88,9 @@ const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"
 import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { ApkDock } from "@/components/apk/ApkDock";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
+import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
+import { ApiResponseError, readApiError } from "@/lib/api-response";
+import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
@@ -582,6 +585,8 @@ function writeGuestProjects(projects: Array<{ id: string; name: string; updated_
 
 function Index() {
   const [input, setInput] = useState("");
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  useKeyboardViewport();
   const [user, setUser] = useState<User>(null);
   const isGuest = user?.id === GUEST_ID;
   const [authReady, setAuthReady] = useState(false);
@@ -2427,7 +2432,8 @@ function Index() {
           signal: controller.signal,
         });
 
-        if (!res.ok || !res.body) {
+        if (!res.ok) throw await readApiError(res);
+        if (!res.body) {
           let errDetail = `HTTP ${res.status}`;
           try {
             const ct = res.headers.get("content-type") || "";
@@ -2459,13 +2465,15 @@ function Index() {
 
       let streamBody: ReadableStream<Uint8Array> | null = null;
       let lastNetErr: any = null;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      // A chat POST can have reached the server even when the response is lost.
+      // Do not automatically replay a mutation without an idempotency guarantee.
+      for (let attempt = 0; attempt < 1; attempt += 1) {
         try {
           streamBody = await runStreamAttempt();
           break;
         } catch (fetchErr: any) {
           lastNetErr = fetchErr;
-          if (controller.signal.aborted || fetchErr?.name === "AbortError" || attempt >= 1) {
+          if (controller.signal.aborted || fetchErr?.name === "AbortError" || fetchErr instanceof ApiResponseError || attempt >= 0) {
             throw fetchErr;
           }
           await new Promise((r) => setTimeout(r, 350));
@@ -2972,6 +2980,7 @@ function Index() {
   const sendChat = async (text: string) => {
     if (chatVoice.isRecording) chatVoice.stop();
     const trimmed = text.trim();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) { toast.error(t("You are offline. Your draft is still here.")); return; }
     if (attachments.some((a) => a.parsing)) return;
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
@@ -3505,6 +3514,7 @@ function Index() {
             <WorkspaceShortcuts key={user.id} uid={user.id} t={t}
               actions={[
                 ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => { setTab(id); setMobileNavOpen(false); } })),
+                { id: "skills", label: t("Skills"), run: () => { setTab("chat"); setMobileNavOpen(false); setSkillsOpen(true); } },
                 { id: "assistant", label: t("Assistant"), run: () => { setMobileNavOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); } },
                 { id: "video", label: t("Video Studio"), run: () => { setMobileNavOpen(false); if (isLocked) setProfileOpen(true); else setVideoStudioOpen(true); } },
                 { id: "settings", label: t("Settings"), run: () => { setMobileNavOpen(false); openProfileTab("settings"); } },
@@ -3887,6 +3897,7 @@ function Index() {
               ) : null}
             </div>
 
+            <button type="button" className="ig-ux-quick-trigger" aria-label={t("Quick actions")} title={t("Quick actions")} onClick={() => window.dispatchEvent(new Event("igseek:open-quick-actions"))}><Search className="h-4 w-4" aria-hidden="true" /></button>
             {apkRuntime && tab === "chat" && (
               <button
                 type="button"
@@ -4951,6 +4962,7 @@ function Index() {
         }}
       />
       <ConfirmModal config={confirmConfig} onClose={() => setConfirmConfig(null)} />
+      <SkillsCatalog open={skillsOpen} onClose={() => setSkillsOpen(false)} draft={input} onChange={setInput} t={t} />
       <VideoStudioModal
         isOpen={videoStudioOpen}
         onClose={() => setVideoStudioOpen(false)}
@@ -6108,7 +6120,7 @@ function WebImageCard({ payload }: { payload: WebImagePayload }) {
         <DialogContent className="max-w-4xl max-h-[90dvh] overflow-y-auto">
           <DialogTitle className="pe-8">{selected?.title || t("View image")}</DialogTitle>
           <DialogDescription>{selected?.source || t("Images")}</DialogDescription>
-          {selectedImg && <img key={selectedImg} src={selectedImg} alt={selected?.title || t("View image")} className="max-h-[70dvh] w-auto max-w-full mx-auto rounded-xl object-contain" onError={(e) => { e.currentTarget.hidden = true; }} />}
+          {selectedImg && <img key={selectedImg} src={selectedImg} alt={selected?.title || t("View image")} className="max-h-[70dvh] w-auto max-w-full mx-auto rounded-xl object-contain" />}
           {selectedImg && /^https?:\/\//i.test(selectedImg) && <a className="text-sm underline" href={selectedImg} target="_blank" rel="noopener noreferrer">{t("Open image")}</a>}
         </DialogContent>
       </Dialog>

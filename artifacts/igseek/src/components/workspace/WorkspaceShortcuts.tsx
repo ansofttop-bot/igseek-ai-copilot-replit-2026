@@ -19,8 +19,10 @@ export function WorkspaceShortcuts({ uid, t, actions }: Props) {
       e.preventDefault();
       setOpen((prev) => !prev);
     };
+    const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("igseek:open-quick-actions", onOpen);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("igseek:open-quick-actions", onOpen); };
   }, [open]);
   function pin(id: string) {
     setFavorite(id);
