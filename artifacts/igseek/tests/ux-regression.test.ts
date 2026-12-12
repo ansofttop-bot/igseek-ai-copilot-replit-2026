@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ApiResponseError, readApiError, readApiJson } from "../src/lib/api-response.ts";
+import { ApiResponseError, readApiError, readApiJson, apiErrorMessage } from "../src/lib/api-response.ts";
 import { skillRequestLine, requestedSkillId } from "../src/lib/skill-request.ts";
 
 test("JSON responses are decoded without changing payload", async () => {
@@ -24,4 +24,13 @@ test("skills use a visible marker and only valid ids are recognized", () => {
   assert.equal(requestedSkillId("ordinary project-map text"), null);
   assert.equal(requestedSkillId("[IGseek skill: project-map] other"), null);
   assert.equal(requestedSkillId("[IGseek skill: project-map]\n\nQuestion"), "project-map");
+});
+
+test("transport messages distinguish quota, rate limits, offline and cancellation", () => {
+  const t = (key: string) => key;
+  assert.match(apiErrorMessage(new ApiResponseError(402, "secret"), t), /not a subscription requirement/);
+  assert.match(apiErrorMessage(new ApiResponseError(429, "secret", "10"), t), /10 s/);
+  assert.match(apiErrorMessage(new TypeError("fetch failed"), t), /connection/);
+  assert.equal(apiErrorMessage(new DOMException("cancelled", "AbortError"), t), "");
+  assert.doesNotMatch(apiErrorMessage(new ApiResponseError(500, "secret"), t), /secret/);
 });

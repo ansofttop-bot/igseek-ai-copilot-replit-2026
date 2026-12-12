@@ -88,11 +88,11 @@ const DEFAULT_SPEC = {
 
 const CODE_VIDEO_PRESETS = [
   {
-    name: "Технологичный промо (10 сек, 128 BPM)",
+    name: "Tech promo (10 s, 128 BPM)",
     spec: DEFAULT_SPEC,
   },
   {
-    name: "Стартап & Продукт (8 сек, 124 BPM)",
+    name: "Startup & product (8 s, 124 BPM)",
     spec: {
       title: "STARTUP LAUNCH 2026",
       bpm: 124,
@@ -141,7 +141,7 @@ const CODE_VIDEO_PRESETS = [
     },
   },
   {
-    name: "Кинетический тизер (6 сек, 136 BPM)",
+    name: "Kinetic teaser (6 s, 136 BPM)",
     spec: {
       title: "KINETIC TEASER",
       bpm: 136,
@@ -203,6 +203,8 @@ export function VideoStudioModal({
   const t = useT();
   const [capabilities, setCapabilities] = useState<VideoMethodCapability[]>([]);
   const [capLoading, setCapLoading] = useState(false);
+  const [capFailed, setCapFailed] = useState(false);
+  const [capReload, setCapReload] = useState(0);
   const [selectedMethod, setSelectedMethod] = useState<"code-studio" | "apimira-cloud" | "gemini-omni">("code-studio");
   const [codeMode, setCodeMode] = useState<"prompt" | "code">("prompt");
   const [prompt, setPrompt] = useState(initialPrompt);
@@ -232,6 +234,7 @@ export function VideoStudioModal({
     if (!isOpen) return;
     const controller = new AbortController();
     setCapLoading(true);
+    setCapFailed(false);
     setErrorMsg(null);
     videoHeaders().then((headers) => fetch("/api/video/capabilities", { signal: controller.signal, headers }))
       .then((r) => readApiJson<VideoCapabilitiesResponse>(r))
@@ -241,11 +244,11 @@ export function VideoStudioModal({
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setErrorMsg(t("Video methods unavailable"));
+        if (!controller.signal.aborted) setCapFailed(true);
       })
       .finally(() => { if (!controller.signal.aborted) setCapLoading(false); });
     return () => controller.abort();
-  }, [isOpen]);
+  }, [isOpen, capReload]);
 
   // Poll ApiMira job when running
   useEffect(() => {
@@ -290,12 +293,12 @@ export function VideoStudioModal({
   if (!isOpen) return null;
 
   const activeCap = capabilities.find((m) => m.id === selectedMethod);
-  const isSelectedEnabled = activeCap ? activeCap.enabled : selectedMethod === "code-studio";
+  const isSelectedEnabled = !capFailed && (activeCap ? activeCap.enabled : selectedMethod === "code-studio");
 
   const handleGenerate = async () => {
     if (submitting || capLoading) return;
     if (!isSelectedEnabled) {
-      toast.error(activeCap?.reason || "Выбранный способ недоступен.");
+      toast.error(activeCap?.reason || t("Selected method unavailable"));
       return;
     }
     setSubmitting(true);
@@ -314,7 +317,7 @@ export function VideoStudioModal({
               throw new Error("Массив 'scenes' в коде должен содержать минимум 1 сцену.");
             }
           } catch (err: any) {
-            throw new Error(`Ошибка в синтаксисе JSON кода видео: ${err?.message || "Invalid JSON"}`);
+            throw new Error("INVALID_SCENE_JSON");
           }
           const res = await fetch("/api/video/code-studio", {
             method: "POST",
@@ -323,11 +326,11 @@ export function VideoStudioModal({
           });
           const data = await readApiJson<{ studioUrl: string; spec?: unknown }>(res);
           setStudioUrl(data.studioUrl);
-          toast.success("Видео собрано по вашему коду и готово к рендеру");
+          toast.success(t("Video ready to render"));
         } else {
           const cleanPrompt = prompt.trim();
           if (!cleanPrompt) {
-            toast.error("Введите описание видео или сценария.");
+            toast.error(t("Enter a video description or script"));
             setSubmitting(false);
             return;
           }
@@ -341,12 +344,12 @@ export function VideoStudioModal({
           if (data.spec) {
             setCustomSpecCode(JSON.stringify(data.spec, null, 2));
           }
-          toast.success("Код видео сгенерирован и готов к рендеру/экспорту");
+          toast.success(t("Video code ready for preview and export"));
         }
       } else if (selectedMethod === "apimira-cloud") {
         const cleanPrompt = prompt.trim();
         if (!cleanPrompt) {
-          toast.error("Введите описание сцены для облачного видео.");
+          toast.error(t("Describe your cloud video scene"));
           setSubmitting(false);
           return;
         }
@@ -369,10 +372,10 @@ export function VideoStudioModal({
           videoUrl: data.videoUrl || null,
           watchUrl: data.watchUrl,
         });
-        toast.success("Задача отправлена в Cloud AI Video");
+        toast.success(t("Cloud video job submitted"));
       }
     } catch (e) {
-      const msg = e instanceof Error && e.message.startsWith("Ошибка в синтаксисе JSON") ? e.message : apiErrorMessage(e, t);
+      const msg = e instanceof Error && e.message === "INVALID_SCENE_JSON" ? t("Invalid scene JSON. Include at least one scene.") : apiErrorMessage(e, t);
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -383,9 +386,9 @@ export function VideoStudioModal({
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(customSpecCode);
-      toast.success("JSON-код сцен скопирован в буфер");
+      toast.success(t("Scene JSON copied"));
     } catch {
-      toast.error("Не удалось скопировать код");
+      toast.error(t("Could not copy code"));
     }
   };
 
@@ -402,7 +405,7 @@ export function VideoStudioModal({
             <div>
               <DialogPrimitive.Title className="text-base font-bold leading-tight">IGseek Video Studio</DialogPrimitive.Title>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Генерация видео кодом (Canvas/WebAudio) и облачные шлюзы
+                {t("Code-based and cloud video generation")}
               </p>
             </div>
           </div>
@@ -417,11 +420,12 @@ export function VideoStudioModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {capFailed && <p role="status" className="rounded-xl border border-border p-3 text-xs">{t("Video methods unavailable")} <button type="button" className="underline" onClick={() => setCapReload((n) => n + 1)}>{t("Try again")}</button></p>}
           {/* Method cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {(
               [
-                { id: "code-studio", fallbackLabel: "Генерация видео кодом", icon: Code2 },
+                { id: "code-studio", fallbackLabel: "Code Video Studio", icon: Code2 },
                 { id: "apimira-cloud", fallbackLabel: "Cloud AI (ApiMira)", icon: Video },
                 { id: "gemini-omni", fallbackLabel: "Gemini Omni Video", icon: Film },
               ] as const
@@ -454,10 +458,10 @@ export function VideoStudioModal({
                           : "bg-red-500/15 text-red-600 dark:text-red-400"
                       }`}
                     >
-                      {capLoading ? "..." : enabled ? "Доступно" : "Отключено"}
+                      {capLoading ? "..." : enabled ? t("Available") : t("Unavailable")}
                     </span>
                   </div>
-                  <div className="mt-2 text-xs font-semibold">{cap?.name || card.fallbackLabel}</div>
+                  <div className="mt-2 text-xs font-semibold">{cap?.name || t(card.fallbackLabel)}</div>
                   {!enabled && cap?.reason && (
                     <div className="mt-1 text-[11px] leading-snug text-red-600 dark:text-red-400">
                       {cap.reason}
@@ -466,8 +470,8 @@ export function VideoStudioModal({
                   {enabled && (
                     <div className="mt-1 text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
                       {card.id === "code-studio"
-                        ? "Рендер через код: HTML5 Canvas + WebAudio + экспорт WebM"
-                        : cap?.reason || "Облачная генерация Wan 2.6 / Veo 3.1"}
+                        ? t("Canvas and WebAudio rendering with WebM export")
+                        : cap?.reason || t("Cloud video generation")}
                     </div>
                   )}
                 </button>
@@ -479,7 +483,7 @@ export function VideoStudioModal({
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-800 dark:text-amber-300">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <div>
-                <div className="font-semibold">Способ временно недоступен</div>
+                <div className="font-semibold">{t("Method temporarily unavailable")}</div>
                 <div className="mt-0.5">{activeCap.reason}</div>
               </div>
             </div>
@@ -499,7 +503,7 @@ export function VideoStudioModal({
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Генерация по описанию (ИИ)</span>
+                <span>{t("Generate from description")}</span>
               </button>
               <button
                 type="button"
@@ -512,7 +516,7 @@ export function VideoStudioModal({
                 }`}
               >
                 <Code2 className="h-3.5 w-3.5" />
-                <span>Редактор кода сцен (Code & JSON)</span>
+                <span>{t("Scene code editor (JSON)")}</span>
               </button>
             </div>
           )}
@@ -522,35 +526,35 @@ export function VideoStudioModal({
             <div className="space-y-3">
               <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 {selectedMethod === "code-studio"
-                  ? "Описание ролика для генерации кода сцен"
-                  : "Описание видео / сценарий"}
+                  ? t("Describe the video to generate scene code")
+                  : t("Video description or script")}
               </label>
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 rows={3}
-                placeholder="Например: Создай динамичный технологичный ролик про локальные нейросети, неон, 8 секунд"
+                placeholder={t("Example: an energetic 8-second tech video with neon lighting")}
                 className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] px-3.5 py-2.5 text-sm outline-none focus:border-zinc-400 dark:focus:border-[var(--brand)]"
               />
 
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
-                  <span>Длительность:</span>
+                  <span>{t("Duration")}</span>
                   <select
                     value={seconds}
                     onChange={(e) => setSeconds(Number(e.target.value))}
                     className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs"
                   >
-                    <option value={5}>5 сек</option>
-                    <option value={8}>8 сек</option>
-                    <option value={10}>10 сек</option>
-                    <option value={12}>12 сек</option>
+                    <option value={5}>{5} {t("seconds")}</option>
+                    <option value={8}>{8} {t("seconds")}</option>
+                    <option value={10}>{10} {t("seconds")}</option>
+                    <option value={12}>{12} {t("seconds")}</option>
                   </select>
                 </label>
 
                 {selectedMethod === "apimira-cloud" && (
                   <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
-                    <span>Модель:</span>
+                    <span>{t("Model")}</span>
                     <select
                       value={cloudModel}
                       onChange={(e) => setCloudModel(e.target.value)}
@@ -571,7 +575,7 @@ export function VideoStudioModal({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Спецификация анимации и тайминга (JSON/JS)
+                  {t("Scene and timing specification (JSON)")}
                 </label>
                 <div className="flex items-center gap-2">
                   <select
@@ -583,9 +587,9 @@ export function VideoStudioModal({
                     }}
                     className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-zinc-900 px-2 py-1 text-[11px]"
                   >
-                    <option value="">Шаблоны кода...</option>
+                    <option value="">{t("Code presets")}</option>
                     {CODE_VIDEO_PRESETS.map((p, idx) => (
-                      <option key={p.name} value={idx}>
+                      <option key={t(p.name)} value={idx}>
                         {p.name}
                       </option>
                     ))}
@@ -596,7 +600,7 @@ export function VideoStudioModal({
                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 text-[11px] hover:bg-zinc-100 dark:hover:bg-white/5 cursor-pointer"
                   >
                     <Copy className="h-3 w-3" />
-                    <span>Копировать</span>
+                    <span>{t("Copy")}</span>
                   </button>
                 </div>
               </div>
@@ -608,7 +612,7 @@ export function VideoStudioModal({
                 className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-950 px-3 py-2 text-xs font-mono text-cyan-300 outline-none focus:border-zinc-400 dark:focus:border-[var(--brand)] leading-relaxed"
               />
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                Вы можете редактировать длительность сцен, стили (<code className="text-amber-500">shutter</code>, <code className="text-amber-500">slash</code>, <code className="text-amber-500">counter</code>, <code className="text-amber-500">strobe</code>), цвета и темп BPM. Видео компилируется прямо из этого кода.
+                {t("Edit scene duration, styles, colors and BPM. The video is rendered from this JSON.")}
               </p>
             </div>
           )}
@@ -624,7 +628,7 @@ export function VideoStudioModal({
               <div className="flex items-center justify-between px-3.5 py-2 bg-zinc-900 text-xs text-zinc-200">
                 <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Видео готово к рендеру (доступен предпросмотр, редактирование кода и скачивание WebM/MP4)
+                  {t("Video ready for preview, editing and available export")}
                 </span>
                 <a
                   href={studioUrl}
@@ -632,7 +636,7 @@ export function VideoStudioModal({
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-medium text-white hover:underline"
                 >
-                  Открыть во весь экран <ExternalLink className="h-3 w-3" />
+                  {t("Open full screen")} <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
               <iframe
@@ -661,7 +665,7 @@ export function VideoStudioModal({
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
                 >
-                  Открыть страницу статуса <ExternalLink className="h-3 w-3" />
+                  {t("Open status page")} <ExternalLink className="h-3 w-3" />
                 </a>
               )}
             </div>
@@ -674,7 +678,7 @@ export function VideoStudioModal({
             onClick={onClose}
             className="rounded-xl border border-zinc-200 dark:border-white/10 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-white/5 cursor-pointer"
           >
-            Закрыть
+            {t("Close")}
           </button>
           <button
             type="button"
@@ -686,10 +690,10 @@ export function VideoStudioModal({
             {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             <span>
               {submitting
-                ? "Компиляция видео..."
+                ? t("Preparing video…")
                 : selectedMethod === "code-studio" && codeMode === "code"
-                  ? "Собрать видео по коду"
-                  : "Сгенерировать видео"}
+                  ? t("Build video from code")
+                  : t("Generate video")}
             </span>
           </button>
         </div>

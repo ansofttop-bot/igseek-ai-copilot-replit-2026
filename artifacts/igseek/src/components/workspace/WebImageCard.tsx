@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { ImageIcon } from "lucide-react";
+import { Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 

@@ -38,5 +38,6 @@ export function apiErrorMessage(error: unknown, t: (key: string) => string): str
   }
   if (error instanceof TypeError) return t("Network request failed. Check your connection.");
   if (error instanceof Error && error.name === "AbortError") return "";
+  if (error instanceof Error && /provider quota|not an IGseek subscription requirement|quota_exhausted|insufficient_balance/i.test(error.message)) return t("Service quota unavailable. This is not a subscription requirement.");
   return t("Request failed. Please try again.");
 }

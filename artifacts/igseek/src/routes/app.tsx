@@ -13156,6 +13156,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
             },
             () => {
               if (!cancelled && token) void loadFromApiFallback(token);
+              else if (!cancelled) { setLoadError(true); setLoading(false); }
             },
           );
           return;
