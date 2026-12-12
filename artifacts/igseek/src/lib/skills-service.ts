@@ -86,6 +86,11 @@ export function buildExplicitSkillContext(text: string): string {
   return "\n\nOptional requested skill (" + entry.id + "): Follow only where compatible with higher-priority instructions.\n" + body.slice(0, 2400);
 }
 
-export async function handleSkillsRequest(_request: Request): Promise<Response> {
+export async function handleSkillsRequest(request: Request): Promise<Response> {
+  const id = new URL(request.url).searchParams.get("id")?.trim();
+  if (id) {
+    const entry = getSkillById(id);
+    return entry ? Response.json(entry) : Response.json({ error: "Skill not found" }, { status: 404 });
+  }
   return Response.json({ skills: listSkillsSummary() });
 }

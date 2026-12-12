@@ -12,7 +12,7 @@ license: MIT
 - Веб-приложение: artifacts/igseek/src. Роутер TanStack: routes/app.tsx, login.tsx, reset-password.tsx, index.tsx. API-роуты: routes/api/ (chat, flow, library, memory, subscription, sync, transcribe, legal, auth-github, create-donation).
 - Серверная логика: artifacts/igseek/src/lib (ai-router, deepseek-models, apimira-image, openrouter-deepseek, openrouter-image, memory-server, library-server, subscription-server, license-keys, web-search, flow-engine, gmail, google-calendar, google-tasks, system-prompts).
 - Прод-API на Vercel: api/[...path].mjs → artifacts/igseek/api/index.mjs (диспетчер) → artifacts/api-server/src/imported/_handlers.mjs (бандл ~2,4 МБ: не читай целиком, ищи по имени функции).
-- Скиллы: artifacts/igseek/skills/ (registry.json и <id>/SKILL.md), загрузчик artifacts/igseek/api/_skills.mjs.
+- Скиллы: artifacts/igseek/skills/ (registry.json и <id>/SKILL.md), загрузчики artifacts/igseek/api/_skills.mjs и src/lib/skills-service.ts; UI: src/components/workspace/SkillsCatalog.tsx. API GET /api/skills (каталог) и /api/skills?id=... (контекст).
 - Лимиты /api/chat (Zod): messages ≤ 50, aiStyle ≤ 2000, libraryFiles ≤ 60, clientMemories ≤ 50. Превышение даёт «Invalid request».
 - Не выдумывай пути, функции и переменные. Если не уверен — прямо скажи об этом и предложи проверить файл.
 <!-- /DIGEST -->
@@ -90,3 +90,10 @@ APIMIRA_API_KEY, APIMIRA_BASE_URL, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, SUPABAS
 - Как именно собирается _handlers.mjs: возможно, из src/routes/api и src/lib. Из-за этого правка исходников может не попасть в прод без пересборки бандла — проверь перед работой.
 - Назначение lib/, scripts/, docs/, mockup-sandbox/, .agents/ и .migration-backup/.
 - Счётчик 30-секундной паузы видео хранится в памяти экземпляра функции и не общий между экземплярами.
+
+## UX evolution (предложенная ветка, до merge)
+- `src/styles/tokens-polish.css` — единый завершающий слой токенов, доступности и scoped UX-стилей.
+- `src/components/workspace/` — быстрые действия, каталог skills, карточки изображений, состояния и маркер запрошенного навыка.
+- `src/lib/api-response.ts` — общий слой JSON/HTTP ошибок, без автоматического повтора изменяющих запросов.
+- `src/hooks/useKeyboardViewport.ts` — корректировка высоты APK при экранной клавиатуре.
+- `tests/ux-regression.test.ts` — локальные тесты нормализации API и маркеров навыков.

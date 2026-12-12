@@ -11,6 +11,18 @@ export function SkillsCatalog({ open, onClose, draft, onChange, t }: Props) {
   const [catalog, setCatalog] = useState(registry.skills);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "live" | "offline">("loading");
   const [reload, setReload] = useState(0);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
+  useEffect(() => {
+    if (!open || !detailId) return;
+    const controller = new AbortController();
+    setDetail(null); setDetailFailed(false);
+    fetch("/api/skills?id=" + encodeURIComponent(detailId), {signal:controller.signal}).then((r) => readApiJson<{ content: string }>(r)).then((data) => {
+      if (!controller.signal.aborted) { if (typeof data.content !== "string") throw new Error("Invalid skill"); setDetail(data.content); }
+    }).catch(() => { if (!controller.signal.aborted) setDetailFailed(true); });
+    return () => controller.abort();
+  }, [open, detailId, reload]);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -18,7 +30,7 @@ export function SkillsCatalog({ open, onClose, draft, onChange, t }: Props) {
     fetch("/api/skills", { signal: controller.signal }).then((response) => readApiJson<{ skills: typeof registry.skills }>(response)).then((data) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data.skills)) throw new Error("Invalid skills catalog");
-      setCatalog(data.skills.filter((s) => typeof s.id === "string" && typeof s.title === "string" && Array.isArray(s.keywords)));
+      setCatalog(data.skills.filter((s) => s && typeof s.id === "string" && /^[a-z0-9-]{1,64}$/.test(s.id) && typeof s.title === "string" && typeof s.source === "string" && typeof s.license === "string" && typeof s.category === "string" && Array.isArray(s.keywords)));
       setCatalogStatus("live");
     }).catch(() => { if (!controller.signal.aborted) { setCatalog(registry.skills); setCatalogStatus("offline"); } });
     return () => controller.abort();
@@ -39,11 +51,11 @@ export function SkillsCatalog({ open, onClose, draft, onChange, t }: Props) {
       {catalogStatus === "offline" && <div role="status" className="text-xs text-muted-foreground">{t("Showing bundled catalog; server availability is unknown.")} <button type="button" className="underline" onClick={() => setReload((n) => n + 1)}>{t("Try again")}</button></div>}
       <div className="grid gap-2">
         {items.length === 0 && <p role="status" className="text-sm text-muted-foreground">{t("No tools found")}</p>}
-        {items.map((s) => <button key={s.id} type="button" className="ig-ux-skill flex items-start gap-3 text-start rounded-xl border border-border p-3" aria-pressed={selected === s.id} onClick={() => choose(s.id)}>
+        {items.map((s) => <div key={s.id} className="rounded-xl border border-border"><button type="button" className="ig-ux-skill flex w-full items-start gap-3 text-start rounded-xl border border-transparent p-3" aria-pressed={selected === s.id} onClick={() => choose(s.id)}>
           <Layers size={18} className="shrink-0 mt-1 text-brand" aria-hidden="true"/>
           <span className="min-w-0 flex-1"><strong className="block text-sm">{s.title}</strong><span className="block text-xs text-muted-foreground break-words">{s.id} · {s.category}</span><span className="block text-xs text-muted-foreground mt-1">{s.source.startsWith("http") ? s.license : s.source + " · " + s.license}</span></span>
           <span className="text-xs shrink-0">{t(selected === s.id ? "Remove" : "Select")}</span>
-        </button>)}
+        </button><div className="px-3 pb-3"><button type="button" className="underline text-xs text-muted-foreground" aria-expanded={detailId === s.id} onClick={() => setDetailId((id) => id === s.id ? null : s.id)}>{t("Skill details")}</button>{detailId === s.id && <div className="mt-2">{detailFailed ? <p role="status" className="text-xs">{t("Skill details unavailable")} <button type="button" className="underline" onClick={() => setReload((n) => n+1)}>{t("Try again")}</button></p> : detail === null ? <p role="status" className="text-xs">{t("Loading skills")}</p> : <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">{detail}</pre>}</div>}</div></div>)}
       </div>
     </DialogContent>
   </Dialog>;

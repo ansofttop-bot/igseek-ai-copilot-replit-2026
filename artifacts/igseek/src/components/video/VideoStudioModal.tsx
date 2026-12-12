@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { readApiJson } from "@/lib/api-response";
+import { readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useT } from "@/lib/i18n";
 
 async function videoHeaders(json = false): Promise<Record<string, string>> {
@@ -321,8 +321,7 @@ export function VideoStudioModal({
             headers: await videoHeaders(true),
             body: JSON.stringify({ spec: parsed }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.error || "Не удалось собрать сцену Code Video Studio");
+          const data = await readApiJson<{ studioUrl: string; spec?: unknown }>(res);
           setStudioUrl(data.studioUrl);
           toast.success("Видео собрано по вашему коду и готово к рендеру");
         } else {
@@ -337,8 +336,7 @@ export function VideoStudioModal({
             headers: await videoHeaders(true),
             body: JSON.stringify({ prompt: cleanPrompt, seconds }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.error || "Не удалось собрать сцену Code Video Studio");
+          const data = await readApiJson<{ studioUrl: string; spec?: unknown }>(res);
           setStudioUrl(data.studioUrl);
           if (data.spec) {
             setCustomSpecCode(JSON.stringify(data.spec, null, 2));
@@ -361,10 +359,11 @@ export function VideoStudioModal({
             seconds: Math.min(10, Math.max(4, seconds)),
           }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || "Cloud Video недоступен");
+        const data = await readApiJson<{ id?: string; jobId?: string; model?: string; status?: string; videoUrl?: string; watchUrl?: string }>(res);
+        const jobId = data.id || data.jobId;
+        if (!jobId) throw new Error(t("Invalid API response"));
         setCloudJob({
-          id: data.id || data.jobId,
+          id: jobId,
           model: data.model || cloudModel,
           status: data.status || "processing",
           videoUrl: data.videoUrl || null,
@@ -373,7 +372,7 @@ export function VideoStudioModal({
         toast.success("Задача отправлена в Cloud AI Video");
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Ошибка запуска генерации";
+      const msg = e instanceof Error && e.message.startsWith("Ошибка в синтаксисе JSON") ? e.message : apiErrorMessage(e, t);
       setErrorMsg(msg);
       toast.error(msg);
     } finally {

@@ -89,9 +89,11 @@ import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runti
 import { ApkDock } from "@/components/apk/ApkDock";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
 import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
-import { readApiError } from "@/lib/api-response";
+import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebImageCard";
+import { SkillDraftChip } from "@/components/workspace/SkillDraftChip";
+import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
@@ -338,17 +340,6 @@ type GeneratedImage = {
   dataUrl: string;
 };
 
-type WebImagePayload = {
-  id: string;
-  query: string;
-  caption?: string;
-  images: Array<{
-    title: string;
-    url: string;
-    thumbnail?: string;
-    source?: string;
-  }>;
-};
 
 type ChatMessageVariant = {
   content: string;
@@ -2757,7 +2748,7 @@ function Index() {
           currentAssistantMsg.tabTransitions?.length
         );
         if (!hasExistingResult) {
-          const cleanErr = err?.message ? sanitizeErrorForUser(err.message, "") : "";
+          const cleanErr = apiErrorMessage(err, t);
           const errorDetail = cleanErr ? ` — ${cleanErr}` : "";
           if (regenMeta?.previousVariants.length) {
             toast.error(t("Something went wrong. Please try again.") + errorDetail);
@@ -4057,6 +4048,7 @@ function Index() {
                     attachments={attachments}
                     onRemoveAttachment={removeAttachment}
                     onAttach={() => fileInputRef.current?.click()}
+                    onOpenSkills={() => setSkillsOpen(true)}
                     onOpenLibraryPicker={() =>
                       openLibraryPicker((item) => {
                         const resolvedUrl = item.resolvedDataUrl || toBase64DataUrlFromItem(item) || item.dataUrl || "";
@@ -4508,8 +4500,10 @@ function Index() {
                     embedded
                   />
                 )}
+                <SkillDraftChip draft={input} onChange={setInput} t={t} />
                 <textarea
                   ref={composerRef}
+                  aria-label={t("Message text")}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onInput={syncComposerHeight}
@@ -4523,7 +4517,7 @@ function Index() {
                     const isTouchKeyboard =
                       typeof navigator !== "undefined" &&
                       (navigator.maxTouchPoints > 0 || window.matchMedia?.("(pointer: coarse)")?.matches);
-                    if (e.key === "Enter" && !e.shiftKey && !isTouchKeyboard) {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !isTouchKeyboard) {
                       e.preventDefault();
                       if (!isAuthed) { setAuthOpen(true); return; }
                       if (isLocked) { setProfileOpen(true); return; }
@@ -4544,6 +4538,7 @@ function Index() {
                   <ComposerToolsWrap className={apkRuntime ? "apk-tools-details" : "apk-tools-details--web"}>
                     {apkRuntime && <summary aria-label={t("Tools & attachments")} title={t("Tools & attachments")}><Plus className="h-5 w-5" /></summary>}
                     <div className="apk-tools-menu-content flex flex-wrap items-center gap-1 min-w-0" onClick={(event) => { if (apkRuntime && (event.target as HTMLElement).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open"); }}>
+                    <button type="button" className="ig-ux-composer-tool" aria-label={t("Skills")} title={t("Skills")} onClick={() => { if (!isAuthed) { setAuthOpen(true); return; } if (isLocked) { setProfileOpen(true); return; } setSkillsOpen(true); }}><BookOpen className="h-4 w-4" aria-hidden="true" /></button>
                     <button
                       type="button"
                       onClick={() => {
@@ -5140,6 +5135,7 @@ function ChatView({
   webSearch = false,
   onToggleWebSearch,
   onOpenVideoStudio,
+  onOpenSkills,
   isVoiceRecording = false,
   isVoiceTranscribing = false,
   onToggleVoice,
@@ -5180,6 +5176,7 @@ function ChatView({
   webSearch?: boolean;
   onToggleWebSearch?: () => void;
   onOpenVideoStudio?: () => void;
+  onOpenSkills?: () => void;
   isVoiceRecording?: boolean;
   isVoiceTranscribing?: boolean;
   onToggleVoice?: () => void;
@@ -5434,8 +5431,10 @@ function ChatView({
                 embedded
               />
             )}
+            <SkillDraftChip draft={input} onChange={setInput} t={t} />
             <textarea
               ref={heroComposerRef}
+              aria-label={t("Message text")}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onInput={syncHeroComposerHeight}
@@ -5443,7 +5442,7 @@ function ChatView({
                 const isTouchKeyboard =
                   typeof navigator !== "undefined" &&
                   (navigator.maxTouchPoints > 0 || window.matchMedia?.("(pointer: coarse)")?.matches);
-                if (e.key === "Enter" && !e.shiftKey && !isTouchKeyboard) {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !isTouchKeyboard) {
                   e.preventDefault();
                   if (!isSending) submit(input);
                 }
@@ -5465,6 +5464,7 @@ function ChatView({
               <details className="apk-tools-details apk-tools-details--web">
                 <summary aria-label={t("Tools & attachments")} title={t("Tools & attachments")}><Plus className="h-5 w-5" /></summary>
                 <div className="apk-tools-menu-content flex flex-wrap items-center gap-1 min-w-0" onClick={(event) => { if (nativeLayout && (event.target as HTMLElement).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open"); }}>
+                {onOpenSkills && <button type="button" className="ig-ux-composer-tool" aria-label={t("Skills")} title={t("Skills")} onClick={() => { if (guard()) onOpenSkills(); }}><BookOpen className="h-4 w-4" aria-hidden="true" /></button>}
                 <button
                   type="button"
                   onClick={() => { if (guard()) onAttach(); }}
@@ -6053,62 +6053,6 @@ function GeneratedImageCard({ image }: { image: GeneratedImage }) {
           </p>
         )}
       </div>
-    </motion.div>
-  );
-}
-
-function WebImageCard({ payload }: { payload: WebImagePayload }) {
-  const t = useT();
-  const [selectedImg, setSelectedImg] = useState<string | null>(null);
-  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
-  const selected = payload.images?.find((img) => img.url === selectedImg);
-
-  if (!payload.images || payload.images.length === 0) return <p role="status" className="text-sm text-muted-foreground">{t("No images found")}</p>;
-  const visibleImages = payload.images.slice(0, 4);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="w-full max-w-full min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/80 dark:border-white/[0.09] bg-white/90 dark:bg-[#151518] p-3"
-    >
-      <div className="flex items-center justify-between gap-2 mb-2.5 px-0.5 min-w-0">
-        <div className="text-xs font-medium text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5 min-w-0 truncate">
-          <ImageIcon className="h-3.5 w-3.5 text-brand shrink-0" />
-          <span className="truncate">{payload.caption || `${t("Images for:")} ${payload.query}`}</span>
-        </div>
-      </div>
-      <div className={`grid gap-2 ${visibleImages.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
-        {visibleImages.map((img, i) => (
-          <button type="button"
-            key={i}
-            aria-label={img.title || t("View image")}
-            onClick={() => setSelectedImg(img.url)}
-            className="group relative cursor-pointer overflow-hidden rounded-[12px] border border-zinc-200/70 dark:border-white/[0.08] bg-zinc-100 dark:bg-black/30 hover:border-brand/50 transition-colors aspect-video"
-          >
-            {failedImages.has(img.url) ? <span className="flex h-full items-center justify-center p-3 text-xs text-muted-foreground">{t("Image unavailable")}</span> : <img
-              src={img.thumbnail || img.url}
-              alt={img.title}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-              loading="lazy"
-              onError={() => setFailedImages((prev) => new Set(prev).add(img.url))}
-            />}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/70 p-2 flex flex-col justify-end">
-              <span className="text-[11px] text-white font-medium line-clamp-1">{img.title}</span>
-              {img.source && <span className="text-[10px] text-white/80 truncate">{img.source}</span>}
-            </div>
-          </button>
-        ))}
-      </div>
-
-      <Dialog open={Boolean(selectedImg)} onOpenChange={(open) => { if (!open) setSelectedImg(null); }}>
-        <DialogContent className="max-w-4xl max-h-[90dvh] overflow-y-auto">
-          <DialogTitle className="pe-8">{selected?.title || t("View image")}</DialogTitle>
-          <DialogDescription>{selected?.source || t("Images")}</DialogDescription>
-          {selectedImg && <img key={selectedImg} src={selectedImg} alt={selected?.title || t("View image")} className="max-h-[70dvh] w-auto max-w-full mx-auto rounded-xl object-contain" />}
-          {selectedImg && /^https?:\/\//i.test(selectedImg) && <a className="text-sm underline" href={selectedImg} target="_blank" rel="noopener noreferrer">{t("Open image")}</a>}
-        </DialogContent>
-      </Dialog>
     </motion.div>
   );
 }
@@ -8171,7 +8115,7 @@ const MessageBubble = memo(function MessageBubble({
                   onChange={(e) => setDraft(e.target.value)}
                   onInput={syncEditHeight}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitEdit(); }
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); }
                     if (e.key === "Escape") { setIsEditing(false); setDraft(displayTextForCount); }
                   }}
                   rows={2}
@@ -8414,7 +8358,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.webImages?.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
                   {message.webImages.map((wi) => (
-                    <WebImageCard key={wi.id} payload={wi} />
+                    <WebImageCard key={wi.id} payload={wi} t={t} />
                   ))}
                 </div>
               ) : null}
@@ -9339,13 +9283,7 @@ function LibraryView({
           </div>
 
           {filteredLibraryFiles.length === 0 ? (
-            <div className="igseek-empty-state rounded-xl border border-dashed border-border/70 p-10 text-center">
-              <Paperclip className="mx-auto h-7 w-7 text-muted-foreground/50 mb-2.5" />
-              <div role="status" className="text-sm font-semibold">{t("No files found")}</div>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                {t("Attach files in chat or create documents in Flow — they will automatically appear here.")}
-              </p>
-            </div>
+            <WorkspaceState kind="empty" title={t("No files found")} description={t("Attach files in chat or create documents in Flow — they will automatically appear here.")} actionLabel={fileQuery.trim() || fileCategory !== "all" ? t("Clear filters") : undefined} onAction={() => { setFileQuery(""); setFileCategory("all"); }} />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {filteredLibraryFiles.map((file) => {
@@ -10850,7 +10788,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           ]);
         }
       } else {
-        const cleanErr = err?.message ? sanitizeErrorForUser(err.message, "") : "";
+        const cleanErr = apiErrorMessage(err, t);
         const detail = cleanErr ? ` — ${cleanErr}` : "";
         if (activeChatIdRef.current === currentChatId) {
           setChatMessages([
@@ -11064,7 +11002,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 onChange={(e) => setPrompt(e.target.value)}
                 onInput={syncEngineStartHeight}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void generateWithAI();
                   }
@@ -11435,7 +11373,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   onChange={(e) => setPrompt(e.target.value)}
                   onInput={syncEngineActiveHeight}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       void generateWithAI();
                     }
@@ -13148,6 +13086,8 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
   const lang = useLang();
   const [items, setItems] = useState<Memory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [memoryReload, setMemoryReload] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [draftKind, setDraftKind] = useState<string>("other");
@@ -13172,15 +13112,16 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
   };
 
   const loadFromApiFallback = async (token: string) => {
+    setLoadError(false);
     try {
       const res = await fetch("/api/memory", {
         headers: { authorization: `Bearer ${token}` },
       });
-      if (res.ok) {
-        const j = (await res.json()) as { items: Memory[] };
-        setItems(Array.isArray(j.items) ? j.items : []);
-      }
+      const j = await readApiJson<{ items: Memory[] }>(res);
+      if (!Array.isArray(j.items)) throw new Error("Invalid memory response");
+      setItems(j.items);
     } catch {
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -13194,6 +13135,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
 
     const init = async () => {
       setLoading(true);
+      setLoadError(false);
       try {
         const { token, uid, isFirebase, isLocal, isValid } = await getSessionInfo();
         if (cancelled) return;
@@ -13209,6 +13151,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
             (rows) => {
               if (cancelled) return;
               setItems(rows as Memory[]);
+              setLoadError(false);
               setLoading(false);
             },
             () => {
@@ -13225,7 +13168,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
         }
       } catch (e: any) {
         if (!cancelled) {
-          toast.error(e?.message || t("Failed to load memory"));
+          setLoadError(true);
           setLoading(false);
         }
       }
@@ -13241,7 +13184,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
       unsubCloud?.();
       window.removeEventListener("igseek:memory-updated", onUpdated);
     };
-  }, []);
+  }, [memoryReload]);
 
   const handleMemFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -13569,6 +13512,8 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
               <div className="flex items-center gap-2 px-2 py-4 text-xs text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("Loading memory")}
               </div>
+            ) : loadError ? (
+              <WorkspaceState kind="error" title={t("Failed to load memory")} actionLabel={t("Try again")} onAction={() => setMemoryReload((n) => n + 1)} />
             ) : filtered.length === 0 ? (
               <div className="mx-1 rounded-xl border border-dashed border-border/80 p-6 text-center">
                 <BookOpen className="mx-auto h-6 w-6 text-muted-foreground/60" />

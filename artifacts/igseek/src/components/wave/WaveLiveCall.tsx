@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { auth } from "@/lib/firebase";
-import { readApiError, readApiJson } from "@/lib/api-response";
+import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
+import { useT } from "@/lib/i18n";
 import { sanitizeErrorForUser } from "@/lib/error-sanitizer";
 async function getWaveAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const h: Record<string, string> = { ...(extra || {}) };
@@ -59,6 +60,7 @@ export function WaveLiveCall({
   agent?: "universal" | "coder" | "hacker" | "mentor" | "psy" | "creative";
   onAppendToChat?: (userText: string, assistantText: string) => void;
 }) {
+  const t = useT();
   const isEn = lang !== "ru";
   const [callState, setCallState] = useState<WaveCallState>("idle");
   const [isCallActive, setIsCallActive] = useState(false);
@@ -364,7 +366,8 @@ export function WaveLiveCall({
 
   const submitVoiceTurn = async (userUtterance: string) => {
     const clean = userUtterance.trim();
-    if (!clean) return;
+    if (!clean || !callActiveRef.current || chatAbortRef.current) return;
+    const epoch = sessionEpochRef.current;
     stopListeningHardware();
     stopPlayback();
 
@@ -420,7 +423,7 @@ export function WaveLiveCall({
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || controller.signal.aborted || epoch !== sessionEpochRef.current) break;
         buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
         const chunks = buf.split("\n\n");
         buf = chunks.pop() ?? "";
@@ -447,6 +450,7 @@ export function WaveLiveCall({
         }
       }
 
+      if (controller.signal.aborted || epoch !== sessionEpochRef.current || !callActiveRef.current) return;
       if (!fullReply.trim()) {
         throw new Error(isEn ? "Empty reply from AI" : "Сервер вернул пустой ответ");
       }
@@ -462,13 +466,13 @@ export function WaveLiveCall({
       onAppendToChat?.(clean, fullReply.trim());
       await speakResponse(fullReply.trim());
     } catch (err: any) {
-      if (err?.name === "AbortError") return;
-      const msg = err?.message || "Ошибка голосового запроса";
+      if (err?.name === "AbortError" || epoch !== sessionEpochRef.current || controller.signal.aborted) return;
+      const msg = apiErrorMessage(err, t);
       setErrorBanner(msg);
       setCallState("error");
       toast.error(msg);
     } finally {
-      chatAbortRef.current = null;
+      if (chatAbortRef.current === controller) chatAbortRef.current = null;
     }
   };
 

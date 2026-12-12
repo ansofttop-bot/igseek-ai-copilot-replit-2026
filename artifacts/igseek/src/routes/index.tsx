@@ -81,7 +81,7 @@ export const Route = createFileRoute("/")({
     } catch (e) {
       if (e && typeof e === "object" && "to" in e) throw e;
     }
-    const { data } = await firebaseClient.auth.getSession();
+    const { data } = await firebaseClient.auth.getSession().catch(() => ({ data: { session: null } }));
     if (data.session?.user) {
       try {
         window.localStorage.setItem("igseek:has_logged_in", "1");
@@ -840,7 +840,7 @@ function Landing() {
                 </h1>
 
                 <p className="fx-rise fx-rise-2 ig-welcome-lead mt-5 max-w-[600px] px-2 text-[14px] leading-[1.65] text-muted-foreground sm:mt-6 sm:text-[15.5px]">
-                  {t("Specialized AI agents, reasoning mode and code artifacts in one interface. Universal, Coder, Hacker, Mentor, Psy and Creative — switch between minds without losing context and get depth where you need it.")}
+                  {t("Research, write, build and talk to AI in one workspace. Specialized agents help you move from a question to a useful result.")}
                 </p>
 
                 <div className="ig-welcome-cta-row mt-8 flex w-full flex-wrap items-center justify-center gap-3 sm:mt-9 sm:w-auto">
@@ -899,6 +899,13 @@ function Landing() {
                     <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card" onClick={() => openTab(key)}>
                       <Icon size={22} aria-hidden="true" /><strong>{t(title)}</strong><span>{t(description)}</span><ArrowUpRight size={17} aria-hidden="true" />
                     </motion.button>
+                  ))}
+                </div>
+                <div className="ig-ux-bento">
+                  {([{ icon: Layers, title: "Skills", description: "Choose specialized instructions for your task." }, { icon: Wand2, title: "Video Studio", description: "Create motion with code or supported cloud tools." }, { icon: MessageSquare, title: "Image search", description: "Explore real images and their sources in chat." }, { icon: Zap, title: "Flow", description: "Organize repeatable work in one place." }] as const).map(({icon: Icon,title,description}) => (
+                    <motion.div key={title} className="ig-ux-bento-card" initial={reduceMotion ? false : { opacity: 0, y: 10 }} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:0.15}}>
+                      <Icon size={22} aria-hidden="true" className="text-brand"/><h3>{t(title)}</h3><p>{t(description)}</p>
+                    </motion.div>
                   ))}
                 </div>
               </section>
