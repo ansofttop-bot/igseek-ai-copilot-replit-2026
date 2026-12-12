@@ -210,6 +210,7 @@ export function VideoStudioModal({
     watchUrl?: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
 
   useEffect(() => {
     if (isOpen && initialPrompt && !prompt) {
@@ -245,14 +246,17 @@ export function VideoStudioModal({
     ) {
       return;
     }
+    const controller = new AbortController();
+    let pending = false;
     const timer = setInterval(async () => {
+      if (pending) return;
+      pending = true;
       try {
-        const res = await fetch(`/api/video/status?id=${encodeURIComponent(cloudJob.id)}`);
+        const res = await fetch(`/api/video/status?id=${encodeURIComponent(cloudJob.id)}`, { signal: controller.signal });
         const data = await res.json();
-        if (!res.ok) {
-          setCloudJob((prev) => (prev ? { ...prev, status: "failed", error: data?.error || "Ошибка статуса" } : prev));
-          return;
-        }
+        if (controller.signal.aborted) return;
+        if (!res.ok) { setStatusUnavailable(true); return; }
+        setStatusUnavailable(false);
         setCloudJob((prev) =>
           prev
             ? {
@@ -264,9 +268,10 @@ export function VideoStudioModal({
             : prev,
         );
       } catch {
-      }
+        if (!controller.signal.aborted) setStatusUnavailable(true);
+      } finally { pending = false; }
     }, 3500);
-    return () => clearInterval(timer);
+    return () => { controller.abort(); clearInterval(timer); };
   }, [isOpen, cloudJob?.id, cloudJob?.status]);
 
   if (!isOpen) return null;
@@ -281,6 +286,7 @@ export function VideoStudioModal({
     }
     setSubmitting(true);
     setErrorMsg(null);
+    setStatusUnavailable(false);
     setStudioUrl(null);
     setCloudJob(null);
 
@@ -594,7 +600,7 @@ export function VideoStudioModal({
           )}
 
           {errorMsg && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+            <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
               {errorMsg}
             </div>
           )}
@@ -629,7 +635,8 @@ export function VideoStudioModal({
                 <span className="font-semibold">Cloud Job #{cloudJob.id}</span>
                 <span className="uppercase font-mono">{cloudJob.status}</span>
               </div>
-              {cloudJob.error && <div className="text-red-500">{cloudJob.error}</div>}
+              {statusUnavailable && <p role="status" className="text-amber-700 dark:text-amber-300">Не удалось обновить статус видео. Повторяем проверку.</p>}
+              {cloudJob.error && <div role="alert" className="text-red-500">{cloudJob.error}</div>}
               {cloudJob.videoUrl && (
                 <video src={cloudJob.videoUrl} controls className="w-full max-h-[320px] rounded-lg bg-black" />
               )}

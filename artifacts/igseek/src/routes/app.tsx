@@ -87,6 +87,8 @@ import { RegistrationProOfferModal } from "@/components/subscription/Registratio
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
 import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { ApkDock } from "@/components/apk/ApkDock";
+import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
@@ -247,7 +249,7 @@ import {
   isLongTextOverLimit,
   stripAttachmentsForLineCount,
 } from "@/components/ui/LongTextModal";
-import { AmbientMist, FogSweep, PortalRings } from "@/components/fx/FogSweep";
+import { AmbientMist, PortalRings } from "@/components/fx/FogSweep";
 import { BlurWord, LetterReveal } from "@/components/fx/TextReveal";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
@@ -3422,7 +3424,7 @@ function Index() {
   return (
     <TContext.Provider value={t}>
     <div
-      className="flex h-full h-[100dvh] w-full overflow-hidden bg-background text-foreground fixed inset-0"
+      className="ig-ux-workspace flex h-full h-[100dvh] w-full overflow-hidden bg-background text-foreground fixed inset-0"
       onPaste={(e) => {
         const files = Array.from(e.clipboardData?.files ?? []);
         if (files.length) {
@@ -3500,7 +3502,15 @@ function Index() {
               />
             </div>
 
-            <nav className="fx-assemble mt-1 flex flex-col gap-0.5 w-full">
+            <WorkspaceShortcuts key={user.id} uid={user.id} t={t}
+              actions={[
+                ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => { setTab(id); setMobileNavOpen(false); } })),
+                { id: "assistant", label: t("Assistant"), run: () => { setMobileNavOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); } },
+                { id: "video", label: t("Video Studio"), run: () => { setMobileNavOpen(false); if (isLocked) setProfileOpen(true); else setVideoStudioOpen(true); } },
+                { id: "settings", label: t("Settings"), run: () => { setMobileNavOpen(false); openProfileTab("settings"); } },
+              ]}
+            />
+            <nav aria-label={t("Workspace navigation")} className="mt-1 flex flex-col gap-0.5 w-full">
               {[...navPrimary]
                 .sort((a, b) => apkRuntime
                   ? ["chat", "flow", "library", "engine", "saved", "wave", "local", "docs"].indexOf(a.id) -
@@ -3512,6 +3522,7 @@ function Index() {
                   <button
                     key={id}
                     onClick={() => { setTab(id); setMobileNavOpen(false); }}
+                    aria-current={active ? "page" : undefined}
                     data-active={active ? "true" : undefined}
                     className={`ig-nav-item relative w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
                       active
@@ -3809,7 +3820,7 @@ function Index() {
       </aside>
 
       <main className="igseek-workspace-main relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {!apkRuntime && <FogSweep trigger={tab} />}
+        {/* Workspace navigation is intentionally free of decorative fog. */}
         {tab !== "chat" && (
           <div
             className="apk-native-canvas pointer-events-none absolute inset-0 opacity-[0.035]"
@@ -6052,8 +6063,10 @@ function GeneratedImageCard({ image }: { image: GeneratedImage }) {
 function WebImageCard({ payload }: { payload: WebImagePayload }) {
   const t = useT();
   const [selectedImg, setSelectedImg] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
+  const selected = payload.images?.find((img) => img.url === selectedImg);
 
-  if (!payload.images || payload.images.length === 0) return null;
+  if (!payload.images || payload.images.length === 0) return <p role="status" className="text-sm text-muted-foreground">{t("No images found")}</p>;
   const visibleImages = payload.images.slice(0, 4);
 
   return (
@@ -6070,45 +6083,35 @@ function WebImageCard({ payload }: { payload: WebImagePayload }) {
       </div>
       <div className={`grid gap-2 ${visibleImages.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
         {visibleImages.map((img, i) => (
-          <div
+          <button type="button"
             key={i}
+            aria-label={img.title || t("View image")}
             onClick={() => setSelectedImg(img.url)}
             className="group relative cursor-pointer overflow-hidden rounded-[12px] border border-zinc-200/70 dark:border-white/[0.08] bg-zinc-100 dark:bg-black/30 hover:border-brand/50 transition-colors aspect-video"
           >
-            <img
+            {failedImages.has(img.url) ? <span className="flex h-full items-center justify-center p-3 text-xs text-muted-foreground">{t("Image unavailable")}</span> : <img
               src={img.thumbnail || img.url}
               alt={img.title}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               loading="lazy"
-              onError={(e) => {
-                (e.target as HTMLElement).style.display = "none";
-              }}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2 flex flex-col justify-end">
+              onError={() => setFailedImages((prev) => new Set(prev).add(img.url))}
+            />}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/70 p-2 flex flex-col justify-end">
               <span className="text-[11px] text-white font-medium line-clamp-1">{img.title}</span>
-              {img.source && <span className="text-[9px] text-white/70 truncate">{img.source}</span>}
+              {img.source && <span className="text-[10px] text-white/80 truncate">{img.source}</span>}
             </div>
-          </div>
+          </button>
         ))}
       </div>
 
-      {selectedImg && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          onClick={() => setSelectedImg(null)}
-        >
-          <div className="relative max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl bg-background p-2">
-            <button
-              type="button"
-              onClick={() => setSelectedImg(null)}
-              className="absolute top-3 right-3 z-10 rounded-full bg-black/60 p-1.5 text-white hover:bg-black cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <img src={selectedImg} alt="" className="max-h-[85vh] w-auto max-w-full rounded-xl object-contain" />
-          </div>
-        </div>
-      )}
+      <Dialog open={Boolean(selectedImg)} onOpenChange={(open) => { if (!open) setSelectedImg(null); }}>
+        <DialogContent className="max-w-4xl max-h-[90dvh] overflow-y-auto">
+          <DialogTitle className="pe-8">{selected?.title || t("View image")}</DialogTitle>
+          <DialogDescription>{selected?.source || t("Images")}</DialogDescription>
+          {selectedImg && <img key={selectedImg} src={selectedImg} alt={selected?.title || t("View image")} className="max-h-[70dvh] w-auto max-w-full mx-auto rounded-xl object-contain" onError={(e) => { e.currentTarget.hidden = true; }} />}
+          {selectedImg && /^https?:\/\//i.test(selectedImg) && <a className="text-sm underline" href={selectedImg} target="_blank" rel="noopener noreferrer">{t("Open image")}</a>}
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

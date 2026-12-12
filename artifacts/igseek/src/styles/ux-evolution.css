@@ -17,3 +17,17 @@
 .ig-ux-final { margin-block:clamp(3rem,8vw,6rem) 1rem; padding:2rem 1rem; border-block-start:1px solid var(--border); width:min(100%,920px); }
 @media (max-width:640px) { .ig-ux-tour-grid { grid-template-columns:1fr; } .ig-ux-tour-card { min-height:0; padding:18px; } .ig-ux-landing .ig-welcome-emblem { transform:scale(.75); margin-bottom:0; } .ig-ux-light-rays { display:none; } }
 @media (prefers-reduced-motion:reduce) { .ig-ux-landing *, .ig-ux-landing *::before, .ig-ux-landing *::after { scroll-behavior:auto !important; } .ig-ux-decor,.ig-ux-light-rays,.fx-cursor { display:none !important; } }
+
+/* Shared workspace behavior, scoped to the current shell. */
+.ig-ux-workspace .igseek-chat-composer:focus-within { border-color:var(--brand); }
+.ig-ux-workspace .igseek-chat-composer { border-radius:var(--ig-radius-lg); }
+.ig-ux-shortcuts { display:grid; gap:6px; min-width:0; }
+.ig-ux-shortcut { display:flex; align-items:center; gap:9px; min-height:40px; padding:8px 10px; text-align:start; border-radius:var(--ig-radius-sm); color:var(--foreground); font-size:13px; }
+.ig-ux-shortcut:hover { background:var(--brand-soft); }
+.ig-ux-shortcut span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ig-ux-shortcut kbd { color:var(--muted-foreground); font-size:10px; }
+.ig-ux-guide { padding:12px; border:1px solid var(--border); border-radius:var(--ig-radius-md); font-size:12px; display:grid; gap:8px; }
+.ig-ux-guide p { color:var(--muted-foreground); line-height:1.5; }
+.ig-ux-workspace .ig-nav-item[aria-current="page"] { font-weight:600; }
+@media (pointer:coarse) { .ig-ux-shortcut { min-height:44px; } }
+@media (prefers-reduced-motion:reduce) { .ig-ux-workspace .igseek-chat-composer,.ig-ux-workspace .ig-nav-item { transition:none !important; } .ig-ux-workspace .scroll-smooth { scroll-behavior:auto !important; } }

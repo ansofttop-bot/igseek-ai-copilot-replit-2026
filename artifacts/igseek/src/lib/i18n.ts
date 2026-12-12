@@ -5,6 +5,22 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "Quick actions": {"ru":"Быстрые действия","es":"Acciones rápidas","fr":"Actions rapides","ar":"إجراءات سريعة"},
+  "Workspace navigation": {"ru":"Навигация по рабочей области","es":"Navegación del espacio","fr":"Navigation de l’espace","ar":"التنقل في مساحة العمل"},
+  "Make IGseek yours": {"ru":"Настройте IGseek под себя","es":"Personaliza IGseek","fr":"Personnalisez IGseek","ar":"خصص IGseek"},
+  "Find tools with Quick actions and pin a favorite.": {"ru":"Находите инструменты и закрепите любимый.","es":"Busca herramientas y fija tu favorita.","fr":"Trouvez des outils et épinglez votre favori.","ar":"اعثر على الأدوات وثبّت أداتك المفضلة."},
+  "Explore tools": {"ru":"Обзор инструментов","es":"Explorar herramientas","fr":"Découvrir les outils","ar":"استكشف الأدوات"},
+  "Search tools": {"ru":"Поиск инструментов","es":"Buscar herramientas","fr":"Rechercher des outils","ar":"ابحث عن الأدوات"},
+  "No tools found": {"ru":"Инструменты не найдены","es":"No se encontraron herramientas","fr":"Aucun outil trouvé","ar":"لم يتم العثور على أدوات"},
+  "Pinned tool": {"ru":"Закреплённый инструмент","es":"Herramienta fijada","fr":"Outil épinglé","ar":"الأداة المثبتة"},
+  "None": {"ru":"Нет","es":"Ninguno","fr":"Aucun","ar":"لا شيء"},
+  "Dismiss": {"ru":"Закрыть","es":"Descartar","fr":"Ignorer","ar":"إغلاق"},
+  "Video Studio": {"ru":"Видеостудия","es":"Estudio de vídeo","fr":"Studio vidéo","ar":"استوديو الفيديو"},
+  "No images found": {"ru":"Изображения не найдены","es":"No se encontraron imágenes","fr":"Aucune image trouvée","ar":"لم يتم العثور على صور"},
+  "View image": {"ru":"Просмотреть изображение","es":"Ver imagen","fr":"Voir l’image","ar":"عرض الصورة"},
+  "Image unavailable": {"ru":"Изображение недоступно","es":"Imagen no disponible","fr":"Image indisponible","ar":"الصورة غير متاحة"},
+  "Open image": {"ru":"Открыть изображение","es":"Abrir imagen","fr":"Ouvrir l’image","ar":"افتح الصورة"},
+  "Video status unavailable": {"ru":"Не удалось обновить статус видео. Повторяем проверку.","es":"No se pudo actualizar el estado del vídeo. Reintentando.","fr":"État vidéo indisponible. Nouvelle tentative.","ar":"تعذر تحديث حالة الفيديو. ستتم إعادة المحاولة."},
   "See how it works": { ru: "Смотреть демо", es: "Ver demostración", fr: "Voir la démo", ar: "شاهد العرض" },
   "Product demo": { ru: "Демонстрация продукта", es: "Demostración del producto", fr: "Démonstration du produit", ar: "عرض المنتج" },
   "Start chatting": { ru: "Начать чат", es: "Empezar a chatear", fr: "Commencer", ar: "ابدأ المحادثة" },
