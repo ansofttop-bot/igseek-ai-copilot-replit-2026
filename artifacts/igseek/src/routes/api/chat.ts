@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../../lib/photo-relevance";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
+import { safeFetchPublicUrl } from "../../lib/ssrf-guard";
 import { buildExplicitSkillContext } from "../../lib/skills-service";
 import {
   buildEffectiveWorkspacePrompt,
@@ -487,7 +488,7 @@ type WebImageResult = {
   source?: string;
 };
 
-async function searchWebImages(query: string): Promise<WebImageResult[]> {
+export async function searchWebImages(query: string): Promise<WebImageResult[]> {
   const results: WebImageResult[] = [];
 
   try {
@@ -562,7 +563,21 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
     }
   }
 
-  return results;
+  const checked = await Promise.all(results.map(async item=>{
+    async function available(url:string):Promise<boolean>{
+      try{
+        const res=await safeFetchPublicUrl(url,{headers:{range:"bytes=0-0",accept:"image/*"},signal:AbortSignal.timeout(3500)},{maxRedirects:3});
+        const ok=res.ok&&/^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i.test(res.headers.get("content-type")||"");
+        await res.body?.cancel().catch(()=>{});
+        return ok;
+      }catch{return false;}
+    }
+    const thumb=item.thumbnail||item.url;
+    if(await available(thumb))return item;
+    if(thumb!==item.url&&await available(item.url))return {...item,thumbnail:item.url};
+    return null;
+  }));
+  return checked.filter((item):item is WebImageResult=>item!==null);
 }
 
 type GeneratedImage = {
@@ -839,6 +854,8 @@ async function callKeyVault24DeepSeek(
   console.info(
     `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`,
   );
+  const headerController=new AbortController();
+  const headerTimer=setTimeout(()=>headerController.abort(new Error("keyvault24_header_timeout")),options?.headerTimeoutMs??30000);
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -846,8 +863,8 @@ async function callKeyVault24DeepSeek(
       authorization: `Bearer ${apiKey}`,
     },
     body: serializedBody,
-    signal: externalSignal,
-  });
+    signal: externalSignal?AbortSignal.any([externalSignal,headerController.signal]):headerController.signal,
+  }).finally(()=>clearTimeout(headerTimer));
   console.info(
     `[kv24] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`,
   );
@@ -1966,7 +1983,9 @@ ${capabilityRules.join("\n")}\n`
                       }
                     }
                     if (deltaText) {
-                      assistantText += deltaText;
+                      const snapshot=!choice?.delta&&Boolean(choice?.message);
+                      if(snapshot&&deltaText.startsWith(assistantText))assistantText=deltaText;
+                      else if(!snapshot||!assistantText)assistantText += deltaText;
                       // Hold the unfinished line so split protocol tags cannot flash in the chat.
                       const lastNewline = assistantText.lastIndexOf("\n");
                       const safePrefix = cleanAssistantMarkdown(assistantText.slice(0, lastNewline + 1));
@@ -1997,8 +2016,9 @@ ${capabilityRules.join("\n")}\n`
               };
 
               try {
-                while (true) {
-                  const readResult = await reader.read();
+                while (!upstreamDone) {
+                  let stallTimer:ReturnType<typeof setTimeout>|undefined;
+                  const readResult=await Promise.race([reader.read(),new Promise<never>((_,reject)=>{stallTimer=setTimeout(()=>reject(new Error("Upstream stream stalled")),45000);})]).finally(()=>clearTimeout(stallTimer));
 
                   if (readResult.done) break;
                   buffer += decoder.decode(readResult.value, { stream: true }).replace(/\r\n/g, "\n");
@@ -2017,13 +2037,14 @@ ${capabilityRules.join("\n")}\n`
                 }
               }
 
+              if(upstreamDone)await reader.cancel().catch(()=>{});
               buffer += decoder.decode();
               if (buffer.trim()) processLines(buffer.split("\n"));
               assistantText = cleanAssistantMarkdown(assistantText);
               if (forwardText && assistantText.startsWith(displayedText) && assistantText.length > displayedText.length) send("delta", JSON.stringify(assistantText.slice(displayedText.length)));
               if ((streamChunkError || (!upstreamDone && !finishReason)) && assistantText.trim() && forwardText) send("stream_warning", JSON.stringify("partial"));
 
-              const toolCalls: ToolCall[] = Array.from(toolAcc.entries())
+              const toolCalls: ToolCall[] = (streamChunkError||(!upstreamDone&&!finishReason)?[]:Array.from(toolAcc.entries()))
                 .sort(([a], [b]) => a - b)
                 .map(([, v]) => ({
                   id: v.id || `call_${Math.random().toString(36).slice(2, 10)}`,

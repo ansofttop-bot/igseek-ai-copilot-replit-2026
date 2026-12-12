@@ -4,7 +4,7 @@ export function cleanAssistantMarkdown(text: string): string {
   let thinking = false;
   return text.replace(/\r\n?/g,"\n").split("\n").map(line=>{
     const mark=line.match(/^\s{0,3}(`{3,}|~{3,})/);
-    if(mark){if(!fence)fence=mark[1][0];else if(fence===mark[1][0])fence=null;return line;}
+    if(mark&&!thinking){if(!fence)fence=mark[1][0];else if(fence===mark[1][0])fence=null;return line;}
     if(fence)return line;
     // Keep literal code spans untouched.
     return line.split(/(`+[^`]*`+)/g).map((part,i)=>{
@@ -19,7 +19,8 @@ export function cleanAssistantMarkdown(text: string): string {
         .replace(/<\|(?:im_start|im_end|endoftext|assistant|system|user|eot_id|end_of_turn|start_header_id|end_header_id)\|>/gi,"")
         .replace(/<\/?(?:final|answer)>/gi,"")
         .replace(/^\s*\[IGSEEK SKILLS ACTIVE:[^\]]*\]\s*$/i,"")
-        .replace(/^(#{1,6})(?=[\p{L}\p{N}])/u,"$1 ");
+        .replace(/^(#{1,6})(?=[\p{L}\p{N}])/u,"$1 ")
+        .replace(/\*\*[ \t]+([^*\n]+?)[ \t]+\*\*/g,(_match,value:string)=>"**"+value.trim()+"**");
     }).join("");
   }).join("\n");
 }

@@ -111,7 +111,7 @@ export async function listLibraryFilesPg(ownerId: string): Promise<PgLibraryReco
               object_key, storage_bucket, inline_content, inline_data_url,
               created_at, updated_at
        FROM library_files
-       WHERE owner_id = $1 AND deleted_at IS NULL
+       WHERE owner_id = $1 AND deleted_at IS NULL AND upload_status = 'ready'
        ORDER BY updated_at DESC
        LIMIT 300`,
       [ownerId],

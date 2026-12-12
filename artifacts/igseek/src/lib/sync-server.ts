@@ -106,7 +106,7 @@ function getMemorySyncStore(): LocalSyncStore {
   return g.__igseekCloudSyncStore;
 }
 
-function persistLocalSyncStore(store: LocalSyncStore): void {
+function persistLocalSyncStore(store: LocalSyncStore): boolean {
   try {
     const dir = path.dirname(SYNC_DOCS_FILE);
     if (!fs.existsSync(dir)) {
@@ -115,8 +115,10 @@ function persistLocalSyncStore(store: LocalSyncStore): void {
     const tmpFile = `${SYNC_DOCS_FILE}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify(store), "utf-8");
     fs.renameSync(tmpFile, SYNC_DOCS_FILE);
+    return true;
   } catch {
-    // Non-fatal on read-only serverless FS; memory + Postgres still hold state
+    // Non-fatal only when remote persistence confirms the write.
+    return false;
   }
 }
 
@@ -305,7 +307,7 @@ export async function upsertSyncedDoc(
   if (merged.chatId && !merged.chat_id) merged.chat_id = merged.chatId;
 
   store[userId][collection][cleanId] = merged;
-  persistLocalSyncStore(store);
+  const localPersisted=persistLocalSyncStore(store);
 
   const chatId = merged.chat_id || merged.chatId || null;
   let persistedRemotely = false;
@@ -355,6 +357,7 @@ export async function upsertSyncedDoc(
     throw new Error("Cloud storage write failed");
   }
 
+  if(!persistedRemotely&&(!localPersisted||!isSyncStorageDurable()))throw new Error("Durable cloud storage unavailable");
   return merged;
 }
 

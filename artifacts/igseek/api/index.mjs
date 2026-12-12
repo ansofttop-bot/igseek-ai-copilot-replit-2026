@@ -1740,7 +1740,7 @@ async function dispatch(request) {
       const q = (url.searchParams.get('q') || '').trim();
       const limit = Math.min(4, Math.max(1, Number(url.searchParams.get('limit') || 2)));
       if (!q) return Response.json({ error: 'Missing query parameter q' }, { status: 400 });
-      const photos = await searchRealPhotos(q, limit);
+      const photos = (await handlers.searchWebImages(q.slice(0,160))).slice(0,limit);
       return Response.json({ query: q, photos });
     }
 

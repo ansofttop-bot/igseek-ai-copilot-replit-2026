@@ -22,3 +22,5 @@ export { verifyFirebaseIdToken } from "./lib/auth-server";
 export { handleCreateDonation } from "./routes/api/create-donation";
 
 export { handleSkillsRequest } from "./lib/skills-service";
+
+export { searchWebImages } from "./routes/api/chat";

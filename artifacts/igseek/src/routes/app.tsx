@@ -10649,6 +10649,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       const reader = res.body.getReader();
       const engineSse = new SseDecoder();
       let engineDone = false;
+      let engineInterrupted = false;
       let streamDone = false;
       const ENGINE_STREAM_STALL_MS = 45_000;
 
@@ -10672,7 +10673,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           {
             {
               if(currentEvent==="done"){engineDone=true;continue;}
-              if(currentEvent==="stream_warning"){toast.warning(t("Response interrupted. Partial result preserved."));continue;}
+              if(currentEvent==="stream_warning"){engineInterrupted=true;toast.warning(t("Response interrupted. Partial result preserved."));continue;}
               if (currentEvent === "delta") {
                 try {
                   fullText += readTextDelta(raw);
@@ -10691,6 +10692,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   }
                 } catch {}
               } else if (currentEvent === "error") {
+                engineInterrupted=true;
                 if (!fullText.trim()) {
                   let errMsg = "IGseek Engine stream error";
                   try {
@@ -10707,7 +10709,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       }
 
-      if(!engineDone) throw new Error(t("Response interrupted. Retry before applying files."));
+      if(!engineDone||engineInterrupted) throw new Error(t("Response interrupted. Retry before applying files."));
       if (!fullText.trim() && collectedArtifacts.length === 0) {
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }

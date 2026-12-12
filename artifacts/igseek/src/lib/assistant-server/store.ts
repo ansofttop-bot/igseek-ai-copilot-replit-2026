@@ -3,7 +3,8 @@ import { getPostgresPool } from "../../db/postgres";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PoolClient } from "pg";
 const lockedClient=new AsyncLocalStorage<PoolClient>();
-const db=()=>lockedClient.getStore()||getPostgresPool();
+export const getAssistantDb=()=>lockedClient.getStore()||getPostgresPool();
+const db=getAssistantDb;
 import type { AssistantSettings } from "../assistant-contract";
 
 export class AssistantError extends Error {

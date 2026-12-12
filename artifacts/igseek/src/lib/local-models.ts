@@ -664,7 +664,6 @@ export class LocalModelDownloadManager {
         const complete = /^bytes \*\/(\d+)$/.exec(res.headers.get("content-range")||"");
         if(!complete || Number(complete[1])!==job.resumedFromBytes || !job.expectedSha256) throw new Error("Unconfirmed partial download; restart required");
         job.totalBytes=Number(complete[1]);
-        await fsp.rename(job.partPath, job.filePath);
         await this.finalizeIntegrity(job);
         return;
       }
@@ -733,8 +732,6 @@ export class LocalModelDownloadManager {
       await pipeline(res.body as any, meter, writeStream, { signal: controller.signal });
       const downloaded=await fsp.stat(job.partPath);
       if(job.totalBytes>0 && downloaded.size!==job.totalBytes)throw new Error("Incomplete model download");
-      if(job.expectedSha256 && await computeFileSha256(job.partPath)!==job.expectedSha256)throw new Error("SHA-256 mismatch; file not published");
-      await fsp.rename(job.partPath, job.filePath);
       await this.finalizeIntegrity(job);
     } catch (err: any) {
       if (controller.signal.aborted || err?.name === "AbortError") {
@@ -756,8 +753,9 @@ export class LocalModelDownloadManager {
     job.etaSec = 0;
     job.updatedAt = new Date().toISOString();
 
-    const actual = await computeFileSha256(job.filePath);
-    const stat = await fsp.stat(job.filePath);
+    const actual = await computeFileSha256(job.partPath);
+    const stat = await fsp.stat(job.partPath);
+    if(job.totalBytes>0 && stat.size!==job.totalBytes)throw new Error("Incomplete model download");
     job.actualSha256 = actual;
     job.bytesDownloaded = stat.size;
     if (!job.totalBytes || job.totalBytes < stat.size) {
@@ -779,6 +777,12 @@ export class LocalModelDownloadManager {
       job.status = "completed";
     }
 
+    if(job.integrityStatus === "mismatch") {
+      await fsp.rm(job.partPath,{force:true});
+      job.updatedAt = new Date().toISOString();
+      return;
+    }
+    await fsp.rename(job.partPath,job.filePath);
     await fsp.writeFile(
       this.getMetaPath(job.filename),
       JSON.stringify(

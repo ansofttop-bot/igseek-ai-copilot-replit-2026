@@ -257,7 +257,7 @@ export async function waitForCloudAuth(expectedUid?: string | null): Promise<str
     return null;
   }
   if (auth.currentUser) {
-    if (expectedUid && auth.currentUser.uid !== expectedUid) return auth.currentUser.uid;
+    if (expectedUid && auth.currentUser.uid !== expectedUid) return null;
     return auth.currentUser.uid;
   }
   try {
@@ -271,7 +271,7 @@ export async function waitForCloudAuth(expectedUid?: string | null): Promise<str
   }
   const currentUser = (auth as { currentUser: { uid: string } | null }).currentUser;
   const uid = currentUser?.uid ?? null;
-  if (!uid || uid.startsWith("local_")) return null;
+  if (!uid || uid.startsWith("local_") || (expectedUid && uid!==expectedUid)) return null;
   return uid;
 }
 
