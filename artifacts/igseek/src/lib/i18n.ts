@@ -5,6 +5,11 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "Loading assistant": {"ru":"Загрузка помощника…","es":"Cargando asistente…","fr":"Chargement de l’assistant…","ar":"جارٍ تحميل المساعد…"},
+  "Loading skills": {"ru":"Загрузка навыков…","es":"Cargando habilidades…","fr":"Chargement des compétences…","ar":"جارٍ تحميل المهارات…"},
+  "Showing bundled catalog; server availability is unknown.": {"ru":"Показан встроенный каталог. Доступность на сервере неизвестна.","es":"Se muestra el catálogo incluido; disponibilidad del servidor desconocida.","fr":"Catalogue intégré ; disponibilité serveur inconnue.","ar":"يُعرض الكتالوج المضمّن؛ توفر الخادم غير معروف."},
+  "User agreement": {"ru":"Пользовательское соглашение","es":"Acuerdo de usuario","fr":"Conditions d’utilisation","ar":"اتفاقية المستخدم"},
+  "Privacy policy": {"ru":"Политика конфиденциальности","es":"Política de privacidad","fr":"Politique de confidentialité","ar":"سياسة الخصوصية"},
   "Skills": {"ru":"Навыки","es":"Habilidades","fr":"Compétences","ar":"المهارات"},
   "Choose a skill to request in your next message. Selection does not confirm server execution.": {"ru":"Выберите навык для следующего сообщения. Выбор не подтверждает выполнение на сервере.","es":"Elige una habilidad para solicitarla en el próximo mensaje. La selección no confirma su ejecución.","fr":"Choisissez une compétence pour le prochain message. La sélection ne confirme pas son exécution.","ar":"اختر مهارة لطلبها في الرسالة التالية. الاختيار لا يؤكد التنفيذ."},
   "Search skills": {"ru":"Поиск навыков","es":"Buscar habilidades","fr":"Rechercher des compétences","ar":"البحث عن مهارات"},
@@ -1966,7 +1971,8 @@ export function syncDocumentLang(lang: LangCode) {
 
 export function readStoredLang(): LangCode {
   if (typeof window === "undefined") return "en";
-  const v = window.localStorage.getItem("igseek:lang");
+  let v: string | null = null;
+  try { v = window.localStorage.getItem("igseek:lang"); } catch { return "en"; }
   if (v === "en" || v === "ru" || v === "es" || v === "fr" || v === "ar") return v;
   return "en";
 }

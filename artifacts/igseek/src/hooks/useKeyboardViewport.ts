@@ -15,9 +15,11 @@ export function useKeyboardViewport() {
     };
     viewport.addEventListener("resize", sync);
     document.addEventListener("focusin", sync);
-    document.addEventListener("focusout", sync);
+    let focusFrame = 0;
+    const afterBlur = () => { cancelAnimationFrame(focusFrame); focusFrame = requestAnimationFrame(sync); };
+    document.addEventListener("focusout", afterBlur);
     window.addEventListener("resize", sync);
     sync();
-    return () => { viewport.removeEventListener("resize", sync); document.removeEventListener("focusin", sync); document.removeEventListener("focusout", sync); window.removeEventListener("resize", sync); root.style.removeProperty("--ig-keyboard-height"); };
+    return () => { viewport.removeEventListener("resize", sync); document.removeEventListener("focusin", sync); document.removeEventListener("focusout", afterBlur); cancelAnimationFrame(focusFrame); window.removeEventListener("resize", sync); root.style.removeProperty("--ig-keyboard-height"); };
   }, []);
 }

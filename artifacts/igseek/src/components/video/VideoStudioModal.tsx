@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { auth } from "@/lib/firebase";
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,6 +17,12 @@ import {
 import { toast } from "sonner";
 import { readApiJson } from "@/lib/api-response";
 import { useT } from "@/lib/i18n";
+
+async function videoHeaders(json = false): Promise<Record<string, string>> {
+  const headers: Record<string, string> = json ? { "content-type": "application/json" } : {};
+  try { const token = await auth.currentUser?.getIdToken(); if (token) headers.authorization = `Bearer ${token}`; } catch {}
+  return headers;
+}
 
 interface VideoMethodCapability {
   id: "code-studio" | "apimira-cloud" | "gemini-omni";
@@ -226,7 +233,7 @@ export function VideoStudioModal({
     const controller = new AbortController();
     setCapLoading(true);
     setErrorMsg(null);
-    fetch("/api/video/capabilities", { signal: controller.signal })
+    videoHeaders().then((headers) => fetch("/api/video/capabilities", { signal: controller.signal, headers }))
       .then((r) => readApiJson<VideoCapabilitiesResponse>(r))
       .then((data: VideoCapabilitiesResponse) => {
         if (!controller.signal.aborted && Array.isArray(data?.methods)) {
@@ -258,7 +265,7 @@ export function VideoStudioModal({
       if (pending) return;
       pending = true;
       try {
-        const res = await fetch(`/api/video/status?id=${encodeURIComponent(cloudJob.id)}`, { signal: controller.signal });
+        const res = await fetch(`/api/video/status?id=${encodeURIComponent(cloudJob.id)}`, { signal: controller.signal, headers: await videoHeaders() });
         const data = await res.json();
         if (controller.signal.aborted) return;
         if (!res.ok) { setStatusUnavailable(true); return; }
@@ -311,7 +318,7 @@ export function VideoStudioModal({
           }
           const res = await fetch("/api/video/code-studio", {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: await videoHeaders(true),
             body: JSON.stringify({ spec: parsed }),
           });
           const data = await res.json();
@@ -327,7 +334,7 @@ export function VideoStudioModal({
           }
           const res = await fetch("/api/video/code-studio", {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: await videoHeaders(true),
             body: JSON.stringify({ prompt: cleanPrompt, seconds }),
           });
           const data = await res.json();
@@ -347,7 +354,7 @@ export function VideoStudioModal({
         }
         const res = await fetch("/api/video/generate", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: await videoHeaders(true),
           body: JSON.stringify({
             prompt: cleanPrompt,
             model: cloudModel,
@@ -383,21 +390,18 @@ export function VideoStudioModal({
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[99998] flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-md"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div role="dialog" aria-modal="true" aria-label="IGseek Video Studio" className="relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl">
+  return (
+    <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[99998] bg-black/80 backdrop-blur-md" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[99999] -translate-x-1/2 -translate-y-1/2 flex max-h-[92dvh] w-[calc(100%_-_1.5rem)] max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 dark:bg-[var(--brand)] text-white">
               <Film className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold leading-tight">IGseek Video Studio</h2>
+              <DialogPrimitive.Title className="text-base font-bold leading-tight">IGseek Video Studio</DialogPrimitive.Title>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Генерация видео кодом (Canvas/WebAudio) и облачные шлюзы
               </p>
@@ -435,6 +439,7 @@ export function VideoStudioModal({
                     setSelectedMethod(card.id);
                     setErrorMsg(null);
                   }}
+                  aria-pressed={active}
                   className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all cursor-pointer ${
                     active
                       ? "border-zinc-900 dark:border-[var(--brand)] bg-zinc-50 dark:bg-white/[0.06]"
@@ -486,6 +491,7 @@ export function VideoStudioModal({
             <div className="flex items-center gap-1.5 rounded-xl bg-zinc-100 dark:bg-white/[0.05] p-1 text-xs">
               <button
                 type="button"
+                aria-pressed={codeMode === "prompt"}
                 onClick={() => setCodeMode("prompt")}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition-colors cursor-pointer ${
                   codeMode === "prompt"
@@ -498,6 +504,7 @@ export function VideoStudioModal({
               </button>
               <button
                 type="button"
+                aria-pressed={codeMode === "code"}
                 onClick={() => setCodeMode("code")}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition-colors cursor-pointer ${
                   codeMode === "code"
@@ -672,6 +679,7 @@ export function VideoStudioModal({
           </button>
           <button
             type="button"
+            aria-busy={submitting}
             disabled={submitting || capLoading || !isSelectedEnabled}
             onClick={handleGenerate}
             className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 dark:bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
@@ -686,8 +694,8 @@ export function VideoStudioModal({
             </span>
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }

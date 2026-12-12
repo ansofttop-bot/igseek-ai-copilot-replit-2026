@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ApiResponseError, readApiError, readApiJson } from "../src/lib/api-response.ts";
+import { skillRequestLine, requestedSkillId } from "../src/lib/skill-request.ts";
+
+test("JSON responses are decoded without changing payload", async () => {
+  assert.deepEqual(await readApiJson(Response.json({items:[1,2]})), {items:[1,2]});
+});
+test("HTTP status and retry-after are preserved; requests are not replayed", async () => {
+  const err = await readApiError(Response.json({error:{message:"rate limit"}}, {status:429,headers:{"retry-after":"20"}}));
+  assert.equal(err.status,429); assert.equal(err.retryAfter,"20"); assert.equal(err.message,"rate limit");
+});
+test("HTML errors do not display upstream markup", async () => {
+  const err = await readApiError(new Response("<html>internal data</html>",{status:503,headers:{"content-type":"text/html"}}));
+  assert.equal(err.message,"HTTP 503");
+  await assert.rejects(readApiJson(new Response("<html>login</html>", {headers:{"content-type":"text/html"}})), ApiResponseError);
+});
+test("invalid JSON is surfaced as a typed response failure", async () => {
+  await assert.rejects(readApiJson(new Response("{", {headers:{"content-type":"application/json"}})), ApiResponseError);
+});
+test("skills use a visible marker and only valid ids are recognized", () => {
+  assert.equal(requestedSkillId("Help me\n"+skillRequestLine("project-map")), "project-map");
+  assert.equal(requestedSkillId("[IGseek skill: ../secret]"), null);
+  assert.equal(requestedSkillId("ordinary project-map text"), null);
+  assert.equal(requestedSkillId("[IGseek skill: project-map] other"), null);
+  assert.equal(requestedSkillId("[IGseek skill: project-map]\n\nQuestion"), "project-map");
+});

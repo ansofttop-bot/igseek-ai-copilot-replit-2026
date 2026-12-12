@@ -187,7 +187,7 @@ export function InterfaceShaderBackdrop() {
     if (typeof window === "undefined") return;
 
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (mq?.matches) {
+    if (mq?.matches || window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 768) {
       setUseFallback(true);
       return;
     }
@@ -363,7 +363,7 @@ export function InterfaceShaderBackdrop() {
     canvas.addEventListener("webglcontextlost", onContextLost);
 
     const onReducedMotionChange = (ev: MediaQueryListEvent) => {
-      if (ev.matches) setUseFallback(true);
+      if (ev.matches) { running = false; if (rafId) window.cancelAnimationFrame(rafId); rafId = 0; setUseFallback(true); }
     };
     mq?.addEventListener?.("change", onReducedMotionChange);
 

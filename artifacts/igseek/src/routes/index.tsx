@@ -1,6 +1,7 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Play,
@@ -389,20 +390,20 @@ function TrailerShowcase() {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [muted, setMuted] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
-  const playingRef = useRef(true);
+  const playingRef = useRef(false);
   playingRef.current = playing;
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    v.play().catch(() => {});
-    // Decode video only while it is on screen and the tab is visible.
-    let inView = true;
+    // Do not autoplay the heavy trailer on initial load.
+    let inView = false;
     const sync = () => {
       if (inView && !document.hidden && playingRef.current) v.play().catch(() => {});
       else v.pause();
@@ -426,8 +427,7 @@ function TrailerShowcase() {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      v.play();
-      setPlaying(true);
+      void v.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     } else {
       v.pause();
       setPlaying(false);
@@ -449,7 +449,7 @@ function TrailerShowcase() {
 
   const onMove = (e: React.MouseEvent) => {
     const el = wrapRef.current;
-    if (!el) return;
+    if (!el || reduceMotion) return;
     const r = el.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width - 0.5;
     const py = (e.clientY - r.top) / r.height - 0.5;
@@ -524,7 +524,7 @@ function TrailerShowcase() {
             <video
               ref={videoRef}
               src={trailerAsset.url}
-              autoPlay
+              preload="none"
               muted
               loop
               playsInline
@@ -586,6 +586,7 @@ function Landing() {
   const lang = useLang();
   const navigate = useNavigate();
   const [theme, setTheme] = useTheme();
+  const reduceMotion = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const landingScrollRef = useRef<HTMLDivElement>(null);
@@ -895,7 +896,7 @@ function Landing() {
                 <h2 className="font-serif-i">{t("Features")}</h2>
                 <div className="ig-ux-tour-grid">
                   {([{ key: "engine", icon: Code2, title: "Engine", description: "Vibe-code entire projects." }, { key: "wave", icon: AudioLines, title: "Wave", description: "Real-time AI voice conversation." }, { key: "models", icon: Brain, title: "Models", description: "Three IGseek models + R1." }] as const).map(({ key, icon: Icon, title, description }) => (
-                    <motion.button type="button" key={key} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card" onClick={() => openTab(key)}>
+                    <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card" onClick={() => openTab(key)}>
                       <Icon size={22} aria-hidden="true" /><strong>{t(title)}</strong><span>{t(description)}</span><ArrowUpRight size={17} aria-hidden="true" />
                     </motion.button>
                   ))}
@@ -921,6 +922,7 @@ function Landing() {
                 </a>
               </section>
               <section className="ig-ux-final"><h2 className="font-serif-i">{t("One chat.")} {t("Many")} {t("minds")}.</h2><GoToChatButton label={t("Start chatting")} /></section>
+              <footer className="ig-ux-footer"><span>IGseek</span><a href={USER_AGREEMENT_URL} target="_blank" rel="noopener noreferrer">{t("User agreement")}</a><a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">{t("Privacy policy")}</a></footer>
             </motion.div>
           ) : (
             <motion.div

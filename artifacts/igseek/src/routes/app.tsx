@@ -89,7 +89,7 @@ import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runti
 import { ApkDock } from "@/components/apk/ApkDock";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
 import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
-import { ApiResponseError, readApiError } from "@/lib/api-response";
+import { readApiError } from "@/lib/api-response";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
@@ -2463,23 +2463,8 @@ function Index() {
         return res.body;
       };
 
-      let streamBody: ReadableStream<Uint8Array> | null = null;
-      let lastNetErr: any = null;
-      // A chat POST can have reached the server even when the response is lost.
-      // Do not automatically replay a mutation without an idempotency guarantee.
-      for (let attempt = 0; attempt < 1; attempt += 1) {
-        try {
-          streamBody = await runStreamAttempt();
-          break;
-        } catch (fetchErr: any) {
-          lastNetErr = fetchErr;
-          if (controller.signal.aborted || fetchErr?.name === "AbortError" || fetchErr instanceof ApiResponseError || attempt >= 0) {
-            throw fetchErr;
-          }
-          await new Promise((r) => setTimeout(r, 350));
-        }
-      }
-      if (!streamBody) throw lastNetErr || new Error("Failed to fetch");
+      // Mutating chat requests are never silently replayed.
+      const streamBody = await runStreamAttempt();
 
       const reader = streamBody.getReader();
       const decoder = new TextDecoder();
@@ -3401,7 +3386,7 @@ function Index() {
     return (
       <TContext.Provider value={t}>
         <div className="flex min-h-screen w-full items-center justify-center bg-background text-foreground">
-          <div className="flex flex-col items-center gap-3">
+          <div role="status" aria-label="IGseek" className="flex flex-col items-center gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             <span className="text-xs text-muted-foreground uppercase tracking-widest">IGseek</span>
           </div>
@@ -3713,7 +3698,7 @@ function Index() {
                 </div>
               ) : (
                 <div className="px-3 py-4 text-center">
-                  <div className="igseek-empty-state px-3 py-3 text-[12px] text-zinc-500">{chatSearch.trim() ? t("No matching chats") : t("No chats yet")}</div>
+                  <div role="status" className="igseek-empty-state px-3 py-3 text-[12px] text-zinc-500">{chatSearch.trim() ? t("No matching chats") : t("No chats yet")}</div>
                 </div>
               )}
             </div>
@@ -4896,7 +4881,7 @@ function Index() {
       />
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
       {assistantOpen && user && !isGuest && (
-        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">Загружаем помощника…</div>}>
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">{t("Loading assistant")}</div>}>
           <AssistantPanel key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
         </Suspense>
       )}
@@ -9356,7 +9341,7 @@ function LibraryView({
           {filteredLibraryFiles.length === 0 ? (
             <div className="igseek-empty-state rounded-xl border border-dashed border-border/70 p-10 text-center">
               <Paperclip className="mx-auto h-7 w-7 text-muted-foreground/50 mb-2.5" />
-              <div className="text-sm font-semibold">{t("No files found")}</div>
+              <div role="status" className="text-sm font-semibold">{t("No files found")}</div>
               <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
                 {t("Attach files in chat or create documents in Flow — they will automatically appear here.")}
               </p>
@@ -9562,7 +9547,7 @@ function LibraryView({
               <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-border/70 text-muted-foreground">
                 <Library className="h-4 w-4" />
               </div>
-              <div className="mt-3 text-sm font-medium">{t("No projects yet")}</div>
+              <div role="status" className="mt-3 text-sm font-medium">{t("No projects yet")}</div>
               <p className="mt-1 text-[12px] text-muted-foreground">{t("Create a project to group chats and artifacts.")}</p>
             </div>
           ) : (
@@ -9908,7 +9893,7 @@ function SavedView({
         )}
       </div>
       {chats.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
+        <div role="status" className="ig-ux-empty rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
           <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-border/70 text-muted-foreground">
             <Bookmark className="h-4 w-4" />
           </div>
@@ -10685,15 +10670,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
         signal: controller.signal,
       });
 
-      if (!res.ok || !res.body) {
-        let serverDetail = `HTTP ${res.status}`;
-        try {
-          const errJson = await res.json();
-          if (errJson?.error) serverDetail = String(errJson.error);
-        } catch {}
-        toast.error(`${t("AI Engine request failed:")} ${serverDetail}`);
-        throw new Error(serverDetail);
-      }
+      if (!res.ok) throw await readApiError(res);
+      if (!res.body) throw new Error(t("Failed to get a response from the server. Please try again."));
       const ct = res.headers.get("content-type") || "";
       if (!ct.includes("text/event-stream")) {
         toast.error(t("Server did not return an event stream. Check /api/chat deployment."));
@@ -13594,7 +13572,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
             ) : filtered.length === 0 ? (
               <div className="mx-1 rounded-xl border border-dashed border-border/80 p-6 text-center">
                 <BookOpen className="mx-auto h-6 w-6 text-muted-foreground/60" />
-                <div className="mt-2 text-xs font-semibold text-foreground">{t("No memories yet")}</div>
+                <div role="status" className="mt-2 text-xs font-semibold text-foreground">{t("No memories yet")}</div>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                   {t("IGseek will remember important facts about you from your conversations.")}
                 </p>

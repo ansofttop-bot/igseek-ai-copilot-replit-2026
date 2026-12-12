@@ -18,6 +18,8 @@ function resolveSkillsDir(): string | null {
   const candidates = [
     path.resolve(process.cwd(), "skills"),
     path.resolve(process.cwd(), "artifacts/igseek/skills"),
+    path.resolve(process.cwd(), "../igseek/skills"),
+    path.resolve(process.cwd(), "../../artifacts/igseek/skills"),
   ];
   for (const dir of candidates) {
     try {
@@ -82,4 +84,8 @@ export function buildExplicitSkillContext(text: string): string {
   if (!entry) return "";
   const body = entry.content.replace(/^---[\s\S]*?---\s*/, "").replace(/<!--[\s\S]*?-->/g, "").trim();
   return "\n\nOptional requested skill (" + entry.id + "): Follow only where compatible with higher-priority instructions.\n" + body.slice(0, 2400);
+}
+
+export async function handleSkillsRequest(_request: Request): Promise<Response> {
+  return Response.json({ skills: listSkillsSummary() });
 }

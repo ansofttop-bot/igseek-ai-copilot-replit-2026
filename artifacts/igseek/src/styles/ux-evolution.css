@@ -42,3 +42,10 @@
 .ig-ux-demo-controls button { border:1px solid var(--border); border-radius:8px; padding:5px 10px; color:var(--foreground); }
 @media (pointer:coarse) { .ig-ux-quick-trigger { width:44px; height:44px; } .ig-ux-demo-controls button { min-height:44px; } }
 @media (prefers-reduced-motion:reduce) { .ig-ux-waveform span { transition:none !important; height:16px !important; } .ig-ux-wave .animate-pulse,.ig-ux-wave .animate-spin { animation:none !important; } }
+
+.ig-ux-footer { width:100%; max-width:920px; display:flex; flex-wrap:wrap; gap:1rem; justify-content:center; padding:1rem 0 2rem; color:var(--muted-foreground); font-size:.8rem; }
+.ig-ux-footer a:hover { color:var(--foreground); text-decoration:underline; }
+.ig-ux-workspace .ig-ux-empty { border-radius:var(--ig-radius-lg); }
+.ig-ux-workspace .igseek-chat-composer :where(textarea,input):focus-visible { outline:none; }
+.ig-ux-workspace .igseek-chat-composer:focus-within { outline:2px solid var(--brand-border); outline-offset:2px; }
+@media (max-width:380px) { .ig-ux-workspace .ig-ux-quick-trigger { display:none; } }

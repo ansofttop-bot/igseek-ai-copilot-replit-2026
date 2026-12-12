@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { auth } from "@/lib/firebase";
+import { readApiError, readApiJson } from "@/lib/api-response";
+import { sanitizeErrorForUser } from "@/lib/error-sanitizer";
 async function getWaveAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const h: Record<string, string> = { ...(extra || {}) };
   try {
@@ -61,6 +63,7 @@ export function WaveLiveCall({
   const [callState, setCallState] = useState<WaveCallState>("idle");
   const [isCallActive, setIsCallActive] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const sessionEpochRef = useRef(0);
   const [autoListen, setAutoListen] = useState(true);
   const [voiceLang, setVoiceLang] = useState<"ru-RU" | "en-US">(isEn ? "en-US" : "ru-RU");
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -157,6 +160,7 @@ export function WaveLiveCall({
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       try {
+        mediaRecorderRef.current.onstop = null;
         mediaRecorderRef.current.stop();
       } catch {}
     }
@@ -165,6 +169,7 @@ export function WaveLiveCall({
 
   const endCallCleanup = () => {
     callActiveRef.current = false;
+    sessionEpochRef.current += 1;
     stopListeningHardware();
     stopPlayback();
     if (chatAbortRef.current) {
@@ -393,7 +398,7 @@ export function WaveLiveCall({
 
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await getWaveAuthHeaders({ "content-type": "application/json" }),
         signal: controller.signal,
         body: JSON.stringify({
           messages: apiMessages,
@@ -404,10 +409,8 @@ export function WaveLiveCall({
         }),
       });
 
-      if (!res.ok || !res.body) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson?.error || `HTTP ${res.status}`);
-      }
+      if (!res.ok) throw await readApiError(res);
+      if (!res.body || !res.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Unexpected voice response");
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -489,16 +492,17 @@ export function WaveLiveCall({
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
+    const epoch = sessionEpochRef.current;
     rec.onstop = async () => {
-      if (!callActiveRef.current || chunks.length === 0) return;
+      if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current || chunks.length === 0) return;
       setCallState("transcribing");
       try {
         const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         const form = new FormData();
         form.append("audio", blob, "wave-turn.webm");
         const trRes = await fetch("/api/transcribe", { method: "POST", headers: await getWaveAuthHeaders(), body: form });
-        const trData = await trRes.json();
-        if (!trRes.ok) throw new Error(trData?.error || "Ошибка транскрибации");
+        const trData = await readApiJson<{ text?: string }>(trRes);
+        if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
         const spoken = String(trData?.text || "").trim();
         if (spoken) {
           await submitVoiceTurn(spoken);
@@ -506,7 +510,8 @@ export function WaveLiveCall({
           setCallState("listening");
         }
       } catch (e: any) {
-        setErrorBanner(e?.message || "Транскрибация недоступна. Введите реплику текстом ниже.");
+        if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
+        setErrorBanner(sanitizeErrorForUser(e?.message, "Транскрибация недоступна. Введите реплику текстом ниже."));
         setCallState("error");
       }
     };
@@ -602,6 +607,7 @@ export function WaveLiveCall({
   const handleStartCall = async () => {
     if (callActiveRef.current) return;
     setErrorBanner(null);
+    const epoch = ++sessionEpochRef.current;
     callActiveRef.current = true;
     setIsCallActive(true);
     setCallState("listening");
@@ -627,6 +633,7 @@ export function WaveLiveCall({
     // getUserMedia if the permission is already blocked at the browser level.
     try {
       const status = await navigator.permissions?.query?.({ name: "microphone" as PermissionName });
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
       if (status?.state === "denied") {
         setErrorBanner(
           isEn
@@ -642,15 +649,18 @@ export function WaveLiveCall({
       // Permissions API / "microphone" name not supported in this browser — ignore and fall through to getUserMedia.
     }
 
+    if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!callActiveRef.current) {
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) {
         for (const t of stream.getTracks()) t.stop();
         return;
       }
       mediaStreamRef.current = stream;
+      for (const track of stream.getAudioTracks()) track.enabled = !mutedRef.current;
       setupAnalyser(stream);
     } catch {
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
       setErrorBanner(
         isEn
           ? "Microphone access was denied by you or is unavailable. You can still test Wave via the text input below."
@@ -666,6 +676,19 @@ export function WaveLiveCall({
     setIsCallActive(false);
     setCallState("idle");
     setLiveCaption("");
+  };
+
+  const toggleMicrophone = () => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setIsMuted(next);
+    for (const track of mediaStreamRef.current?.getAudioTracks() || []) track.enabled = !next;
+    if (next) {
+      stopListeningHardware();
+      setLiveCaption("");
+    } else if (callActiveRef.current && (callState === "listening" || callState === "idle" || callState === "error")) {
+      startListeningTurn();
+    }
   };
 
   const handleInterrupt = () => {
@@ -801,7 +824,7 @@ export function WaveLiveCall({
               <button
                 type="button"
                 aria-pressed={isMuted}
-                onClick={() => setIsMuted((m) => !m)}
+                onClick={toggleMicrophone}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                   isMuted
                     ? "border-red-500/40 bg-red-500/10 text-red-500"

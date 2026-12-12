@@ -100,6 +100,7 @@ router.all("/assistant", bridge(async (request) => {
   return response;
 }));
 router.get("/assistant/oauth/callback", bridge((handlers as unknown as {handleAssistantRequest:Handler}).handleAssistantRequest));
+router.get("/skills", bridge((handlers as unknown as { handleSkillsRequest: Handler }).handleSkillsRequest));
 router.all("/flow", bridge(handlers.handleFlowRequest as Handler));
 router.all("/memory", bridge(handlers.handleMemoryRequest as Handler));
 router.all("/library", bridge(handlers.handleLibraryRequest as Handler));
