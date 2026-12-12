@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../../lib/photo-relevance";
+import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { buildExplicitSkillContext } from "../../lib/skills-service";
 import {
   buildEffectiveWorkspacePrompt,
@@ -499,11 +501,11 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
       },
       signal: AbortSignal.timeout(4000),
     });
-    const html = await htmlRes.text();
+    const html = htmlRes.ok ? await htmlRes.text() : "";
     const vqdMatch = html.match(/vqd=['"]?([^'"&]+)/) || html.match(/vqd=([\d-]+)/);
     if (vqdMatch) {
       const vqd = vqdMatch[1];
-      const imgRes = await fetch(`https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${vqd}`, {
+      const imgRes = await fetch(`https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${encodeURIComponent(vqd)}`, {
         headers: {
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
           "referer": "https://duckduckgo.com/",
@@ -513,8 +515,9 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
       if (imgRes.ok) {
         const data = (await imgRes.json()) as { results?: Array<{ title?: string; image?: string; thumbnail?: string; url?: string }> };
         if (data.results && data.results.length > 0) {
-          for (const item of data.results.slice(0, 4)) {
-            if (item.image && (item.image.startsWith("http://") || item.image.startsWith("https://"))) {
+          for (const item of data.results.slice(0, 30)) {
+            if (results.length >= 4) break;
+            if (safePhotoUrl(item.image) && typeof item.title === "string" && photoMatches(query,item.title) && !results.some(r=>r.url===item.image)) {
               let sourceHost = "duckduckgo.com";
               if (item.url) {
                 try {
@@ -524,9 +527,9 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
                 }
               }
               results.push({
-                title: stripTags(item.title || query).slice(0, 150),
+                title: stripTags(item.title).slice(0, 150),
                 url: item.image,
-                thumbnail: item.thumbnail || item.image,
+                thumbnail: safePhotoUrl(item.thumbnail) ? item.thumbnail : item.image,
                 source: sourceHost,
               });
             }
@@ -539,7 +542,7 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
 
   if (results.length === 0) {
     try {
-      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=5&format=json&origin=*`;
+      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=20&format=json&origin=*`;
       const wikiRes = await fetch(wikiUrl, { signal: AbortSignal.timeout(4000) });
       if (wikiRes.ok) {
         const json = (await wikiRes.json()) as any;
@@ -547,11 +550,12 @@ async function searchWebImages(query: string): Promise<WebImageResult[]> {
         for (const key of Object.keys(pages)) {
           const page = pages[key];
           const info = page.imageinfo?.[0];
-          if (info?.url) {
+          if (results.length >= 4) break;
+          if (safePhotoUrl(info?.url) && ["image/jpeg","image/png","image/webp"].includes(info.mime) && info.width>=280 && typeof page.title==="string" && photoMatches(query,page.title.replace(/^File:/i,"").replace(/\.[a-z0-9]+$/i,""))) {
             results.push({
               title: (page.title || query).replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""),
               url: info.url,
-              thumbnail: info.url,
+              thumbnail: safePhotoUrl(info.thumburl) ? info.thumburl : info.url,
               source: "wikimedia.org",
             });
           }
@@ -788,7 +792,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro"; effort?: ReasoningEffort },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro"; effort?: ReasoningEffort; nonStreaming?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = options?.effort ?? "medium";
@@ -809,7 +813,7 @@ async function callKeyVault24DeepSeek(
   );
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
-    stream: true,
+    stream: !options?.nonStreaming,
     max_tokens: hasArtifactTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
@@ -1133,7 +1137,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 ].join("\n")
               : lastUserMessage;
 
-            const wantsImageGen =
+            const requestedPhoto = explicitPhotoSubject(lastUserMessage);
+            const wantsImageGen = !requestedPhoto &&
               /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|покажи.{0,18}фотк|картинк|изображен|фотк[уаи]|открытк|иллюстрац|рисунок|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
               );
@@ -1142,7 +1147,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|в стиле|на фото|эту картин|это фото|изображен)/i.test(
                 intentProbeText,
               );
-            const wantsWebImage =
+            const wantsWebImage = Boolean(requestedPhoto) ||
               /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|фотографи|схема|чертеж|чертёж|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
                 intentProbeText,
               );
@@ -1555,7 +1560,7 @@ ${memoryRowsForPrompt
                   ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
                   ...(wantsImageGen ? [IMAGE_TOOL] : []),
                   ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
-                  ...(wantsWebImage ? [WEB_IMAGE_TOOL] : []),
+                  ...(wantsWebImage && !requestedPhoto ? [WEB_IMAGE_TOOL] : []),
                   ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
                   ...(wantsTasksTool ? [TASKS_TOOL] : []),
                   ...(wantsGmail ? [GMAIL_TOOL] : []),
@@ -1672,7 +1677,7 @@ ${capabilityRules.join("\n")}\n`
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            ) + buildExplicitSkillContext(lastUserMessage);
+            ) + buildExplicitSkillContext(lastUserMessage) + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             if (fastTextOnlyRequest) {
               const fastBaseChars = [
                 "You are IGseek, a helpful AI assistant.",
@@ -1885,7 +1890,7 @@ ${capabilityRules.join("\n")}\n`
                   let thinking = "";
                   for (const part of rawContent) {
                     if (!part || typeof part !== "object") continue;
-                    if (part.type === "text" && typeof part.text === "string") {
+                    if ((part.type === "text" || part.type === "output_text") && typeof part.text === "string") {
                       text += part.text;
                     } else if (part.type === "thinking") {
                       if (typeof part.thinking === "string") {
@@ -1899,6 +1904,7 @@ ${capabilityRules.join("\n")}\n`
                   }
                   return { text, thinking };
                 }
+                if (rawContent && typeof rawContent === "object" && "text" in rawContent && typeof rawContent.text === "string") return { text: rawContent.text, thinking: "" };
                 return { text: "", thinking: "" };
               };
 
@@ -1907,7 +1913,9 @@ ${capabilityRules.join("\n")}\n`
                 const json = (await upstream.json().catch(() => null)) as any;
                 const choice = json?.choices?.[0];
                 const msg = choice?.message;
-                const { text, thinking } = extractDeltaText(msg?.content);
+                const extracted = extractDeltaText(msg?.content ?? choice?.text);
+                const text = cleanAssistantMarkdown(extracted.text);
+                const thinking = extracted.thinking;
                 const reasoningText = String(msg?.reasoning_content ?? msg?.reasoning ?? thinking ?? "");
                 if (reasoningText && forwardText && effectiveReasoning) {
                   send("reasoning", JSON.stringify(reasoningText));
@@ -1946,13 +1954,16 @@ ${capabilityRules.join("\n")}\n`
               // Each chunk wait is bounded by the 30-second stall budget (and 55s overall pipeline budget).
 
               let streamChunkError: string | null = null;
+              let upstreamDone = false;
+              let displayedText = "";
 
               const processLines = (lines: string[]) => {
                 for (const raw of lines) {
                   const line = raw.trim();
                   if (!line.startsWith("data:")) continue;
                   const payload = line.slice(5).trim();
-                  if (!payload || payload === "[DONE]") continue;
+                  if (payload === "[DONE]") { upstreamDone = true; continue; }
+                  if (!payload) continue;
                   try {
                     const json = JSON.parse(payload) as {
                       error?: { message?: string };
@@ -1997,7 +2008,13 @@ ${capabilityRules.join("\n")}\n`
                     }
                     if (deltaText) {
                       assistantText += deltaText;
-                      if (forwardText) send("delta", JSON.stringify(deltaText));
+                      // Hold the unfinished line so split protocol tags cannot flash in the chat.
+                      const lastNewline = assistantText.lastIndexOf("\n");
+                      const safePrefix = cleanAssistantMarkdown(assistantText.slice(0, lastNewline + 1));
+                      if (forwardText && safePrefix.startsWith(displayedText) && safePrefix.length > displayedText.length) {
+                        send("delta", JSON.stringify(safePrefix.slice(displayedText.length)));
+                        displayedText = safePrefix;
+                      }
                     }
                     const rawToolCalls = choice?.delta?.tool_calls ?? choice?.message?.tool_calls;
                     if (Array.isArray(rawToolCalls) && rawToolCalls.length > 0) {
@@ -2034,15 +2051,18 @@ ${capabilityRules.join("\n")}\n`
                 try {
                   await reader.cancel();
                 } catch {}
-                // If we already streamed usable content before a trailing stall, return what we have cleanly
+                streamChunkError = streamReadErr instanceof Error ? streamReadErr.message : "Upstream stream interrupted";
+                // Preserve already received content without retrying a partially delivered answer.
                 if (!assistantText && toolAcc.size === 0) {
                   throw streamReadErr;
                 }
               }
 
-              if (buffer.trim()) {
-                processLines(buffer.split("\n"));
-              }
+              buffer += decoder.decode();
+              if (buffer.trim()) processLines(buffer.split("\n"));
+              assistantText = cleanAssistantMarkdown(assistantText);
+              if (forwardText && assistantText.startsWith(displayedText) && assistantText.length > displayedText.length) send("delta", JSON.stringify(assistantText.slice(displayedText.length)));
+              if ((streamChunkError || (!upstreamDone && !finishReason)) && assistantText.trim() && forwardText) send("stream_warning", JSON.stringify("partial"));
 
               const toolCalls: ToolCall[] = Array.from(toolAcc.entries())
                 .sort(([a], [b]) => a - b)
@@ -2157,7 +2177,7 @@ ${capabilityRules.join("\n")}\n`
                   if (upstream.ok && upstream.body) {
                     markKeyVault24ModelHealthy(att.modelOverride);
                     let outcome = await consumeOpenAiSse(upstream, forwardText);
-                    if (outcome.assistantText || outcome.toolCalls.length > 0) {
+                    if (outcome.assistantText.trim() || outcome.toolCalls.length > 0) {
                       return { outcome };
                     }
                     // Recovery retry #1: omit reasoning_effort
@@ -2183,7 +2203,7 @@ ${capabilityRules.join("\n")}\n`
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
                         const retryOutcome = await consumeOpenAiSse(retryNoReasoning, forwardText);
-                        if (retryOutcome.assistantText || retryOutcome.toolCalls.length > 0) {
+                        if (retryOutcome.assistantText.trim() || retryOutcome.toolCalls.length > 0) {
                           return { outcome: retryOutcome };
                         }
                         if (!outcome.reasoningText && retryOutcome.reasoningText) {
@@ -2214,7 +2234,7 @@ ${capabilityRules.join("\n")}\n`
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
                         const retryNoToolsOutcome = await consumeOpenAiSse(retryNoTools, forwardText);
-                        if (retryNoToolsOutcome.assistantText || retryNoToolsOutcome.toolCalls.length > 0) {
+                        if (retryNoToolsOutcome.assistantText.trim() || retryNoToolsOutcome.toolCalls.length > 0) {
                           return { outcome: retryNoToolsOutcome };
                         }
                         if (!outcome.reasoningText && retryNoToolsOutcome.reasoningText) {
@@ -2222,18 +2242,13 @@ ${capabilityRules.join("\n")}\n`
                         }
                       }
                     }
-                    // Fallback: if reasoningText arrived, deliver it instead of throwing an empty response error
-                    if (outcome.reasoningText && outcome.reasoningText.trim()) {
-                      const fallbackText = outcome.reasoningText.trim();
-                      if (forwardText) {
-                        send("delta", JSON.stringify(fallbackText));
+                    // Never substitute internal reasoning for the final answer. Try a JSON completion once.
+                    if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, att.useTools, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,tier:isProUser?"pro":"free",effort:parsed.reasoningEffort,nonStreaming:true});
+                      if(recovery.ok && recovery.body){
+                        const recovered=await consumeOpenAiSse(recovery,forwardText);
+                        if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
                       }
-                      return {
-                        outcome: {
-                          ...outcome,
-                          assistantText: fallbackText,
-                        },
-                      };
                     }
                     lastErr = new Error("IGseek AI returned an empty response");
                   } else {
@@ -2352,6 +2367,11 @@ ${capabilityRules.join("\n")}\n`
               }
 
               let conversationMessages: ChatMessage[] = [...baseMessages];
+              if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
+                const photos = await searchWebImages(requestedPhoto);
+                send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos}));
+                conversationMessages.push({role:"system",content:photos.length ? "The server displayed matching photo cards. Do not repeat image URLs or claim visual details you cannot verify." : "No confidently matching photos were found. Say this plainly; never invent or substitute unrelated photos."});
+              }
               let currentOutcome = await runStream(conversationMessages, activeTools, true);
               finalAssistantText = currentOutcome.assistantText;
 
@@ -2689,7 +2709,7 @@ ${capabilityRules.join("\n")}\n`
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string; caption?: string };
                       const query = String(parsedArgs.query ?? "").trim();
                       if (!query) throw new Error("missing query");
-                      const imgResults = await searchWebImages(query);
+                      const imgResults = await searchWebImages(requestedPhoto || query);
                       const webImagePayload = {
                         id: tc.id,
                         query,
@@ -2701,10 +2721,10 @@ ${capabilityRules.join("\n")}\n`
                         role: "tool",
                         tool_call_id: tc.id,
                         content: JSON.stringify({
-                          ok: true,
+                          ok: imgResults.length > 0,
                           query,
                           count: imgResults.length,
-                          message: `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены пользователю карточкой.`,
+                          message: imgResults.length ? `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены карточкой.` : "Не найдено достаточно релевантных фотографий. Не выдумывай изображения.",
                         }),
                       });
                     } catch (e) {

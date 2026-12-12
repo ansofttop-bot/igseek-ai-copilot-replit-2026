@@ -1195,10 +1195,7 @@ function injectDirectivesIntoBody(body) {
 
   const additions = [];
   let used = 0;
-  if (!currentStyle.includes('[[PHOTO:') && remaining >= PHOTO_DIRECTIVE.length + 20) {
-    additions.push(PHOTO_DIRECTIVE);
-    used += PHOTO_DIRECTIVE.length + 2;
-  }
+  // Photo selection is handled by the shared chat route, not injected markup.
 
   const skillBudget = Math.max(0, remaining - used - 4);
   if (skillBudget >= 260 && !currentStyle.includes('[IGSEEK')) {
@@ -1853,7 +1850,7 @@ async function dispatch(request) {
 
       const explicitSubject = extractExplicitVisualSubject(parsedBody);
       const primaryRes = await handlers.handleChatPost(chatReq);
-      return wrapChatStreamWithPhotos(primaryRes, explicitSubject, request.signal);
+      return primaryRes;
     }
 
     const handler =
