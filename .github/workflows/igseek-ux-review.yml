@@ -1,0 +1,37 @@
+name: IGseek UX review
+on:
+  push:
+    branches:
+      - ux/igseek-evolution-2026
+permissions:
+  contents: read
+jobs:
+  ux-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-transform-types --test artifacts/igseek/tests/ux-regression.test.ts
+  build-and-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PORT: '5173'
+      BASE_PATH: '/'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm --filter @workspace/igseek run build
+      - run: pnpm --filter @workspace/igseek run test:assistant
+      - run: pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/app-features.test.ts
