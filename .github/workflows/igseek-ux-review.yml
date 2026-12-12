@@ -30,8 +30,18 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
       - run: pnpm --filter @workspace/igseek run build
-      - run: pnpm --filter @workspace/igseek run test:assistant
-      - run: pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/app-features.test.ts
+      - name: Backend build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter @workspace/api-server run build
+      - name: Assistant regression (ephemeral test-only key)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          export SUBSCRIPTION_SIGNING_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          pnpm --filter @workspace/igseek run test:assistant
+      - name: Application feature regression
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/app-features.test.ts
