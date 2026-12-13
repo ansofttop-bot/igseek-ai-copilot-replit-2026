@@ -7,6 +7,7 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 
 import { firebaseClient as supabase, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
+import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
 import { AuthCard } from "@/components/auth/AuthCard";
@@ -886,7 +887,18 @@ function Index() {
     }
   };
 
-  const getSubscriptionAuthToken = async (): Promise<string> => {
+  const getSubscriptionAuthToken = async (forceRefresh = false): Promise<string> => {
+    if (forceRefresh) {
+      accessTokenRef.current = { token: "", fetchedAt: 0 };
+      const current = subscriptionFirebaseAuth.currentUser;
+      if (!current || current.uid !== user?.id) return "";
+      try {
+        const token = await current.getIdToken(true);
+        if (subscriptionFirebaseAuth.currentUser?.uid !== current.uid) return "";
+        accessTokenRef.current = { token, fetchedAt: Date.now() };
+        return token;
+      } catch { return ""; }
+    }
     const cached = accessTokenRef.current.token;
     if (cached && isJwtFresh(cached) && Date.now() - accessTokenRef.current.fetchedAt < 30 * 60 * 1000) {
       return cached;
@@ -899,7 +911,7 @@ function Index() {
       }
       return tok;
     } catch {
-      return cached || "";
+      return cached && isJwtFresh(cached) ? cached : "";
     }
   };
 
