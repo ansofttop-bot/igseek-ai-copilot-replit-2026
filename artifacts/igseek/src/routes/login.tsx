@@ -1,6 +1,6 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Sun, Moon, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
+import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Sun, Moon, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
 import { getRedirectResult, signInWithRedirect } from "firebase/auth";
 import { auth, googleProvider, signInWithPopup, signOut } from "@/lib/firebase";
 import { firebaseClient } from "@/lib/firebase-service";
@@ -340,7 +340,7 @@ function MobileGoogleAuthBridge({
   };
 
   return (
-    <div className="fx-scene ig-spot relative z-10 w-full max-w-sm rounded-3xl border border-border bg-surface/95 p-7 shadow-2xl backdrop-blur-xl text-center">
+    <div className="igseek-auth-card relative z-10 w-full max-w-sm rounded-3xl border border-border bg-surface/95 p-7 shadow-2xl backdrop-blur-xl text-center">
       <h1 className="text-2xl font-semibold tracking-tight text-foreground"><LetterReveal text="IGseek" delay={0.2} stagger={0.05} /></h1>
       <p className="fx-rise fx-rise-1 mt-1.5 text-sm text-muted-foreground">
         {isRu
@@ -415,6 +415,7 @@ function LoginPage() {
   const [theme, setTheme] = useTheme();
   const lang = useLang();
   const t = useT();
+  const langButton = useRef<HTMLButtonElement>(null);
   const [langOpen, setLangOpen] = useState(false);
 
   const changeLang = (code: LangCode) => {
@@ -425,13 +426,22 @@ function LoginPage() {
   };
 
   return (
-    <div className="igseek-login-page relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-background px-4 py-12 text-foreground">
-      <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
-        <div className="relative">
+    <main className="ig-auth-screen ig-account-page">
+      <header className="ig-account-tools">
+        <Link to="/"><ArrowLeft size={17} aria-hidden="true" />IGseek</Link>
+        <div className="relative"
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setLangOpen(false); }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setLangOpen(false);
+              langButton.current?.focus();
+            }
+          }}>
           <button
+            ref={langButton}
             type="button"
+            aria-expanded={langOpen}
             onClick={() => setLangOpen((v) => !v)}
-            onBlur={() => setTimeout(() => setLangOpen(false), 120)}
             className="glass-button flex h-9 px-2.5 items-center gap-1 rounded-xl text-xs font-medium text-foreground hover:bg-foreground/5 transition-colors cursor-pointer"
             title={t("Language")}
             aria-label={t("Change language")}
@@ -445,10 +455,8 @@ function LoginPage() {
                 <button
                   key={l.code}
                   type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    changeLang(l.code);
-                  }}
+                  aria-pressed={lang === l.code}
+                  onClick={() => { changeLang(l.code); langButton.current?.focus(); }}
                   className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs rounded-xl transition-colors cursor-pointer ${
                     lang === l.code
                       ? "bg-foreground/10 font-semibold text-foreground"
@@ -470,16 +478,7 @@ function LoginPage() {
         >
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </button>
-      </div>
-
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.04]"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
-          backgroundSize: "48px 48px",
-        }}
-      />
+      </header>
 
       {isMobileBridge ? (
         <MobileGoogleAuthBridge
@@ -494,6 +493,6 @@ function LoginPage() {
           }}
         />
       )}
-    </div>
+    </main>
   );
 }

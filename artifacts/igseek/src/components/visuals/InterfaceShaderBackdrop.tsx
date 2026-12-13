@@ -1,3 +1,4 @@
+import { isApkRuntime } from "@/lib/app-runtime";
 import { useEffect, useRef, useState } from "react";
 
 type RGB = [number, number, number];
@@ -49,11 +50,7 @@ void main() {
 }
 `;
 
-/**
- * Domain-warped organic silk / aurora shader adapted strictly to:
- *  - Dark theme: pure obsidian black (#09090b) with subtle luminous accent ribbons
- *  - Light theme: pure alabaster white (#ffffff) with airy pearlescent accent caustics
- */
+// Slow contour lines, concentrated behind the demo rather than the copy.
 const FRAGMENT_SHADER = `
 precision mediump float;
 
@@ -71,37 +68,22 @@ float hash(vec2 p) {
   return fract(p.x * p.y);
 }
 
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-// Two low-frequency noise samples shape a single luminous silk field.
 void main() {
   vec2 uv = vUv;
-  float aspect = uResolution.x / max(uResolution.y, 1.0);
-  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
-  float t = uTime * 0.075;
-  p += (uMouse - 0.5) * 0.065;
-
-  float warp = noise(p * 1.8 + vec2(t, -t));
-  float silk = noise(p * 2.4 + vec2(warp * 1.5, -warp) + vec2(-t, t));
-  float crest = 0.5 + 0.5 * sin(p.x * 2.2 + p.y * 3.8 + silk * 3.0 + t);
-  float ribbon = smoothstep(0.38, 0.96, crest);
-  float edge = 1.0 - smoothstep(0.08, 0.85, length((uv - vec2(0.78, 0.66)) * vec2(1.0, 0.9)));
-  float field = edge * (0.25 + 0.75 * ribbon);
-  vec3 base = mix(vec3(1.0), vec3(0.0353, 0.0353, 0.0431), uDark);
-  vec3 col = mix(base, uAccent, field * mix(0.095, 0.24, uDark));
+  float t = uTime * 0.13;
+  float x = uv.x + 0.018 * (uMouse.x - 0.5);
+  float ridge = 0.49 + 0.23 * sin(5.2 * x + 0.45 * sin(t))
+                     + 0.09 * cos(10.0 * x - t) + 0.02 * (uMouse.y - 0.5);
+  float y = (uv.y - ridge) / (0.18 + 0.055 * cos(7.0 * x + t));
+  float wave = 0.5 + 0.5 * cos(26.0 * y + sin(9.0 * x + t));
+  float ink = exp(-abs(y)) * (0.38 + 0.62 * pow(wave, 5.0));
+  float field = ink * smoothstep(0.13, 0.8, x);
+  vec3 base = mix(vec3(0.99, 0.99, 1.0), vec3(0.03, 0.03, 0.044), uDark);
+  vec3 col = mix(base, uAccent, field * mix(0.2, 0.52, uDark));
 
   // Fine, stationary grain reduces banding without flickering.
-  float grain = (hash(floor(gl_FragCoord.xy)) - 0.5) * 0.006;
-  float glow = 1.0 - smoothstep(0.0, 0.5, length(uv - uMouse));
+  float grain = (hash(gl_FragCoord.xy / 256.0) - 0.5) * 0.006;
+  float glow = 1.0 - smoothstep(0.0, 0.5, length((uv - uMouse) * vec2(uResolution.x / uResolution.y, 1.0)));
   col = mix(col, uAccent, glow * uEnergy * 0.025);
   gl_FragColor = vec4(clamp(col + grain, 0.0, 1.0), 1.0);
 }
@@ -127,7 +109,7 @@ export function InterfaceShaderBackdrop() {
     if (typeof window === "undefined" || useFallback) return;
 
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (mq?.matches || window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 768) {
+    if (isApkRuntime() || mq?.matches || window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 768) {
       setUseFallback(true);
       return;
     }

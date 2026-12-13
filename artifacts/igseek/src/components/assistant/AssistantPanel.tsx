@@ -255,12 +255,17 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   </div>;
 
   return <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
-    <DialogContent overlayClassName={nativeLayout ? "z-[119]" : undefined} className={`flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 ${nativeLayout ? "z-[120] max-h-[calc(100dvh-var(--apk-safe-top,0px)-var(--apk-safe-bottom,0px)-1rem)]" : ""}`} data-testid="dialog-assistant">
+    <DialogContent overlayClassName={nativeLayout ? "z-[119]" : undefined} className={`ig-assistant-panel flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 ${nativeLayout ? "z-[120] max-h-[calc(100dvh-var(--apk-safe-top,0px)-var(--apk-safe-bottom,0px)-1rem)]" : ""}`} data-testid="dialog-assistant">
       <div className="border-b px-4 pb-2 pt-4"><DialogTitle>Ассистент</DialogTitle>
         <DialogDescription className="text-xs">Действия в Google выполняются только после вашего подтверждения.</DialogDescription>
-        <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">{TABS.map(t => <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-          className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${tab === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`} data-testid={`tab-${t.id}`}>{t.label}</button>)}</div></div>
-      <div className="flex-1 space-y-3 overflow-y-auto p-4" role="tabpanel">
+        <div role="group" aria-label="Разделы ассистента" className="ig-profile-modes mt-3">
+          {TABS.map(t => (
+            <button key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}
+              data-testid={`tab-${t.id}`}>{t.label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="flex-1 space-y-3 overflow-y-auto p-4" role="region" aria-label={TABS.find(t => t.id === tab)?.label}>
         {actionErr && <Err text={actionErr} />}
         {notice && <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary" data-testid="status-notice">{notice}</p>}
         {tab === "briefing" && gate(briefingView)}

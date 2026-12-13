@@ -1,13 +1,10 @@
+import { isApkRuntime } from "@/lib/app-runtime";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, type ReactNode } from "react";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-/**
- * Letter-by-letter reveal: each glyph rises out of a blur while the word's
- * wide tracking collapses to normal — the "fog lifting off the headline"
- * entrance from immersive editorial sites.
- */
+/** Keep tracking stable and preserve joined scripts. */
 export function LetterReveal({
   text,
   className,
@@ -19,20 +16,14 @@ export function LetterReveal({
   delay?: number;
   stagger?: number;
 }) {
-  const reduce = useReducedMotion();
-  if (reduce) return <span className={className}>{text}</span>;
+  const reduce = useReducedMotion() || isApkRuntime();
+  if (reduce || /[\u0600-\u06ff]/.test(text)) return <span className={className}>{text}</span>;
   const words = text.split(" ");
   let index = 0;
   return (
     <span className={className}>
       <span className="sr-only">{text}</span>
-      <motion.span
-        aria-hidden="true"
-        className="fx-letters"
-        initial={{ letterSpacing: "0.18em" }}
-        animate={{ letterSpacing: "0em" }}
-        transition={{ duration: 1.1, delay, ease: EASE }}
-      >
+      <span aria-hidden="true" className="fx-letters">
         {words.map((word, w) => (
           <Fragment key={`${word}-${w}`}>
           <span className="fx-word">
@@ -42,9 +33,9 @@ export function LetterReveal({
                 <motion.span
                   key={`${ch}-${c}`}
                   className="fx-letter"
-                  initial={{ opacity: 0, y: "0.35em", filter: "blur(10px)" }}
-                  animate={{ opacity: 1, y: "0em", filter: "blur(0px)" }}
-                  transition={{ duration: 0.8, delay: delay + i * stagger, ease: EASE }}
+                  initial={{ opacity: 0, y: "0.2em" }}
+                  animate={{ opacity: 1, y: "0em" }}
+                  transition={{ duration: 0.24, delay: delay + Math.min(i * stagger, 0.14), ease: EASE }}
                 >
                   {ch}
                 </motion.span>
@@ -54,7 +45,7 @@ export function LetterReveal({
           {w < words.length - 1 && " "}
           </Fragment>
         ))}
-      </motion.span>
+      </span>
     </span>
   );
 }
@@ -71,7 +62,7 @@ export function BlurWord({
   delay?: number;
   className?: string;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotion() || isApkRuntime();
   if (reduce) return <span className={className}>{children}</span>;
   return (
     <motion.span

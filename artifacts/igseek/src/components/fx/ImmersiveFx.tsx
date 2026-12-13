@@ -1,3 +1,4 @@
+import { isApkRuntime } from "@/lib/app-runtime";
 import { useEffect } from "react";
 
 /**
@@ -16,7 +17,7 @@ const INTERACTIVE = "a, button, [role='button'], input, textarea, select, summar
 
 export function ImmersiveFx() {
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isApkRuntime()) return;
     const fine = window.matchMedia?.("(pointer: fine)")?.matches ?? false;
     if (!fine) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;

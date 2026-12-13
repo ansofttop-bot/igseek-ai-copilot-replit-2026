@@ -1,3 +1,4 @@
+import { Compass, RefreshCw } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -21,8 +22,9 @@ import { AutoAssistantBridge } from "../components/assistant/AutoAssistantBridge
 function NotFoundComponent() {
   const t = useT();
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+    <main className="ig-auth-screen">
+      <section className="igseek-auth-card ig-recovery w-full max-w-md">
+        <Compass aria-hidden="true" size={28} />
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">{t("Page not found")}</h2>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -36,8 +38,8 @@ function NotFoundComponent() {
             {t("Go home")}
           </Link>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
 
@@ -50,8 +52,9 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+    <main className="ig-auth-screen">
+      <section role="alert" className="igseek-auth-card ig-recovery w-full max-w-md">
+        <RefreshCw aria-hidden="true" size={28} />
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           {t("This page didn't load")}
         </h1>
@@ -75,8 +78,8 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
             {t("Go home")}
           </a>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
 
@@ -85,14 +88,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "IGseek — AI copilot for creators & builders" },
-      { name: "description", content: "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." },
-      { property: "og:title", content: "IGseek — AI copilot for creators & builders" },
-      { property: "og:description", content: "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." },
+      { title: "IGseek — AI chat, code and voice in one workspace" },
+      { name: "description", content: "Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek." },
+      { property: "og:title", content: "IGseek — AI chat, code and voice in one workspace" },
+      { property: "og:description", content: "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "IGseek — AI copilot for creators & builders" },
-      { name: "twitter:description", content: "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." },
+      { name: "twitter:title", content: "IGseek — AI chat, code and voice in one workspace" },
+      { name: "twitter:description", content: "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave." },
       { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
       { property: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
     ],

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Fragment, Suspense, lazy, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { makeT, localeFor, readStoredLang, syncDocumentLang, useLang, type LangCode as I18nLang } from "@/lib/i18n";
@@ -96,7 +96,7 @@ import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebIm
 import { SkillDraftChip } from "@/components/workspace/SkillDraftChip";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
-import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
@@ -257,8 +257,8 @@ import {
   isLongTextOverLimit,
   stripAttachmentsForLineCount,
 } from "@/components/ui/LongTextModal";
-import { AmbientMist, PortalRings } from "@/components/fx/FogSweep";
-import { BlurWord, LetterReveal } from "@/components/fx/TextReveal";
+import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
+import { PortalRings } from "@/components/fx/FogSweep";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
 import { LocalModelsView } from "@/components/local/LocalModelsView";
@@ -3393,19 +3393,11 @@ function Index() {
   if (!user) {
     return (
       <TContext.Provider value={t}>
-        <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-background px-4 py-8 text-foreground">
-          <div
-            className="pointer-events-none absolute inset-0 opacity-[0.04]"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
-              backgroundSize: "48px 48px",
-            }}
-          />
+        <main className="ig-auth-screen">
           <AuthCard
             onSuccess={() => syncSessionNow()}
           />
-        </div>
+        </main>
       </TContext.Provider>
     );
   }
@@ -3439,6 +3431,9 @@ function Index() {
         />
       )}
       <aside
+        id="ig-navigation"
+        aria-label={t("Workspace navigation")}
+        data-open={mobileNavOpen || sidebarOpen}
         className={`igseek-sidebar ${mobileNavOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden"} md:relative md:z-auto md:flex h-full max-h-screen w-[280px] shrink-0 flex-col overflow-hidden bg-white dark:bg-surface backdrop-blur-sm transition-[width] duration-300 ease-out ${
           sidebarOpen ? "md:w-[260px] border-r border-zinc-200 dark:border-border" : "md:w-0 md:border-r-0"
         }`}
@@ -3483,6 +3478,7 @@ function Index() {
             <div className="relative w-full">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" />
               <input
+                aria-label={t("Search chats")}
                 placeholder={t("Search chats")}
                 value={chatSearch}
                 onChange={(e) => setChatSearch(e.target.value)}
@@ -3500,7 +3496,7 @@ function Index() {
                 { id: "settings", label: t("Settings"), run: () => { setMobileNavOpen(false); openProfileTab("settings"); } },
               ]}
             />
-            <nav aria-label={t("Workspace navigation")} className="mt-1 flex flex-col gap-0.5 w-full">
+            <nav aria-label={t("Workspace navigation")} className="ig-destinations mt-1 flex flex-col gap-0.5 w-full">
               {[...navPrimary]
                 .sort((a, b) => apkRuntime
                   ? ["chat", "flow", "library", "engine", "saved", "wave", "local", "docs"].indexOf(a.id) -
@@ -3511,6 +3507,7 @@ function Index() {
                 return (
                   <button
                     key={id}
+                    data-section={id}
                     onClick={() => { setTab(id); setMobileNavOpen(false); }}
                     aria-current={active ? "page" : undefined}
                     data-active={active ? "true" : undefined}
@@ -3809,7 +3806,7 @@ function Index() {
         </div>
       </aside>
 
-      <main className="igseek-workspace-main relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <main data-page={tab} className="igseek-workspace-main relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Workspace navigation is intentionally free of decorative fog. */}
         {tab !== "chat" && (
           <div
@@ -3835,6 +3832,7 @@ function Index() {
                   if (window.innerWidth < 768) setMobileNavOpen(true);
                   else setSidebarOpen((v) => !v);
                 }}
+                aria-controls="ig-navigation"
                 aria-label={t("Toggle sidebar")}
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer ${sidebarOpen ? "md:hidden" : ""}`}
               >
@@ -3874,6 +3872,8 @@ function Index() {
                     </div>
                   )}
                 </div>
+              ) : !apkRuntime && !sidebarOpen ? (
+                <span className="ig-workspace-name">IGseek</span>
               ) : null}
             </div>
 
@@ -4033,15 +4033,11 @@ function Index() {
             setShowScrollToBottom((prev) => (prev === shouldShow ? prev : shouldShow));
           }}
         >
-          <div className={`mx-auto flex w-full flex-col ${tab === "flow" ? "px-0 max-w-full min-h-full pb-16 pt-0" : "px-3 sm:px-5 md:px-6"} ${tab === "engine" ? "max-w-5xl h-full pb-2 pt-2 min-h-0 flex-1" : tab === "flow" ? "" : tab === "chat" ? "min-h-full max-w-3xl pb-8" : "min-h-full max-w-4xl pb-12"} ${tab === "chat" && messages.length === 0 ? "justify-center pt-2 pb-16" : tab === "engine" || tab === "flow" ? "" : "pt-6 md:pt-10"}`}>
+          <div className={`ig-content-column mx-auto flex w-full flex-col ${tab === "flow" ? "px-0 max-w-full min-h-full pb-16 pt-0" : "px-3 sm:px-5 md:px-6"} ${tab === "engine" ? "max-w-5xl h-full pb-2 pt-2 min-h-0 flex-1" : tab === "flow" ? "" : tab === "chat" ? "min-h-full max-w-3xl pb-8" : "min-h-full max-w-4xl pb-12"} ${tab === "chat" && messages.length === 0 ? "justify-center pt-2 pb-16" : tab === "engine" || tab === "flow" ? "" : "pt-6 md:pt-10"}`}>
             <AnimatePresence mode="wait">
               {tab === "chat" && (
-                <motion.div
+                <TabWrap
                   key="chat"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
                   className={apkRuntime && messages.length === 0 ? "apk-native-empty-chat flex min-h-full flex-1 flex-col" : ""}
                 >
                   <ChatView
@@ -4255,7 +4251,7 @@ function Index() {
                     messagesEndRef={messagesEndRef}
                   />
 
-                </motion.div>
+                </TabWrap>
               )}
 
               {tab === "flow" && (
@@ -5105,15 +5101,7 @@ function ComposerAttachmentsTray({
 
 function TabWrap({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16, filter: "blur(12px)" }}
-      animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-      exit={{ opacity: 0, y: -8, filter: "blur(10px)" }}
-      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-      className={className}
-    >
-      {children}
-    </motion.div>
+    <div className={`ig-tab-content ${className ?? ""}`}>{children}</div>
   );
 }
 
@@ -5378,19 +5366,16 @@ function ChatView({
 
   return (
     <>
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+      <div
         className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-[720px] mx-auto px-0 sm:px-2 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
       >
-        {!nativeLayout && <><AmbientMist /><VolumetricLightRays className="ig-light-rays--workspace" /><DitherNoiseOverlay /></>}
+        {!nativeLayout && <HeroShaderAccent />}
         <div className="relative z-[1] mb-7 mt-4 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
           <PortalRings size={nativeLayout ? 120 : 150} />
           <span
             role="img"
             aria-label="IGseek"
-            className={`logo-mark relative ${nativeLayout ? "h-16 w-16" : "fx-logo-in h-14 w-14"}`}
+            className={`logo-mark relative ${nativeLayout ? "h-16 w-16" : "h-14 w-14"}`}
             style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
           />
         </div>
@@ -5402,24 +5387,22 @@ function ChatView({
           {nativeLayout
             ? (isEn ? "How can I help today?" : "Чем помочь сегодня?")
             : <>
-                {t("What are we").split(" ").map((w, i) => (
-                  <Fragment key={`w-${i}`}><BlurWord index={i} delay={0.25}>{w}</BlurWord>{" "}</Fragment>
-                ))}
-                <BlurWord index={3} delay={0.25} className="font-serif italic text-black dark:text-[var(--brand)] font-normal">{t("seeking")}</BlurWord>{" "}
-                <BlurWord index={4} delay={0.25}>{t("today?")}</BlurWord>
+                {t("What are we")}{" "}
+                <em className="font-serif text-[var(--ig-ink)]">{t("seeking")}</em>{" "}
+                {t("today?")}
               </>}
         </h1>
 
-        <p className={`igseek-chat-welcome__intro relative z-[1] ${nativeLayout ? "" : "fx-rise fx-rise-2"} ${nativeLayout
+        <p className={`igseek-chat-welcome__intro relative z-[1] ${nativeLayout
           ? "mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400"
           : "mt-4 max-w-[480px] text-[14px] md:text-[15px] leading-relaxed text-zinc-500 dark:text-zinc-400"}`}
         >
           {nativeLayout
             ? `${nativeModelLabel} · ${nativePlanLabel} · ${nativeAgentLabel}`
-            : t("Your AI research assistant — explore ideas, analyze signals, and create content that actually performs.")}
+            : t("Ask a question, attach a file or choose an example below.")}
         </p>
 
-        <div className={`relative z-[1] mt-8 flex w-full max-w-none flex-col ${nativeLayout ? "" : "fx-rise fx-rise-3"}`}>
+        <div className={`relative z-[1] mt-8 flex w-full max-w-none flex-col`}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -5656,7 +5639,7 @@ function ChatView({
         />
 
         {(!nativeLayout || showWelcomeCards) && (
-        <div className={`apk-native-suggestions ig-rack-focus relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "fx-assemble fx-assemble--welcome"}`}>
+        <div className={`apk-native-suggestions relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "ig-prompt-grid"}`}>
           {welcomeChips.map((chip, idx) => (
             <button
               key={idx + chip.label}
@@ -5667,7 +5650,7 @@ function ChatView({
               <span className={`flex h-7 w-7 items-center justify-center rounded-lg shrink-0 ${chip.color}`}>
                 <chip.icon className="h-4 w-4" strokeWidth={1.8} />
               </span>
-              <span className="min-w-0 flex-1 text-left">
+              <span className="ig-prompt-copy min-w-0 flex-1 text-left">
                 <span className="block truncate text-[12px] leading-tight font-medium text-zinc-800 dark:text-zinc-200">
                   {t(chip.label)}
                 </span>
@@ -5677,11 +5660,12 @@ function ChatView({
                   </span>
                 )}
               </span>
+              {!nativeLayout && <ArrowUpRight aria-hidden="true" className="ig-prompt-arrow" size={16} />}
             </button>
           ))}
         </div>
         )}
-      </motion.div>
+      </div>
     </>
   );
 }
@@ -8616,27 +8600,27 @@ function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="ig-page-header mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <header className="ig-page-header ig-section-heading">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em] text-foreground md:text-[28px]">
-            <LetterReveal text={title} delay={0.1} />
+            {title}
           </h1>
-          {badge && <span className="fx-rise fx-rise-1">{badge}</span>}
+          {badge && <span>{badge}</span>}
         </div>
         {description && (
-          <p className="fx-rise fx-rise-1 mt-1.5 max-w-xl text-[14px] leading-relaxed text-muted-foreground">{description}</p>
+          <p className="mt-1.5 max-w-xl text-[14px] leading-relaxed text-muted-foreground">{description}</p>
         )}
       </div>
-      {actions && <div className="fx-rise fx-rise-2 flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
-    </div>
+      {actions && <div className="ig-page-actions">{actions}</div>}
+    </header>
   );
 }
 
 function LockedShell({
   title,
   description,
-  icon: _icon,
+  icon: Icon,
   isAuthed,
   onRequireAuth,
   children,
@@ -8654,6 +8638,7 @@ function LockedShell({
       <PageHeader
         title={title}
         description={description}
+        badge={<Icon aria-hidden="true" size={20} />}
         actions={
           !isAuthed ? (
             <button
@@ -9184,7 +9169,7 @@ function LibraryView({
                   <Download className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{t("Download")}</span>
                 </button>
-                <button onClick={() => setPreviewFile(null)} className="rounded-lg p-1.5 hover:bg-surface-elevated text-muted-foreground hover:text-foreground cursor-pointer">
+                <button aria-label={t("Close")} onClick={() => setPreviewFile(null)} className="rounded-lg p-1.5 hover:bg-surface-elevated text-muted-foreground hover:text-foreground cursor-pointer">
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -9196,9 +9181,10 @@ function LibraryView({
         </div>
       )}
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
-        <div className="inline-flex items-center rounded-xl border border-border/70 bg-surface-elevated/70 p-1">
+      <div className="ig-library-actions">
+        <div className="ig-library-switch">
           <button
+            aria-pressed={libTab === "files"}
             onClick={() => setLibTab("files")}
             className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
               libTab === "files"
@@ -9213,6 +9199,7 @@ function LibraryView({
             </span>
           </button>
           <button
+            aria-pressed={libTab === "projects"}
             onClick={() => setLibTab("projects")}
             className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
               libTab === "projects"
@@ -9257,12 +9244,13 @@ function LibraryView({
 
       {libTab === "files" ? (
         <div>
-          <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="ig-file-filters">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <input
                 value={fileQuery}
                 onChange={(e) => setFileQuery(e.target.value)}
+                aria-label={t("Search by file, chat, or Flow name…")}
                 placeholder={t("Search by file, chat, or Flow name…")}
                 className="w-full rounded-xl border border-border/80 bg-surface/60 pl-9 pr-3 py-2 text-xs outline-none focus:border-brand transition-colors"
               />
@@ -9816,7 +9804,7 @@ function SavedView({
       isAuthed={isAuthed}
       onRequireAuth={onRequireAuth}
     >
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+      <div className="ig-page-actions mb-4">
         {onOpenLibraryPicker && (
           <button
             type="button"
@@ -9844,7 +9832,7 @@ function SavedView({
             <Bookmark className="h-4 w-4" />
           </div>
           <div className="mt-3 text-sm font-medium">{t("Nothing saved yet")}</div>
-          <p className="mt-1 text-[12px] text-muted-foreground">{t("Hover a chat in the sidebar and tap the bookmark to save it here.")}</p>
+          <p className="mt-1 text-[12px] text-muted-foreground">{t("Save a chat using the bookmark in the sidebar.")}</p>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -9857,7 +9845,7 @@ function SavedView({
               <span className="shrink-0 text-[11px] text-muted-foreground">{fmt(c.updated_at)}</span>
               <button
                 onClick={() => onUnsave(c.id)}
-                className="glass-button shrink-0 p-1.5 rounded-lg text-muted-foreground hover:text-brand opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                className="ig-remove-saved"
                 title={t("Remove from Saved")}
               >
                 <X className="h-3.5 w-3.5" />
@@ -10967,23 +10955,14 @@ Engine Studio automatically parses these blocks and writes files directly into t
       })()}
 
       {!hasStarted ? (
-        <div className="space-y-6 w-full max-w-[720px] mx-auto px-2 pt-6 sm:pt-12 pb-8 max-h-[calc(100vh-100px)] md:max-h-[calc(100vh-110px)] overflow-y-auto">
-          <div className="flex flex-col items-center text-center max-w-xl mx-auto space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-800 dark:text-zinc-200">
-              <Sparkles className="h-3.5 w-3.5 text-black dark:text-[var(--brand)]" />
-              IGseek Engine Studio
-            </span>
-            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl text-foreground">
-              <LetterReveal text="AI Code" delay={0.1} />{" "}
-              <span className="text-black dark:text-[var(--brand)]"><LetterReveal text="Engine" delay={0.28} /></span>
-            </h1>
-            <p className="text-[14px] leading-relaxed text-muted-foreground">
-              {t("Build interactive apps, components & dashboards directly in your browser.")}
-            </p>
-            <div className="pt-1 flex items-center justify-center">
-              {renderProjectSelector()}
+        <div className="ig-engine-start">
+          <header className="ig-section-heading">
+            <div>
+              <h1>IGseek Engine</h1>
+              <p>{t("Describe a component or an app to build.")}</p>
             </div>
-          </div>
+            <div className="ig-page-actions">{renderProjectSelector()}</div>
+          </header>
 
           <div className="mx-auto w-full">
             <form
@@ -11005,6 +10984,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   }
                 }}
                 rows={2}
+                aria-label={t("Build something with IGseek…")}
                 placeholder={t("Build something with IGseek…")}
                 className="w-full min-h-[54px] resize-none overflow-hidden bg-transparent px-1 py-1 text-[15px] leading-relaxed text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
               />
@@ -11163,7 +11143,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
               </div>
             </form>
 
-            <div className="fx-assemble fx-assemble--welcome mt-4 grid grid-cols-2 gap-2 sm:gap-2.5">
+            <div className="ig-task-grid mt-4">
               {[
                 {
                   title: t("SaaS Landing"),
@@ -11207,7 +11187,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           </div>
         </div>
       ) : (
-        <div className="flex flex-col flex-1 h-full min-h-0 max-w-5xl mx-auto w-full gap-2 sm:gap-3 overflow-hidden pb-1">
+        <div className="ig-engine-editor flex flex-col flex-1 h-full min-h-0 max-w-5xl mx-auto w-full gap-2 sm:gap-3 overflow-hidden pb-1">
           <div className="shrink-0 flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-white/10 pb-2 overflow-x-auto no-scrollbar">
             <div className="flex items-center gap-2">
               <button
@@ -11376,7 +11356,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
                     }
                   }}
                   rows={1}
-                  placeholder={t("Describe project changes or improvements…")}
+                  aria-label={t("Describe project changes or improvements…")}
+                placeholder={t("Describe project changes or improvements…")}
                   className="w-full min-h-[42px] max-h-[180px] resize-none bg-transparent px-3 pt-3 pb-1.5 text-sm leading-5 text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none"
                 />
 
@@ -11695,7 +11676,7 @@ function DocsView({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
         }
       />
 
-      <div className="fx-assemble grid grid-cols-1 gap-3">
+      <div className="ig-doc-list">
         {docs.map((d) =>
           inWebView ? (
             <button
@@ -11742,7 +11723,7 @@ function DocsView({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
         )}
       </div>
 
-      <div className="ig-page-card fx-rise fx-rise-3 mt-6 rounded-xl border border-border bg-surface p-4">
+      <div className="ig-page-card mt-6 rounded-xl border border-border bg-surface p-4">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           <MessageCircle className="h-3.5 w-3.5 text-brand" />
           {t("Support contact")}
@@ -11961,7 +11942,7 @@ function AuthModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-xl"
     >
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.04]"
@@ -11973,6 +11954,7 @@ function AuthModal({
       />
       <AuthCard
         isModal={true}
+        className="my-auto"
         onClose={onClose}
         onSuccess={() => {
           onAuthed();
@@ -12328,7 +12310,8 @@ function ProfileModal({
         exit={{ opacity: 0, scale: 0.96, y: 8 }}
         transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="glass-card relative w-full max-w-lg rounded-2xl border border-white/15 bg-surface/95 p-6 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto max-h-[90vh] flex flex-col"
+        role="dialog" aria-label={t("Settings")}
+        className="ig-profile-panel glass-card relative w-full max-w-lg rounded-2xl border border-white/15 bg-surface/95 p-6 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto max-h-[90vh] flex flex-col"
       >
         <button
           onClick={onClose}
@@ -12349,8 +12332,9 @@ function ProfileModal({
         </div>
 
         <div className="flex items-center justify-center border-b border-border/70 py-3 shrink-0">
-          <div className="flex w-full rounded-xl border border-border bg-surface-elevated/60 p-0.5 text-xs">
+          <div className="ig-profile-modes">
             <button
+              aria-pressed={activeTab === "settings"}
               onClick={() => setActiveTab("settings")}
               className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
                 activeTab === "settings" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -12359,6 +12343,7 @@ function ProfileModal({
               {t("AI Model")}
             </button>
             <button
+              aria-pressed={activeTab === "personalization"}
               onClick={() => setActiveTab("personalization")}
               className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
                 activeTab === "personalization" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -12367,6 +12352,7 @@ function ProfileModal({
               {t("Interface")}
             </button>
             <button
+              aria-pressed={activeTab === "subscription"}
               onClick={() => setActiveTab("subscription")}
               className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
                 activeTab === "subscription" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -12375,6 +12361,7 @@ function ProfileModal({
               {t("Subscription")}
             </button>
             <button
+              aria-pressed={activeTab === "account"}
               onClick={() => setActiveTab("account")}
               className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
                 activeTab === "account" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -13460,7 +13447,8 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
       onClick={onClose}
     >
       <motion.div
-        className="relative flex h-[88vh] md:h-[84vh] w-full max-w-5xl flex-col md:flex-row overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
+        role="dialog" aria-label={t("Memory")}
+        className="ig-memory-panel relative flex h-[88vh] md:h-[84vh] w-full max-w-5xl flex-col md:flex-row overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
         initial={{ scale: 0.97, y: 10, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.97, y: 8, opacity: 0 }}
@@ -13499,6 +13487,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label={t("Search memory")}
                 placeholder={t("Search memory")}
                 className="w-full rounded-xl border border-border/80 bg-background pl-9 pr-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand/60 transition-colors"
               />

@@ -1,23 +1,27 @@
-import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
-  ArrowUp,
-  Brain,
+  ArrowUpRight,
   Check,
   Code2,
   FileCode2,
   GraduationCap,
   Heart,
   ShieldAlert,
-  Sparkles,
+  Play,
+  Pause,
+  ArrowRight,
   Wand2,
 } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { Button } from "@/components/ui/button";
+import { isApkRuntime } from "@/lib/app-runtime";
 import { BeamFrame } from "@/components/visuals/BeamFrame";
 
 type Scene = {
   agent: string;
-  icon: typeof Sparkles;
+  icon: typeof Code2;
   prompt: string;
   steps: string[];
   answer: string;
@@ -71,15 +75,6 @@ const SCENES: Scene[] = [
   },
 ];
 
-const AGENTS = [
-  { name: "Universal", icon: Sparkles },
-  { name: "Coder", icon: Code2 },
-  { name: "Hacker", icon: ShieldAlert },
-  { name: "Mentor", icon: GraduationCap },
-  { name: "Psy", icon: Heart },
-  { name: "Creative", icon: Wand2 },
-];
-
 const SCENE_MS = 5200;
 const ease = [0.16, 1, 0.3, 1] as const;
 
@@ -90,22 +85,30 @@ const ease = [0.16, 1, 0.3, 1] as const;
  */
 export function HeroChatPreview() {
   const t = useT();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotion() || isApkRuntime();
   const [index, setIndex] = useState(0);
+  const bar = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     if (reduceMotion || paused) return;
     let timer = 0;
+    let visible = true;
     const schedule = () => {
       window.clearInterval(timer);
-      if (document.visibilityState === "visible") {
+      if (visible && document.visibilityState === "visible") {
         timer = window.setInterval(() => setIndex((i) => (i + 1) % SCENES.length), SCENE_MS);
       }
     };
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      schedule();
+    });
+    if (bar.current?.parentElement) observer?.observe(bar.current.parentElement);
     schedule();
     document.addEventListener("visibilitychange", schedule);
     return () => {
+      observer?.disconnect();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
@@ -116,43 +119,44 @@ export function HeroChatPreview() {
 
   return (
     <BeamFrame className="hero-preview">
-      <div className="hero-preview__bar">
+      <div ref={bar} className="hero-preview__bar">
         <span className="hero-preview__dots" aria-hidden="true"><i /><i /><i /></span>
-        <span className="hero-preview__title">igseek.ai / {t("New chat")}</span>
-        <span className="hero-preview__status">
-          <Brain size={12} aria-hidden="true" /> {t("Reasoner")}
-        </span>
+        <span className="ig-demo-title">{t("Product demo")}</span>
+        {!reduceMotion && (
+          <Button size="icon" variant="ghost" aria-label={t(paused ? "Play" : "Pause")}
+            onClick={() => setPaused((v) => !v)}>
+            {paused ? <Play /> : <Pause />}
+          </Button>
+        )}
+        <Button size="icon" variant="ghost" aria-label={t("Next example")}
+          onClick={() => { setPaused(true); setIndex((index + 1) % SCENES.length); }}>
+          <ArrowRight />
+        </Button>
+      </div>
+      <div className="hero-preview__agents" role="group" aria-label={t("Agents")}>
+        {SCENES.map(({ agent, icon: Icon }, i) => (
+          <button key={agent} type="button" aria-pressed={i === index}
+            className="hero-preview__agent" data-active={i === index || undefined}
+            onClick={() => { setPaused(true); setIndex(i); }}>
+            {i === index && (
+              <motion.span layoutId="hero-agent-pill" className="hero-preview__agent-bg"
+                transition={{ duration: reduceMotion ? 0 : 0.24, ease }} />
+            )}
+            <Icon size={15} aria-hidden="true" />
+            <span>{t(agent)}</span>
+          </button>
+        ))}
       </div>
 
-      <div className="ig-ux-demo-controls"><span>{t("Product demo")}</span><button type="button" aria-pressed={paused} onClick={() => setPaused((v) => !v)}>{t(paused ? "Play" : "Pause")}</button><button type="button" onClick={() => { setPaused(true); setIndex((i) => (i + 1) % SCENES.length); }}>{t("Next example")}</button></div>
-      <div className="hero-preview__agents" role="list" aria-label={t("Agents")}>
-        {AGENTS.map((a) => {
-          const active = a.name === scene.agent;
-          return (
-            <span key={a.name} role="listitem" className="hero-preview__agent" data-active={active || undefined}>
-              {active && (
-                <motion.span
-                  layoutId="hero-agent-pill"
-                  className="hero-preview__agent-bg"
-                  transition={{ duration: reduceMotion ? 0 : 0.45, ease }}
-                />
-              )}
-              <a.icon size={12} aria-hidden="true" />
-              <span>{t(a.name)}</span>
-            </span>
-          );
-        })}
-      </div>
-
-      <div className="hero-preview__body" aria-live="off">
+      <div className="hero-preview__body" aria-live={paused || reduceMotion ? "polite" : "off"}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={scene.agent}
             className="hero-preview__thread"
-            initial={{ opacity: 0, y: 10 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.35, ease }}
+            transition={{ duration: reduceMotion ? 0 : 0.22, ease }}
           >
             <div className="hero-preview__user">{t(scene.prompt)}</div>
 
@@ -168,7 +172,7 @@ export function HeroChatPreview() {
                       key={step}
                       initial={reduceMotion ? false : { opacity: 0, x: -6 }}
                       animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.25 + i * 0.35, duration: 0.3, ease }}
+                      transition={{ delay: 0.06 + i * 0.08, duration: 0.18, ease }}
                     >
                       <Check size={11} aria-hidden="true" /> {t(step)}
                     </motion.li>
@@ -178,7 +182,7 @@ export function HeroChatPreview() {
                   className="hero-preview__answer"
                   initial={reduceMotion ? false : { opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ delay: 0.35 + scene.steps.length * 0.35, duration: 0.4 }}
+                  transition={{ delay: 0.32, duration: 0.18 }}
                 >
                   {t(scene.answer)}
                 </motion.p>
@@ -187,7 +191,7 @@ export function HeroChatPreview() {
                     className="hero-preview__artifact"
                     initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.6 + scene.steps.length * 0.35, duration: 0.4, ease }}
+                    transition={{ delay: 0.42, duration: 0.18, ease }}
                   >
                     <span className="hero-preview__artifact-head">
                       <FileCode2 size={12} aria-hidden="true" /> {scene.artifact.file}
@@ -202,10 +206,10 @@ export function HeroChatPreview() {
         </AnimatePresence>
       </div>
 
-      <div className="hero-preview__composer" aria-hidden="true">
-        <span className="hero-preview__placeholder">{t("Ask anything…")}<i className="hero-preview__caret" /></span>
-        <span className="hero-preview__send"><ArrowUp size={14} /></span>
-      </div>
+      <Link to="/app" className="ig-demo-link">
+        {t("Sign in to start your own chat.")}
+        <ArrowUpRight size={17} aria-hidden="true" />
+      </Link>
 
       <div className="hero-preview__progress" aria-hidden="true">
         {SCENES.map((s, i) => (

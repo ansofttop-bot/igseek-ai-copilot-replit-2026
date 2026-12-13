@@ -1,7 +1,8 @@
+import { isApkRuntime } from "@/lib/app-runtime";
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Small WebGL accent for the landing hero stage: an aurora rim + soft sheen in
+ * Small WebGL accent for the new chat heading: an aurora rim + soft sheen in
  * the brand colour. Perf rules:
  *  - draws only while on screen (IntersectionObserver) and tab visible
  *  - DPR capped at 1 (it is a blurry glow, extra pixels buy nothing)
@@ -51,7 +52,8 @@ export function HeroShaderAccent() {
   const [fallback, setFallback] = useState(false);
 
   useEffect(() => {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (fallback) return;
+    if (isApkRuntime() || window.matchMedia?.("(prefers-reduced-motion: reduce), (pointer: coarse)").matches) {
       setFallback(true);
       return;
     }
@@ -70,7 +72,8 @@ export function HeroShaderAccent() {
       return;
     }
     const mk = (type: number, src: string) => {
-      const s = gl.createShader(type)!;
+      const s = gl.createShader(type);
+      if (!s) return null;
       gl.shaderSource(s, src);
       gl.compileShader(s);
       return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
@@ -114,6 +117,9 @@ export function HeroShaderAccent() {
     let raf = 0;
     let inView = false;
     let last = 0;
+    let accent = readAccent();
+    const observer = new MutationObserver(() => { accent = readAccent(); });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
     const start = performance.now();
     const frame = (now: number) => {
       raf = 0;
@@ -127,8 +133,7 @@ export function HeroShaderAccent() {
       gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
       gl.uniform1f(uTime, (now - start) * 0.001);
       gl.uniform1f(uDark, document.documentElement.classList.contains("dark") ? 1 : 0);
-      const a = readAccent();
-      gl.uniform3f(uAccent, a[0], a[1], a[2]);
+      gl.uniform3fv(uAccent, accent);
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -156,6 +161,7 @@ export function HeroShaderAccent() {
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      observer.disconnect();
       io.disconnect();
       ro.disconnect();
       document.removeEventListener("visibilitychange", kick);
@@ -166,7 +172,7 @@ export function HeroShaderAccent() {
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     };
-  }, []);
+  }, [fallback]);
 
   if (fallback) return <div aria-hidden="true" className="ig-hero-accent ig-hero-accent--fallback" />;
   return (

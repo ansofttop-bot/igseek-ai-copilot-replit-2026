@@ -1,10 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { confirmPasswordReset, verifyPasswordResetCode } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
-import { useT } from "@/lib/i18n";
-import { LetterReveal } from "@/components/fx/TextReveal";
+import { makeT, useLang } from "@/lib/i18n";
+import { KeyRound } from "lucide-react";
 
 export const Route = createFileRoute("/reset-password")({
   component: ResetPassword,
@@ -17,7 +17,8 @@ export const Route = createFileRoute("/reset-password")({
 });
 
 function ResetPassword() {
-  const t = useT();
+  const lang = useLang();
+  const t = useMemo(() => makeT(lang), [lang]);
   const nav = useNavigate();
   const [oobCode, setOobCode] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -49,10 +50,17 @@ function ResetPassword() {
     }
 
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") setReady(true);
+      if (active && (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN")) {
+        setErr(null);
+        setReady(true);
+      }
     });
     supabase.auth.getSession().then(({ data }) => {
-      if (active && data.session) setReady(true);
+      if (!active) return;
+      if (data.session) setReady(true);
+      else setErr(t("This password reset link is invalid or has expired."));
+    }).catch(() => {
+      if (active) setErr(t("Failed to reset password."));
     });
     return () => {
       active = false;
@@ -86,19 +94,28 @@ function ResetPassword() {
   };
 
   return (
-    <div className="igseek-reset-page flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="igseek-auth-card fx-scene ig-spot glass-card w-full max-w-sm rounded-2xl border border-white/15 bg-surface/90 p-6 shadow-2xl backdrop-blur-2xl">
-        <h1 className="text-lg font-semibold"><LetterReveal text={t("New password")} delay={0.15} /></h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {ready ? t("Enter a new password for your account.") : t("Verifying recovery link…")}
+    <main className="ig-auth-screen">
+      <section className="igseek-auth-card ig-recovery w-full max-w-sm">
+        <KeyRound aria-hidden="true" size={26} />
+        <h1>{t("New password")}</h1>
+        <p role="status" className="mt-1 text-sm text-muted-foreground">
+          {ready ? t("Enter a new password for your account.") : err ? null : t("Verifying recovery link…")}
         </p>
         {done ? (
-          <div className="mt-4 rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-sm text-brand">
+          <div role="status" className="mt-4 rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-sm text-brand">
             {t("Password updated. Redirecting…")}
+          </div>
+        ) : err && !ready ? (
+          <div className="mt-4 grid gap-4">
+            <p role="alert" className="text-sm">{err}</p>
+            <Link to="/login" search={{ next: "", mobile_auth: "", state: "" }} className="glass-button-brand rounded-xl px-4 text-sm font-semibold">
+              {t("Sign in")}
+            </Link>
           </div>
         ) : (
           <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
-            <input
+            <label htmlFor="ig-new-password" className="text-sm font-medium">{t("Password")}</label>
+            <input id="ig-new-password"
               type="password"
               autoComplete="new-password"
               required
@@ -110,7 +127,7 @@ function ResetPassword() {
               className="igseek-input glass-card rounded-xl border border-white/10 bg-surface-elevated/60 px-4 py-3 text-sm focus:outline-none focus:border-brand/60"
             />
             {err && (
-              <div className="igseek-error rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
+              <div role="alert" className="igseek-error rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
                 {err}
               </div>
             )}
@@ -126,7 +143,7 @@ function ResetPassword() {
             </Link>
           </form>
         )}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
