@@ -7,6 +7,7 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 
 import { firebaseClient as supabase, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
+import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
 import { AuthCard } from "@/components/auth/AuthCard";
@@ -887,7 +888,18 @@ function Index() {
     }
   };
 
-  const getSubscriptionAuthToken = async (): Promise<string> => {
+  const getSubscriptionAuthToken = async (forceRefresh = false): Promise<string> => {
+    if (forceRefresh) {
+      accessTokenRef.current = { token: "", fetchedAt: 0 };
+      const current = subscriptionFirebaseAuth.currentUser;
+      if (!current || current.uid !== user?.id) return "";
+      try {
+        const token = await current.getIdToken(true);
+        if (subscriptionFirebaseAuth.currentUser?.uid !== current.uid) return "";
+        accessTokenRef.current = { token, fetchedAt: Date.now() };
+        return token;
+      } catch { return ""; }
+    }
     const cached = accessTokenRef.current.token;
     if (cached && isJwtFresh(cached) && Date.now() - accessTokenRef.current.fetchedAt < 30 * 60 * 1000) {
       return cached;
@@ -900,7 +912,7 @@ function Index() {
       }
       return tok;
     } catch {
-      return cached || "";
+      return cached && isJwtFresh(cached) ? cached : "";
     }
   };
 
@@ -3382,15 +3394,7 @@ function Index() {
   if (!user) {
     return (
       <TContext.Provider value={t}>
-        <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-background px-4 py-8 text-foreground">
-          <div
-            className="pointer-events-none absolute inset-0 opacity-[0.04]"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
-              backgroundSize: "48px 48px",
-            }}
-          />
+        <div className="ig-auth-screen">
           <AuthCard
             onSuccess={() => syncSessionNow()}
           />
@@ -11951,7 +11955,7 @@ function AuthModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-xl"
     >
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.04]"
@@ -11963,6 +11967,7 @@ function AuthModal({
       />
       <AuthCard
         isModal={true}
+        className="my-auto"
         onClose={onClose}
         onSuccess={() => {
           onAuthed();

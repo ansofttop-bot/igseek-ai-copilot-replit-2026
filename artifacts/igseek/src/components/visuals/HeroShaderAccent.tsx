@@ -1,7 +1,8 @@
+import { isApkRuntime } from "@/lib/app-runtime";
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Small WebGL accent for the landing hero stage: an aurora rim + soft sheen in
+ * Small WebGL accent for the new chat heading: an aurora rim + soft sheen in
  * the brand colour. Perf rules:
  *  - draws only while on screen (IntersectionObserver) and tab visible
  *  - DPR capped at 1 (it is a blurry glow, extra pixels buy nothing)
@@ -52,7 +53,7 @@ export function HeroShaderAccent() {
 
   useEffect(() => {
     if (fallback) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce), (pointer: coarse)").matches) {
+    if (isApkRuntime() || window.matchMedia?.("(prefers-reduced-motion: reduce), (pointer: coarse)").matches) {
       setFallback(true);
       return;
     }

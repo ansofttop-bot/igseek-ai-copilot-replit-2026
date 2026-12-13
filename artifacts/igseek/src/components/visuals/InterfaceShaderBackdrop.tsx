@@ -1,3 +1,4 @@
+import { isApkRuntime } from "@/lib/app-runtime";
 import { useEffect, useRef, useState } from "react";
 
 type RGB = [number, number, number];
@@ -49,7 +50,7 @@ void main() {
 }
 `;
 
-// Keep the central reading column clear as the contours drift.
+// Slow contour lines, concentrated behind the demo rather than the copy.
 const FRAGMENT_SHADER = `
 precision mediump float;
 
@@ -69,24 +70,22 @@ float hash(vec2 p) {
 
 void main() {
   vec2 uv = vUv;
-  float t = uTime * 0.18;
-  float x = uv.x + (uMouse.x - 0.5) * 0.025;
-  float side = smoothstep(0.13, 0.56, abs(x - 0.5));
-  float wave = 0.52 + 0.19 * cos(5.2 * x + 0.35 * sin(t))
-                    + 0.07 * sin(10.0 * x - t) + 0.02 * (uMouse.y - 0.5);
-  float y = uv.y - wave;
-  float spread = 0.15 + 0.06 * cos(8.0 * x + t);
-  float band = y / spread;
-  float glow = exp(-abs(band) * 0.85);
-  float folds = 0.5 + 0.5 * cos(28.0 * band + 1.4 * sin(9.0 * x + t));
-  float ink = glow * (0.54 + 0.46 * pow(folds, 6.0));
-  float distanceToPointer = length((uv - uMouse) * vec2(uResolution.x / uResolution.y, 1.0));
-  float highlight = uEnergy * exp(-6.0 * distanceToPointer);
-  vec3 base = mix(vec3(0.994, 0.994, 1.0), vec3(0.025, 0.025, 0.036), uDark);
-  vec3 col = mix(base, uAccent, side * (ink + highlight * 0.25) * mix(0.24, 0.56, uDark));
-  col += (hash(gl_FragCoord.xy / 256.0) - 0.5) * 0.012;
+  float t = uTime * 0.13;
+  float x = uv.x + 0.018 * (uMouse.x - 0.5);
+  float ridge = 0.49 + 0.23 * sin(5.2 * x + 0.45 * sin(t))
+                     + 0.09 * cos(10.0 * x - t) + 0.02 * (uMouse.y - 0.5);
+  float y = (uv.y - ridge) / (0.18 + 0.055 * cos(7.0 * x + t));
+  float wave = 0.5 + 0.5 * cos(26.0 * y + sin(9.0 * x + t));
+  float ink = exp(-abs(y)) * (0.38 + 0.62 * pow(wave, 5.0));
+  float field = ink * smoothstep(0.13, 0.8, x);
+  vec3 base = mix(vec3(0.99, 0.99, 1.0), vec3(0.03, 0.03, 0.044), uDark);
+  vec3 col = mix(base, uAccent, field * mix(0.2, 0.52, uDark));
 
-  gl_FragColor = vec4(col, 1.0);
+  // Fine, stationary grain reduces banding without flickering.
+  float grain = (hash(gl_FragCoord.xy / 256.0) - 0.5) * 0.006;
+  float glow = 1.0 - smoothstep(0.0, 0.5, length((uv - uMouse) * vec2(uResolution.x / uResolution.y, 1.0)));
+  col = mix(col, uAccent, glow * uEnergy * 0.025);
+  gl_FragColor = vec4(clamp(col + grain, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -107,10 +106,10 @@ export function InterfaceShaderBackdrop() {
   const [useFallback, setUseFallback] = useState(false);
 
   useEffect(() => {
-    if (useFallback || typeof window === "undefined") return;
+    if (typeof window === "undefined" || useFallback) return;
 
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (mq?.matches || window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 768) {
+    if (isApkRuntime() || mq?.matches || window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 768) {
       setUseFallback(true);
       return;
     }
@@ -134,16 +133,21 @@ export function InterfaceShaderBackdrop() {
       return;
     }
 
-    const minFrameMs = 33;
+    // The background is decorative: cap both draw frequency and pixel count.
+    const minFrameMs = 1000 / 30;
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
     if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
       setUseFallback(true);
       return;
     }
 
     const program = gl.createProgram();
     if (!program) {
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
       setUseFallback(true);
       return;
     }
@@ -151,11 +155,21 @@ export function InterfaceShaderBackdrop() {
     gl.attachShader(program, fs);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
       setUseFallback(true);
       return;
     }
 
     const buf = gl.createBuffer();
+    if (!buf) {
+      gl.deleteProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      setUseFallback(true);
+      return;
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(
       gl.ARRAY_BUFFER,
@@ -204,7 +218,8 @@ export function InterfaceShaderBackdrop() {
     window.addEventListener("pointermove", onPointerMove, { passive: true });
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1);
+      const pixels = Math.max(1, window.innerWidth * window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(900_000 / pixels));
       const w = Math.max(1, Math.floor(window.innerWidth * dpr));
       const h = Math.max(1, Math.floor(window.innerHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -222,7 +237,7 @@ export function InterfaceShaderBackdrop() {
 
     const render = (now: number) => {
       if (!running) return;
-      if (now - lastFrame < minFrameMs) {
+      if (minFrameMs && now - lastFrame < minFrameMs) {
         rafId = window.requestAnimationFrame(render);
         return;
       }
@@ -257,12 +272,11 @@ export function InterfaceShaderBackdrop() {
     };
 
     const onVisibilityChange = () => {
-      running = !document.hidden;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      running = !document.hidden && !gl.isContextLost() && !mq?.matches;
       if (running) {
         rafId = window.requestAnimationFrame(render);
-      } else if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+export { normalizeLicenseKey, isValidLicenseKeyFormat } from "./license-key-format";
 
 /**
  * SHA-256 hashes of the one-time IGseek Pro (30-day) license keys.
@@ -92,7 +93,6 @@ export const COMPENSATION_45D_KEY_HASHES: ReadonlySet<string> = new Set([
 // NOTE: duration codes (D1, M1, Y1) contain the digit "1", which is outside
 // KEY_ALPHABET. The format check must therefore also accept "1"; authenticity
 // is enforced by the HMAC signature / hash allow-list, not here.
-const LICENSE_KEY_REGEX = /^IGSK-(?:[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}|[A-HJ-NP-Z1-9]{6}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4})$/;
 const SIGNED_V2_KEY_REGEX = /^IGSK-[A-HJ-NP-Z1-9]{6}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}-[A-HJ-NP-Z1-9]{4}$/;
 const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -134,6 +134,27 @@ const DAYS_TO_DURATION_CODE: Record<number, string> = {
  * - Active 45-day Pro compensation batch (4 keys)
  */
 export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-13: 15 monthly and five short-trial keys; SHA-256 only.
+  ["8977b5108e06dce957c6ab23f02734e5252fc4bdbdf2d6c9349fe97fc37a983e", 30],
+  ["4c4aa1522426a094446d15726172083736eb8c18a8cb4c86a8df2b2f3e6215cc", 30],
+  ["8a17dff97cbab0a096650705c24fd6d9430def0f601edea513434cb4128bf1c5", 30],
+  ["ae91adce5e97d823e594af59496612f26fb2346d0f8af4b77b0e9d79f119c462", 30],
+  ["1d39a6e45828c32ecf2cf0ace6118f7281868dbb25c026c0c3848c64084f0713", 30],
+  ["d4cf8845f0810c1e1bec9b4fd5d9a62d3bab16def57c0af7add9db9334059fce", 30],
+  ["21e7dc0ff92ceff671f17b1482a0486ea1ce2987392b1cdd0dc61b2a1617622a", 30],
+  ["95fd9c338b2e3e2b178865b712aa4ab522ecf544d2800d9f248753850a8d5011", 30],
+  ["280e1ffdeae348c7aaffe8b6300a28d5b74b3931fcf198cc2bed522a4894cc55", 30],
+  ["ad6d417a69065fd7f5c529127bd377fa2b6cacedeca64b629ae8124111b39d3b", 30],
+  ["783adf9dd028f8ebf8d1603fd4217843ac2ae2f18e3f1025f953dfd90aa75796", 30],
+  ["64ab8b8cf200108b459cf4b9fc2bfd817b2eb7988eac184a40811dcac39b02d8", 30],
+  ["1236632772b6aaea5af4244a3b22db46fbcc9f71fd4b342cc0425af4c30b3438", 30],
+  ["5620f19ff2f7c2e3718f2d6e1e55832b907d43cbc69b9366a81c14d73a65aa0c", 30],
+  ["80bbb9c7a322cd1cfe6171af28cb4a4cddee5e01ffe2000430e152a4e3e8d1be", 30],
+  ["00422c6810140e9a9a479ffd2f7f4b948ce4312f3023d464c6ff2060e321b96c", 1],
+  ["ba598c9984750bda2242fe3e18b838f11bbebdf142ea17caa1e78add68b74f3a", 2],
+  ["3893ee1d8f75027ba3852cc9122a240bb5e7190f4eb628bf2c3aae390de40e00", 3],
+  ["17b72a6f66d038fd799648accb6dccca1da9728f0b54ce45fbdfe5ab267f0e44", 4],
+  ["23e4dd97df80bc934e0f4c73fbccef3686267fe554f68a92289c91acff621de4", 5],
   // Issued Pro keys: 30 monthly keys and 5 short trials. Plaintext is never bundled.
   ["95fa037baeebc6545aaed7e2995aa35eb483efb61657473e823a7b71ebe73690", 30],
   ["b80d01864202ba0f6d8fad48d184fdfd2cc8c2bada6af29f5e8b4b12e031c3b1", 30],
@@ -269,32 +290,6 @@ export function verifySignedLicenseKey(normalized: string): { valid: boolean; du
  */
 // Customers often type keys on a Russian keyboard layout: map Cyrillic
 // look-alike capitals to their Latin counterparts.
-const CYRILLIC_LOOKALIKES: Record<string, string> = {
-  А: "A", В: "B", С: "C", Е: "E", Н: "H", К: "K", М: "M",
-  О: "O", Р: "P", Т: "T", Х: "X", У: "Y",
-};
-
-export function normalizeLicenseKey(raw: string): string {
-  const cleaned = String(raw || "")
-    .normalize("NFKC")
-    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
-    .trim()
-    .replace(/^["'`«»“”„]+|["'`«»“”„]+$/g, "")
-    .replace(/[\u2010-\u2015\u2212_\s]+/g, "-")
-    .toUpperCase()
-    .replace(/[АВСЕНКМОРТХУ]/g, (ch) => CYRILLIC_LOOKALIKES[ch] || ch);
-
-  const stripped = cleaned.replace(/-/g, "");
-  if (stripped.length === 16 && stripped.startsWith("IGSK")) {
-    return `IGSK-${stripped.slice(4, 8)}-${stripped.slice(8, 12)}-${stripped.slice(12, 16)}`;
-  }
-  return cleaned;
-}
-
-export function isValidLicenseKeyFormat(normalized: string): boolean {
-  return LICENSE_KEY_REGEX.test(normalized);
-}
-
 export function hashLicenseKey(normalized: string): string {
   return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
@@ -319,7 +314,7 @@ export function isKnownLicenseKeyHash(
 ): boolean {
   const clean = String(keyHash || "").trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(clean)) return false;
-  if (PRO_LICENSE_KEY_HASHES.has(clean)) return true;
+  if (PRO_LICENSE_KEY_HASHES.has(clean) || COMPENSATION_45D_KEY_HASHES.has(clean)) return true;
   if (CUSTOM_DURATION_KEY_HASHES.has(clean)) return true;
   if (extraAllowedHashes?.has(clean)) return true;
   if (normalizedKey && verifySignedLicenseKey(normalizedKey)?.valid) return true;

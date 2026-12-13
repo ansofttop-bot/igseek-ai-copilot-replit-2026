@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Check,
@@ -16,6 +16,7 @@ import {
   syncSubscriptionProofToProfileFallback,
   type ClientSubscriptionState,
 } from "@/lib/subscription-client";
+import { normalizeLicenseKey, isValidLicenseKeyFormat } from "@/lib/license-key-format";
 import { localeFor, type LangCode } from "@/lib/i18n";
 
 /**
@@ -30,16 +31,9 @@ interface SubscriptionPanelProps {
   lang: LangCode;
   t: (key: string) => string;
   subscription: ClientSubscriptionState;
-  getToken: () => Promise<string>;
+  getToken: (forceRefresh?: boolean) => Promise<string>;
   onSubscriptionChange: (next: ClientSubscriptionState) => void;
   onRequestAuth?: () => void;
-}
-
-function formatKeyInput(raw: string): string {
-  return raw
-    .toUpperCase()
-    .replace(/[^A-Z0-9-]/g, "")
-    .slice(0, 24);
 }
 
 export function SubscriptionPanel({
@@ -54,6 +48,7 @@ export function SubscriptionPanel({
 }: SubscriptionPanelProps) {
   const [licenseKey, setLicenseKey] = useState("");
   const [activating, setActivating] = useState(false);
+  const activationLock = useRef(false);
   const [syncing, setSyncing] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const isRu = lang === "ru";
@@ -102,16 +97,17 @@ export function SubscriptionPanel({
       onRequestAuth?.();
       return;
     }
-    const clean = licenseKey.trim();
-    if (!clean) {
+    const clean = normalizeLicenseKey(licenseKey);
+    if (!isValidLicenseKeyFormat(clean)) {
       setErrorText(
         isRu
-          ? "Введите ключ активации формата IGSK-XXXX-XXXX-XXXX."
-          : "Enter a license key in format IGSK-XXXX-XXXX-XXXX.",
+          ? "Проверьте полный ключ IGSK: 3 или 5 групп после префикса."
+          : "Enter a complete IGSK key (3 or 5 groups after the prefix).",
       );
       return;
     }
-    if (activating) return;
+    if (activationLock.current) return;
+    activationLock.current = true;
     setActivating(true);
     try {
       const token = await getToken();
@@ -124,7 +120,12 @@ export function SubscriptionPanel({
         onRequestAuth?.();
         return;
       }
-      const res = await redeemLicenseKey(token, clean, uid);
+      const res = await redeemLicenseKey(token, clean, uid).catch(async (err) => {
+        if (err?.status !== 401) throw err;
+        const fresh = await getToken(true);
+        if (!fresh) throw err;
+        return redeemLicenseKey(fresh, clean, uid);
+      });
       onSubscriptionChange(res.subscription);
       setLicenseKey("");
       setErrorText(null);
@@ -145,6 +146,7 @@ export function SubscriptionPanel({
       setErrorText(msg);
       toast.error(msg);
     } finally {
+      activationLock.current = false;
       setActivating(false);
     }
   };
@@ -331,10 +333,13 @@ export function SubscriptionPanel({
             type="text"
             value={licenseKey}
             onChange={(e) => {
-              setLicenseKey(formatKeyInput(e.target.value));
+              setLicenseKey(e.target.value);
               if (errorText) setErrorText(null);
             }}
-            placeholder="IGSK-XXXX-XXXX-XXXX"
+            placeholder="IGSK-…"
+            aria-label={isRu ? "Ключ активации" : "License key"}
+            maxLength={128}
+            autoCapitalize="characters"
             autoComplete="off"
             spellCheck={false}
             disabled={activating}
@@ -342,7 +347,7 @@ export function SubscriptionPanel({
           />
 
           {errorText && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500 dark:text-red-400">
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500 dark:text-red-400">
               <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <span>{errorText}</span>
             </div>

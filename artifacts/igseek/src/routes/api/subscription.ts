@@ -16,6 +16,12 @@ function getClientIp(request: Request): string {
 }
 
 export async function handleSubscriptionRequest(request: Request): Promise<Response> {
+  const response = await handleSubscription(request);
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+async function handleSubscription(request: Request): Promise<Response> {
   try {
     const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
     const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -62,7 +68,14 @@ export async function handleSubscriptionRequest(request: Request): Promise<Respo
         return Response.json({ error: "Некорректный JSON-запрос." }, { status: 400 });
       }
 
-      const rawKey = String(body.key || body.licenseKey || body.code || "").trim();
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return Response.json({ error: "Некорректный JSON-запрос." }, { status: 400 });
+      }
+      const candidate = body.key ?? body.licenseKey ?? body.code;
+      if (typeof candidate !== "string" || candidate.length > 128) {
+        return Response.json({ error: "Введите полный ключ IGSK." }, { status: 400 });
+      }
+      const rawKey = candidate.trim();
       if (!rawKey) {
         return Response.json(
           { error: "Введите ключ активации формата IGSK-XXXX-XXXX-XXXX." },
@@ -85,7 +98,7 @@ export async function handleSubscriptionRequest(request: Request): Promise<Respo
     }
     console.error("[subscription] Error:", err);
     return Response.json(
-      { error: sanitizeErrorForUser(err?.message, "IGseek subscription activation error.") },
+      { error: "Не удалось подтвердить подписку. Повторите попытку с тем же ключом позже." },
       { status: 500 },
     );
   }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
+  X,
   Mail,
   Lock,
   Eye,
@@ -242,7 +243,7 @@ export function AuthCard({
           aria-label={t("Close")}
           className="absolute right-0 top-0 flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
         >
-          ✕
+          <X size={17} />
         </button>
       )}
 
@@ -256,9 +257,10 @@ export function AuthCard({
         </p>
       </div>
 
-      <div className="w-full max-w-[340px] rounded-full p-1 border border-border bg-surface/80 dark:border-white/10 dark:bg-white/[0.04] backdrop-blur-md flex items-center mb-6">
+      <div className="ig-auth-modes w-full max-w-[340px] rounded-full p-1 border border-border bg-surface/80 dark:border-white/10 dark:bg-white/[0.04] backdrop-blur-md flex items-center mb-6">
         <button
           type="button"
+          aria-pressed={mode === "signin"}
           onClick={() => {
             setMode("signin");
             setSignupStep("credentials");
@@ -278,6 +280,7 @@ export function AuthCard({
         </button>
         <button
           type="button"
+          aria-pressed={mode === "signup"}
           onClick={() => {
             setMode("signup");
             setSignupStep("credentials");
@@ -304,6 +307,7 @@ export function AuthCard({
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
+              role="alert"
               className="igseek-error mb-4 flex items-start gap-2.5 rounded-2xl border p-3 text-xs text-left backdrop-blur-md"
             >
               <AlertCircle className="h-4 w-4 shrink-0 text-red-500 mt-0.5" />
@@ -315,6 +319,7 @@ export function AuthCard({
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
+              role="status"
               className="mb-4 flex items-start gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-400 text-left backdrop-blur-md"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5" />
@@ -531,6 +536,7 @@ export function AuthCard({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              aria-label={t("Email")}
               placeholder="name@example.com"
               required
               autoComplete="email"
@@ -545,6 +551,7 @@ export function AuthCard({
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                aria-label={t("Password")}
                 placeholder={mode === "signup" ? t("Minimum 6 characters") : t("Password")}
                 required
                 autoComplete={mode === "signup" ? "new-password" : "current-password"}
@@ -568,6 +575,7 @@ export function AuthCard({
                 type={showConfirmPassword ? "text" : "password"}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
+                aria-label={t("Confirm password")}
                 placeholder={t("Confirm password")}
                 required
                 autoComplete="new-password"

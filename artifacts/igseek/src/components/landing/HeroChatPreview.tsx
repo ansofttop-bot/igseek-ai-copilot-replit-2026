@@ -2,22 +2,25 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUp,
-  Brain,
   Check,
   Code2,
   FileCode2,
   GraduationCap,
   Heart,
   ShieldAlert,
-  Sparkles,
+  Play,
+  Pause,
+  ArrowRight,
   Wand2,
 } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { Button } from "@/components/ui/button";
+import { isApkRuntime } from "@/lib/app-runtime";
 import { BeamFrame } from "@/components/visuals/BeamFrame";
 
 type Scene = {
   agent: string;
-  icon: typeof Sparkles;
+  icon: typeof Code2;
   prompt: string;
   steps: string[];
   answer: string;
@@ -71,15 +74,6 @@ const SCENES: Scene[] = [
   },
 ];
 
-const AGENTS = [
-  { name: "Universal", icon: Sparkles },
-  { name: "Coder", icon: Code2 },
-  { name: "Hacker", icon: ShieldAlert },
-  { name: "Mentor", icon: GraduationCap },
-  { name: "Psy", icon: Heart },
-  { name: "Creative", icon: Wand2 },
-];
-
 const SCENE_MS = 5200;
 const ease = [0.16, 1, 0.3, 1] as const;
 
@@ -90,7 +84,7 @@ const ease = [0.16, 1, 0.3, 1] as const;
  */
 export function HeroChatPreview() {
   const t = useT();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotion() || isApkRuntime();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -118,33 +112,34 @@ export function HeroChatPreview() {
     <BeamFrame className="hero-preview">
       <div className="hero-preview__bar">
         <span className="hero-preview__dots" aria-hidden="true"><i /><i /><i /></span>
-        <span className="hero-preview__title">igseek.ai / {t("New chat")}</span>
-        <span className="hero-preview__status">
-          <Brain size={12} aria-hidden="true" /> {t("Reasoner")}
-        </span>
+        <span className="ig-demo-title">{t("Product demo")}</span>
+        {!reduceMotion && (
+          <Button size="icon" variant="ghost" aria-label={t(paused ? "Play" : "Pause")}
+            onClick={() => setPaused((v) => !v)}>
+            {paused ? <Play /> : <Pause />}
+          </Button>
+        )}
+        <Button size="icon" variant="ghost" aria-label={t("Next example")}
+          onClick={() => { setPaused(true); setIndex((index + 1) % SCENES.length); }}>
+          <ArrowRight />
+        </Button>
+      </div>
+      <div className="hero-preview__agents" role="group" aria-label={t("Agents")}>
+        {SCENES.map(({ agent, icon: Icon }, i) => (
+          <button key={agent} type="button" aria-pressed={i === index}
+            className="hero-preview__agent" data-active={i === index || undefined}
+            onClick={() => { setPaused(true); setIndex(i); }}>
+            {i === index && (
+              <motion.span layoutId="hero-agent-pill" className="hero-preview__agent-bg"
+                transition={{ duration: reduceMotion ? 0 : 0.24, ease }} />
+            )}
+            <Icon size={15} aria-hidden="true" />
+            <span>{t(agent)}</span>
+          </button>
+        ))}
       </div>
 
-      <div className="ig-ux-demo-controls"><span>{t("Product demo")}</span><button type="button" aria-pressed={paused} onClick={() => setPaused((v) => !v)}>{t(paused ? "Play" : "Pause")}</button><button type="button" onClick={() => { setPaused(true); setIndex((i) => (i + 1) % SCENES.length); }}>{t("Next example")}</button></div>
-      <div className="hero-preview__agents" role="list" aria-label={t("Agents")}>
-        {AGENTS.map((a) => {
-          const active = a.name === scene.agent;
-          return (
-            <span key={a.name} role="listitem" className="hero-preview__agent" data-active={active || undefined}>
-              {active && (
-                <motion.span
-                  layoutId="hero-agent-pill"
-                  className="hero-preview__agent-bg"
-                  transition={{ duration: reduceMotion ? 0 : 0.45, ease }}
-                />
-              )}
-              <a.icon size={12} aria-hidden="true" />
-              <span>{t(a.name)}</span>
-            </span>
-          );
-        })}
-      </div>
-
-      <div className="hero-preview__body" aria-live="off">
+      <div className="hero-preview__body" aria-live={paused || reduceMotion ? "polite" : "off"}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={scene.agent}
@@ -152,7 +147,7 @@ export function HeroChatPreview() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.35, ease }}
+            transition={{ duration: reduceMotion ? 0 : 0.22, ease }}
           >
             <div className="hero-preview__user">{t(scene.prompt)}</div>
 

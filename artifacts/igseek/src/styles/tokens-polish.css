@@ -146,8 +146,7 @@ html.dark .ig-hero-accent--fallback {
 html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(255, 90, 100, 0.16), 0 14px 30px -16px rgba(var(--brand-rgb, 229, 36, 48), 0.25) !important; }
 
 /* Scoped evolution layer. Existing accent/theme settings remain authoritative. */
-.ig-ux-landing { height: 100dvh; }
-.ig-ux-landing .ig-welcome-emblem { margin-bottom: 1rem; }
+.ig-ux-landing { height: 100vh; height: 100dvh; }
 .ig-ux-landing .ig-welcome-headline { font-size: var(--ig-type-hero); }
 .ig-ux-landing .ig-welcome-lead { max-width: 39rem; line-height: 1.65; }
 .ig-ux-landing .ig-welcome-cta-row { gap: .75rem; }
@@ -162,7 +161,6 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 .ig-ux-tour-card span { font-size:.875rem; line-height:1.5; color:var(--muted-foreground); }
 .ig-ux-tour-card:hover { border-color:var(--brand); }
 .ig-ux-final { margin-block:clamp(3rem,8vw,6rem) 1rem; padding:2rem 1rem; border-block-start:1px solid var(--border); width:min(100%,920px); }
-@media (max-width:640px) { .ig-ux-tour-grid { grid-template-columns:1fr; } .ig-ux-tour-card { min-height:0; padding:18px; } .ig-ux-landing .ig-welcome-emblem { transform:scale(.75); margin-bottom:0; } .ig-ux-light-rays { display:none; } }
 @media (prefers-reduced-motion:reduce) { .ig-ux-landing *, .ig-ux-landing *::before, .ig-ux-landing *::after { scroll-behavior:auto !important; } .ig-ux-decor,.ig-ux-light-rays,.fx-cursor { display:none !important; } }
 
 /* Shared workspace behavior, scoped to the current shell. */
@@ -195,7 +193,8 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 .ig-ux-workspace .ig-ux-empty { border-radius:var(--ig-radius-lg); }
 .ig-ux-workspace .igseek-chat-composer :where(textarea,input):focus-visible { outline:none; }
 .ig-ux-workspace .igseek-chat-composer:focus-within { outline:2px solid var(--brand-border); outline-offset:2px; }
-@media (max-width:380px) { .ig-ux-workspace .ig-ux-quick-trigger { display:none; } }
+/* Quick actions remain available at narrow widths. */
+@media (max-width:380px) { .ig-ux-workspace .ig-ux-quick-trigger { flex-shrink:0; } }
 
 .ig-ux-state { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; border:1px dashed var(--border); border-radius:var(--ig-radius-lg); background:var(--surface); }
 .ig-ux-composer-tool { display:grid; place-items:center; width:36px; height:36px; flex:none; color:var(--muted-foreground); border-radius:999px; }
@@ -211,54 +210,73 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 @media (pointer:coarse) { .ig-ux-composer-tool { width:44px; height:44px; } }
 @media (prefers-reduced-motion:reduce) { .ig-ux-workspace .fx-rise,.ig-ux-workspace .fx-assemble { animation:none !important; } .ig-ux-state .animate-spin { animation:none !important; } }
 
-/* Landing navigation and intro */
-.ig-ux-landing .landing-nav { padding-block: 6px; }
-.landing-nav :is(button, a) {
-  min-height: 40px;
-  cursor: pointer;
+
+/* Editorial composition: existing theme, one primary motion field. */
+.ig-editorial-intro {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: clamp(24px, 5vw, 64px);
+  align-items: center;
 }
-.landing-nav a { display: inline-flex; align-items: center; }
-.landing-nav button[aria-label] { min-width: 40px; justify-content: center; }
-.ig-ux-landing .ig-landing-scroll { padding-top: clamp(2.5rem, 9vh, 7rem); }
-.ig-ux-landing .ig-welcome-page { padding-top: 0; }
-.ig-ux-landing .ig-welcome-headline {
-  line-height: 1.08;
-  letter-spacing: -.055em;
-  font-weight: 600;
-  text-wrap: balance;
+.ig-editorial-intro > * { min-width: 0; }
+.ig-ux-landing .ig-editorial-scroll { overscroll-behavior-y: contain; scroll-padding-block-start: 24px; }
+.ig-ux-landing .ig-welcome-headline .landing-heading-line--accent { color: var(--brand); text-shadow: none; }
+.ig-ux-landing:not(.dark) .ig-welcome-headline { overflow-wrap: anywhere; }
+.ig-ux-landing .ig-ux-light-rays { display: none; }
+.ig-ux-landing .ig-welcome-showcase { scroll-margin-block-start: 16px; }
+.ig-ux-landing .landing-nav button { min-height: 36px; }
+.ig-ux-landing .ig-ux-tour, .ig-ux-landing .ig-ux-final { width: 100%; max-width: 1080px; }
+.ig-ux-landing .ig-ux-bento-card, .ig-ux-landing .ig-ux-tour-card {
+  min-width: 0;
+  gap: 12px;
+  padding: clamp(18px, 2.4vw, 28px);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
 }
-html .ig-ux-landing .ig-welcome-headline .landing-heading-line--accent {
-  color: color-mix(in srgb, var(--brand) 80%, var(--foreground));
-  font-size: 1.04em;
-  letter-spacing: -.035em;
+.ig-ux-landing .ig-ux-tour-card:active, .ig-ux-landing .ig-ux-secondary:active { background: var(--brand-soft); }
+.ig-ux-landing .landing-nav button[aria-pressed=true] { color: var(--brand); }
+.ig-ux-landing .ig-welcome-lead { line-height: 1.65; }
+@media (min-width: 1024px) {
+  .ig-editorial-intro { grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); }
+  .ig-editorial-intro .ig-welcome-hero { align-items: flex-start; text-align: start; }
+  .ig-editorial-intro .ig-welcome-headline { font-size: clamp(3rem, 5.1vw, 4.65rem); padding-inline: 0; }
+  .ig-editorial-intro .ig-welcome-lead { padding-inline: 0; }
+  .ig-editorial-intro .ig-welcome-cta-row { justify-content: flex-start; }
+  .ig-editorial-intro .ig-welcome-showcase { margin-block-start: 0; }
 }
-.ig-welcome-stage > .ig-hero-accent { inset: -14px; mask-image: radial-gradient(ellipse, black 62%, transparent 76%); }
-.ig-ux-landing .ig-welcome-lead { max-width: 34rem; text-wrap: balance; }
-.ig-ux-landing .ig-ux-secondary {
-  min-height: 48px;
-  border-radius: 999px;
-  padding-inline: 1.25rem;
-  font-size: .9rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--ig-surface-glass);
+@media (max-width: 640px) {
+  .ig-editorial-intro { gap: 28px; }
+  .ig-editorial-intro .ig-welcome-showcase { margin-block-start: 0; }
+  .ig-ux-landing .ig-editorial-scroll { padding-block-start: 24px; }
+  .ig-ux-landing .ig-welcome-headline { font-size: clamp(2rem, 10.4vw, 3.8rem); }
+  .ig-ux-landing .landing-nav { max-width: 100%; gap: 8px; }
 }
-.ig-ux-landing .ig-ux-secondary:hover { background: var(--surface-elevated); }
-.ig-ux-landing .ig-ux-tour-card {
-  grid-template-rows: auto auto 1fr;
-  background: var(--ig-surface-card);
-  transition: border-color .2s, transform .2s;
+@media (pointer: coarse) {
+  .ig-ux-landing .landing-nav button { min-height: 44px; min-width: 44px; }
+  .ig-ux-landing .landing-nav button:first-child { min-width: auto; }
 }
-.ig-ux-tour-card > svg:last-child { align-self: end; }
-@media (max-width: 767px) {
-  .ig-ux-landing .ig-ux-tour-grid { grid-template-columns: 1fr; }
-  .ig-ux-landing .ig-welcome-headline { font-size: clamp(2rem, 10.4vw, 4rem); }
-  .ig-ux-landing .landing-nav { gap: 0; padding-inline: 10px; }
-}
-@media (max-width: 480px) {
-  .ig-ux-landing .ig-welcome-cta-row { flex-direction: column; }
+@media (hover: hover) and (pointer: fine) {
+  .ig-ux-landing .ig-ux-tour-card:hover { background: var(--surface-elevated); }
 }
 
+/* Workspace: stable reading rhythm and keyboard-visible controls. No APK
+   shell geometry changes except the existing shared tool touch targets. */
+html.web-shell .ig-ux-workspace .igseek-chat-welcome .ig-welcome-title { line-height: 1.12; text-wrap: balance; }
+html.web-shell .ig-ux-workspace .igseek-chat-composer { min-width: 0; }
+html.web-shell .ig-ux-workspace .ig-chat-feed .prose { overflow-wrap: anywhere; line-height: 1.7; }
+html.web-shell .ig-ux-workspace .ig-chat-feed .prose pre { overflow-x: auto; overflow-wrap: normal; }
+.ig-ux-workspace .ig-nav-item[aria-current="page"] { color: var(--foreground); }
+.ig-ux-workspace .igseek-chat-composer:focus-within { outline-color: var(--brand); }
+.ig-ux-workspace :is(.ig-ux-shortcut,.ig-ux-quick-trigger,.ig-ux-composer-tool):active { background: var(--brand-soft); color: var(--foreground); }
+.ig-ux-workspace :is(.ig-ux-shortcut,.ig-ux-quick-trigger,.ig-ux-composer-tool):focus-visible,
+.ig-ux-landing :is(button,a,summary):focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .ig-ux-landing .ig-ux-tour-card, .ig-ux-landing .ig-ux-secondary {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 /* Limit the ambient layer to the heading, above the input and quick actions. */
 .igseek-chat-welcome > .ig-hero-accent {
   inset: 0 0 auto;
@@ -312,4 +330,125 @@ html.web-shell .igseek-chat-welcome__intro {
   .ig-prompt-grid button:is(:hover, :focus-visible) .ig-prompt-arrow,
   .ig-ux-workspace .ig-prompt-grid .apk-native-prompt,
   .ig-ux-landing .ig-ux-tour-card { transform: none; transition: none !important; }
+}
+
+/* Shared panel and control tokens. Keep the user's accent and theme. */
+.igseek-visual-shell {
+  --ig-control: 44px;
+  --ig-panel-fill: color-mix(in srgb, var(--ig-surface-card) 94%, transparent);
+  --ig-ink: color-mix(in srgb, var(--brand) 74%, var(--foreground));
+}
+.ig-ux-landing .landing-nav { padding-block: 6px; }
+.ig-ux-landing .landing-nav :is(button,a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ig-control);
+  cursor: pointer;
+}
+.landing-nav button[aria-label] { min-width: 40px; }
+.ig-ux-landing .ig-editorial-scroll { padding-top: clamp(2rem, 6vh, 5rem); }
+.ig-ux-landing .ig-welcome-page { padding-top: 0; }
+.ig-ux-landing .ig-welcome-headline {
+  line-height: 1.08;
+  letter-spacing: -.055em;
+  font-weight: 650;
+  text-wrap: balance;
+}
+html .ig-ux-landing .ig-welcome-headline .landing-heading-line--accent {
+  color: var(--ig-ink);
+  letter-spacing: -.04em;
+  font-size: 1.04em;
+}
+.ig-ux-landing .ig-welcome-lead { max-width: 32rem; text-wrap: pretty; }
+.ig-ux-landing .ig-ux-secondary {
+  height: 48px;
+  border-radius: 999px;
+  background: var(--ig-panel-fill);
+}
+.ig-ux-landing .ig-ux-secondary:hover { background: var(--surface-elevated); }
+.ig-ux-landing .ig-welcome-showcase { margin-top: 0; border-radius: 28px; }
+.ig-ux-landing .ig-welcome-stage { background: var(--ig-surface-glass); }
+.ig-demo-title { flex: 1; text-align: start; font-size: .82rem; font-weight: 600; }
+.ig-welcome-stage .hero-preview__bar { padding: .25rem .75rem; gap: .5rem; }
+.ig-welcome-stage .hero-preview__agents { flex-wrap: wrap; gap: 4px; padding: 8px; }
+.ig-welcome-stage .hero-preview__agent { flex: 1 0 auto; justify-content: center; min-height: 36px; cursor: pointer; }
+.ig-welcome-stage .hero-preview__agent[aria-pressed=false]:hover { background: var(--brand-soft); }
+.ig-welcome-stage .hero-preview__body { height: 21rem; overflow: auto; overscroll-behavior: contain; }
+.ig-welcome-stage .hero-preview__artifact pre { overflow-x: auto; }
+.ig-welcome-stage .hero-preview__bar button { width: var(--ig-control); height: var(--ig-control); }
+.ig-ux-landing .ig-specs {
+  width: 100%;
+  margin-top: clamp(2rem, 6vh, 4rem);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--border);
+  padding-block: 1.25rem;
+  row-gap: 1.25rem;
+}
+.ig-spec {
+  display: flex;
+  gap: .8rem;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+.ig-spec + .ig-spec { border-inline-start: 1px solid var(--border); }
+.ig-spec dd { color: var(--foreground); font-size: 1.5rem; font-weight: 600; }
+.ig-ux-landing .ig-ux-tour-card { background: var(--ig-panel-fill); cursor: pointer; }
+.ig-ux-tour-card > svg:first-child { color: var(--ig-ink); }
+.ig-ux-tour-card > svg:last-child { transition: transform var(--ig-dur-base); }
+.ig-ux-tour-card:is(:hover,:focus-visible) > svg:last-child { transform: translate(2px,-2px); }
+
+/* Sign-in stays reachable with a soft keyboard or large text. */
+.ig-auth-screen {
+  display: flex;
+  height: 100%;
+  overflow-y: auto;
+  padding: max(1rem,env(safe-area-inset-top)) 1rem max(1rem,env(safe-area-inset-bottom));
+  background:
+    radial-gradient(ellipse at 50% 25%, var(--brand-soft), transparent 66%),
+    radial-gradient(circle, var(--border) .8px, transparent 1px) center / 22px 22px,
+    var(--background);
+}
+.ig-auth-screen .igseek-auth-card { margin-block: auto; flex: none; }
+.igseek-visual-shell .igseek-auth-card { padding: clamp(1rem, 4vw, 2rem); }
+.igseek-auth-card .ig-auth-modes { max-width: none; border-radius: var(--ig-radius-md); }
+.igseek-auth-card .ig-auth-modes button {
+  min-height: 40px;
+  cursor: pointer;
+  border-radius: var(--ig-radius-sm);
+}
+.igseek-auth-card .ig-auth-modes button[aria-pressed=true] {
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  box-shadow: var(--ig-shadow-sm);
+  color: var(--foreground);
+}
+.igseek-auth-card :is(button.w-full, input:not([type=checkbox])) {
+  border-radius: var(--ig-radius-md);
+  min-height: var(--ig-control);
+}
+.igseek-auth-card :is(button, input, a):focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .ig-ux-landing .landing-nav { gap: 0; padding-inline: 10px; }
+  .ig-ux-landing .ig-specs { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .ig-spec { flex-direction: column-reverse; gap: .2rem; }
+  .ig-spec:nth-child(odd) { border: none; }
+  .ig-ux-landing .ig-ux-tour-grid { grid-template-columns: 1fr; }
+  .ig-welcome-stage .hero-preview__agent { min-height: var(--ig-control); }
+  .igseek-auth-card input:not([type=checkbox]) { font-size: 16px; }
+}
+@media (max-width: 420px) {
+  .ig-ux-landing .ig-welcome-cta-row { flex-direction: column; }
+  .ig-welcome-stage .hero-preview__dots { display: none; }
+  .ig-welcome-stage .hero-preview__body { height: auto; min-height: 19rem; }
+}
+.ig-ux-landing[data-lite] :is(.igseek-beam-frame__beam,.hero-preview__caret,.logo-mark,.fx-rise) {
+  animation: none !important;
 }

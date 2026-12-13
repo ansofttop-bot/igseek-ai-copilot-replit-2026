@@ -46,9 +46,10 @@ import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
-import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard } from "@/components/premium/KineticEffects";
+import { Button } from "@/components/ui/button";
+import { isApkRuntime } from "@/lib/app-runtime";
+import { PolygonWipeReveal, ScrollProgressBar } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
-import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
 import { InterfaceShaderBackdrop } from "@/components/visuals/InterfaceShaderBackdrop";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
@@ -391,7 +392,7 @@ function TrailerShowcase() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotion() || isApkRuntime();
   const [muted, setMuted] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
@@ -543,7 +544,7 @@ function TrailerShowcase() {
 
             <button
               onClick={toggle}
-              className="absolute inset-0 grid place-items-center focus:outline-none"
+              className="absolute inset-0 grid place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
               aria-label={playing ? t("Pause") : t("Play")}
             >
               <motion.span
@@ -586,7 +587,7 @@ function Landing() {
   const lang = useLang();
   const navigate = useNavigate();
   const [theme, setTheme] = useTheme();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotion() || isApkRuntime();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const landingScrollRef = useRef<HTMLDivElement>(null);
@@ -672,14 +673,14 @@ function Landing() {
 
   return (
     <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
-    <div className="igseek-landing ig-ux-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+    <div data-lite={reduceMotion || undefined} className="igseek-landing ig-ux-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
       <InterfaceShaderBackdrop />
       <ScrollProgressBar containerRef={landingScrollRef} />
       <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
-        <nav className="landing-nav flex w-full max-w-[1080px] justify-between items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
+        <nav aria-label={t("Navigation")} className="landing-nav flex justify-between w-full max-w-[1120px] items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
           <button onClick={closeTab} className="flex items-center gap-2 px-1 cursor-pointer">
-            <span aria-hidden="true"><Logo size={24} /></span>
-            <span className="text-[13px] font-bold tracking-[0.24em] sm:text-sm text-foreground">IGSEEK</span>
+            <span aria-hidden="true"><Logo size={28} /></span>
+            <span className="text-[13px] font-bold tracking-[0.18em] sm:text-sm text-foreground">IGSEEK</span>
           </button>
           <div className="hidden items-center gap-6 md:flex">
             {NAV.map((n) => {
@@ -687,8 +688,8 @@ function Landing() {
               return (
                 <button
                   key={n.label}
-                  aria-current={active ? "page" : undefined}
                   onClick={() => openTab(n.key)}
+                  aria-pressed={active}
                   className={`relative inline-flex items-center gap-1.5 text-sm font-medium tracking-wide transition-colors ${
                     active ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -810,25 +811,26 @@ function Landing() {
         </nav>
       </div>
 
-      <div ref={landingScrollRef} className="ig-landing-scroll relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
+      <div ref={landingScrollRef} className="ig-editorial-scroll relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
         <AnimatePresence mode="wait">
           {!tab ? (
             <motion.div
               key="hero"
-              initial={{ opacity: 0, y: 16, filter: "blur(14px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-              exit={{ opacity: 0, y: -12, filter: "blur(14px)" }}
-              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-              className="ig-welcome-page flex w-full max-w-[1080px] flex-col items-center"
+              initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
+              className="ig-welcome-page flex w-full max-w-[1120px] flex-col items-center"
             >
-              {/* Act I: Centered Editorial Hero Stage */}
+              <div className="ig-editorial-intro">
+              {/* Act I: Editorial introduction */}
               <section className="ig-welcome-hero flex w-full flex-col items-center text-center">
                 <h1 className="ig-welcome-headline max-w-4xl px-2 tracking-[-0.03em] text-foreground">
                   <span className="landing-heading-line">
-                    <LetterReveal text={t("One chat.")} delay={0.12} stagger={0.032} />
+                    {reduceMotion ? t("One chat.") : <LetterReveal text={t("One chat.")} delay={0.08} stagger={0.02} />}
                   </span>
                   <span className="landing-heading-line landing-heading-line--accent font-serif-i">
-                    <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />
+                    {reduceMotion ? `${t("Many")} ${t("minds")}.` : <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />}
                   </span>
                 </h1>
 
@@ -837,7 +839,7 @@ function Landing() {
                 </p>
 
                 <div className="ig-welcome-cta-row mt-8 flex w-full flex-wrap items-center justify-center gap-3 sm:mt-9 sm:w-auto">
-                  <MagneticWrap strength={0.18}>
+                  <Button asChild size="lg" variant="ghost">
                     <Link
                       to="/app"
                       className="group landing-primary-cta"
@@ -845,51 +847,54 @@ function Landing() {
                       <span>{t("Start chatting")}</span>
                       <span className="landing-primary-cta__icon" aria-hidden="true"><ArrowUpRight size={16} strokeWidth={2.2} /></span>
                     </Link>
-                  </MagneticWrap>
-                  <button type="button" className="ig-ux-secondary" onClick={() => document.getElementById("ig-product-tour")?.scrollIntoView({ block: "start" })}><Play size={15} aria-hidden="true" />{t("See how it works")}</button>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="ig-ux-secondary"
+                    onClick={() => document.getElementById("ig-product-tour")?.focus()}
+                  >
+                    <Play aria-hidden="true" />{t("See how it works")}
+                  </Button>
                   <PWAInstallButton variant="inline" />
                 </div>
               </section>
 
               {/* Act II: Monumental Interactive Showcase Stage + Bento Spec Strip */}
-              <section id="ig-product-tour" aria-label={t("Product demo")} className="ig-welcome-showcase mt-12 w-full sm:mt-16">
+              <section id="ig-product-tour" tabIndex={-1} aria-label={t("Product demo")} className="ig-welcome-showcase mt-12 w-full sm:mt-16">
                 <div className="ig-welcome-stage relative mx-auto w-full max-w-[920px] rounded-[28px] p-2 sm:p-3">
-                  <HeroShaderAccent />
-                  <Tilt3DCard maxTilt={4} className="relative rounded-[22px]">
-                    <CornerBrackets />
-                    <ScanlineBeam />
-                    <HeroChatPreview />
-                  </Tilt3DCard>
+                  <HeroChatPreview />
                 </div>
+              </section>
+              </div>
 
-                <dl className="fx-rise fx-rise-3 ig-welcome-bento ig-rack-focus relative mx-auto mt-5 grid w-full max-w-[920px] grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4">
-                  <div className="ig-welcome-bento__tile relative">
+              <dl className="ig-specs">
+                  <div className="ig-spec">
                     <dt>{t("Agents")}</dt>
-                    <dd><AnimatedCounter to={6} /></dd>
+                    <dd>6</dd>
                   </div>
-                  <div className="ig-welcome-bento__tile relative">
+                  <div className="ig-spec">
                     <dt>{t("Models")}</dt>
-                    <dd><AnimatedCounter to={3} /></dd>
+                    <dd>3</dd>
                   </div>
-                  <div className="ig-welcome-bento__tile relative">
+                  <div className="ig-spec">
                     <dt>{t("Reasoner")}</dt>
                     <dd>R1</dd>
                   </div>
-                  <div className="ig-welcome-bento__tile relative">
+                  <div className="ig-spec">
                     <dt>{t("Artifacts")}</dt>
                     <dd className="inline-flex items-center gap-1.5">
                       <Zap size={16} aria-hidden="true" className="ig-welcome-bento__zap" />
                       <span>{t("beta")}</span>
                     </dd>
                   </div>
-                </dl>
-              </section>
+              </dl>
 
               <section className="ig-ux-tour" aria-label={t("Features")}>
                 <h2 className="font-serif-i">{t("Features")}</h2>
                 <div className="ig-ux-tour-grid">
                   {([{ key: "engine", icon: Code2, title: "Engine", description: "Vibe-code entire projects." }, { key: "wave", icon: AudioLines, title: "Wave", description: "Real-time AI voice conversation." }, { key: "models", icon: Brain, title: "Models", description: "Three IGseek models + R1." }] as const).map(({ key, icon: Icon, title, description }) => (
-                    <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card" onClick={() => openTab(key)}>
+                    <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card ig-spot" onClick={() => openTab(key)}>
                       <Icon size={22} aria-hidden="true" /><strong>{t(title)}</strong><span>{t(description)}</span><ArrowUpRight size={17} aria-hidden="true" />
                     </motion.button>
                   ))}
