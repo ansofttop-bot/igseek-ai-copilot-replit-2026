@@ -45,6 +45,7 @@ import { auth } from "@/lib/firebase";
 import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
+import { FeatureBento } from "@/components/landing/FeatureBento";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { PortalRings } from "@/components/fx/FogSweep";
 import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard } from "@/components/premium/KineticEffects";
@@ -894,23 +895,7 @@ function Landing() {
 
               </div>
 
-              <section className="ig-ux-tour" aria-label={t("Features")}>
-                <h2 className="font-serif-i">{t("Features")}</h2>
-                <div className="ig-ux-tour-grid">
-                  {([{ key: "engine", icon: Code2, title: "Engine", description: "Vibe-code entire projects." }, { key: "wave", icon: AudioLines, title: "Wave", description: "Real-time AI voice conversation." }, { key: "models", icon: Brain, title: "Models", description: "Three IGseek models + R1." }] as const).map(({ key, icon: Icon, title, description }) => (
-                    <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card" onClick={() => openTab(key)}>
-                      <Icon size={22} aria-hidden="true" /><strong>{t(title)}</strong><span>{t(description)}</span><ArrowUpRight size={17} aria-hidden="true" />
-                    </motion.button>
-                  ))}
-                </div>
-                <div className="ig-ux-bento">
-                  {([{ icon: Layers, title: "Skills", description: "Choose specialized instructions for your task." }, { icon: Wand2, title: "Video Studio", description: "Create motion with code or supported cloud tools." }, { icon: MessageSquare, title: "Image search", description: "Explore real images and their sources in chat." }, { icon: Zap, title: "Flow", description: "Organize repeatable work in one place." }] as const).map(({icon: Icon,title,description}) => (
-                    <motion.div key={title} className="ig-ux-bento-card" initial={reduceMotion ? false : { opacity: 0, y: 10 }} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:0.15}}>
-                      <Icon size={22} aria-hidden="true" className="text-brand"/><h3>{t(title)}</h3><p>{t(description)}</p>
-                    </motion.div>
-                  ))}
-                </div>
-              </section>
+              <FeatureBento t={t} onOpen={openTab} />
 
               {/* Act III: Cinematic Trailer Theater + Companion Link */}
               <section className="ig-welcome-theater mt-14 flex w-full max-w-[920px] flex-col items-center sm:mt-20">

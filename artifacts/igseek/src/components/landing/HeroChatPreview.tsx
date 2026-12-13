@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUp,
@@ -71,15 +71,6 @@ const SCENES: Scene[] = [
   },
 ];
 
-const AGENTS = [
-  { name: "Universal", icon: Sparkles },
-  { name: "Coder", icon: Code2 },
-  { name: "Hacker", icon: ShieldAlert },
-  { name: "Mentor", icon: GraduationCap },
-  { name: "Psy", icon: Heart },
-  { name: "Creative", icon: Wand2 },
-];
-
 const SCENE_MS = 5200;
 const ease = [0.16, 1, 0.3, 1] as const;
 
@@ -93,9 +84,20 @@ export function HeroChatPreview() {
   const reduceMotion = useReducedMotion();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [inView, setInView] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (reduceMotion || paused) return;
+    const el = previewRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") { setInView(true); return; }
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.15 });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion || paused || !inView) return;
     let timer = 0;
     const schedule = () => {
       window.clearInterval(timer);
@@ -109,12 +111,13 @@ export function HeroChatPreview() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [reduceMotion, paused]);
+  }, [reduceMotion, paused, inView]);
 
   const scene = SCENES[index];
   const SceneIcon = scene.icon;
 
   return (
+    <div ref={previewRef} className="ig-preview-interactive">
     <BeamFrame className="hero-preview">
       <div className="hero-preview__bar">
         <span className="hero-preview__dots" aria-hidden="true"><i /><i /><i /></span>
@@ -124,12 +127,12 @@ export function HeroChatPreview() {
         </span>
       </div>
 
-      <div className="ig-ux-demo-controls"><span>{t("Product demo")}</span><button type="button" aria-pressed={paused} onClick={() => setPaused((v) => !v)}>{t(paused ? "Play" : "Pause")}</button><button type="button" onClick={() => { setPaused(true); setIndex((i) => (i + 1) % SCENES.length); }}>{t("Next example")}</button></div>
-      <div className="hero-preview__agents" role="list" aria-label={t("Agents")}>
-        {AGENTS.map((a) => {
-          const active = a.name === scene.agent;
+      <div className="ig-ux-demo-controls"><span>{t("Product demo")}</span>{!reduceMotion && <button type="button" onClick={() => setPaused((v) => !v)}>{t(paused ? "Play" : "Pause")}</button>}<button type="button" onClick={() => { setPaused(true); setIndex((i) => (i + 1) % SCENES.length); }}>{t("Next example")}</button></div>
+      <div className="hero-preview__agents" role="group" aria-label={t("Agents")}>
+        {SCENES.map((a, i) => {
+          const active = i === index;
           return (
-            <span key={a.name} role="listitem" className="hero-preview__agent" data-active={active || undefined}>
+            <button key={a.agent} type="button" aria-pressed={active} onClick={() => { setPaused(true); setIndex(i); }} className="hero-preview__agent" data-active={active || undefined}>
               {active && (
                 <motion.span
                   layoutId="hero-agent-pill"
@@ -138,8 +141,8 @@ export function HeroChatPreview() {
                 />
               )}
               <a.icon size={12} aria-hidden="true" />
-              <span>{t(a.name)}</span>
-            </span>
+              <span>{t(a.agent)}</span>
+            </button>
           );
         })}
       </div>
@@ -149,10 +152,10 @@ export function HeroChatPreview() {
           <motion.div
             key={scene.agent}
             className="hero-preview__thread"
-            initial={{ opacity: 0, y: 10 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.35, ease }}
+            exit={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.22, ease }}
           >
             <div className="hero-preview__user">{t(scene.prompt)}</div>
 
@@ -168,7 +171,7 @@ export function HeroChatPreview() {
                       key={step}
                       initial={reduceMotion ? false : { opacity: 0, x: -6 }}
                       animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.25 + i * 0.35, duration: 0.3, ease }}
+                      transition={{ delay: reduceMotion ? 0 : 0.1 + i * 0.15, duration: reduceMotion ? 0 : 0.22, ease }}
                     >
                       <Check size={11} aria-hidden="true" /> {t(step)}
                     </motion.li>
@@ -178,7 +181,7 @@ export function HeroChatPreview() {
                   className="hero-preview__answer"
                   initial={reduceMotion ? false : { opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ delay: 0.35 + scene.steps.length * 0.35, duration: 0.4 }}
+                  transition={{ delay: reduceMotion ? 0 : 0.15 + scene.steps.length * 0.15, duration: reduceMotion ? 0 : 0.22 }}
                 >
                   {t(scene.answer)}
                 </motion.p>
@@ -187,7 +190,7 @@ export function HeroChatPreview() {
                     className="hero-preview__artifact"
                     initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.6 + scene.steps.length * 0.35, duration: 0.4, ease }}
+                    transition={{ delay: reduceMotion ? 0 : 0.3 + scene.steps.length * 0.15, duration: reduceMotion ? 0 : 0.22, ease }}
                   >
                     <span className="hero-preview__artifact-head">
                       <FileCode2 size={12} aria-hidden="true" /> {scene.artifact.file}
@@ -213,5 +216,6 @@ export function HeroChatPreview() {
         ))}
       </div>
     </BeamFrame>
+    </div>
   );
 }
