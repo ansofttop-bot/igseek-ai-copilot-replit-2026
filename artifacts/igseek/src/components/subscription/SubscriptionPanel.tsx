@@ -161,7 +161,7 @@ export function SubscriptionPanel({
     : null;
 
   return (
-    <div className="space-y-4">
+    <div className="ig-plan-panel space-y-4">
       {/* Current Plan Status Card */}
       <div
         className={`rounded-2xl border p-4 space-y-3 ${
@@ -242,7 +242,7 @@ export function SubscriptionPanel({
       </div>
 
       {/* Plan Comparison */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="ig-plan-comparison">
         <div className="rounded-xl border border-border/70 bg-surface-elevated/30 p-3.5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-foreground">{t("Free")}</span>

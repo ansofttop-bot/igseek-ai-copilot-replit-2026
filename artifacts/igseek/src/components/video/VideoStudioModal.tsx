@@ -398,7 +398,7 @@ export function VideoStudioModal({
     <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-[99998] bg-black/80 backdrop-blur-md" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[99999] -translate-x-1/2 -translate-y-1/2 flex max-h-[92dvh] w-[calc(100%_-_1.5rem)] max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl">
+        <DialogPrimitive.Content aria-describedby={undefined} className="ig-studio-panel fixed left-1/2 top-1/2 z-[99999] -translate-x-1/2 -translate-y-1/2 flex max-h-[92dvh] w-[calc(100%_-_1.5rem)] max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 dark:bg-[var(--brand)] text-white">
@@ -532,6 +532,7 @@ export function VideoStudioModal({
                   : t("Video description or script")}
               </label>
               <textarea
+                aria-label={t("Video Studio")}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 rows={3}
@@ -607,6 +608,7 @@ export function VideoStudioModal({
                 </div>
               </div>
               <textarea
+                aria-label="JSON"
                 value={customSpecCode}
                 onChange={(e) => setCustomSpecCode(e.target.value)}
                 rows={9}

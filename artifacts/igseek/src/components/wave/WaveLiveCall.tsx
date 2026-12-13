@@ -740,11 +740,11 @@ export function WaveLiveCall({
   ];
 
   return (
-    <div className={`space-y-4 pb-8 ${nativeLayout ? "px-1" : ""}`}>
+    <div className={`ig-wave-page space-y-4 pb-8 ${nativeLayout ? "px-1" : ""}`}>
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="ig-section-heading">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">IGseek Wave</h1>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -756,7 +756,7 @@ export function WaveLiveCall({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ig-page-actions">
           <select
             value={voiceLang}
             onChange={(e) => setVoiceLang(e.target.value as "ru-RU" | "en-US")}
@@ -779,7 +779,7 @@ export function WaveLiveCall({
             {autoListen ? (t("Auto-listen: ON")) : (t("Auto-listen: OFF"))}
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Live Waveform Card */}
       <div className="ig-page-card ig-ux-wave rounded-2xl border border-border bg-surface p-5" data-wave-state={callState}>
@@ -811,7 +811,7 @@ export function WaveLiveCall({
           </div>
 
           {isCallActive && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 aria-pressed={isMuted}
@@ -884,10 +884,11 @@ export function WaveLiveCall({
         >
           <input
             type="text"
+            aria-label={t("Message text")}
             value={typedTurn}
             onChange={(e) => setTypedTurn(e.target.value)}
             placeholder={
-              t("Or send a phrase directly into the live Wave dialogue...")
+              t("Message text")
             }
             className="flex-1 rounded-xl border border-border bg-background px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-brand/50"
           />
@@ -934,28 +935,8 @@ export function WaveLiveCall({
         </div>
       )}
 
-      {/* Feature cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {capabilities.map((cap) => (
-          <div
-            key={cap.title}
-            className="ig-page-card rounded-xl border border-border bg-surface p-4 transition-colors hover:border-brand/40"
-          >
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-brand">
-                <cap.icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-foreground">{cap.title}</div>
-                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{cap.desc}</p>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Bottom Launch Bar */}
-      <div className="sticky bottom-2 z-20 flex flex-col gap-3 rounded-2xl border border-border bg-surface/95 p-4 shadow-lg backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+      {/* Call controls */}
+      <div className="ig-call-actions flex flex-col gap-3 rounded-2xl border border-border bg-surface/95 p-4 shadow-lg backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Sparkles className="h-4 w-4 text-brand shrink-0" />
           <span>
@@ -992,7 +973,7 @@ export function WaveLiveCall({
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-brand/50 cursor-pointer"
             >
               <BookOpen className="h-3.5 w-3.5 text-brand" />
-              <span>Library</span>
+              <span>{t("Library")}</span>
             </button>
           )}
           <button
@@ -1004,6 +985,26 @@ export function WaveLiveCall({
             <span>{t("Open Chat")}</span>
           </button>
         </div>
+      </div>
+
+      {/* Feature cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {capabilities.map((cap) => (
+          <div
+            key={cap.title}
+            className="ig-page-card rounded-xl border border-border bg-surface p-4 transition-colors hover:border-brand/40"
+          >
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-brand">
+                <cap.icon className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-foreground">{cap.title}</div>
+                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{cap.desc}</p>
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

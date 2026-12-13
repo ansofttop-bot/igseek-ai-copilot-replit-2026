@@ -1,4 +1,3 @@
-import { LetterReveal } from "@/components/fx/TextReveal";
 import React, { useState, useEffect, useRef } from "react";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
@@ -1467,12 +1466,12 @@ export function FlowView({
         );
       })()}
 
-      <header className="ig-topbar ig-topbar--flow shrink-0 border-b border-zinc-200 dark:border-white/10 bg-white/60 dark:bg-[#121214]/80 backdrop-blur-md px-3 md:px-5 flex items-center justify-between gap-4 z-20">
+      <header className="ig-flow-header shrink-0 border-b border-zinc-200 dark:border-white/10 bg-white/60 dark:bg-[#121214]/80 backdrop-blur-md px-3 md:px-5 flex items-center justify-between gap-4 z-20">
         <div className="flex items-center gap-3">
           {onToggleSidebar && (
             <button
               onClick={onToggleSidebar}
-              title={t("Toggle sidebar")}
+              title={t("Toggle sidebar")} aria-label={t("Toggle sidebar")}
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#18181b] hover:bg-zinc-100 dark:hover:bg-[#222226] text-foreground transition-all cursor-pointer shadow-sm active:scale-95 ${sidebarOpen ? "md:hidden" : ""}`}
             >
               <Menu className="h-4 w-4" />
@@ -1482,18 +1481,19 @@ export function FlowView({
           <div className="flex items-center gap-2 select-none">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-foreground">
               <Sparkles className="h-3.5 w-3.5 text-black dark:text-[var(--brand)]" />
-              IGseek Flow Engine
+              IGseek Flow
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-1">
+        <div className="ig-flow-actions">
+          <div className="ig-autonomy flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-1">
             {(["assist", "semi-auto", "autopilot"] as FlowAutonomyLevel[]).map((lvl) => {
               const lockedPro = lvl === "autopilot" && !isUserProStatus(usageUid);
               return (
                 <button
                   key={lvl}
+                  aria-pressed={autonomy === lvl && !lockedPro}
                   onClick={() => {
                     if (lockedPro) {
                       toast.info(
@@ -1526,6 +1526,7 @@ export function FlowView({
           </div>
 
           <button
+            aria-label="GitHub"
             onClick={() => setShowIntegrationsModal(true)}
             className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
               githubUser
@@ -1555,20 +1556,13 @@ export function FlowView({
 
       <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-8">
         {!selectedTask ? (
-          <div className="space-y-8 max-w-[720px] mx-auto pt-6 sm:pt-12">
-            <div className="flex flex-col items-center text-center space-y-3">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-800 dark:text-zinc-200">
-                <Cpu className="h-3.5 w-3.5 text-black dark:text-[var(--brand)]" />
-                Autonomous Engine Studio
-              </span>
-              <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-foreground">
-                <LetterReveal text="Autonomous" delay={0.1} />{" "}
-                <span className="text-black dark:text-[var(--brand)]"><LetterReveal text="Flow" delay={0.32} /></span>
-              </h1>
-              <p className="text-sm sm:text-base leading-relaxed text-muted-foreground max-w-xl">
-                {t("Delegate an autonomous task to the AI agent. It builds a step-by-step plan, runs web search, executes terminal commands, and writes a final report.")}
-              </p>
-            </div>
+          <div className="ig-flow-start">
+            <header className="ig-section-heading">
+              <div>
+                <h1>IGseek Flow</h1>
+                <p>{t("Describe a task to get a plan and a report.")}</p>
+              </div>
+            </header>
 
             <div className="w-full">
               <form
@@ -1713,6 +1707,7 @@ export function FlowView({
 
                 <textarea
                   ref={goalComposerRef}
+                  aria-label={t("What should the agent do?")}
                   value={goalInput}
                   onChange={(e) => setGoalInput(e.target.value)}
                   onInput={syncGoalComposerHeight}
@@ -1747,7 +1742,7 @@ export function FlowView({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-zinc-100 dark:border-white/5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-100 dark:border-white/5">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -1877,7 +1872,7 @@ export function FlowView({
                 </button>
               </div>
 
-              <div key={scenariosList.slice(0, 4).map((c) => c.id).join("|")} className="fx-assemble fx-assemble--welcome grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div key={scenariosList.slice(0, 4).map((c) => c.id).join("|")} className="ig-task-grid">
                 {scenariosList.slice(0, 4).map((chip) => (
                   <button
                     key={chip.id}

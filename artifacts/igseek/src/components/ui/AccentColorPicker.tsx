@@ -12,7 +12,7 @@ export function AccentColorPicker() {
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-30 hidden md:flex items-center rounded-full border border-border/80 bg-background/85 p-1 shadow-[0_8px_28px_-12px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+      className="ig-theme-picker fixed bottom-4 right-4 z-30 hidden md:flex items-center rounded-full border border-border/80 bg-background/85 p-1 shadow-[0_8px_28px_-12px_rgba(0,0,0,0.45)] backdrop-blur-xl"
       role="group"
       aria-label="Theme switcher"
     >

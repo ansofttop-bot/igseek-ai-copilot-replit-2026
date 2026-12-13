@@ -48,7 +48,7 @@ import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { Button } from "@/components/ui/button";
 import { isApkRuntime } from "@/lib/app-runtime";
-import { PolygonWipeReveal, ScrollProgressBar } from "@/components/premium/KineticEffects";
+import { ScrollProgressBar } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
 import { InterfaceShaderBackdrop } from "@/components/visuals/InterfaceShaderBackdrop";
 
@@ -94,14 +94,14 @@ export const Route = createFileRoute("/")({
   },
   head: () => ({
     meta: [
-      { title: "IGseek — AI copilot for creators & builders" },
+      { title: "IGseek — AI chat, code and voice in one workspace" },
       {
         name: "description",
         content:
-          "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth.",
+          "Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek.",
       },
-      { property: "og:title", content: "IGseek — AI copilot for creators & builders" },
-      { property: "og:description", content: "IGseek — specialized AI agents, reasoning mode and code artifacts in one chat. Minimalism, speed and depth." },
+      { property: "og:title", content: "IGseek — AI chat, code and voice in one workspace" },
+      { property: "og:description", content: "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -109,12 +109,13 @@ export const Route = createFileRoute("/")({
   component: Landing,
 });
 
-type TabKey = "engine" | "wave" | "models";
+type TabKey = "agents" | "engine" | "wave" | "models";
 
 const NAV: { label: string; key: TabKey }[] = [
-  { label: "ENGINE", key: "engine" },
-  { label: "WAVE", key: "wave" },
-  { label: "MODELS", key: "models" },
+  { label: "Agents", key: "agents" },
+  { label: "Engine", key: "engine" },
+  { label: "Wave", key: "wave" },
+  { label: "Models", key: "models" },
 ];
 
 function Logo({ size = 24 }: { size?: number }) {
@@ -195,15 +196,11 @@ const WAVE_FEATURES = [
 
 function PanelShell({ children }: { children: React.ReactNode }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 32, scale: 0.97, clipPath: "inset(6% 4% 6% 4% round 28px)" }}
-      animate={{ opacity: 1, y: 0, scale: 1, clipPath: "inset(0% 0% 0% 0% round 24px)" }}
-      exit={{ opacity: 0, y: 16 }}
-      transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+    <div
       className="ig-spot landing-panel-shell relative w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface/95 p-6 shadow-xl sm:p-10"
     >
       <div className="relative">{children}</div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -216,21 +213,12 @@ function GoToChatButton({ label, target }: { label?: string; target?: "engine" |
       search={target ? {tab:target} : {}}
       className="group relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-foreground px-6 py-3 text-sm font-semibold text-background shadow-md transition-transform duration-300 hover:-translate-y-0.5 hover:opacity-90"
     >
-      <Play size={14} fill="currentColor" />
-      <span className="tracking-wider">{text}</span>
+
+      <span>{text}</span>
       <ArrowUpRight size={14} className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
     </Link>
   );
 }
-
-const stagger = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } },
-};
-const item = {
-  hidden: { opacity: 0, y: 18, filter: "blur(8px)" },
-  show: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.7, ease: [0.16, 1, 0.3, 1] as const } },
-};
 
 function AgentsPanel() {
   const t = useT();
@@ -239,19 +227,17 @@ function AgentsPanel() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Agents")}</p>
-          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Six minds. One chat.")}</h2>
+          <h1 className="ig-panel-title">{t("Six minds. One chat.")}</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             {t("Each agent is a distinct character and knowledge profile. Switch instantly without losing context.")}
           </p>
         </div>
         <GoToChatButton label={t("Try agents")} />
       </div>
-      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {AGENTS.map((a) => (
-          <motion.div
+          <div
             key={a.name}
-            variants={item}
-            whileHover={{ y: -4 }}
             className="landing-feature-card group relative overflow-hidden rounded-2xl border border-border bg-surface-elevated/40 p-4 transition-colors hover:border-foreground/30 hover:bg-surface-elevated/80"
           >
             <div className="flex items-center gap-3">
@@ -261,9 +247,9 @@ function AgentsPanel() {
               <span className="text-base font-semibold text-foreground">{a.name}</span>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t(a.desc)}</p>
-          </motion.div>
+          </div>
         ))}
-      </motion.div>
+      </div>
     </PanelShell>
   );
 }
@@ -275,19 +261,17 @@ function EnginePanel() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Engine")}</p>
-          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Vibe-code entire projects.")}</h2>
+          <h1 className="ig-panel-title">{t("Describe a component or an app to build.")}</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             {t("A tool where AI writes real files and you download the finished project.")}
           </p>
         </div>
         <GoToChatButton label={t("Open Engine")} target="engine" />
       </div>
-      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {ENGINE_FEATURES.map((f) => (
-          <motion.div
+          <div
             key={f.title}
-            variants={item}
-            whileHover={{ y: -4 }}
             className="landing-feature-card rounded-2xl border border-border bg-surface-elevated/40 p-4 transition-colors hover:border-foreground/30"
           >
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
@@ -295,9 +279,9 @@ function EnginePanel() {
             </span>
             <div className="mt-3 text-base font-semibold text-foreground">{t(f.title)}</div>
             <p className="mt-1 text-sm text-muted-foreground">{t(f.desc)}</p>
-          </motion.div>
+          </div>
         ))}
-      </motion.div>
+      </div>
     </PanelShell>
   );
 }
@@ -314,19 +298,17 @@ function WavePanel() {
               LIVE
             </span>
           </div>
-          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Real-time AI voice conversation.")}</h2>
+          <h1 className="ig-panel-title">{t("Real-time AI voice conversation.")}</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             {t("IGseek Wave lets you speak directly with AI in a two-way real-time voice conversation, just like a regular phone call.")}
           </p>
         </div>
         <GoToChatButton label={t("Open Wave")} target="wave" />
       </div>
-      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {WAVE_FEATURES.map((f) => (
-          <motion.div
+          <div
             key={f.title}
-            variants={item}
-            whileHover={{ y: -4 }}
             className="landing-feature-card rounded-2xl border border-border bg-surface-elevated/40 p-4 text-left transition-colors hover:border-foreground/30"
           >
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
@@ -334,9 +316,9 @@ function WavePanel() {
             </span>
             <div className="mt-3 text-base font-semibold text-foreground">{t(f.title)}</div>
             <p className="mt-1 text-sm text-muted-foreground">{t(f.desc)}</p>
-          </motion.div>
+          </div>
         ))}
-      </motion.div>
+      </div>
     </PanelShell>
   );
 }
@@ -348,19 +330,17 @@ function ModelsPanel() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-pixel text-xs uppercase tracking-[0.3em] text-foreground font-semibold">{t("Models")}</p>
-          <h2 className="font-serif-i mt-1 text-3xl sm:text-5xl text-foreground">{t("Three IGseek models + R1.")}</h2>
+          <h1 className="ig-panel-title">{t("Three IGseek models + R1.")}</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             {t("Pick by task: speed, conversation or deep reasoning.")}
           </p>
         </div>
         <GoToChatButton label={t("Choose model")} />
       </div>
-      <motion.div variants={stagger} initial="hidden" animate="show" className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {MODELS.map((m) => (
-          <motion.div
+          <div
             key={m.name}
-            variants={item}
-            whileHover={{ y: -4 }}
             className="landing-feature-card group relative overflow-hidden rounded-2xl border border-border bg-surface-elevated/40 p-5 transition-colors hover:border-foreground/30"
           >
             <div className="flex items-center justify-between gap-2">
@@ -380,9 +360,9 @@ function ModelsPanel() {
               </div>
             </div>
             <p className="mt-3 text-sm text-muted-foreground">{t(m.desc)}</p>
-          </motion.div>
+          </div>
         ))}
-      </motion.div>
+      </div>
     </PanelShell>
   );
 }
@@ -390,12 +370,10 @@ function ModelsPanel() {
 function TrailerShowcase() {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
   const reduceMotion = useReducedMotion() || isApkRuntime();
   const [muted, setMuted] = useState(true);
   const [hovered, setHovered] = useState(false);
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
   const playingRef = useRef(false);
   playingRef.current = playing;
@@ -448,26 +426,13 @@ function TrailerShowcase() {
     (v.requestFullscreen || v.webkitEnterFullscreen || v.webkitRequestFullscreen)?.call(v);
   };
 
-  const onMove = (e: React.MouseEvent) => {
-    const el = wrapRef.current;
-    if (!el || reduceMotion) return;
-    const r = el.getBoundingClientRect();
-    const px = (e.clientX - r.left) / r.width - 0.5;
-    const py = (e.clientY - r.top) / r.height - 0.5;
-    setTilt({ x: -py * 4, y: px * 4 });
-  };
-  const onLeave = () => {
-    setTilt({ x: 0, y: 0 });
-    setHovered(false);
-  };
-
   return (
     <motion.div
-      initial={{ opacity: 0, y: 60, scale: 0.9, filter: "blur(16px)", clipPath: "inset(10% 8% 10% 8% round 32px)" }}
-      whileInView={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", clipPath: "inset(0% 0% 0% 0% round 0px)", transitionEnd: { filter: "none", clipPath: "none" } }}
-      viewport={{ once: true, amount: 0.2 }}
-      transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-      className="relative mt-12 w-full max-w-5xl px-2 sm:mt-16 sm:px-4"
+      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.24 }}
+      className="relative w-full max-w-5xl"
     >
       <div className="mb-4 flex items-center justify-center gap-3 sm:mb-6">
         <span className="h-px w-8 bg-border" />
@@ -478,19 +443,13 @@ function TrailerShowcase() {
       </div>
 
       <div
-        ref={wrapRef}
         onMouseEnter={() => setHovered(true)}
-        onMouseMove={onMove}
-        onMouseLeave={onLeave}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setHovered(true)}
+        onBlur={() => setHovered(false)}
         className="group relative z-10 mx-auto"
-        style={{
-          perspective: 1400,
-        }}
       >
-        <motion.div
-          animate={{ rotateX: tilt.x, rotateY: tilt.y }}
-          transition={{ type: "spring", stiffness: 120, damping: 15 }}
-          style={{ transformStyle: "preserve-3d" }}
+        <div
           className="relative overflow-hidden rounded-2xl border border-border bg-black shadow-xl"
         >
           <div className="relative z-10 flex items-center justify-between border-b border-white/10 bg-black/80 px-4 py-2.5 backdrop-blur">
@@ -553,7 +512,7 @@ function TrailerShowcase() {
                   opacity: hovered || !playing ? 1 : 0,
                   scale: hovered || !playing ? 1 : 0.85,
                 }}
-                transition={{ duration: 0.25 }}
+                transition={{ duration: reduceMotion ? 0 : 0.15 }}
                 className="grid h-16 w-16 place-items-center rounded-full bg-foreground text-background shadow-lg sm:h-20 sm:w-20"
               >
                 {playing ? <Pause size={22} fill="currentColor" /> : <Play size={24} fill="currentColor" className="translate-x-0.5" />}
@@ -565,7 +524,7 @@ function TrailerShowcase() {
               {t("Live demo")}
             </div>
           </div>
-        </motion.div>
+        </div>
       </div>
 
       <p className="mt-6 text-center text-xs text-muted-foreground sm:text-sm">
@@ -577,6 +536,7 @@ function TrailerShowcase() {
 
 
 const PANELS: Record<TabKey, () => React.ReactElement> = {
+  agents: AgentsPanel,
   engine: EnginePanel,
   wave: WavePanel,
   models: ModelsPanel,
@@ -682,19 +642,19 @@ function Landing() {
             <span aria-hidden="true"><Logo size={28} /></span>
             <span className="text-[13px] font-bold tracking-[0.18em] sm:text-sm text-foreground">IGSEEK</span>
           </button>
-          <div className="hidden items-center gap-6 md:flex">
+          <div className="hidden items-center gap-4 md:flex lg:gap-6">
             {NAV.map((n) => {
               const active = tab === n.key;
               return (
                 <button
-                  key={n.label}
+                  key={n.key}
                   onClick={() => openTab(n.key)}
                   aria-pressed={active}
                   className={`relative inline-flex items-center gap-1.5 text-sm font-medium tracking-wide transition-colors ${
                     active ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <span>{n.label}</span>
+                  <span>{t(n.label)}</span>
                   {active && (
                     <motion.span
                       layoutId="nav-underline"
@@ -708,7 +668,7 @@ function Landing() {
               to="/app"
               className="text-sm font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground"
             >
-              APP
+              {t("Sign in")}
             </Link>
           </div>
           <div className="hidden items-center gap-2 md:flex">
@@ -811,7 +771,7 @@ function Landing() {
         </nav>
       </div>
 
-      <div ref={landingScrollRef} className="ig-editorial-scroll relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
+      <div role="main" ref={landingScrollRef} className="ig-editorial-scroll relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
         <AnimatePresence mode="wait">
           {!tab ? (
             <motion.div
@@ -835,7 +795,7 @@ function Landing() {
                 </h1>
 
                 <p className="fx-rise fx-rise-2 ig-welcome-lead mt-5 max-w-[600px] px-2 text-[14px] leading-[1.65] text-muted-foreground sm:mt-6 sm:text-[15.5px]">
-                  {t("Research, write, build and talk to AI in one workspace. Specialized agents help you move from a question to a useful result.")}
+                  {t("Try a sample conversation before signing in. Switch agents to see code, explanations and ideas.")}
                 </p>
 
                 <div className="ig-welcome-cta-row mt-8 flex w-full flex-wrap items-center justify-center gap-3 sm:mt-9 sm:w-auto">
@@ -852,7 +812,11 @@ function Landing() {
                     type="button"
                     variant="ghost"
                     className="ig-ux-secondary"
-                    onClick={() => document.getElementById("ig-product-tour")?.focus()}
+                    onClick={() => {
+                      const demo = document.getElementById("ig-product-tour");
+                      demo?.scrollIntoView({ block: "nearest" });
+                      demo?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+                    }}
                   >
                     <Play aria-hidden="true" />{t("See how it works")}
                   </Button>
@@ -868,41 +832,35 @@ function Landing() {
               </section>
               </div>
 
-              <dl className="ig-specs">
-                  <div className="ig-spec">
-                    <dt>{t("Agents")}</dt>
-                    <dd>6</dd>
-                  </div>
-                  <div className="ig-spec">
-                    <dt>{t("Models")}</dt>
-                    <dd>3</dd>
-                  </div>
-                  <div className="ig-spec">
-                    <dt>{t("Reasoner")}</dt>
-                    <dd>R1</dd>
-                  </div>
-                  <div className="ig-spec">
-                    <dt>{t("Artifacts")}</dt>
-                    <dd className="inline-flex items-center gap-1.5">
-                      <Zap size={16} aria-hidden="true" className="ig-welcome-bento__zap" />
-                      <span>{t("beta")}</span>
-                    </dd>
-                  </div>
-              </dl>
+              <div className="ig-specs">
+                <button className="ig-spec" onClick={() => openTab("agents")}>
+                  <Bot aria-hidden="true" /><span>{t("Agents")}</span><strong>6</strong>
+                </button>
+                <button className="ig-spec" onClick={() => openTab("models")}>
+                  <Cpu aria-hidden="true" /><span>{t("Models")}</span><strong>3</strong>
+                </button>
+                <button className="ig-spec" onClick={() => openTab("models")}>
+                  <Brain aria-hidden="true" /><span>{t("Reasoner")}</span><strong>R1</strong>
+                </button>
+                <button className="ig-spec" onClick={() => openTab("engine")}>
+                  <FileCode2 aria-hidden="true" /><span>{t("Artifacts")}</span><strong>{t("beta")}</strong>
+                </button>
+              </div>
 
               <section className="ig-ux-tour" aria-label={t("Features")}>
-                <h2 className="font-serif-i">{t("Features")}</h2>
+                <h2>{t("Choose a task")}</h2>
                 <div className="ig-ux-tour-grid">
-                  {([{ key: "engine", icon: Code2, title: "Engine", description: "Vibe-code entire projects." }, { key: "wave", icon: AudioLines, title: "Wave", description: "Real-time AI voice conversation." }, { key: "models", icon: Brain, title: "Models", description: "Three IGseek models + R1." }] as const).map(({ key, icon: Icon, title, description }) => (
+                  {([{ key: "engine", icon: Code2, title: "Engine", description: "Describe a component or an app to build." }, { key: "wave", icon: AudioLines, title: "Wave", description: "Use your microphone for a voice conversation." }, { key: "models", icon: Brain, title: "Models", description: "Pick by task: speed, conversation or deep reasoning." }] as const).map(({ key, icon: Icon, title, description }) => (
                     <motion.button type="button" key={key} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }} className="ig-ux-tour-card ig-spot" onClick={() => openTab(key)}>
                       <Icon size={22} aria-hidden="true" /><strong>{t(title)}</strong><span>{t(description)}</span><ArrowUpRight size={17} aria-hidden="true" />
                     </motion.button>
                   ))}
                 </div>
+                <h3 className="ig-tools-heading">{t("Tools for your next step")}</h3>
                 <div className="ig-ux-bento">
-                  {([{ icon: Layers, title: "Skills", description: "Choose specialized instructions for your task." }, { icon: Wand2, title: "Video Studio", description: "Create motion with code or supported cloud tools." }, { icon: MessageSquare, title: "Image search", description: "Explore real images and their sources in chat." }, { icon: Zap, title: "Flow", description: "Organize repeatable work in one place." }] as const).map(({icon: Icon,title,description}) => (
+                  {([{ icon: Layers, title: "Skills", description: "Choose specialized instructions for your task." }, { icon: Wand2, title: "Video Studio", description: "Create motion with code or supported cloud tools." }, { icon: MessageSquare, title: "Image search", description: "Explore real images and their sources in chat." }, { icon: Zap, title: "Flow", description: "Describe a task to get a plan and a report." }] as const).map(({icon: Icon,title,description}) => (
                     <motion.div key={title} className="ig-ux-bento-card" initial={reduceMotion ? false : { opacity: 0, y: 10 }} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:0.15}}>
-                      <Icon size={22} aria-hidden="true" className="text-brand"/><h3>{t(title)}</h3><p>{t(description)}</p>
+                      <Icon size={22} aria-hidden="true" className="text-brand"/><strong>{t(title)}</strong><p>{t(description)}</p>
                     </motion.div>
                   ))}
                 </div>
@@ -910,9 +868,7 @@ function Landing() {
 
               {/* Act III: Cinematic Trailer Theater + Companion Link */}
               <section className="ig-welcome-theater mt-14 flex w-full max-w-[920px] flex-col items-center sm:mt-20">
-                <PolygonWipeReveal className="w-full flex justify-center">
-                  <TrailerShowcase />
-                </PolygonWipeReveal>
+                <TrailerShowcase />
 
                 <a
                   href="https://snack.expo.dev/FBMVtm_JQSy57x_KIoKpa"
@@ -926,17 +882,22 @@ function Landing() {
                   <ArrowUpRight size={12} aria-hidden="true" />
                 </a>
               </section>
-              <section className="ig-ux-final"><h2 className="font-serif-i">{t("One chat.")} {t("Many")} {t("minds")}.</h2><GoToChatButton label={t("Start chatting")} /></section>
+              <section className="ig-ux-final">
+                <div>
+                  <h2>{t("Bring your own question.")}</h2>
+                  <p>{t("Sign in to start your own chat.")}</p>
+                </div>
+                <GoToChatButton label={t("Start chatting")} />
+              </section>
               <footer className="ig-ux-footer"><span>IGseek</span><a href={USER_AGREEMENT_URL} target="_blank" rel="noopener noreferrer">{t("User agreement")}</a><a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">{t("Privacy policy")}</a></footer>
             </motion.div>
           ) : (
             <motion.div
               key={tab}
               className="flex w-full flex-col items-center pb-28"
-              initial={{ opacity: 0, y: 20, filter: "blur(14px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-              exit={{ opacity: 0, y: -12, filter: "blur(12px)" }}
-              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+              initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.2, 0.8, 0.2, 1] }}
             >
               <div className="mb-4 flex w-full max-w-5xl items-center justify-between">
                 <button
@@ -959,7 +920,7 @@ function Landing() {
           event.preventDefault();
           menuTriggerRef.current?.focus();
         }}
-        className="fixed inset-0 z-50 flex flex-col bg-background/98 text-foreground backdrop-blur-md"
+        className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background/98 text-foreground backdrop-blur-md"
       >
         <DialogPrimitive.Title className="sr-only">{t("Open menu")}</DialogPrimitive.Title>
         <div className="flex items-center justify-between px-6 py-6">
@@ -971,17 +932,14 @@ function Landing() {
             <X size={24} />
           </button>
         </div>
-        <nav className="flex flex-1 flex-col items-center justify-center gap-8">
-          {NAV.map((n, i) => (
+        <nav className="flex flex-1 flex-col items-center justify-center gap-4 pb-8">
+          {NAV.map((n) => (
             <button
-              key={n.label}
+              key={n.key}
               onClick={() => openTab(n.key)}
-              className={`inline-flex items-center gap-2.5 text-2xl tracking-widest text-foreground transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                menuOpen ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
-              }`}
-              style={{ transitionDelay: menuOpen ? `${100 + i * 60}ms` : "0ms" }}
+              className="min-h-11 text-2xl font-medium text-foreground"
             >
-              <span>{n.label}</span>
+              <span>{t(n.label)}</span>
             </button>
           ))}
           <Link

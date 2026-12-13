@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
-  ArrowUp,
+  ArrowUpRight,
   Check,
   Code2,
   FileCode2,
@@ -86,20 +87,28 @@ export function HeroChatPreview() {
   const t = useT();
   const reduceMotion = useReducedMotion() || isApkRuntime();
   const [index, setIndex] = useState(0);
+  const bar = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     if (reduceMotion || paused) return;
     let timer = 0;
+    let visible = true;
     const schedule = () => {
       window.clearInterval(timer);
-      if (document.visibilityState === "visible") {
+      if (visible && document.visibilityState === "visible") {
         timer = window.setInterval(() => setIndex((i) => (i + 1) % SCENES.length), SCENE_MS);
       }
     };
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      schedule();
+    });
+    if (bar.current?.parentElement) observer?.observe(bar.current.parentElement);
     schedule();
     document.addEventListener("visibilitychange", schedule);
     return () => {
+      observer?.disconnect();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
@@ -110,7 +119,7 @@ export function HeroChatPreview() {
 
   return (
     <BeamFrame className="hero-preview">
-      <div className="hero-preview__bar">
+      <div ref={bar} className="hero-preview__bar">
         <span className="hero-preview__dots" aria-hidden="true"><i /><i /><i /></span>
         <span className="ig-demo-title">{t("Product demo")}</span>
         {!reduceMotion && (
@@ -144,7 +153,7 @@ export function HeroChatPreview() {
           <motion.div
             key={scene.agent}
             className="hero-preview__thread"
-            initial={{ opacity: 0, y: 10 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: reduceMotion ? 0 : 0.22, ease }}
@@ -163,7 +172,7 @@ export function HeroChatPreview() {
                       key={step}
                       initial={reduceMotion ? false : { opacity: 0, x: -6 }}
                       animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.25 + i * 0.35, duration: 0.3, ease }}
+                      transition={{ delay: 0.06 + i * 0.08, duration: 0.18, ease }}
                     >
                       <Check size={11} aria-hidden="true" /> {t(step)}
                     </motion.li>
@@ -173,7 +182,7 @@ export function HeroChatPreview() {
                   className="hero-preview__answer"
                   initial={reduceMotion ? false : { opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ delay: 0.35 + scene.steps.length * 0.35, duration: 0.4 }}
+                  transition={{ delay: 0.32, duration: 0.18 }}
                 >
                   {t(scene.answer)}
                 </motion.p>
@@ -182,7 +191,7 @@ export function HeroChatPreview() {
                     className="hero-preview__artifact"
                     initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.6 + scene.steps.length * 0.35, duration: 0.4, ease }}
+                    transition={{ delay: 0.42, duration: 0.18, ease }}
                   >
                     <span className="hero-preview__artifact-head">
                       <FileCode2 size={12} aria-hidden="true" /> {scene.artifact.file}
@@ -197,10 +206,10 @@ export function HeroChatPreview() {
         </AnimatePresence>
       </div>
 
-      <div className="hero-preview__composer" aria-hidden="true">
-        <span className="hero-preview__placeholder">{t("Ask anything…")}<i className="hero-preview__caret" /></span>
-        <span className="hero-preview__send"><ArrowUp size={14} /></span>
-      </div>
+      <Link to="/app" className="ig-demo-link">
+        {t("Sign in to start your own chat.")}
+        <ArrowUpRight size={17} aria-hidden="true" />
+      </Link>
 
       <div className="hero-preview__progress" aria-hidden="true">
         {SCENES.map((s, i) => (

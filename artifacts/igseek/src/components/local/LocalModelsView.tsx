@@ -412,11 +412,11 @@ export function LocalModelsView() {
   });
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="ig-local-page space-y-6 pb-10">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <header className="ig-section-heading">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <HardDriveDownload className="h-5 w-5 text-brand" />
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">Local Models</h1>
             <span className="rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -424,7 +424,7 @@ export function LocalModelsView() {
             </span>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-            Скачивание весов локальных нейросетей (Hugging Face Hub, Ollama-совместимые GGUF, Whisper.cpp) с прогрессом, отменой, HTTP Range-докачкой и SHA-256 проверкой целостности.
+            Выберите файл на Hugging Face Hub, GGUF для Ollama или модель Whisper.cpp. Поддерживаются отмена, докачка по HTTP Range и проверка SHA-256.
           </p>
           {modelsDir && (
             <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-[11px] font-mono text-muted-foreground">
@@ -451,7 +451,7 @@ export function LocalModelsView() {
           <RefreshCw className="h-3.5 w-3.5" />
           <span>Обновить</span>
         </button>
-      </div>
+      </header>
 
       {/* Active Downloads & Stored Disk Files */}
       {(jobs.length > 0 || orphanStoredFiles.length > 0) && (
@@ -686,7 +686,7 @@ export function LocalModelsView() {
         </div>
         <form onSubmit={handleSearchHf} className="flex flex-col sm:flex-row gap-2">
           <input
-            value={hfSearchQuery}
+            aria-label="Поиск моделей Hugging Face" value={hfSearchQuery}
             onChange={(e) => setHfSearchQuery(e.target.value)}
             placeholder="Например: Qwen 3, Llama 3.2, Gemma"
             className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-brand/50"
@@ -734,7 +734,7 @@ export function LocalModelsView() {
             <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={hfRepoInput}
+              aria-label="Репозиторий Hugging Face" value={hfRepoInput}
               onChange={(e) => setHfRepoInput(e.target.value)}
               placeholder="owner/repo (например Qwen/Qwen2.5-3B-Instruct-GGUF)"
               className="w-full rounded-xl border border-border bg-background pl-8 pr-3 py-2 text-xs text-foreground outline-none focus:border-brand/50"
@@ -744,7 +744,7 @@ export function LocalModelsView() {
             <KeyRound className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="password"
-              value={hfToken}
+              aria-label="HF Token" value={hfToken}
               onChange={(e) => setHfToken(e.target.value)}
               placeholder="HF Token (опционально, не сохраняется на диск)"
               className="w-full rounded-xl border border-border bg-background pl-8 pr-3 py-2 text-xs text-foreground outline-none focus:border-brand/50"
@@ -874,7 +874,7 @@ export function LocalModelsView() {
             <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={searchQuery}
+              aria-label="Фильтр по названию или лицензии" value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Фильтр по названию, лицензии..."
               className="w-full rounded-xl border border-border bg-surface pl-8 pr-3 py-1.5 text-xs text-foreground outline-none focus:border-brand/50"
@@ -882,7 +882,7 @@ export function LocalModelsView() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="ig-model-grid">
           {filteredModels.map((m) => {
             const activeJob = jobs.find((d) => d.modelId === m.id || d.filename === m.filename);
             return (
@@ -927,7 +927,7 @@ export function LocalModelsView() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   {activeJob?.status === "completed" ? (
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-500">
                       <CheckCircle2 className="h-4 w-4" />
