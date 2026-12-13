@@ -49,7 +49,6 @@ import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { PortalRings } from "@/components/fx/FogSweep";
 import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
-import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
 import { InterfaceShaderBackdrop } from "@/components/visuals/InterfaceShaderBackdrop";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
@@ -544,7 +543,7 @@ function TrailerShowcase() {
 
             <button
               onClick={toggle}
-              className="absolute inset-0 grid place-items-center focus:outline-none"
+              className="absolute inset-0 grid place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
               aria-label={playing ? t("Pause") : t("Play")}
             >
               <motion.span
@@ -683,7 +682,7 @@ function Landing() {
       </div>
 
       <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
-        <nav className="landing-nav flex items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
+        <nav aria-label={t("Navigation")} className="landing-nav flex items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
           <button onClick={closeTab} className="flex items-center gap-2 px-1 cursor-pointer">
             <span className="text-[13px] font-bold tracking-[0.24em] sm:text-sm text-foreground">IGSEEK</span>
           </button>
@@ -694,6 +693,7 @@ function Landing() {
                 <button
                   key={n.label}
                   onClick={() => openTab(n.key)}
+                  aria-pressed={active}
                   className={`relative inline-flex items-center gap-1.5 text-sm font-medium tracking-wide transition-colors ${
                     active ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -813,18 +813,19 @@ function Landing() {
         </nav>
       </div>
 
-      <div ref={landingScrollRef} className="relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
+      <div ref={landingScrollRef} className="ig-editorial-scroll relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
         <AnimatePresence mode="wait">
           {!tab ? (
             <motion.div
               key="hero"
-              initial={{ opacity: 0, y: 16, filter: "blur(14px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-              exit={{ opacity: 0, y: -12, filter: "blur(14px)" }}
-              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+              initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
               className="ig-welcome-page flex w-full max-w-[1080px] flex-col items-center"
             >
-              {/* Act I: Centered Editorial Hero Stage */}
+              <div className="ig-editorial-intro">
+              {/* Act I: Editorial introduction */}
               <section className="ig-welcome-hero flex w-full flex-col items-center text-center">
                 <div className="ig-welcome-emblem relative mb-7 flex items-center justify-center sm:mb-8">
                   <PortalRings size={230} />
@@ -862,7 +863,6 @@ function Landing() {
               {/* Act II: Monumental Interactive Showcase Stage + Bento Spec Strip */}
               <section id="ig-product-tour" aria-label={t("Product demo")} className="ig-welcome-showcase mt-12 w-full sm:mt-16">
                 <div className="ig-welcome-stage relative mx-auto w-full max-w-[920px] rounded-[28px] p-2 sm:p-3">
-                  <HeroShaderAccent />
                   <Tilt3DCard maxTilt={4} className="relative rounded-[22px]">
                     <CornerBrackets />
                     <ScanlineBeam />
@@ -892,6 +892,8 @@ function Landing() {
                   </div>
                 </dl>
               </section>
+
+              </div>
 
               <section className="ig-ux-tour" aria-label={t("Features")}>
                 <h2 className="font-serif-i">{t("Features")}</h2>
