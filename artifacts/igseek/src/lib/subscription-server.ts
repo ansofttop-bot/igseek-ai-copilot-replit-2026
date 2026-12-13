@@ -1086,7 +1086,7 @@ async function pgClaimAndActivateKey(params: {
       let startedAtMs: number;
       let expiresAtMs: number;
       if (recovered) {
-        if (currentExpiresMs > params.now && currentSub?.txnId === keyTag) {
+        if (currentExpiresMs >= recoveredStartedAtMs + effectiveDays * DAY_MS && currentExpiresMs > params.now) {
           startedAtMs = currentStartedMs > 0 ? currentStartedMs : recoveredStartedAtMs;
           expiresAtMs = currentExpiresMs;
         } else {
@@ -1109,6 +1109,11 @@ async function pgClaimAndActivateKey(params: {
       };
       const proof = signSubscriptionProof(payload);
       await pgUpsertUserSubscription(payload, proof);
+      // REST upsert is best-effort elsewhere; redemption must confirm durable persistence.
+      const persisted = await pgGetUserSubscription(params.uid);
+      if (!persisted || persisted.expiresAt !== expiresAtMs || persisted.txnId !== keyTag) {
+        throw new LicenseKeyError("Не удалось подтвердить сохранение подписки. Повторите попытку с тем же ключом.", 503);
+      }
 
       return {
         recovered,
@@ -1195,7 +1200,7 @@ async function pgClaimAndActivateKey(params: {
     let startedAtMs: number;
     let expiresAtMs: number;
     if (recovered) {
-      if (currentExpiresMs > params.now && currentSub?.txn_id === keyTag) {
+      if (currentExpiresMs >= recoveredStartedAtMs + effectiveDays * DAY_MS && currentExpiresMs > params.now) {
         startedAtMs = Number.isFinite(currentStartedMs) && currentStartedMs > 0 ? currentStartedMs : recoveredStartedAtMs;
         expiresAtMs = currentExpiresMs;
       } else {
@@ -1257,7 +1262,7 @@ async function pgClaimAndActivateKey(params: {
       // ignore rollback errors
     }
     if (err instanceof LicenseKeyError) throw err;
-    console.warn("[subscription-pg] Claim error, falling back to Firestore:", err);
+    console.warn("[subscription-pg] Claim error:", err);
     return null;
   } finally {
     client.release();
@@ -1567,13 +1572,13 @@ export async function redeemLicenseKey(
       });
 
       if (pgRes) {
-        markRedeemedLocally(keyHash, authed.id, redeemedAtIso, pgRes.durationDays);
+        if (!pgRes.recovered) markRedeemedLocally(keyHash, authed.id, redeemedAtIso, pgRes.durationDays);
         const startedIso = new Date(pgRes.startedAtMs).toISOString();
         const expiresIso = new Date(pgRes.expiresAtMs).toISOString();
 
         // Best-effort Firestore & Firebase Auth mirror so mobile & Web stay updated
         await Promise.allSettled([
-          claimKeyAtomicallyInFirestore(authed, keyHash, redeemedAtIso, pgRes.durationDays).catch(() => null),
+          pgRes.recovered ? Promise.resolve(null) : claimKeyAtomicallyInFirestore(authed, keyHash, redeemedAtIso, pgRes.durationDays).catch(() => null),
           saveAuthAccountProof(authed, pgRes.proof).catch(() => false),
         ]);
         const profileSynced = await patchUserProfileFields(authed, {
@@ -1691,7 +1696,7 @@ export async function redeemLicenseKey(
     let expiresAtMs: number;
 
     if (recovered) {
-      if (existingProof && existingProof.expiresAt > now && existingProof.txnId === keyTag) {
+      if (existingProof && existingProof.expiresAt > now && existingProof.expiresAt >= recoveredStartedAtMs + effectiveDurationDays * DAY_MS) {
         startedAtMs = existingProof.startedAt;
         expiresAtMs = existingProof.expiresAt;
       } else {
