@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - fix/global-stability-security
+      - main
 permissions:
   contents: read
 jobs:
@@ -51,6 +52,13 @@ jobs:
       - name: Backend build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter @workspace/api-server run build
+      - name: Vercel production entry smoke test (plain JavaScript, no TS loader)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          pnpm --filter @workspace/api-server exec node build.mjs --vercel-only
+          node --no-experimental-strip-types artifacts/igseek/scripts/test-vercel-entry.mjs
+          cd artifacts/igseek
+          node --no-experimental-strip-types scripts/test-vercel-entry.mjs
       - name: Assistant regression (ephemeral test-only key)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |

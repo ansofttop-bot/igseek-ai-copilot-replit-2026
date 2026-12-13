@@ -17,6 +17,7 @@ let cachedCatalog: { dir: string | null; items: SkillEntry[]; byId: Map<string, 
 
 function resolveSkillsDir(): string | null {
   const candidates = [
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills"),
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../skills"),
     path.resolve(process.cwd(), "../artifacts/igseek/skills"),
     path.resolve(process.cwd(), "skills"),

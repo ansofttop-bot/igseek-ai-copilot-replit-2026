@@ -8,5 +8,12 @@
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "pnpm run vercel-build",
+  "outputDirectory": "artifacts/igseek/dist/public",
+  "functions": {
+    "api/*.mjs": {
+      "includeFiles": "artifacts/igseek/skills/**"
+    }
+  }
 }

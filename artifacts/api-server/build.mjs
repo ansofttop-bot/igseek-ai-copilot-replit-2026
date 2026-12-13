@@ -47,6 +47,8 @@ function tanstackServerStubPlugin() {
 }
 
 async function buildAll() {
+  const vercelOnly = process.argv.includes("--vercel-only");
+  if (!vercelOnly) {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
 
@@ -75,10 +77,10 @@ async function buildAll() {
     banner,
   });
 
-  // Vercel's catch-all route imports this bundle directly. Rebuild it from the
-  // current route source on every deployment; otherwise it can keep stale
-  // ApiMira handlers while the separate Express dist uses current TypeScript.
-  const liveHandlersPath = path.resolve(artifactDir, "src/imported/_handlers.mjs");
+  }
+  // Generate a plain-JS server entry before Vercel traces dependencies. Do not
+  // import raw TS from the function (Vercel uses NodeNext, not Vite resolution).
+  const liveHandlersPath = path.resolve(artifactDir, vercelOnly ? "../igseek/server/_handlers.mjs" : "src/imported/_handlers.mjs");
   await mkdir(path.dirname(liveHandlersPath), { recursive: true });
   await esbuild({
     entryPoints: [{
@@ -101,7 +103,7 @@ async function buildAll() {
     banner,
   });
   const generatedHandlers = await readFile(liveHandlersPath, "utf8");
-  const requiredExports = ["handleChatPost", "handleSubscriptionRequest", "handleVideoRequest", "verifyFirebaseIdToken"];
+  const requiredExports = ["handleChatPost", "handleSubscriptionRequest", "handleVideoRequest", "verifyFirebaseIdToken", "searchWebImages", "buildSkillsPromptBlock"];
   for (const exp of requiredExports) {
     if (!generatedHandlers.includes(exp)) {
       throw new Error(`Generated Vercel handler bundle is missing required export: ${exp}`);

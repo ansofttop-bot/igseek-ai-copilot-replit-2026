@@ -54,3 +54,6 @@ Thumbs.db
 .cache/
 .local/
 /generated-artifacts/
+
+# Generated Vercel server bundle (always rebuilt from current source)
+/artifacts/igseek/server/_handlers.mjs

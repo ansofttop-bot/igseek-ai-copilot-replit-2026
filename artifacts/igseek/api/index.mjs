@@ -1,13 +1,12 @@
 import crypto from 'node:crypto';
-import * as handlers from '../src/vercel-entry.ts';
-// Keep the Vercel studio endpoints wired to the live source handlers.
-// The legacy generated bundle can lag behind vercel-entry.ts and omit these exports.
+// Built from the current TS sources by the vercel-build hook before function tracing.
+import * as handlers from '../server/_handlers.mjs';
 import {
   handleVideoRequest as handleVideoRequestLive,
   handleChatWithVideoOrTextPost as handleChatWithVideoOrTextPostLive,
   handleWaveTtsPost as handleWaveTtsPostLive,
   handleLocalModelsRequest as handleLocalModelsRequestLive,
-} from '../src/routes/api/studio-routes.ts';
+} from '../server/_handlers.mjs';
 import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skills.mjs';
 
 const EXPECTED_HANDLER_BUILD_ID = 'igseek-global-stability-v2';
@@ -15,7 +14,7 @@ if (handlers.IGSEEK_HANDLER_BUILD_ID !== EXPECTED_HANDLER_BUILD_ID) {
   throw new Error(
     'Stale IGseek Vercel handlers: expected ' + EXPECTED_HANDLER_BUILD_ID +
     ', got ' + (handlers.IGSEEK_HANDLER_BUILD_ID || 'missing') +
-    '. Rebuild artifacts/api-server/src/imported/_handlers.mjs.',
+    '. Run pnpm run vercel-build to regenerate the server bundle.',
   );
 }
 const REQUIRED_HANDLER_EXPORTS = [
