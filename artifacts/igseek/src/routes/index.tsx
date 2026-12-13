@@ -47,7 +47,7 @@ import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
 import { PortalRings } from "@/components/fx/FogSweep";
-import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
 import { InterfaceShaderBackdrop } from "@/components/visuals/InterfaceShaderBackdrop";
 
@@ -677,7 +677,6 @@ function Landing() {
       <ScrollProgressBar containerRef={landingScrollRef} />
       <div aria-hidden="true" className="landing-field ig-ux-decor">
         <div className="landing-field__glow" />
-        <div className="ig-ux-light-rays"><VolumetricLightRays /></div>
         <div className="landing-field__tiles" />
       </div>
 
