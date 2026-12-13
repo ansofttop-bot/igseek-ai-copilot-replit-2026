@@ -336,7 +336,7 @@ button.ig-system-tile:active { background: var(--brand-soft); }
 .ig-bento-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--brand-soft); color: var(--brand); }
 .ig-bento-name { font-size: clamp(1.05rem, 1.8vw, 1.45rem); font-weight: 650; letter-spacing: -.025em; padding-inline-end: 20px; overflow-wrap: anywhere; }
 .ig-bento-description { grid-column: 1/-1; color: var(--muted-foreground); font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
-.ig-bento-arrow { position: absolute; inset-inline-end: var(--ig-system-pad); bottom: calc(var(--ig-system-pad) + 52px); color: var(--muted-foreground); z-index: 2; transition: transform var(--ig-system-motion); }
+.ig-bento-arrow { position: absolute; inset-inline-end: var(--ig-system-pad); inset-block-start: 16px; color: var(--muted-foreground); z-index: 2; transition: transform var(--ig-system-motion); }
 .ig-bento-art {
   position: relative; display: grid; place-items: center; width: 100%; height: 130px; overflow: hidden;
   background: radial-gradient(ellipse at 50% 100%, var(--brand-soft), transparent 80%), var(--surface);
@@ -381,7 +381,7 @@ button.ig-system-tile:active { background: var(--brand-soft); }
 }
 @media (max-width: 480px) {
   .ig-system-bento { grid-template-columns: minmax(0,1fr); }
-  .ig-system-bento .ig-system-tile { grid-column: 1 / -1; }
+  .ig-system-bento .ig-system-tile, .ig-system-bento .ig-system-tile[data-feature="engine"] { grid-column: 1 / -1; }
   .ig-bento-art, .ig-bento-art[data-art="engine"], .ig-bento-art[data-art="wave"] { height: 112px; }
 }
 @media (prefers-reduced-motion:reduce) {
@@ -415,8 +415,8 @@ html.web-shell .igseek-app-layer .ig-ux-workspace .ig-system-suggestions .apk-na
   border-radius: var(--ig-system-control) !important;
   box-shadow: none !important;
 }
-html.web-shell .ig-system-suggestions .ig-system-prompt-label { white-space: normal; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-html.web-shell .ig-system-suggestions .ig-system-prompt-hint { white-space: normal; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+html.web-shell .ig-system-suggestions .ig-system-prompt-label { white-space: normal; overflow: visible; text-overflow: clip; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+html.web-shell .ig-system-suggestions .ig-system-prompt-hint { white-space: normal; overflow: visible; text-overflow: clip; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 html.web-shell .ig-system-suggestions .ig-system-prompt-arrow { color: var(--muted-foreground); flex: none; }
 html.web-shell .ig-system-suggestions .apk-native-prompt:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
 html.web-shell .ig-ux-workspace .igseek-button { border-radius: var(--ig-system-control); }
