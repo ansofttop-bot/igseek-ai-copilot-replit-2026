@@ -210,3 +210,106 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 @media (max-width:640px) { .ig-ux-bento { grid-template-columns:1fr; } .ig-ux-bento-card { padding:18px; } }
 @media (pointer:coarse) { .ig-ux-composer-tool { width:44px; height:44px; } }
 @media (prefers-reduced-motion:reduce) { .ig-ux-workspace .fx-rise,.ig-ux-workspace .fx-assemble { animation:none !important; } .ig-ux-state .animate-spin { animation:none !important; } }
+
+/* Landing navigation and intro */
+.ig-ux-landing .landing-nav { padding-block: 6px; }
+.landing-nav :is(button, a) {
+  min-height: 40px;
+  cursor: pointer;
+}
+.landing-nav a { display: inline-flex; align-items: center; }
+.landing-nav button[aria-label] { min-width: 40px; justify-content: center; }
+.ig-ux-landing .ig-landing-scroll { padding-top: clamp(2.5rem, 9vh, 7rem); }
+.ig-ux-landing .ig-welcome-page { padding-top: 0; }
+.ig-ux-landing .ig-welcome-headline {
+  line-height: 1.08;
+  letter-spacing: -.055em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+html .ig-ux-landing .ig-welcome-headline .landing-heading-line--accent {
+  color: color-mix(in srgb, var(--brand) 80%, var(--foreground));
+  font-size: 1.04em;
+  letter-spacing: -.035em;
+}
+.ig-welcome-stage > .ig-hero-accent { inset: -14px; mask-image: radial-gradient(ellipse, black 62%, transparent 76%); }
+.ig-ux-landing .ig-welcome-lead { max-width: 34rem; text-wrap: balance; }
+.ig-ux-landing .ig-ux-secondary {
+  min-height: 48px;
+  border-radius: 999px;
+  padding-inline: 1.25rem;
+  font-size: .9rem;
+  font-weight: 500;
+  cursor: pointer;
+  background: var(--ig-surface-glass);
+}
+.ig-ux-landing .ig-ux-secondary:hover { background: var(--surface-elevated); }
+.ig-ux-landing .ig-ux-tour-card {
+  grid-template-rows: auto auto 1fr;
+  background: var(--ig-surface-card);
+  transition: border-color .2s, transform .2s;
+}
+.ig-ux-tour-card > svg:last-child { align-self: end; }
+@media (max-width: 767px) {
+  .ig-ux-landing .ig-ux-tour-grid { grid-template-columns: 1fr; }
+  .ig-ux-landing .ig-welcome-headline { font-size: clamp(2rem, 10.4vw, 4rem); }
+  .ig-ux-landing .landing-nav { gap: 0; padding-inline: 10px; }
+}
+@media (max-width: 480px) {
+  .ig-ux-landing .ig-welcome-cta-row { flex-direction: column; }
+}
+
+/* Limit the ambient layer to the heading, above the input and quick actions. */
+.igseek-chat-welcome > .ig-hero-accent {
+  inset: 0 0 auto;
+  height: 15rem;
+  mask-image: radial-gradient(ellipse closest-side, black, transparent);
+}
+html.web-shell .igseek-chat-welcome .ig-welcome-title {
+  font-size: clamp(1.75rem, 4vw, 2.75rem);
+  line-height: 1.16;
+}
+html.web-shell .igseek-chat-welcome__intro {
+  color: var(--muted-foreground);
+  text-wrap: balance;
+  margin-top: .75rem;
+}
+.ig-ux-workspace .igseek-chat-composer textarea::placeholder { color: var(--muted-foreground); }
+.ig-ux-workspace .igseek-chat-composer:focus-within { outline-color: var(--foreground); }
+.ig-ux-workspace .ig-prompt-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.ig-prompt-grid .apk-native-prompt { height: auto; }
+.ig-prompt-grid .ig-prompt-copy > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  line-height: 1.4;
+}
+.ig-prompt-grid .ig-prompt-copy > span + span {
+  font-size: .75rem;
+  color: var(--muted-foreground);
+}
+.ig-prompt-arrow {
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform .18s, color .18s;
+}
+.ig-prompt-grid button:is(:hover, :focus-visible) .ig-prompt-arrow {
+  color: var(--foreground);
+  transform: translate(2px, -2px);
+}
+:is(.ig-ux-landing, .ig-ux-workspace) :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+:is(.ig-ux-tour-card, .ig-ux-secondary, .ig-nav-item):active { transform: scale(.98); }
+@media (pointer: coarse) {
+  .landing-nav :is(button, a), .ig-ux-workspace .ig-nav-item { min-height: 44px; }
+  html.web-shell .igseek-chat-composer textarea { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ig-prompt-grid button:is(:hover, :focus-visible) .ig-prompt-arrow,
+  .ig-ux-workspace .ig-prompt-grid .apk-native-prompt,
+  .ig-ux-landing .ig-ux-tour-card { transform: none; transition: none !important; }
+}

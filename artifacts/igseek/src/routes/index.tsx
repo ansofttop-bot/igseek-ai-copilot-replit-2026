@@ -46,8 +46,7 @@ import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
 import { HeadlineReveal } from "@/components/visuals/HeadlineReveal";
-import { PortalRings } from "@/components/fx/FogSweep";
-import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { AnimatedCounter, CornerBrackets, MagneticWrap, PolygonWipeReveal, ScanlineBeam, ScrollProgressBar, Tilt3DCard } from "@/components/premium/KineticEffects";
 import { LetterReveal } from "@/components/fx/TextReveal";
 import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
 import { InterfaceShaderBackdrop } from "@/components/visuals/InterfaceShaderBackdrop";
@@ -673,26 +672,22 @@ function Landing() {
 
   return (
     <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
-    <div data-fx-cursor className="igseek-landing ig-ux-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+    <div className="igseek-landing ig-ux-landing relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
       <InterfaceShaderBackdrop />
       <ScrollProgressBar containerRef={landingScrollRef} />
-      <div aria-hidden="true" className="landing-field ig-ux-decor">
-        <div className="landing-field__glow" />
-        <div className="ig-ux-light-rays"><VolumetricLightRays /></div>
-        <div className="landing-field__tiles" />
-      </div>
-
       <div className="relative z-30 flex justify-center px-3 pt-3 md:pt-6">
-        <nav className="landing-nav flex items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
+        <nav className="landing-nav flex w-full max-w-[1080px] justify-between items-center gap-3 rounded-xl border border-border bg-surface/85 px-3 py-2 shadow-sm backdrop-blur-md sm:gap-5 sm:px-4 sm:py-3 md:gap-6 md:px-6">
           <button onClick={closeTab} className="flex items-center gap-2 px-1 cursor-pointer">
+            <span aria-hidden="true"><Logo size={24} /></span>
             <span className="text-[13px] font-bold tracking-[0.24em] sm:text-sm text-foreground">IGSEEK</span>
           </button>
-          <div className="hidden items-center gap-5 sm:flex md:gap-6">
+          <div className="hidden items-center gap-6 md:flex">
             {NAV.map((n) => {
               const active = tab === n.key;
               return (
                 <button
                   key={n.label}
+                  aria-current={active ? "page" : undefined}
                   onClick={() => openTab(n.key)}
                   className={`relative inline-flex items-center gap-1.5 text-sm font-medium tracking-wide transition-colors ${
                     active ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
@@ -714,6 +709,8 @@ function Landing() {
             >
               APP
             </Link>
+          </div>
+          <div className="hidden items-center gap-2 md:flex">
             <div data-ig-language className="relative">
               <button
                 type="button"
@@ -757,7 +754,7 @@ function Landing() {
               {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
             </button>
           </div>
-          <div className="flex items-center gap-2 sm:hidden">
+          <div className="flex items-center gap-1 md:hidden">
             <div data-ig-language className="relative">
               <button
                 type="button"
@@ -813,7 +810,7 @@ function Landing() {
         </nav>
       </div>
 
-      <div ref={landingScrollRef} className="relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
+      <div ref={landingScrollRef} className="ig-landing-scroll relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-12 pb-24 text-center sm:pt-16 md:pt-20 md:pb-28">
         <AnimatePresence mode="wait">
           {!tab ? (
             <motion.div
@@ -826,16 +823,11 @@ function Landing() {
             >
               {/* Act I: Centered Editorial Hero Stage */}
               <section className="ig-welcome-hero flex w-full flex-col items-center text-center">
-                <div className="ig-welcome-emblem relative mb-7 flex items-center justify-center sm:mb-8">
-                  <PortalRings size={230} />
-                  <Logo size={54} />
-                </div>
-
-                <h1 className="ig-welcome-headline font-serif-i max-w-4xl px-2 tracking-[-0.03em] text-foreground">
+                <h1 className="ig-welcome-headline max-w-4xl px-2 tracking-[-0.03em] text-foreground">
                   <span className="landing-heading-line">
                     <LetterReveal text={t("One chat.")} delay={0.12} stagger={0.032} />
                   </span>
-                  <span className="landing-heading-line landing-heading-line--accent">
+                  <span className="landing-heading-line landing-heading-line--accent font-serif-i">
                     <HeadlineReveal text={`${t("Many")} ${t("minds")}.`} />
                   </span>
                 </h1>

@@ -95,7 +95,7 @@ import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebIm
 import { SkillDraftChip } from "@/components/workspace/SkillDraftChip";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
-import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
@@ -256,7 +256,8 @@ import {
   isLongTextOverLimit,
   stripAttachmentsForLineCount,
 } from "@/components/ui/LongTextModal";
-import { AmbientMist, PortalRings } from "@/components/fx/FogSweep";
+import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
+import { PortalRings } from "@/components/fx/FogSweep";
 import { BlurWord, LetterReveal } from "@/components/fx/TextReveal";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
@@ -5372,7 +5373,7 @@ function ChatView({
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-[720px] mx-auto px-0 sm:px-2 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
       >
-        {!nativeLayout && <><AmbientMist /><VolumetricLightRays className="ig-light-rays--workspace" /><DitherNoiseOverlay /></>}
+        {!nativeLayout && <HeroShaderAccent />}
         <div className="relative z-[1] mb-7 mt-4 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
           <PortalRings size={nativeLayout ? 120 : 150} />
           <span
@@ -5644,7 +5645,7 @@ function ChatView({
         />
 
         {(!nativeLayout || showWelcomeCards) && (
-        <div className={`apk-native-suggestions ig-rack-focus relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "fx-assemble fx-assemble--welcome"}`}>
+        <div className={`apk-native-suggestions relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "ig-prompt-grid"}`}>
           {welcomeChips.map((chip, idx) => (
             <button
               key={idx + chip.label}
@@ -5655,7 +5656,7 @@ function ChatView({
               <span className={`flex h-7 w-7 items-center justify-center rounded-lg shrink-0 ${chip.color}`}>
                 <chip.icon className="h-4 w-4" strokeWidth={1.8} />
               </span>
-              <span className="min-w-0 flex-1 text-left">
+              <span className="ig-prompt-copy min-w-0 flex-1 text-left">
                 <span className="block truncate text-[12px] leading-tight font-medium text-zinc-800 dark:text-zinc-200">
                   {t(chip.label)}
                 </span>
@@ -5665,6 +5666,7 @@ function ChatView({
                   </span>
                 )}
               </span>
+              {!nativeLayout && <ArrowUpRight aria-hidden="true" className="ig-prompt-arrow" size={16} />}
             </button>
           ))}
         </div>
