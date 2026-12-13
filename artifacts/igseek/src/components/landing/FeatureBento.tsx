@@ -22,12 +22,12 @@ const features: Feature[] = [
 
 function FeatureArt({ id }: { id: string }) {
   // Decorative illustrations, not simulated application controls.
-  return <div className="ig-bento-art" data-art={id} aria-hidden="true">
-    {id === "engine" ? <div className="ig-bento-code"><span>src/</span><i /><i /><i /><i /></div>
-      : id === "wave" ? <div className="ig-bento-wave">{[28, 48, 34, 76, 100, 58, 84, 36, 62, 24, 42].map((h, i) => <i key={i} style={{ height: h + "%" }} />)}</div>
-      : id === "models" ? <div className="ig-bento-orbit"><i /><i /><i /><Brain size={28} /></div>
-      : <div className="ig-bento-glyph"><i /><i /><i /></div>}
-  </div>;
+  return <span className="ig-bento-art" data-art={id} aria-hidden="true">
+    {id === "engine" ? <span className="ig-bento-code"><span>src/</span><i /><i /><i /><i /></span>
+      : id === "wave" ? <span className="ig-bento-wave">{[28, 48, 34, 76, 100, 58, 84, 36, 62, 24, 42].map((h, i) => <i key={i} style={{ height: h + "%" }} />)}</span>
+      : id === "models" ? <span className="ig-bento-orbit"><i /><i /><i /><Brain size={28} /></span>
+      : <span className="ig-bento-glyph"><i /><i /><i /></span>}
+  </span>;
 }
 
 function FeatureTile({ feature, t, onOpen }: { feature: Feature; t: (key: string) => string; onOpen: (key: FeatureKey) => void }) {
@@ -35,11 +35,11 @@ function FeatureTile({ feature, t, onOpen }: { feature: Feature; t: (key: string
   const panel = feature.panel;
   const body: ReactNode = <>
     <FeatureArt id={feature.id} />
-    <div className="ig-bento-copy">
+    <span className="ig-bento-copy">
       <span className="ig-bento-icon"><Icon size={20} aria-hidden="true" /></span>
       <span className="ig-bento-name">{t(feature.title)}</span>
       <span className="ig-bento-description">{t(feature.description)}</span>
-    </div>
+    </span>
     {panel && <ArrowUpRight className="ig-bento-arrow" size={20} aria-hidden="true" />}
   </>;
   const className = "ig-system-tile ig-spot";
