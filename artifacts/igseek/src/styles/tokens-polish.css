@@ -285,3 +285,146 @@ html.web-shell .ig-ux-workspace .ig-chat-feed .prose pre { overflow-x: auto; ove
   }
   .ig-ux-landing .ig-welcome-bento__tile:hover { transform: none; }
 }
+
+
+/* Component system v2: semantic spacing, surfaces and motion.
+   Theme and user accent remain owned by the existing root tokens. */
+:root {
+  --ig-system-gap: clamp(12px, 1.8vw, 20px);
+  --ig-system-pad: clamp(16px, 2.4vw, 28px);
+  --ig-system-radius: 20px;
+  --ig-system-control: 12px;
+  --ig-system-motion: 180ms;
+  --ig-system-edge: var(--border);
+}
+.ig-system-features { text-align: start; }
+.ig-system-bento {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  gap: var(--ig-system-gap);
+}
+.ig-system-tile {
+  grid-column: span 2;
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  border: 1px solid var(--ig-system-edge);
+  border-radius: var(--ig-system-radius);
+  background: var(--card);
+  color: var(--foreground);
+  padding: 0;
+}
+.ig-system-tile[data-feature="engine"] { grid-column: span 4; }
+.ig-system-tile[data-feature="models"] { grid-column: span 2; }
+.ig-system-tile[data-feature="skills"] { grid-column: span 4; }
+.ig-system-tile[data-feature="video"],
+.ig-system-tile[data-feature="images"],
+.ig-system-tile[data-feature="flow"] { grid-column: span 2; }
+button.ig-system-tile { cursor: pointer; transition: border-color var(--ig-system-motion), background-color var(--ig-system-motion); }
+button.ig-system-tile:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
+button.ig-system-tile:active { background: var(--brand-soft); }
+.ig-system-tile .ig-bento-copy {
+  display: grid; grid-template-columns: auto minmax(0,1fr);
+  align-items: center; gap: 8px 12px;
+  padding: var(--ig-system-pad); position: relative; z-index: 2;
+  width: 100%; min-width: 0;
+}
+.ig-bento-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--brand-soft); color: var(--brand); }
+.ig-bento-name { font-size: clamp(1.05rem, 1.8vw, 1.45rem); font-weight: 650; letter-spacing: -.025em; padding-inline-end: 20px; overflow-wrap: anywhere; }
+.ig-bento-description { grid-column: 1/-1; color: var(--muted-foreground); font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.ig-bento-arrow { position: absolute; inset-inline-end: var(--ig-system-pad); bottom: calc(var(--ig-system-pad) + 52px); color: var(--muted-foreground); z-index: 2; transition: transform var(--ig-system-motion); }
+.ig-bento-art {
+  position: relative; display: grid; place-items: center; width: 100%; height: 130px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 100%, var(--brand-soft), transparent 80%), var(--surface);
+  border-block-end: 1px solid var(--border);
+  color: var(--brand);
+}
+.ig-bento-art::before {
+  content: ""; position: absolute; inset: 0; opacity: .18; pointer-events: none;
+  background-image: linear-gradient(var(--border) 1px, transparent 1px),linear-gradient(90deg,var(--border) 1px,transparent 1px);
+  background-size: 24px 24px;
+}
+.ig-bento-art[data-art="engine"], .ig-bento-art[data-art="wave"] { height: 160px; }
+.ig-bento-code { position: relative; width: min(74%, 260px); padding: 14px; display: grid; gap: 9px; border-radius: 12px; background: var(--background); border: 1px solid var(--border); text-align: start; }
+.ig-bento-code span { font-size: .72rem; color: var(--muted-foreground); font-family: monospace; }
+.ig-bento-code i { display: block; height: 4px; background: currentColor; border-radius: 3px; opacity: .38; }
+.ig-bento-code i:nth-of-type(2) { width: 60%; }
+.ig-bento-code i:nth-of-type(3) { width: 80%; margin-inline-start: 10px; }
+.ig-bento-code i:nth-of-type(4) { width: 36%; }
+.ig-bento-wave { position: relative; height: 74px; display: flex; align-items: center; gap: 5px; }
+.ig-bento-wave i { display: block; width: 5px; border-radius: 4px; background: currentColor; opacity: .65; transform-origin: center; }
+.ig-bento-orbit { width: 106px; height: 106px; display: grid; place-items: center; position: relative; }
+.ig-bento-orbit i { position: absolute; inset: 0; border: 1px solid currentColor; opacity: .25; border-radius: 50%; }
+.ig-bento-orbit i:nth-child(2) { inset: 12px; }
+.ig-bento-orbit i:nth-child(3) { inset: 24px; }
+.ig-bento-glyph { display: flex; align-items: center; position: relative; }
+.ig-bento-glyph i { width: 42px; height: 42px; border: 1px solid currentColor; border-radius: 10px; background: var(--surface-elevated); transform: rotate(-12deg); opacity: .7; }
+.ig-bento-glyph i + i { margin-inline-start: -8px; transform: rotate(12deg); }
+.ig-bento-glyph i:last-child { transform: rotate(-4deg); }
+.ig-bento-art[data-art="video"] .ig-bento-glyph i { border-radius: 50%; }
+.ig-bento-art[data-art="images"] .ig-bento-glyph i { transform: rotate(-20deg); }
+.ig-bento-art[data-art="flow"] .ig-bento-glyph i { width: 30px; height: 30px; transform: rotate(45deg); }
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  button.ig-system-tile:hover { border-color: var(--brand); }
+  button.ig-system-tile:hover .ig-bento-arrow { transform: translate(2px,-2px); }
+  button.ig-system-tile:hover .ig-bento-wave i:nth-child(odd) { animation: ig-bento-beat .65s ease-in-out 2 alternate; }
+  @keyframes ig-bento-beat { to { transform: scaleY(.55); } }
+}
+@media (max-width: 800px) {
+  .ig-system-bento { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ig-system-bento .ig-system-tile { grid-column: span 1; }
+  .ig-system-bento .ig-system-tile[data-feature="engine"] { grid-column: span 2; }
+}
+@media (max-width: 480px) {
+  .ig-system-bento { grid-template-columns: minmax(0,1fr); }
+  .ig-system-bento .ig-system-tile { grid-column: 1 / -1; }
+  .ig-bento-art, .ig-bento-art[data-art="engine"], .ig-bento-art[data-art="wave"] { height: 112px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .ig-system-tile, .ig-system-tile::after, .ig-bento-arrow, .ig-bento-wave i { animation: none !important; transition: none !important; }
+}
+
+/* Product demo: the agent selector is now a real, wrapping control group. */
+.hero-preview .hero-preview__agents { flex-wrap: wrap; overflow: visible; gap: 5px; }
+.hero-preview .hero-preview__agent { min-height: 32px; border: 1px solid transparent; cursor: pointer; }
+.hero-preview .hero-preview__agent:not([data-active]):hover { background: var(--surface-elevated); color: var(--foreground); }
+.hero-preview .hero-preview__agent:focus-visible { outline: 2px solid var(--foreground); outline-offset: 1px; }
+.hero-preview .hero-preview__agent[data-active] { border-color: var(--brand); }
+.hero-preview .hero-preview__agent-bg { pointer-events: none; }
+.hero-preview .hero-preview__thread { min-width: 0; overflow-wrap: anywhere; }
+.hero-preview .hero-preview__artifact pre { overflow-x: auto; }
+@media (pointer:coarse) {
+  .hero-preview .hero-preview__agent { min-height: 44px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .hero-preview__agent, .hero-preview__caret, .igseek-beam-frame__beam { animation: none !important; transition: none !important; }
+}
+
+/* Workspace: prompt cards are readable, two-line, keyboard-safe controls.
+   Native shell is intentionally left on its current geometry. */
+html.web-shell .igseek-app-layer .ig-ux-workspace .ig-system-suggestions {
+  gap: 12px; margin-block-start: 16px;
+}
+html.web-shell .igseek-app-layer .ig-ux-workspace .ig-system-suggestions .apk-native-prompt {
+  align-items: center; min-height: 70px !important; height: auto !important;
+  padding: 12px 14px !important; gap: 12px !important;
+  border-radius: var(--ig-system-control) !important;
+  box-shadow: none !important;
+}
+html.web-shell .ig-system-suggestions .ig-system-prompt-label { white-space: normal; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+html.web-shell .ig-system-suggestions .ig-system-prompt-hint { white-space: normal; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+html.web-shell .ig-system-suggestions .ig-system-prompt-arrow { color: var(--muted-foreground); flex: none; }
+html.web-shell .ig-system-suggestions .apk-native-prompt:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+html.web-shell .ig-ux-workspace .igseek-button { border-radius: var(--ig-system-control); }
+html.web-shell .ig-ux-workspace .igseek-input:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+html.web-shell .ig-ux-workspace .igseek-chat-welcome .ig-system-welcome-art {
+  position: absolute; inset: 0 0 auto; height: 220px; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse at 50% 0%, var(--brand-soft), transparent 75%);
+}
+@media (prefers-reduced-motion:reduce), (hover:none) {
+  html.web-shell .igseek-app-layer .ig-ux-workspace .ig-system-suggestions .apk-native-prompt:hover { transform: none !important; }
+}
