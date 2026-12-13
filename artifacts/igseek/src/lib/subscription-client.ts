@@ -1,4 +1,5 @@
 import { doc, db, setDoc } from "./firebase";
+import { normalizeLicenseKey } from "./license-key-format";
 import { setUserProStatus } from "./prompt-limits";
 
 export interface ClientSubscriptionState {
@@ -224,14 +225,17 @@ export async function redeemLicenseKey(
     },
     body: JSON.stringify({
       action: "redeem",
-      key: key.trim(),
+      key: normalizeLicenseKey(key),
     }),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, any>;
   if (!res.ok) {
-    throw new Error(data.error || `Не удалось активировать ключ (${res.status})`);
+    throw Object.assign(new Error(typeof data.error === "string" ? data.error : `Не удалось активировать ключ (${res.status})`), { status: res.status });
   }
-  const sub = (data.subscription || DEFAULT_FREE_SUBSCRIPTION) as ClientSubscriptionState;
+  const sub = data.subscription as ClientSubscriptionState | undefined;
+  if (data.redeemed !== true || !sub?.isPro || sub.plan !== "pro" || !sub.proof || !sub.expiresAt || !(Date.parse(sub.expiresAt) > Date.now())) {
+    throw new Error("Сервер не подтвердил активацию Pro. Синхронизируйте аккаунт и повторите попытку с тем же ключом.");
+  }
   if (uid) {
     setUserProStatus(uid, Boolean(sub.isPro));
     const serverSynced = data.profileSynced !== false;
