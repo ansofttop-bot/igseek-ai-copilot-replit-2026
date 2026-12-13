@@ -95,7 +95,7 @@ import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebIm
 import { SkillDraftChip } from "@/components/workspace/SkillDraftChip";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
-import { CornerBrackets, DitherNoiseOverlay, ScanlineBeam, VolumetricLightRays } from "@/components/premium/KineticEffects";
+import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
@@ -256,7 +256,7 @@ import {
   isLongTextOverLimit,
   stripAttachmentsForLineCount,
 } from "@/components/ui/LongTextModal";
-import { AmbientMist, PortalRings } from "@/components/fx/FogSweep";
+import { PortalRings } from "@/components/fx/FogSweep";
 import { BlurWord, LetterReveal } from "@/components/fx/TextReveal";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
@@ -5372,7 +5372,7 @@ function ChatView({
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-[720px] mx-auto px-0 sm:px-2 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
       >
-        {!nativeLayout && <><AmbientMist /><VolumetricLightRays className="ig-light-rays--workspace" /><DitherNoiseOverlay /></>}
+        {!nativeLayout && <div className="ig-system-welcome-art" aria-hidden="true" />}
         <div className="relative z-[1] mb-7 mt-4 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
           <PortalRings size={nativeLayout ? 120 : 150} />
           <span
@@ -5644,7 +5644,7 @@ function ChatView({
         />
 
         {(!nativeLayout || showWelcomeCards) && (
-        <div className={`apk-native-suggestions ig-rack-focus relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "fx-assemble fx-assemble--welcome"}`}>
+        <div className={`apk-native-suggestions ig-system-suggestions ig-rack-focus relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "fx-assemble fx-assemble--welcome"}`}>
           {welcomeChips.map((chip, idx) => (
             <button
               key={idx + chip.label}
@@ -5653,18 +5653,19 @@ function ChatView({
               className="apk-native-prompt w-full min-w-0 min-h-0 h-12 rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white/90 hover:bg-zinc-50 dark:bg-[#151518] dark:hover:bg-[#1b1b20] px-3 flex flex-row items-center gap-2.5 transition-colors active:scale-[0.99] group cursor-pointer text-left"
             >
               <span className={`flex h-7 w-7 items-center justify-center rounded-lg shrink-0 ${chip.color}`}>
-                <chip.icon className="h-4 w-4" strokeWidth={1.8} />
+                <chip.icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
               </span>
               <span className="min-w-0 flex-1 text-left">
-                <span className="block truncate text-[12px] leading-tight font-medium text-zinc-800 dark:text-zinc-200">
+                <span className="ig-system-prompt-label block truncate text-[12px] leading-tight font-medium text-zinc-800 dark:text-zinc-200">
                   {t(chip.label)}
                 </span>
                 {chip.hint && (
-                  <span className="mt-0.5 block truncate text-[10px] leading-tight text-zinc-500 dark:text-zinc-400">
+                  <span className="ig-system-prompt-hint mt-0.5 block truncate text-[10px] leading-tight text-zinc-500 dark:text-zinc-400">
                     {t(chip.hint)}
                   </span>
                 )}
               </span>
+              {!nativeLayout && <ArrowUp className="ig-system-prompt-arrow h-4 w-4" aria-hidden="true" />}
             </button>
           ))}
         </div>
