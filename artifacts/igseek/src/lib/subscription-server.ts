@@ -833,7 +833,7 @@ async function claimKeyAtomicallyInFirestore(
   redeemedAt: string,
   durationDays: number,
 ): Promise<{ alreadyOwnedBySelf: boolean; originalRedeemedAt?: string; durationDays: number; quotaBypassed?: boolean }> {
-  if (!authed.isJwt || !PROJECT_ID) return { alreadyOwnedBySelf: false, durationDays };
+  if (!authed.isJwt || !PROJECT_ID) return { alreadyOwnedBySelf: false, durationDays, quotaBypassed: true };
   if (isFirestoreCircuitOpen()) {
     return { alreadyOwnedBySelf: false, durationDays, quotaBypassed: true };
   }
@@ -893,8 +893,8 @@ async function claimKeyAtomicallyInFirestore(
       throw new LicenseKeyError("Этот ключ уже был использован другим аккаунтом.", 409);
     }
     if (res.status === 409) {
-      markRedeemedLocally(keyHash, "already_used", redeemedAt, durationDays);
-      throw new LicenseKeyError("Этот ключ уже был использован.", 409);
+      // A conflict without a readable owner is not proof of another redemption.
+      return { alreadyOwnedBySelf: false, durationDays, quotaBypassed: true };
     }
     return { alreadyOwnedBySelf: false, durationDays, quotaBypassed: true };
   }
@@ -1051,7 +1051,8 @@ async function pgClaimAndActivateKey(params: {
           { "x-igseek-key-hash": params.keyHash, "x-igseek-tenant": params.uid },
         );
         const existingKey = existingRows?.[0];
-        if (!existingKey || existingKey.redeemed_by !== params.uid) {
+        if (!existingKey) throw new LicenseKeyError("Не удалось проверить владельца ключа. Повторите попытку.", 503);
+        if (existingKey.redeemed_by !== params.uid) {
           if (existingKey?.redeemed_by) {
             markRedeemedLocally(
               params.keyHash,
@@ -1125,6 +1126,8 @@ async function pgClaimAndActivateKey(params: {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Serialize different keys redeemed concurrently for one account, including first activation.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [params.uid]);
     const ins = await client.query(
       `INSERT INTO igseek_redeemed_keys (key_hash, redeemed_by, redeemed_at, duration_days)
        VALUES ($1, $2, $3, $4)
@@ -1513,6 +1516,8 @@ export async function redeemLicenseKey(
   }
 
   const defaultDurationDays = getLicenseKeyDurationDays(keyHash, normalized);
+  // Validate proof-signing configuration before any irreversible key claim.
+  getSigningSecret();
 
   if (IN_FLIGHT_KEYS.has(keyHash)) {
     throw new LicenseKeyError("Этот ключ сейчас активируется. Подождите пару секунд.", 409);
@@ -1526,7 +1531,7 @@ export async function redeemLicenseKey(
     const localRec = readLocalRedeemedStore()[keyHash];
     const remoteFetched = await fetchRedeemedKeyRecord(authed, keyHash);
     const owner = remoteFetched.record?.redeemedBy || localRec?.redeemedBy;
-    if (!owner || owner !== authed.id) {
+    if (owner && owner !== "already_used" && owner !== authed.id) {
       throw new LicenseKeyError("Этот ключ уже был использован.", 409);
     }
   }
@@ -1596,7 +1601,7 @@ export async function redeemLicenseKey(
         return {
           redeemed: true,
           ...(pgRes.recovered ? { recovered: true } : {}),
-          profileSynced: true,
+          profileSynced,
           subscription: buildSubscriptionState({
             isPro: true,
             startedAt: startedIso,
@@ -1607,6 +1612,8 @@ export async function redeemLicenseKey(
           }),
         };
       }
+      // Do not claim in a second store when the configured durable store has an uncertain result.
+      throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку через минуту с тем же ключом.", 503);
     }
 
     // Path 2: Firestore / Local store / Firebase Auth bridge
