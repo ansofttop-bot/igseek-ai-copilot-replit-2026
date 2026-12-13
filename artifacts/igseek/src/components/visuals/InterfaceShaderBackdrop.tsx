@@ -82,88 +82,28 @@ float noise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm(vec2 p) {
-  float v = 0.0;
-  float amp = 0.52;
-  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < FBM_OCTAVES; i++) {
-    v += amp * noise(p);
-    p = rot * p * 2.02 + vec2(1.7, 9.2);
-    amp *= 0.5;
-  }
-  return v;
-}
-
+// Two low-frequency noise samples shape a single luminous silk field.
 void main() {
   vec2 uv = vUv;
   float aspect = uResolution.x / max(uResolution.y, 1.0);
   vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+  float t = uTime * 0.075;
+  p += (uMouse - 0.5) * 0.065;
 
-  // Subtle pointer parallax
-  vec2 m = (uMouse - 0.5) * 0.14;
-  p += m;
+  float warp = noise(p * 1.8 + vec2(t, -t));
+  float silk = noise(p * 2.4 + vec2(warp * 1.5, -warp) + vec2(-t, t));
+  float crest = 0.5 + 0.5 * sin(p.x * 2.2 + p.y * 3.8 + silk * 3.0 + t);
+  float ribbon = smoothstep(0.38, 0.96, crest);
+  float edge = 1.0 - smoothstep(0.08, 0.85, length((uv - vec2(0.78, 0.66)) * vec2(1.0, 0.9)));
+  float field = edge * (0.25 + 0.75 * ribbon);
+  vec3 base = mix(vec3(1.0), vec3(0.0353, 0.0353, 0.0431), uDark);
+  vec3 col = mix(base, uAccent, field * mix(0.095, 0.24, uDark));
 
-  float t = uTime * 0.11;
-
-  // Two-pass domain warp for liquid silk flow
-  vec2 q = vec2(
-    fbm(p * 1.35 + vec2(t * 0.6, -t * 0.4)),
-    fbm(p * 1.35 + vec2(-t * 0.45 + 3.1, t * 0.55 + 1.4))
-  );
-  vec2 r = vec2(
-    fbm(p * 1.65 + 2.2 * q + vec2(1.7, 9.2) + 0.18 * t),
-    fbm(p * 1.65 + 2.2 * q + vec2(8.3, 2.8) - 0.15 * t)
-  );
-  float f = fbm(p * 1.2 + 1.65 * r);
-
-  // Soft directional caustic highlights
-  float ribbon = smoothstep(0.32, 0.86, f);
-  float sheen = smoothstep(0.45, 0.92, length(q) * 0.82);
-
-  // Keep edges calm so header/status bars blend seamlessly
-  float radialSoft = 1.0 - smoothstep(0.18, 1.15, length((uv - vec2(0.52, 0.44)) * vec2(1.05, 1.15)));
-  float topCornerGlow = exp(-length((uv - vec2(0.82, 0.88)) * vec2(1.5, 1.8)) * 2.4);
-  float bottomCornerGlow = exp(-length((uv - vec2(0.16, 0.16)) * vec2(1.6, 1.9)) * 2.5);
-  float field = clamp(radialSoft * 0.55 + topCornerGlow * 0.48 + bottomCornerGlow * 0.42, 0.0, 1.0);
-
-  // Dark theme base: pure obsidian #09090b
-  vec3 darkBase = vec3(0.0353, 0.0353, 0.0431);
-  vec3 darkAccentDeep = mix(darkBase, uAccent, 0.20);
-  vec3 darkAccentGlow = mix(darkBase, uAccent, 0.34);
-  vec3 darkColor = darkBase;
-  darkColor = mix(darkColor, darkAccentDeep, ribbon * field * 0.72);
-  darkColor = mix(darkColor, darkAccentGlow, sheen * topCornerGlow * 0.45);
-  // Subtle cool-silver micro-sheen on silk crests
-  darkColor += vec3(0.025, 0.026, 0.032) * pow(ribbon, 2.4) * field;
-
-  // Light theme base: pure alabaster #ffffff
-  vec3 lightBase = vec3(1.0, 1.0, 1.0);
-  vec3 lightAccentSoft = mix(lightBase, uAccent, 0.11);
-  vec3 lightAccentMist = mix(lightBase, uAccent, 0.17);
-  vec3 lightColor = lightBase;
-  lightColor = mix(lightColor, lightAccentSoft, ribbon * field * 0.78);
-  lightColor = mix(lightColor, lightAccentMist, sheen * bottomCornerGlow * 0.48);
-  // Delicate pearl-cool contrast on silk folds
-  lightColor = mix(lightColor, vec3(0.955, 0.958, 0.972), (1.0 - ribbon) * field * 0.22);
-
-  vec3 col = mix(lightColor, darkColor, uDark);
-
-  // Pointer caustic ripple: soft ring that follows the cursor, scaled by speed.
-  vec2 pm = (uMouse - 0.5) * vec2(aspect, 1.0);
-  float d = length((uv - 0.5) * vec2(aspect, 1.0) - pm);
-  float ring = sin(d * 38.0 - uTime * 2.4) * exp(-d * 5.5);
-  col += (uDark * 0.5 + 0.2) * uAccent * ring * ring * 0.10 * uEnergy;
-
-  // Architectural micro-grid (screen-space, ~1px hairlines every 64px)
-  vec2 g = abs(fract(gl_FragCoord.xy / 64.0) - 0.5);
-  float line = 1.0 - smoothstep(0.0, 0.012, min(g.x, g.y) - 0.488);
-  col += mix(-0.010, 0.010, uDark) * line * field;
-
-  // Ultra-fine dithering to prevent 8-bit gradient banding
-  float dither = (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) * (1.2 / 255.0);
-  col = clamp(col + dither, 0.0, 1.0);
-
-  gl_FragColor = vec4(col, 1.0);
+  // Fine, stationary grain reduces banding without flickering.
+  float grain = (hash(floor(gl_FragCoord.xy)) - 0.5) * 0.006;
+  float glow = 1.0 - smoothstep(0.0, 0.5, length(uv - uMouse));
+  col = mix(col, uAccent, glow * uEnergy * 0.025);
+  gl_FragColor = vec4(clamp(col + grain, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -184,7 +124,7 @@ export function InterfaceShaderBackdrop() {
   const [useFallback, setUseFallback] = useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || useFallback) return;
 
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     if (mq?.matches || window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 768) {
@@ -211,20 +151,21 @@ export function InterfaceShaderBackdrop() {
       return;
     }
 
-    // Perf budget: coarse pointers / narrow screens get a 3-octave FBM, a lower
-    // DPR cap and a ~30fps frame cap. Desktop keeps 4 octaves at full rate.
-    const isCoarse = window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth < 768;
-    const minFrameMs = isCoarse ? 33 : 0;
-    const octaves = isCoarse ? 3 : 4;
+    // The background is decorative: cap both draw frequency and pixel count.
+    const minFrameMs = 1000 / 30;
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-    const fs = compileShader(gl, gl.FRAGMENT_SHADER, `#define FBM_OCTAVES ${octaves}\n${FRAGMENT_SHADER}`);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
     if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
       setUseFallback(true);
       return;
     }
 
     const program = gl.createProgram();
     if (!program) {
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
       setUseFallback(true);
       return;
     }
@@ -232,11 +173,21 @@ export function InterfaceShaderBackdrop() {
     gl.attachShader(program, fs);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
       setUseFallback(true);
       return;
     }
 
     const buf = gl.createBuffer();
+    if (!buf) {
+      gl.deleteProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      setUseFallback(true);
+      return;
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(
       gl.ARRAY_BUFFER,
@@ -282,13 +233,11 @@ export function InterfaceShaderBackdrop() {
         1 - e.clientY / Math.max(window.innerHeight, 1),
       ];
     };
-    if (!isCoarse) {
-      window.addEventListener("pointermove", onPointerMove, { passive: true });
-    }
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
 
     const resize = () => {
-      const dprCap = isCoarse ? 0.95 : 1.35;
-      const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+      const pixels = Math.max(1, window.innerWidth * window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(900_000 / pixels));
       const w = Math.max(1, Math.floor(window.innerWidth * dpr));
       const h = Math.max(1, Math.floor(window.innerHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -341,12 +290,11 @@ export function InterfaceShaderBackdrop() {
     };
 
     const onVisibilityChange = () => {
-      running = !document.hidden;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      running = !document.hidden && !gl.isContextLost() && !mq?.matches;
       if (running) {
         rafId = window.requestAnimationFrame(render);
-      } else if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -387,7 +335,7 @@ export function InterfaceShaderBackdrop() {
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     };
-  }, []);
+  }, [useFallback]);
 
   if (useFallback) {
     return <div aria-hidden="true" className="igseek-live-shader igseek-live-shader--fallback" />;
