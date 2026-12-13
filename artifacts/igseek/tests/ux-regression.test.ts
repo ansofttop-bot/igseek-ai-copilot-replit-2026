@@ -34,3 +34,24 @@ test("transport messages distinguish quota, rate limits, offline and cancellatio
   assert.equal(apiErrorMessage(new DOMException("cancelled", "AbortError"), t), "");
   assert.doesNotMatch(apiErrorMessage(new ApiResponseError(500, "secret"), t), /secret/);
 });
+
+
+// Synthetic examples only: no issued or redeemable plaintext keys in tests.
+test("license normalization supports legacy and long formats", async () => {
+  const { normalizeLicenseKey, isValidLicenseKeyFormat } = await import("../src/lib/license-key-format.ts");
+  const legacy = "IGSK-ABCD-EFGH-JKLM";
+  const long = "IGSK-D1ABCD-EFGH-JKLM-NPQR-STUV";
+  for (const [input, expected] of [
+    ["  «igsk—abcd—efgh—jklm»  ", legacy],
+    ["IGSKABCDЕFGHJKLM", legacy],
+    ["IGSK D1ABCD EFGH JKLM NPQR STUV", long],
+    ["igskd1abcdefghjklmnpqrstuv", long],
+    ["IGSK-D1ABCD-EFGH-JKLM-NPQR-STUV\u200b", long],
+  ]) {
+    assert.equal(normalizeLicenseKey(input), expected);
+    assert.equal(isValidLicenseKeyFormat(expected), true);
+  }
+  for (const input of ["", "IGSK-ABCD", "IGSK-ABCD-EFGH-JKLO", long.slice(0, 24), legacy + "-ABCD"]) {
+    assert.equal(isValidLicenseKeyFormat(normalizeLicenseKey(input)), false);
+  }
+});
