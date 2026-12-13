@@ -146,7 +146,7 @@ html.dark .ig-hero-accent--fallback {
 html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(255, 90, 100, 0.16), 0 14px 30px -16px rgba(var(--brand-rgb, 229, 36, 48), 0.25) !important; }
 
 /* Scoped evolution layer. Existing accent/theme settings remain authoritative. */
-.ig-ux-landing { height: 100dvh; }
+.ig-ux-landing { height: 100vh; height: 100dvh; }
 .ig-ux-landing .ig-welcome-emblem { margin-bottom: 1rem; }
 .ig-ux-landing .ig-welcome-headline { font-size: var(--ig-type-hero); }
 .ig-ux-landing .ig-welcome-lead { max-width: 39rem; line-height: 1.65; }
@@ -195,7 +195,8 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 .ig-ux-workspace .ig-ux-empty { border-radius:var(--ig-radius-lg); }
 .ig-ux-workspace .igseek-chat-composer :where(textarea,input):focus-visible { outline:none; }
 .ig-ux-workspace .igseek-chat-composer:focus-within { outline:2px solid var(--brand-border); outline-offset:2px; }
-@media (max-width:380px) { .ig-ux-workspace .ig-ux-quick-trigger { display:none; } }
+/* Quick actions remain available at narrow widths. */
+@media (max-width:380px) { .ig-ux-workspace .ig-ux-quick-trigger { flex-shrink:0; } }
 
 .ig-ux-state { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; border:1px dashed var(--border); border-radius:var(--ig-radius-lg); background:var(--surface); }
 .ig-ux-composer-tool { display:grid; place-items:center; width:36px; height:36px; flex:none; color:var(--muted-foreground); border-radius:999px; }
@@ -210,3 +211,77 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 @media (max-width:640px) { .ig-ux-bento { grid-template-columns:1fr; } .ig-ux-bento-card { padding:18px; } }
 @media (pointer:coarse) { .ig-ux-composer-tool { width:44px; height:44px; } }
 @media (prefers-reduced-motion:reduce) { .ig-ux-workspace .fx-rise,.ig-ux-workspace .fx-assemble { animation:none !important; } .ig-ux-state .animate-spin { animation:none !important; } }
+
+
+/* Editorial composition: existing theme, one primary motion field. */
+.ig-editorial-intro {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: clamp(24px, 5vw, 64px);
+  align-items: center;
+}
+.ig-editorial-intro > * { min-width: 0; }
+.ig-ux-landing .ig-editorial-scroll { overscroll-behavior-y: contain; scroll-padding-block-start: 24px; }
+.ig-ux-landing .ig-welcome-headline .landing-heading-line--accent { color: var(--brand); text-shadow: none; }
+.ig-ux-landing:not(.dark) .ig-welcome-headline { overflow-wrap: anywhere; }
+.ig-ux-landing .ig-ux-light-rays { display: none; }
+.ig-ux-landing .landing-field__tiles { opacity: .24; }
+html.dark .ig-ux-landing .landing-field__tiles { opacity: .22; }
+.ig-ux-landing .ig-welcome-showcase { scroll-margin-block-start: 16px; }
+.ig-ux-landing .landing-nav button { min-height: 36px; }
+.ig-ux-landing .ig-ux-tour, .ig-ux-landing .ig-ux-final { width: 100%; max-width: 1080px; }
+.ig-ux-landing .ig-ux-bento-card, .ig-ux-landing .ig-ux-tour-card {
+  min-width: 0;
+  gap: 12px;
+  padding: clamp(18px, 2.4vw, 28px);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.ig-ux-landing .ig-ux-tour-card:active, .ig-ux-landing .ig-ux-secondary:active { background: var(--brand-soft); }
+.ig-ux-landing .landing-nav button[aria-pressed=true] { color: var(--brand); }
+.ig-ux-landing .ig-welcome-lead { line-height: 1.65; }
+@media (min-width: 1024px) {
+  .ig-editorial-intro { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+  .ig-editorial-intro .ig-welcome-hero { align-items: flex-start; text-align: start; }
+  .ig-editorial-intro .ig-welcome-headline { font-size: clamp(3.2rem, 5vw, 5.2rem); padding-inline: 0; }
+  .ig-editorial-intro .ig-welcome-lead { padding-inline: 0; }
+  .ig-editorial-intro .ig-welcome-cta-row { justify-content: flex-start; }
+  .ig-editorial-intro .ig-welcome-showcase { margin-block-start: 0; }
+  .ig-editorial-intro .ig-welcome-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ig-editorial-intro .ig-welcome-bento__tile { padding: 12px 16px; gap: 6px; }
+}
+@media (max-width: 640px) {
+  .ig-editorial-intro { gap: 28px; }
+  .ig-editorial-intro .ig-welcome-showcase { margin-block-start: 0; }
+  .ig-ux-landing .ig-editorial-scroll { padding-block-start: 24px; }
+  .ig-ux-landing .ig-welcome-headline { font-size: clamp(2.5rem, 11vw, 3.8rem); }
+  .ig-ux-landing .landing-nav { max-width: 100%; gap: 8px; }
+}
+@media (pointer: coarse) {
+  .ig-ux-landing .landing-nav button { min-height: 44px; min-width: 44px; }
+  .ig-ux-landing .landing-nav button:first-child { min-width: auto; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .ig-ux-landing .ig-ux-tour-card:hover { background: var(--surface-elevated); }
+}
+
+/* Workspace: stable reading rhythm and keyboard-visible controls. No APK
+   shell geometry changes except the existing shared tool touch targets. */
+html.web-shell .ig-ux-workspace .igseek-chat-welcome .ig-welcome-title { line-height: 1.12; text-wrap: balance; }
+html.web-shell .ig-ux-workspace .igseek-chat-composer { min-width: 0; }
+html.web-shell .ig-ux-workspace .ig-chat-feed .prose { overflow-wrap: anywhere; line-height: 1.7; }
+html.web-shell .ig-ux-workspace .ig-chat-feed .prose pre { overflow-x: auto; overflow-wrap: normal; }
+.ig-ux-workspace .ig-nav-item[aria-current="page"] { color: var(--foreground); }
+.ig-ux-workspace .igseek-chat-composer:focus-within { outline-color: var(--brand); }
+.ig-ux-workspace :is(.ig-ux-shortcut,.ig-ux-quick-trigger,.ig-ux-composer-tool):active { background: var(--brand-soft); color: var(--foreground); }
+.ig-ux-workspace :is(.ig-ux-shortcut,.ig-ux-quick-trigger,.ig-ux-composer-tool):focus-visible,
+.ig-ux-landing :is(button,a,summary):focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .ig-ux-landing .ig-welcome-emblem *, .ig-ux-landing .ig-welcome-bento *,
+  .ig-ux-landing .ig-ux-tour-card, .ig-ux-landing .ig-ux-secondary {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ig-ux-landing .ig-welcome-bento__tile:hover { transform: none; }
+}
