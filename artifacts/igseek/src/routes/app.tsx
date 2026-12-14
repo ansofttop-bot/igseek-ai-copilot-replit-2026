@@ -96,7 +96,7 @@ import {
 import { SubscriptionPanel } from "@/components/subscription/SubscriptionPanel";
 import { RegistrationProOfferModal } from "@/components/subscription/RegistrationProOfferModal";
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
-import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
+import { isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
 import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
@@ -601,7 +601,6 @@ function Index() {
   });
 
   useEffect(() => {
-    applyAppRuntime();
     const applySavedLayout = () => {
       try {
         document.documentElement.classList.toggle("apk-compact-messages", window.localStorage.getItem("igseek:apk:compactDensity") === "1");

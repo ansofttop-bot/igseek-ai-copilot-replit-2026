@@ -8,14 +8,14 @@ const Signal = memo(function Signal() {
   return (
     <div className="seek-signal" aria-hidden="true">
       <svg viewBox="0 0 1000 200" preserveAspectRatio="none" fill="none" stroke="currentColor">
-        {Array.from({ length: 24 }, (_, i) => {
-          const t = i / 23;
+        {Array.from({ length: 16 }, (_, i) => {
+          const t = i / 15;
           return (
             <path
               key={i}
               vectorEffect="non-scaling-stroke"
               opacity={0.15 + 0.6 * t ** 4}
-              strokeWidth={i === 23 ? 1.5 : 0.8}
+              strokeWidth={i === 15 ? 1.25 : 0.75}
               d={`M0 110
                 C126 ${230 - 244 * t} 146 ${146 - 74 * t} 250 ${101 + 52 * t}
                 S360 ${98 - 90 * t} 500 100
@@ -98,9 +98,11 @@ export function Welcome({
             className="seek-suggestions"
             ref={cards}
             onScroll={({ currentTarget: el }) => {
-              const step =
-                el.children[1].getBoundingClientRect().left - el.children[0].getBoundingClientRect().left;
-              if (step) setActive(Math.round(el.scrollLeft / step));
+              const range = el.scrollWidth - el.clientWidth;
+              if (range > 0) {
+                const progress = Math.min(1, Math.abs(el.scrollLeft) / range);
+                setActive(Math.round(progress * (prompts.length - 1)));
+              }
             }}
           >
             {prompts.map(({ title, detail, icon: Icon, run }) => (

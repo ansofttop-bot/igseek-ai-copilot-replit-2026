@@ -1,31 +1,42 @@
-/* The app owns the usable viewport. OS status bars and keyboard stay native. */
+/* The default accent follows IGseek Signature. Explicit user palettes take precedence. */
 :root {
   --seek-bg: #fff;
-  --seek-ink: #17171a;
-  --seek-muted: #626269;
-  --seek-panel: #f5f5f7;
-  --seek-secondary: #f9f9fa;
-  --seek-raised: #e8e8ec;
-  --seek-line: #12121a1a;
-  --seek-accent: #007eba;
-  --seek-link: #00699d;
-  --seek-bubble: #e2f3fd;
-  --seek-on-accent: white;
+  --seek-ink: #101011;
+  --seek-muted: #66666b;
+  --seek-panel: #f0f0f2;
+  --seek-secondary: #f5f5f6;
+  --seek-raised: #e4e4e7;
+  --seek-accent: #09090b;
+  --seek-link: #09090b;
+  --seek-bubble: #eeeef0;
+  --seek-on-accent: #fff;
   --seek-gutter: clamp(16px, 5vw, 24px);
-  --seek-gap: clamp(12px, 3.4vw, 16px);
+  --seek-gap: clamp(12px, 3.2vw, 16px);
+  --seek-radius: 22px;
   --seek-safe: max(10px, env(safe-area-inset-bottom));
+  --seek-wash: 6%;
+  --seek-wave: 0.66;
+  --seek-halo: 4%;
+}
+:root.apk-shell.light {
+  --seek-bg: #f8f8fa;
+  --seek-secondary: #fff;
+  --seek-panel: #ececef;
+  --seek-raised: #e1e1e5;
 }
 :root.dark {
-  --seek-bg: #050506;
-  --seek-ink: #fafafb;
-  --seek-muted: #aaaab2;
-  --seek-panel: #1b1b1e;
-  --seek-secondary: #131315;
-  --seek-raised: #29292e;
-  --seek-line: #ffffff19;
+  --seek-bg: #09090b;
+  --seek-ink: #f7f7f8;
+  --seek-muted: #a4a4ab;
+  --seek-panel: #1d1d20;
+  --seek-secondary: #171719;
+  --seek-raised: #2a2a2e;
   --seek-accent: var(--brand, #e52430);
-  --seek-link: #ff7179;
-  --seek-bubble: #38171c;
+  --seek-link: #ff626b;
+  --seek-bubble: #35161b;
+  --seek-wash: 12%;
+  --seek-wave: 0.9;
+  --seek-halo: 10%;
 }
 :root[data-accent]:not([data-accent="default"]) {
   --seek-accent: var(--brand);
@@ -34,8 +45,7 @@
   --seek-link: color-mix(in srgb, var(--brand) 60%, var(--seek-ink));
 }
 :root {
-  --seek-tint: color-mix(in srgb, var(--seek-accent) 13%, transparent);
-  --seek-outline: color-mix(in srgb, var(--seek-accent) 40%, var(--seek-line));
+  --seek-tint: color-mix(in srgb, var(--seek-accent) var(--seek-wash), transparent);
   --seek-icon: color-mix(in srgb, var(--seek-link) 55%, var(--seek-accent));
 }
 .seek-root,
@@ -51,6 +61,8 @@
     Arial,
     sans-serif;
   letter-spacing: -0.012em;
+  font-kerning: normal;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 .seek-root,
@@ -114,7 +126,6 @@
   min-width: 0;
   gap: 8px;
   border-radius: 16px;
-  border: 1px solid var(--seek-line);
   font-size: 14px;
 }
 .seek-shell .ig-ux-shortcut > span {
@@ -125,9 +136,16 @@
 .seek-shell .ig-ux-shortcut:has(+ .ig-ux-shortcut) {
   flex: 1.2;
 }
+.seek-quick-dialog {
+  --border: transparent;
+  --surface: var(--seek-panel);
+}
+html body .igseek-dialog-content.seek-quick-dialog {
+  border: none;
+  background: var(--seek-panel);
+}
 .seek-quick-dialog [cmdk-root] {
   background: var(--seek-secondary);
-  border: 1px solid var(--seek-line);
   border-radius: 16px;
 }
 .seek-quick-dialog [cmdk-item] {
@@ -141,6 +159,17 @@
 }
 .seek-quick-dialog [cmdk-list] {
   max-height: min(320px, 36dvh);
+  background: var(--seek-secondary);
+}
+.seek-quick-dialog [cmdk-input-wrapper] {
+  border: none;
+}
+.seek-quick-dialog input[cmdk-input]:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.seek-quick-dialog [cmdk-input-wrapper]:focus-within {
+  background: var(--seek-tint);
 }
 .seek-quick-dialog select {
   min-height: 44px;
@@ -188,11 +217,12 @@
   order: -1;
   width: 100%;
   padding: 0 var(--seek-gutter);
-  min-height: 48px;
+  min-height: 46px;
   display: grid;
+  /* The two rails keep short labels centered and yield to translated actions. */
   grid-template-columns: 1fr auto 1fr;
   gap: 8px;
-  margin: 0 auto 18px;
+  margin: 0 auto var(--seek-gutter);
 }
 .seek-head > :first-child {
   justify-self: start;
@@ -263,15 +293,16 @@
 .seek-primary {
   border-radius: 999px;
   background: var(--seek-panel);
-  box-shadow: inset 0 0 0 1px var(--seek-line);
+  box-shadow: none;
 }
 .seek-actions:empty {
   display: none;
 }
 .seek-actions button,
 .seek-round {
-  height: 48px;
-  width: 48px;
+  height: 46px;
+  width: 46px;
+  flex: none;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -292,19 +323,21 @@
 .seek-wave svg {
   width: 25px;
   height: 25px;
-  stroke-width: 2.4;
+  stroke-width: 2.15;
 }
 .seek-dock {
-  width: min(calc(100% - var(--seek-gutter) * 2), 340px);
-  margin: 12px auto 0;
-  justify-content: space-around;
+  width: min(calc(100% - var(--seek-gutter) * 2), 344px);
+  margin: 10px auto 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  justify-items: center;
 }
 .seek-dock button {
   flex-direction: column;
   gap: 4px;
-  min-width: 78px;
-  min-height: 56px;
-  border-radius: 20px;
+  width: min(100%, 80px);
+  min-height: 54px;
+  border-radius: 18px;
   color: var(--seek-muted);
   font-size: 12px;
   line-height: 1.15;
@@ -320,7 +353,7 @@
 .seek-dock svg {
   width: 21px;
   height: 21px;
-  stroke-width: 2.1;
+  stroke-width: 2;
 }
 .seek-chat:has(.seek-welcome) {
   width: 100%;
@@ -332,7 +365,7 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
-  padding: 4px 0 24px;
+  padding: 0 0 16px;
   text-align: center;
 }
 .seek-signal {
@@ -340,30 +373,35 @@
   place-items: center;
   position: relative;
   color: var(--seek-accent);
-  width: min(120vw, 1120px);
-  height: clamp(100px, 18dvh, 200px);
-  margin-bottom: 12px;
-  background: radial-gradient(ellipse 44% 50% at center, var(--seek-tint), transparent);
+  width: min(110vw, 1040px);
+  height: clamp(96px, 16dvh, 168px);
+  margin-bottom: clamp(12px, 2.2dvh, 24px);
+  background: radial-gradient(
+    ellipse 40% 50%,
+    color-mix(in srgb, var(--seek-accent) var(--seek-halo), transparent),
+    transparent
+  );
   pointer-events: none;
 }
 .seek-signal svg {
   position: absolute;
   width: 100%;
   height: 100%;
+  opacity: var(--seek-wave);
   mask-image: linear-gradient(
     90deg,
     transparent,
     black 25%,
     black 31%,
-    transparent 42%,
-    transparent 58%,
+    transparent 41%,
+    transparent 59%,
     black 69%,
     black 75%,
     transparent
   );
 }
 .seek-signal i {
-  width: clamp(70px, 18vw, 108px);
+  width: clamp(66px, 19.5vw, 96px);
   height: auto;
   aspect-ratio: 1;
   background: linear-gradient(155deg, var(--seek-link) 18%, var(--seek-accent) 72%);
@@ -374,13 +412,13 @@
   text-wrap: balance;
 }
 .seek-welcome h1 {
-  font-size: clamp(21px, 6.1vw, 30px);
+  font-size: clamp(21px, 6.2vw, 30px);
   line-height: 1.22;
   font-weight: 600;
   letter-spacing: -0.03em;
 }
 .seek-welcome p {
-  font-size: clamp(16px, 4.65vw, 19px);
+  font-size: clamp(16px, 4.5vw, 19px);
   line-height: 1.4;
   letter-spacing: -0.02em;
   margin-top: 7px;
@@ -393,26 +431,46 @@
   width: min(calc(100% - 2 * var(--seek-gutter)), 480px);
   display: flex;
   gap: var(--seek-gap);
-  margin-top: clamp(24px, 4.2dvh, 40px);
+  margin-top: clamp(24px, 4.5dvh, 42px);
   overflow-x: auto;
+  overflow-y: hidden;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  border-radius: 22px;
+  border-radius: var(--seek-radius);
+}
+/* WebView versions without scrollbar-width still paint the global scroll thumb.
+   Pagination already represents position, so suppress the native track as well. */
+html .seek-suggestions::-webkit-scrollbar,
+html .seek-suggestions::-webkit-scrollbar-thumb,
+html .seek-suggestions::-webkit-scrollbar-track {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+@media (pointer: coarse) {
+  :is(.seek-root, .seek-settings, .seek-drawer)
+    :is(.seek-scroll, .seek-drawer-body, .seek-picker, .apk-model-sheet-scroll) {
+    scrollbar-width: none;
+  }
+  :is(.seek-root, .seek-settings, .seek-drawer)
+    :is(.seek-scroll, .seek-drawer-body, .seek-picker, .apk-model-sheet-scroll)::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 .seek-suggestion,
 .seek-grid button {
-  background: linear-gradient(120deg, var(--seek-panel), var(--seek-secondary));
-  border: 1px solid var(--seek-line);
-  border-radius: 22px;
+  background: var(--seek-secondary);
+  border-radius: var(--seek-radius);
   position: relative;
-  padding: clamp(14px, 4vw, 18px);
+  padding: clamp(15px, 4.4vw, 20px);
   display: flex;
   text-align: start;
   gap: var(--seek-gap);
-  transition:
-    border-color 0.2s,
-    background-color 0.2s;
+  transition: background-color 0.18s;
 }
 .seek-suggestion {
   flex: 0 0 100%;
@@ -423,9 +481,9 @@
 .seek-tile-icon {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
   background: var(--seek-tint);
   color: var(--seek-icon);
   flex-shrink: 0;
@@ -433,14 +491,14 @@
 .seek-tile-icon svg {
   width: 22px;
   height: 22px;
-  stroke-width: 1.85;
+  stroke-width: 1.8;
 }
 .seek-suggestion > svg,
 .seek-grid button > svg {
   height: 17px;
   width: 17px;
   flex-shrink: 0;
-  stroke-width: 1.7;
+  stroke-width: 1.65;
   color: var(--seek-muted);
 }
 .seek-suggestion strong,
@@ -465,20 +523,20 @@
 .seek-pages button {
   display: grid;
   place-items: center;
-  width: 32px;
+  width: 28px;
   height: 40px;
   border-radius: 16px;
 }
 .seek-pages button::before {
   content: "";
-  background: var(--seek-raised);
-  width: 7px;
-  height: 7px;
+  background: color-mix(in srgb, var(--seek-ink) 18%, transparent);
+  width: 6px;
+  height: 6px;
   border-radius: 8px;
   transition: width 0.2s;
 }
 .seek-pages button[aria-current]::before {
-  width: 22px;
+  width: 18px;
   background: var(--seek-accent);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -496,8 +554,8 @@
   position: relative;
   align-items: center;
   flex-wrap: wrap;
-  min-height: 58px;
-  padding: 7px;
+  min-height: 60px;
+  padding: 8px;
   gap: 0;
   flex: none;
 }
@@ -539,9 +597,7 @@
 }
 .seek-compose:focus-within,
 .seek-search:focus-within {
-  box-shadow:
-    inset 0 0 0 1px var(--seek-outline),
-    0 0 0 3px var(--seek-tint);
+  box-shadow: 0 0 0 3px var(--seek-tint);
 }
 .seek-compose > .seek-send,
 .seek-compose[data-expanded="false"]:not(:has(.seek-send)) .seek-mic {
@@ -549,18 +605,17 @@
   color: var(--seek-on-accent);
 }
 .seek-compose > .seek-send {
-  width: 42px;
-  height: 42px;
-  margin-inline: 3px;
+  width: 44px;
+  height: 44px;
 }
 .seek-compose[data-expanded="true"] {
   border-radius: 28px;
-  padding: 10px 6px 6px;
+  padding: 10px 8px 8px;
 }
 .seek-compose[data-expanded="true"] > textarea {
   flex: 0 0 100%;
   text-align: start;
-  padding: 5px 12px;
+  padding: 5px 10px;
   margin-bottom: 6px;
 }
 .seek-compose[data-expanded="true"] > .seek-plus {
@@ -605,7 +660,6 @@
 .seek-menu {
   max-height: max(100px, calc(var(--ig-keyboard-height, 100dvh) - 204px));
   overflow: auto;
-  border: 1px solid var(--seek-line);
   border-radius: 28px;
   padding: 8px;
   background: var(--seek-panel);
@@ -691,7 +745,7 @@
   z-index: 155;
   min-width: 195px;
   max-width: calc(100vw - 28px);
-  border-radius: 22px;
+  border-radius: var(--seek-radius);
 }
 .seek-menu button {
   font-size: 16px;
@@ -704,7 +758,7 @@
 .seek-search {
   min-height: 56px;
   justify-content: space-between;
-  padding: 0 6px;
+  padding: 0 8px;
   margin-top: 12px;
   gap: 6px;
 }
@@ -725,6 +779,7 @@
 }
 .seek-grid {
   display: grid;
+  grid-auto-rows: 1fr;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--seek-gap);
   padding-bottom: 12px;
@@ -733,7 +788,7 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  min-height: clamp(100px, 28vw, 122px);
+  min-height: clamp(104px, 28vw, 122px);
   font-size: clamp(15px, 4.3vw, 17px);
   letter-spacing: -0.02em;
   font-weight: 500;
@@ -742,8 +797,8 @@
 }
 .seek-grid button > svg {
   position: absolute;
-  top: 17px;
-  inset-inline-end: 16px;
+  top: 18px;
+  inset-inline-end: 18px;
 }
 .seek-muted {
   padding: 18px 0;
@@ -765,8 +820,7 @@
   width: min(100%, 414px);
   display: flex;
   flex-direction: column;
-  background: color-mix(in srgb, var(--seek-bg) 96%, transparent);
-  border-inline-end: 1px solid var(--seek-line);
+  background: var(--seek-bg);
 }
 .seek-drawer-head {
   display: flex;
@@ -792,16 +846,15 @@
   background: var(--seek-panel);
 }
 .seek-drawer nav {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--seek-line);
-  margin-bottom: 16px;
+  margin-bottom: 28px;
 }
 .seek-drawer nav button {
   display: flex;
   align-items: center;
   gap: 16px;
-  font-size: 19px;
-  min-height: 50px;
+  font-size: 18px;
+  font-weight: 500;
+  min-height: 52px;
   border-radius: 14px;
   width: 100%;
   padding-inline-start: 8px;
@@ -815,7 +868,8 @@
 .seek-drawer h2 {
   font-size: 15px;
   font-weight: 600;
-  margin: 0 8px 10px;
+  margin: 0 8px 12px;
+  color: var(--seek-muted);
   display: inline-block;
 }
 .seek-project-filter {
@@ -896,10 +950,9 @@
 }
 .seek-settings section {
   background: var(--seek-secondary);
-  border: 1px solid var(--seek-line);
-  border-radius: 22px;
+  border-radius: var(--seek-radius);
   overflow: hidden;
-  margin-bottom: 18px;
+  margin-bottom: var(--seek-gap);
 }
 .seek-settings section button {
   min-height: 60px;
@@ -917,11 +970,8 @@
   flex-shrink: 0;
 }
 .seek-settings button[data-accent="true"] {
-  background: linear-gradient(90deg, var(--seek-tint), transparent);
+  background: var(--seek-tint);
   color: var(--seek-link);
-}
-.seek-settings section button + button {
-  border-top: 1px solid var(--seek-line);
 }
 .seek-settings section button span {
   flex: 1;
@@ -965,12 +1015,10 @@
   padding: 8px 13px;
   border-radius: 50px;
   color: var(--seek-muted);
-  border: 1px solid var(--seek-line);
   font-size: 14px;
   background: var(--seek-secondary);
 }
 .seek-filters [aria-pressed="true"] {
-  border-color: var(--seek-outline);
   background: var(--seek-tint);
   color: var(--seek-link);
 }
@@ -982,7 +1030,6 @@
 }
 .seek-files article {
   background: var(--seek-secondary);
-  border: 1px solid var(--seek-line);
   border-radius: 20px;
   overflow: hidden;
   min-width: 0;
@@ -990,11 +1037,10 @@
 .seek-file-thumb {
   height: auto;
   aspect-ratio: 2;
-  background: radial-gradient(ellipse at center bottom, var(--seek-tint), transparent 82%);
+  background: var(--seek-tint);
   width: 100%;
   display: grid;
   place-items: center;
-  border-bottom: 1px solid var(--seek-line);
   overflow: hidden;
   color: var(--seek-link);
 }
@@ -1057,7 +1103,6 @@
   height: 100%;
   aspect-ratio: auto;
   border-bottom: 0;
-  border-inline-end: 1px solid var(--seek-line);
 }
 .seek-files[data-list="true"] .seek-file-thumb img {
   height: 68px;
@@ -1090,7 +1135,7 @@
   display: flex;
   flex-wrap: wrap;
   background: var(--seek-panel);
-  border-radius: 22px;
+  border-radius: var(--seek-radius);
   padding: 14px;
   gap: 10px;
   margin-bottom: 16px;
@@ -1114,7 +1159,6 @@
 .seek-bubble {
   border-radius: 22px 22px 6px 22px;
   background: var(--seek-bubble);
-  border: 1px solid var(--seek-tint);
   padding: 12px 17px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1226,10 +1270,15 @@
   .seek-shell .ig-ux-shortcut:hover {
     background-color: var(--seek-raised);
   }
+  .seek-compose > .seek-send:enabled:hover,
+  .seek-compose[data-expanded="false"]:not(:has(.seek-send)) .seek-mic:enabled:hover {
+    background: var(--seek-accent);
+    filter: brightness(1.09);
+  }
   .seek-suggestion:hover,
   .seek-grid button:hover,
   .seek-files article:hover {
-    border-color: var(--seek-outline);
+    background: var(--seek-panel);
   }
   .seek-suggestion:hover > svg,
   .seek-grid button:hover > svg {
@@ -1246,12 +1295,13 @@
     padding-bottom: max(18px, env(safe-area-inset-bottom));
   }
   .seek-welcome h1 {
-    font-size: clamp(30px, 3vw, 38px);
+    font-size: clamp(30px, 2.85vw, 36px);
   }
   .seek-welcome p {
-    font-size: 21px;
+    font-size: 20px;
   }
   .seek-suggestions {
+    overflow: visible;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     width: min(calc(100% - 2 * var(--seek-gutter)), 760px);
@@ -1279,7 +1329,6 @@
   .seek-settings {
     height: min(90dvh, 860px);
     border-radius: 30px;
-    border: 1px solid var(--seek-line);
   }
   .seek-head {
     max-width: 1360px;
@@ -1291,9 +1340,10 @@
   .seek-dock button {
     flex-direction: row;
     gap: 8px;
-    padding-inline: 16px;
+    width: 100%;
+    padding-inline: 8px;
     min-height: 44px;
-    border-radius: 22px;
+    border-radius: var(--seek-radius);
     font-size: 14px;
   }
 }
@@ -1402,9 +1452,12 @@
 }
 .seek-actions .seek-login {
   width: auto;
-  padding-inline: 6px 16px;
+  min-width: max-content;
+  white-space: nowrap;
+  padding-inline: 4px 15px;
   border-radius: 24px;
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 500;
 }
 .seek-demo {
   margin: auto;
@@ -1431,7 +1484,8 @@
 .seek-signin-row {
   display: block;
   text-align: start;
-  padding: 14px 7px;
+  padding: 12px 8px;
+  font-size: 16px;
 }
 .ig-auth-screen,
 .ig-account-page {
@@ -1442,21 +1496,57 @@
   background: var(--seek-secondary) !important;
   color: var(--seek-ink) !important;
   border-radius: 30px !important;
-  border: 1px solid var(--seek-line) !important;
+  border: 0 !important;
   box-shadow: none !important;
 }
-.ig-auth-screen .igseek-auth-card :is(input, button.w-full) {
+.ig-auth-screen .igseek-auth-card {
+  --border: transparent;
+  --surface: var(--seek-panel);
+  --surface-elevated: var(--seek-raised);
+}
+.ig-auth-screen .ig-auth-modes {
+  background: var(--seek-panel);
+  border-radius: 24px;
+}
+.ig-auth-screen .ig-auth-modes button {
+  border-radius: 20px;
+}
+.ig-auth-screen .ig-auth-modes button[aria-pressed="true"] {
+  background: var(--seek-accent);
+  color: var(--seek-on-accent);
+  border-color: transparent;
+  box-shadow: none;
+}
+.ig-auth-screen .igseek-auth-card :is(input:not([type="checkbox"]), button.w-full) {
   border-radius: 24px !important;
   min-height: 48px;
 }
 
+.ig-auth-screen .igseek-auth-card :is(button.bg-surface, input.bg-surface:not([type="checkbox"])) {
+  background: var(--seek-panel);
+  box-shadow: none;
+}
+.ig-auth-screen .igseek-auth-card :is(button, input, a):focus-visible {
+  outline-color: var(--seek-link);
+}
+/* Some feature panels also ship standalone and use explicit white utility
+   borders. The workspace separates surfaces by tone instead. */
+:root.dark
+  :is(.seek-root, .ig-auth-screen, .seek-settings)
+  :where([class*="border-white/"], [class~="border-white"]) {
+  border-color: transparent;
+}
+.seek-shell :is(.ig-flow-start, .ig-engine-start, .ig-flow-header) :is(.border, .border-t, .border-b),
+.seek-root .seek-shell .ig-task-grid button {
+  border-color: transparent;
+}
 .seek-root .apk-model-sheet,
 .seek-root .ig-profile-panel {
   --brand: var(--seek-accent);
   --brand-soft: color-mix(in srgb, var(--seek-accent) 15%, transparent);
   --surface: var(--seek-panel);
   --surface-elevated: var(--seek-raised);
-  --border: var(--seek-line);
+  --border: transparent;
   --background: var(--seek-secondary);
   --foreground: var(--seek-ink);
   --muted-foreground: var(--seek-muted);
@@ -1473,11 +1563,11 @@
 .seek-root .apk-model-sheet-option,
 .seek-root .apk-model-sheet-agent {
   background: var(--seek-panel);
-  border-color: var(--seek-line);
+  border-color: transparent;
 }
 .seek-root .apk-model-sheet .is-selected {
   background: var(--brand-soft);
-  border-color: var(--seek-accent);
+  border-color: transparent;
 }
 .seek-root .apk-model-sheet-label {
   font-size: 14px;
@@ -1516,7 +1606,9 @@
   --surface: var(--seek-secondary);
   --surface-elevated: var(--seek-panel);
   --muted-foreground: var(--seek-muted);
-  --border: var(--seek-line);
+  --border: transparent;
+  --ig-hairline: transparent;
+  --ig-code-border: transparent;
 }
 .seek-root .seek-secondary :is(.glass-card, .ig-page-card),
 .seek-library .glass-card {
@@ -1572,6 +1664,7 @@
 .seek-shell .ig-flow-header {
   padding: 0 var(--seek-gutter);
   border: 0;
+  background: transparent;
 }
 .seek-shell .ig-flow-header > div:first-child > button,
 .seek-shell .ig-flow-actions > button[aria-label="GitHub"] {
@@ -1608,7 +1701,7 @@
 }
 .seek-root .seek-shell :is(.ig-flow-start, .ig-engine-start) form {
   border-radius: 28px !important;
-  border-color: var(--seek-line) !important;
+  border: 0 !important;
   background: var(--seek-panel) !important;
   box-shadow: none !important;
 }
@@ -1620,12 +1713,13 @@
   color: var(--seek-muted) !important;
 }
 .seek-shell .ig-task-grid {
+  grid-auto-rows: 1fr;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--seek-gap);
 }
 .seek-shell .ig-task-grid button {
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: flex-start;
   text-align: start;
   min-height: 100px;

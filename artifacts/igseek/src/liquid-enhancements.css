@@ -101,7 +101,7 @@ html.dark {
 }
 
 /* Sidebar, header, cards and the dock panel: opaque surfaces over the gradient. */
-html.apk-shell .igseek-visual-shell :is(aside, main > header, .glass-card, .apk-dock-panel) {
+html.apk-shell .igseek-visual-shell :is(aside, main:where(:not(.seek-shell)) > header, .glass-card, .apk-dock-panel) {
   background: var(--igseek-chrome-surface) !important;
   border: 1px solid var(--igseek-chrome-border) !important;
   -webkit-backdrop-filter: none !important;
@@ -110,7 +110,7 @@ html.apk-shell .igseek-visual-shell :is(aside, main > header, .glass-card, .apk-
 }
 
 /* Header: bottom hairline only — no double lines against the sidebar. */
-html.apk-shell .igseek-visual-shell main > header {
+html.apk-shell .igseek-visual-shell main:where(:not(.seek-shell)) > header {
   border-top: 0 !important;
   border-left: 0 !important;
   border-right: 0 !important;
@@ -418,7 +418,7 @@ html.apk-shell .igseek-visual-shell .glass-button-brand {
     .glass-chip,
     .apk-native-prompt,
     aside,
-    main > header
+    main:where(:not(.seek-shell)) > header
   )  {
     background: var(--background) !important;
     border-color: var(--foreground) !important;

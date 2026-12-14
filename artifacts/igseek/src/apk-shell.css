@@ -47,8 +47,9 @@ html.apk-shell .apk-chrome * {
   -webkit-touch-callout: none;
 }
 
-/* Status-bar area: the native window is edge-to-edge, so the page paints it. */
-html.apk-shell main > header {
+/* Only legacy screens need this app bar. The workspace owns its header
+   geometry, touch targets and safe area, including after a route change. */
+html.apk-shell main:where(:not(.seek-shell)) > header {
   padding-top: calc(0.5rem + var(--apk-safe-top));
 }
 
@@ -168,17 +169,17 @@ html.apk-shell main > .apk-native-canvas {
 }
 
 /* Material-like top bar: larger Android touch targets and a calmer surface. */
-html.apk-shell main > header {
+html.apk-shell main:where(:not(.seek-shell)) > header {
   min-height: calc(58px + var(--apk-safe-top));
   padding: calc(6px + var(--apk-safe-top)) 10px 6px;
 }
 
-html.apk-shell main > header button {
+html.apk-shell main:where(:not(.seek-shell)) > header button {
   min-height: 40px;
   touch-action: manipulation;
 }
 
-html.apk-shell main > header > div:first-child > button {
+html.apk-shell main:where(:not(.seek-shell)) > header > div:first-child > button {
   width: 44px;
   height: 44px;
   min-width: 44px;
@@ -186,14 +187,14 @@ html.apk-shell main > header > div:first-child > button {
   border-radius: 14px;
 }
 
-html.apk-shell main > header > div:last-child > button:first-child {
+html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child > button:first-child {
   min-height: 42px;
   padding-inline: 11px;
   background: var(--apk-panel-bg);
   border-color: var(--apk-panel-border);
 }
 
-html.apk-shell main > header > div:last-child > button:not(:first-child) {
+html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child > button:not(:first-child) {
   width: 40px;
   height: 40px;
   min-width: 40px;
@@ -344,16 +345,16 @@ html.apk-shell select:focus-visible {
 }
 
 @media (max-width: 360px) {
-  html.apk-shell main > header {
+  html.apk-shell main:where(:not(.seek-shell)) > header {
     gap: 6px;
     padding-inline: 7px;
   }
 
-  html.apk-shell main > header > div:last-child {
+  html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child {
     gap: 4px;
   }
 
-  html.apk-shell main > header > div:last-child > button:first-child {
+  html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child > button:first-child {
     max-width: 168px;
     min-width: 0;
     gap: 5px;

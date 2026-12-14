@@ -311,8 +311,8 @@ export function applyAccent(accentId: AccentId = getStoredAccent(), theme: Theme
 export function syncSystemChromeForTheme(theme: Theme) {
   if (typeof document === "undefined") return;
   const isDark = theme === "dark";
-  const bg = isDark ? "#000000" : "#FFFFFF";
   const root = document.documentElement;
+  const bg = isDark ? "#09090B" : root.classList.contains("apk-shell") ? "#F8F8FA" : "#FFFFFF";
 
   root.style.colorScheme = isDark ? "dark" : "only light";
   root.style.backgroundColor = bg;
@@ -362,6 +362,16 @@ export function applyTheme(theme: Theme) {
   }
 
   syncSystemChromeForTheme(theme);
+
+  // Older Android hosts read the saved theme when creating their window.
+  try {
+    const bridge = (window as any).IGseekNativeBridge;
+    if (bridge?.setItem && bridge.getItem?.(STORAGE_KEY) !== theme) {
+      bridge.setItem(STORAGE_KEY, theme);
+    }
+  } catch {
+    // Web storage and the native preference are independent.
+  }
 
   try {
     window.localStorage.setItem(STORAGE_KEY, theme);

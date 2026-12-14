@@ -98,7 +98,7 @@ html { scroll-behavior: smooth; }
   padding: 0.9rem 1.05rem;
   line-height: 1.6;
   font-size: 0.8125rem;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  box-shadow: none;
 }
 .igseek-app-layer .prose :not(pre) > code {
   background: var(--ig-code-bg);

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>IGseek — AI chat, code and voice in one workspace</title>
     <meta name="description" content="Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek." />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#09090b" />
     <script>
       (function () {
         try {
@@ -13,7 +13,7 @@
           try { saved = window.localStorage.getItem('igseek:theme'); } catch (e) {}
           var theme = saved === 'light' ? 'light' : 'dark';
           var isDark = theme === 'dark';
-          var bg = isDark ? '#000000' : '#FFFFFF';
+          var bg = isDark ? '#09090B' : window.IGseekNativeBridge ? '#F8F8FA' : '#FFFFFF';
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);
           root.classList.toggle('light', !isDark);
@@ -130,7 +130,7 @@
           doc.style.colorScheme = t === 'dark' ? 'dark' : 'only light';
           var a = localStorage.getItem('igseek:accent') || 'default';
           var presets = {
-            default: { dark: '#ef4444', light: '#18181b', filter: 'none', soft: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.35)', activeBg: '#381016', bubbleBg: '#3a131a', shadow: '0 0 16px rgba(239, 68, 68, 0.28)', glow: 'rgba(239, 68, 68, 0.45)', lightSoft: 'rgba(24, 24, 27, 0.08)', lightBorder: 'rgba(24, 24, 27, 0.18)', lightShadow: '0 4px 12px rgba(0, 0, 0, 0.1)', lightGlow: 'rgba(0, 0, 0, 0.15)' },
+            default: { dark: '#e52430', light: '#09090b', filter: 'none', soft: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.35)', activeBg: '#381016', bubbleBg: '#3a131a', shadow: '0 0 16px rgba(239, 68, 68, 0.28)', glow: 'rgba(239, 68, 68, 0.45)', lightSoft: 'rgba(24, 24, 27, 0.08)', lightBorder: 'rgba(24, 24, 27, 0.18)', lightShadow: '0 4px 12px rgba(0, 0, 0, 0.1)', lightGlow: 'rgba(0, 0, 0, 0.15)' },
             red: { dark: '#ef4444', light: '#dc2626', filter: 'none', soft: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.35)', activeBg: '#381016', bubbleBg: '#3a131a', shadow: '0 0 16px rgba(239, 68, 68, 0.28)', glow: 'rgba(239, 68, 68, 0.45)', lightSoft: 'rgba(220, 38, 38, 0.10)', lightBorder: 'rgba(220, 38, 38, 0.28)', lightShadow: '0 4px 14px rgba(220, 38, 38, 0.20)', lightGlow: 'rgba(220, 38, 38, 0.30)' },
             orange: { dark: '#f97316', light: '#ea580c', filter: 'hue-rotate(28deg) saturate(1.35) brightness(1.05)', soft: 'rgba(249, 115, 22, 0.16)', border: 'rgba(249, 115, 22, 0.38)', activeBg: '#3a1c0d', bubbleBg: '#3d2011', shadow: '0 0 16px rgba(249, 115, 22, 0.32)', glow: 'rgba(249, 115, 22, 0.48)', lightSoft: 'rgba(234, 88, 12, 0.10)', lightBorder: 'rgba(234, 88, 12, 0.28)', lightShadow: '0 4px 14px rgba(234, 88, 12, 0.20)', lightGlow: 'rgba(234, 88, 12, 0.30)' },
             black: { dark: '#71717a', light: '#18181b', filter: 'grayscale(1) brightness(0.75)', soft: 'rgba(113, 113, 122, 0.15)', border: 'rgba(113, 113, 122, 0.35)', activeBg: '#27272a', bubbleBg: '#27272a', shadow: '0 0 16px rgba(113, 113, 122, 0.28)', glow: 'rgba(113, 113, 122, 0.45)', lightSoft: 'rgba(24, 24, 27, 0.08)', lightBorder: 'rgba(24, 24, 27, 0.18)', lightShadow: '0 4px 12px rgba(0, 0, 0, 0.1)', lightGlow: 'rgba(0, 0, 0, 0.15)' },

@@ -1526,7 +1526,7 @@ html.apk-shell .igseek-visual-shell .apk-tools-menu-content,
 html.apk-shell .apk-tools-menu-content,
 html.web-shell .apk-tools-details--web:has(> summary) > .apk-tools-menu-content,
 [role="menu"],
-[role="listbox"],
+[role="listbox"]:where(:not([cmdk-list])),
 .ig-dropdown-menu {
   background: #ffffff !important;
   background-color: #ffffff !important;
@@ -1543,13 +1543,13 @@ html.dark.apk-shell .igseek-visual-shell .apk-tools-menu-content,
 html.dark.apk-shell .apk-tools-menu-content,
 html.dark.web-shell .apk-tools-details--web:has(> summary) > .apk-tools-menu-content,
 html.dark [role="menu"],
-html.dark [role="listbox"],
+html.dark [role="listbox"]:where(:not([cmdk-list])),
 html.dark .ig-dropdown-menu {
   background: #141418 !important;
   background-color: #141418 !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border: 0 !important;
   box-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.85), 0 4px 14px rgba(0, 0, 0, 0.5) !important;
   z-index: 135 !important;
   opacity: 1 !important;

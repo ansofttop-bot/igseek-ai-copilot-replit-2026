@@ -1,3 +1,5 @@
+import { syncSystemChromeForTheme } from "./theme";
+
 /**
  * Runtime detection for IGseek.
  *
@@ -116,34 +118,6 @@ export function isBrowserRuntime(): boolean {
   return getAppRuntime() === "browser";
 }
 
-function syncThemeColor(_runtime?: AppRuntime) {
-  try {
-    const isDark = document.documentElement.classList.contains("dark");
-    const theme = isDark ? "dark" : "light";
-    const color = isDark ? "#09090B" : "#FFFFFF";
-    document.documentElement.style.backgroundColor = color;
-    if (document.body) {
-      document.body.style.backgroundColor = color;
-    }
-    let meta = document.querySelector('meta[name="theme-color"]');
-    if (!meta) {
-      meta = document.createElement("meta");
-      meta.setAttribute("name", "theme-color");
-      document.head.appendChild(meta);
-    }
-    meta.setAttribute("content", color);
-    const bridge = (window as any).IGseekNativeBridge;
-    if (bridge) {
-      try { if (typeof bridge.setTheme === "function") bridge.setTheme(theme); } catch {}
-      try { if (typeof bridge.setSystemBars === "function") bridge.setSystemBars(color, color, !isDark); } catch {}
-      try { if (typeof bridge.setStatusBarColor === "function") bridge.setStatusBarColor(color, !isDark); } catch {}
-      try { if (typeof bridge.setNavigationBarColor === "function") bridge.setNavigationBarColor(color, !isDark); } catch {}
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
 /**
  * Publishes the detected runtime on <html> so CSS can theme both shells, and keeps
  * it in sync with the theme switcher (status bar colour of the native window).
@@ -160,7 +134,7 @@ export function applyAppRuntime(runtime: AppRuntime = getAppRuntime()): AppRunti
   } catch {
     /* ignore */
   }
-  syncThemeColor(runtime);
+  syncSystemChromeForTheme(root.classList.contains("dark") ? "dark" : "light");
 
   if (appliedRuntime !== runtime) {
     appliedRuntime = runtime;
@@ -169,11 +143,6 @@ export function applyAppRuntime(runtime: AppRuntime = getAppRuntime()): AppRunti
     } catch {
       /* ignore */
     }
-  }
-
-  if (!(window as any).__igseekThemeColorHook) {
-    (window as any).__igseekThemeColorHook = true;
-    window.addEventListener("igseek:theme-change", () => syncThemeColor(getAppRuntime()));
   }
 
   return runtime;

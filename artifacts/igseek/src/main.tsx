@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { applyAppRuntime } from './lib/app-runtime';
 import { MotionConfig } from 'motion/react';
 import './index.css';
 import './liquid-enhancements.css';
@@ -11,6 +12,8 @@ import './styles/tokens-polish.css';
 import './styles/pages.css';
 import './styles/workspace.css';
 
+// Use the same host and safe areas on the landing, sign-in and workspace routes.
+applyAppRuntime();
 
 createRoot(document.getElementById('root')!).render(
   <div className="igseek-visual-shell">

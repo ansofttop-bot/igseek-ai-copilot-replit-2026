@@ -371,11 +371,7 @@ export function AuthCard({
             <span>{t("Sign in with email")}</span>
           </button>
 
-          <div className="flex items-center gap-3 my-2 w-full">
-            <div className="h-px bg-border flex-1" />
-            <span className="text-xs text-muted-foreground font-normal">{t("or")}</span>
-            <div className="h-px bg-border flex-1" />
-          </div>
+          <span className="self-center text-xs text-muted-foreground font-normal">{t("or")}</span>
 
           <button
             type="button"
@@ -522,11 +518,7 @@ export function AuthCard({
                 )}
                 <span>{t("Sign in with Google")}</span>
               </button>
-              <div className="flex items-center gap-3 my-0.5 w-full">
-                <div className="h-px bg-border flex-1" />
-                <span className="text-xs text-muted-foreground font-normal">{t("or")}</span>
-                <div className="h-px bg-border flex-1" />
-              </div>
+              <span className="self-center text-xs text-muted-foreground font-normal">{t("or")}</span>
             </>
           )}
 
