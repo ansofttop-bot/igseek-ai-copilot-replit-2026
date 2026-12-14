@@ -1,4 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
+import {
+  CircleUserRound,
+  SlidersHorizontal,
+  Share2,
+  EllipsisVertical,
+  FolderClosed,
+} from "lucide-react";
 import { Suspense, lazy, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
@@ -87,13 +95,12 @@ import { SubscriptionPanel } from "@/components/subscription/SubscriptionPanel";
 import { RegistrationProOfferModal } from "@/components/subscription/RegistrationProOfferModal";
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
 import { applyAppRuntime, isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
-import { ApkDock } from "@/components/apk/ApkDock";
+import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
 import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
 import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebImageCard";
-import { SkillDraftChip } from "@/components/workspace/SkillDraftChip";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
@@ -108,9 +115,7 @@ import {
   ArrowDown,
   Maximize2,
   Sparkles,
-  TrendingUp,
   Users,
-  Hash,
   Image as ImageIcon,
   Plus,
   Search,
@@ -121,9 +126,7 @@ import {
   Library,
   ChevronDown,
   ChevronLeft,
-  Menu,
   Globe,
-  Flame,
   ArrowUpRight,
   Lock,
   LogIn,
@@ -148,13 +151,7 @@ import {
   Trash2,
   Pencil,
   Save,
-  Sparkle,
-  ChartSpline,
-  CodeXml,
-  Route as RouteIcon,
-  WandSparkles,
   Copy,
-  Heart,
   FileText,
   MessageCircle,
   Paperclip,
@@ -173,8 +170,6 @@ import {
   AlertTriangle,
   Workflow,
   AudioLines,
-  PhoneCall,
-  Radio,
   Volume2,
   Palette,
   Upload,
@@ -257,8 +252,6 @@ import {
   isLongTextOverLimit,
   stripAttachmentsForLineCount,
 } from "@/components/ui/LongTextModal";
-import { HeroShaderAccent } from "@/components/visuals/HeroShaderAccent";
-import { PortalRings } from "@/components/fx/FogSweep";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
 import { LocalModelsView } from "@/components/local/LocalModelsView";
@@ -279,14 +272,7 @@ export const Route = createFileRoute("/app")({
   component: Index,
 });
 
-type TabId = "chat" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs";
-
-const suggestions = [
-  { icon: TrendingUp, label: "Analyze trends", hint: "in your niche this week", tag: "Trends" },
-  { icon: Users, label: "Competitor audit", hint: "market signals & positioning", tag: "Research" },
-  { icon: Hash, label: "Converting topics", hint: "for your next campaign", tag: "Growth" },
-  { icon: ImageIcon, label: "Weekly plan", hint: "across formats and channels", tag: "Content" },
-];
+type TabId = "chat" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs" | "projects" | "more";
 
 const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string }[] = [
   { id: "chat", icon: MessageSquare, label: "Chat" },
@@ -510,14 +496,6 @@ type GuestStore = {
   messages: Record<string, GuestStoredMessage[]>;
 };
 
-/** Native shell: a collapsible "+" sheet. Web: a plain inline icon strip —
- *  a summary-less <details> would render the browser's default "Details" label. */
-function ComposerToolsWrap({ className, children }: { className: string; children: React.ReactNode }) {
-  return isApkRuntime()
-    ? <details className={className}>{children}</details>
-    : <div className={className}>{children}</div>;
-}
-
 function readGuestAccount(): { name: string; email: string } | null {
   try {
     const raw = window.localStorage.getItem(GUEST_KEY);
@@ -608,12 +586,13 @@ function Index() {
   const [memoryPulse, setMemoryPulse] = useState(0);
   const [tab, setTab] = useState<TabId>(()=>{const target=typeof window!=="undefined"?new URLSearchParams(window.location.search).get("tab"):null;return target==="engine"||target==="wave"?target:"chat";});
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  /**
-   * "browser" — the regular web UI, untouched.
-   * "apk"     — the same build rendered inside the IGseek Android WebView; here we
-   *             add the native-looking dock and safe-area chrome so the hand-off
-   *             from the old native screens is invisible for the user.
-   */
+  useEffect(() => {
+    if (!mobileNavOpen) setChatSearch("");
+  }, [mobileNavOpen]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [welcomeCards, setWelcomeCards] = useState(() => {
+    try { return localStorage.getItem("igseek:apk:welcomeCards") !== "0"; } catch { return true; }
+  });
   const apkRuntime = isApkRuntime();
   const [apkDockEnabled, setApkDockEnabled] = useState(() => {
     try { return window.localStorage.getItem("igseek:apk:bottomDock") !== "0"; } catch { return true; }
@@ -629,6 +608,7 @@ function Index() {
     };
     const onPreferenceChange = (event: Event) => {
       const detail = (event as CustomEvent<{ key?: string; value?: boolean }>).detail;
+      if (detail?.key === "welcomeCards") setWelcomeCards(Boolean(detail.value));
       if (detail?.key === "bottomDock") setApkDockEnabled(Boolean(detail.value));
       if (detail?.key === "compactDensity") document.documentElement.classList.toggle("apk-compact-messages", Boolean(detail.value));
     };
@@ -659,19 +639,12 @@ function Index() {
     return () => window.clearTimeout(timer);
   }, [user]);
 
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    try {
-      return typeof window !== "undefined" && window.localStorage.getItem("igseek:sidebar_v2") === "1";
-    } catch {
-      return false;
-    }
-  });
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useTheme();
   const [accent, setAccent] = useAccent();
   const [needsAccentOnboarding, setNeedsAccentOnboarding] = useState(false);
   const pendingOnboardingUidRef = useRef<string | null>(null);
-  const [lang, setLang] = useState<LangCode>("en");
+  const [lang, setLang] = useState<LangCode>(readStoredLang);
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
   const [effort, setEffortState] = useState<EffortLevel>(() => {
@@ -685,7 +658,6 @@ function Index() {
   };
   const [agent, setAgent] = useState<AgentId>("universal");
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
-  const [agentOpen, setAgentOpen] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [generatingChatIds, setGeneratingChatIds] = useState<Set<string>>(new Set());
@@ -813,8 +785,8 @@ function Index() {
 
   useEffect(() => {
     setHydrated(true);
-    const savedTheme = (window.localStorage.getItem("igseek:theme") as "dark" | "light" | null) ?? "light";
-    const savedLang = (window.localStorage.getItem("igseek:lang") as LangCode | null) ?? "en";
+    const savedTheme = getStoredTheme();
+    const savedLang = readStoredLang();
     const savedModel = (window.localStorage.getItem("igseek:model") as ModelId | null);
     const savedAgent = (window.localStorage.getItem("igseek:agent") as AgentId | null) ?? "universal";
     setTheme(savedTheme);
@@ -867,10 +839,15 @@ function Index() {
   }, []);
 
   useEffect(() => {
+    if (!user) return;
     try {
-      window.localStorage.setItem("igseek:sidebar_v2", sidebarOpen ? "1" : "0");
+      const draft = sessionStorage.getItem("igseek:welcome-draft");
+      if (draft) {
+        setInput(draft);
+        sessionStorage.removeItem("igseek:welcome-draft");
+      }
     } catch {}
-  }, [sidebarOpen]);
+  }, [user?.id]);
 
   const isJwtFresh = (tok: string): boolean => {
     try {
@@ -1341,8 +1318,8 @@ function Index() {
               id: authUser.id,
               display_name: fallbackName,
               email: authUser.email ?? "",
-              theme: "dark",
-              lang: "en",
+              theme: getStoredTheme(),
+              lang: readStoredLang(),
               accent: "default",
               defaults_v2_migrated: true,
               model: "instinct",
@@ -1396,10 +1373,10 @@ function Index() {
             let dbLang: LangCode = (profile.lang as LangCode) || "en";
             if (!profile.defaults_v2_migrated) {
               dbTheme = profile.theme === "light" ? "light" : getStoredTheme();
-              dbLang = "en";
+              dbLang = profile.lang || readStoredLang();
               void supabase
                 .from("profiles")
-                .update({ theme: dbTheme, lang: "en", defaults_v2_migrated: true, updated_at: new Date().toISOString() })
+                .update({ theme: dbTheme, lang: dbLang, defaults_v2_migrated: true, updated_at: new Date().toISOString() })
                 .eq("id", authUser.id);
             }
             const dbModel = profile.model as ModelId;
@@ -1732,12 +1709,6 @@ function Index() {
 
     setTab("chat");
   };
-
-  const syncComposerHeight = useAutoResizeTextarea(composerRef, input, {
-    maxViewportFraction: 0.45,
-    maxHeightPx: 184,
-    deps: [tab, messages.length > 0],
-  });
 
   useEffect(() => {
     if (!hydrated) return;
@@ -3402,10 +3373,286 @@ function Index() {
     );
   }
 
+
+  const go = (target: Destination) => {
+    setMobileNavOpen(false);
+    setSettingsOpen(false);
+    switch (target) {
+      case "settings":
+        setLangOpen(false);
+        setSettingsOpen(true);
+        break;
+      case "skills":
+        setTab("chat");
+        setSkillsOpen(true);
+        break;
+      case "memory":
+        setMemoryOpen(true);
+        setMemoryPulse(0);
+        break;
+      case "video":
+        setVideoStudioOpen(true);
+        break;
+      case "assistant":
+        if (isGuest) setAuthOpen(true);
+        else setAssistantOpen(true);
+        break;
+      default:
+        setTab(target);
+    }
+  };
+  const showMenu = () => setMobileNavOpen(true);
+  const startChat = () => {
+    newChat();
+    go("chat");
+  };
+  const showModel = () => setModelSheetOpen(true);
+  const saved = Boolean(chats.find((c) => c.id === activeChatId)?.is_saved);
+  const exportChat = () => {
+    if (!subscriptionState.isPro) {
+      toast.info(
+        lang === "ru"
+          ? "Экспорт чата в Markdown (.md) доступен в IGseek Pro"
+          : "1-click Markdown (.md) chat export is an IGseek Pro feature",
+      );
+      openProfileTab("subscription");
+      return;
+    }
+    const title = activeChatTitle || "IGseek Chat";
+    const mdLines = [
+      `# ${title}`,
+      `_Exported from IGseek · ${new Date().toLocaleString(localeFor(lang))}_`,
+      "",
+      ...messages.flatMap((m) => [
+        `## ${m.role === "user" ? (lang === "ru" ? "Пользователь" : "User") : "IGseek"}`,
+        m.content || "",
+        "",
+      ]),
+    ];
+    const blob = new Blob([mdLines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40) || "igseek-chat"}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success(lang === "ru" ? "Чат экспортирован в .md" : "Chat exported to .md");
+  };
+  const chooseFromLibrary = () =>
+    openLibraryPicker((item) => {
+      const resolvedUrl = item.resolvedDataUrl || toBase64DataUrlFromItem(item) || item.dataUrl || "";
+      const isImg = item.type === "image";
+      const approxBytes = item.content ? item.content.length : Math.round((resolvedUrl.length * 3) / 4);
+      const looksCorrupted =
+        typeof item.content === "string" &&
+        (item.content.startsWith("PK\u0003\u0004") ||
+          item.content.startsWith("PK\\x03\\x04") ||
+          ((item.content.includes("word/document.xml") ||
+            item.content.includes("ppt/slides/slide") ||
+            item.content.includes("xl/workbook.xml")) &&
+            item.content.includes("PK")));
+      const hasCleanContent =
+        typeof item.content === "string" &&
+        item.content.length > 0 &&
+        !item.content.startsWith("data:") &&
+        !looksCorrupted;
+      const isExtractable =
+        !isImg &&
+        !hasCleanContent &&
+        Boolean(resolvedUrl) &&
+        /\.(docx?|docm|dotx|dotm|odt|ott|ods|ots|odp|otp|rtf|xlsx?|xlsm|xlsb|xltx|xltm|pptx?|pptm|ppsx|ppsm|potx|potm|pdf|fb2|epub|d|di)$/i.test(
+          item.name,
+        );
+      const newAttId = crypto.randomUUID();
+      setAttachments((prev) =>
+        prev.length >= 8
+          ? prev
+          : [
+              ...prev,
+              {
+                id: newAttId,
+                kind: isImg ? "image" : "file",
+                name: item.name,
+                mimeType: item.mimeType || (isImg ? "image/png" : "text/plain"),
+                sizeLabel: formatFileSize(Math.max(1024, approxBytes)),
+                dataUrl: resolvedUrl,
+                ...(isExtractable ? { parsing: true } : {}),
+                ...(!isImg && !isExtractable
+                  ? {
+                      parsedContent: hasCleanContent
+                        ? `[File] **${item.name}** (из Library):\n\n${item.content!.slice(0, 80000)}`
+                        : `[Attachment] **${item.name}** (из Library)`,
+                    }
+                  : {}),
+              },
+            ],
+      );
+      if (isExtractable) {
+        void (async () => {
+          try {
+            const { decodeBase64DataUrlToBytes } = await import("@/lib/word-parser");
+            const decoded = decodeBase64DataUrlToBytes(resolvedUrl);
+            if (decoded) {
+              const { parseAttachment } = await import("@/lib/file-parsers");
+              const bytesCopy = new Uint8Array(decoded.bytes);
+              const file = new File([bytesCopy], item.name, {
+                type: decoded.mime || item.mimeType || "application/octet-stream",
+              });
+              const res = await parseAttachment(file);
+              setAttachments((prev) =>
+                prev.map((a) =>
+                  a.id === newAttId ? { ...a, parsedContent: res.content, parsing: false } : a,
+                ),
+              );
+              return;
+            }
+          } catch {}
+          setAttachments((prev) =>
+            prev.map((a) =>
+              a.id === newAttId
+                ? { ...a, parsedContent: `[Attachment] **${item.name}** (из Library)`, parsing: false }
+                : a,
+            ),
+          );
+        })();
+      }
+      toast.success(`${t("Attached from Library:")} ${item.name}`);
+    });
+  const toggleThinking = () => {
+    if (!isAuthed) {
+      setAuthOpen(true);
+      return;
+    }
+    if (isLocked) {
+      setProfileOpen(true);
+      return;
+    }
+    if (!thinking && !subscriptionState.isPro) {
+      toast.info(
+        lang === "ru"
+          ? "Глубокое мышление (Deep Reasoning) доступно в IGseek Pro"
+          : "Deep Reasoning mode is an IGseek Pro feature",
+      );
+      openProfileTab("subscription");
+      return;
+    }
+    setThinking((v) => !v);
+  };
+  const toggleCouncil = () => {
+    if (!isAuthed) {
+      setAuthOpen(true);
+      return;
+    }
+    if (isLocked) {
+      setProfileOpen(true);
+      return;
+    }
+    if (!councilMode && !subscriptionState.isPro) {
+      toast.info(
+        lang === "ru"
+          ? "⚔️ Совет ИИ (2 эксперта + синтез) доступен в IGseek Pro"
+          : "⚔️ AI Council (2 parallel experts + synthesis) is an IGseek Pro feature",
+      );
+      openProfileTab("subscription");
+      return;
+    }
+    setCouncilMode((v) => !v);
+  };
+  const enhance = async () => {
+    if (!isAuthed) {
+      setAuthOpen(true);
+      return;
+    }
+    if (isLocked) {
+      setProfileOpen(true);
+      return;
+    }
+    const draft = input.trim();
+    if (draft.length < 3 || isEnhancingPrompt) return;
+    if (!subscriptionState.isPro) {
+      toast.info(
+        lang === "ru"
+          ? "✨ Усиление промпта в 1 клик доступно в IGseek Pro"
+          : "✨ 1-Click Magic Prompt Enhancer is an IGseek Pro feature",
+      );
+      openProfileTab("subscription");
+      return;
+    }
+    setIsEnhancingPrompt(true);
+    try {
+      let token = accessTokenRef.current.token || "";
+      if (!token) {
+        const { data } = await supabase.auth.getSession();
+        token = data.session?.access_token ?? "";
+        if (token) accessTokenRef.current = { token, fetchedAt: Date.now() };
+      }
+      const subProof = getStoredSubscriptionProof(user?.id);
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          ...(subProof ? { "x-igseek-sub-proof": subProof } : {}),
+        },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: draft }],
+          enhancePrompt: true,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 403) openProfileTab("subscription");
+        toast.error(
+          data?.error || (lang === "ru" ? "Не удалось усилить промпт" : "Failed to enhance prompt"),
+        );
+        return;
+      }
+      const enhanced = typeof data?.enhanced === "string" ? data.enhanced.trim() : "";
+      if (enhanced) {
+        setInput(enhanced);
+        toast.success(lang === "ru" ? "✨ Промпт усилен!" : "✨ Prompt enhanced!");
+      }
+    } catch {
+      toast.error(
+        lang === "ru" ? "Ошибка сети при усилении промпта" : "Network error while enhancing prompt",
+      );
+    } finally {
+      setIsEnhancingPrompt(false);
+    }
+  };
+  const pickFiles = (source: "camera" | "photo" | "files") => {
+    const field = fileInputRef.current;
+    if (!field) return;
+    field.accept = source === "files" ? "*/*" : "image/*";
+    field.multiple = source !== "camera";
+    if (source === "camera") field.setAttribute("capture", "environment");
+    else field.removeAttribute("capture");
+    field.click();
+  };
+  const detail = (section: typeof profileInitialTab) => {
+    setSettingsOpen(false);
+    openProfileTab(section);
+  };
+  const chatActions = [
+    { icon: SquarePen, label: t("New chat"), run: startChat },
+    {
+      icon: Bookmark,
+      label: t(saved ? "Unsave chat" : "Save chat"),
+      disabled: !activeChatId,
+      run: () => {
+        if (activeChatId) void toggleSaveChat(activeChatId, !saved);
+      },
+    },
+    { icon: Download, label: t("Export chat") + " (.md)", run: exportChat },
+    { icon: Bot, label: t("AI Model"), run: showModel },
+  ];
+
   return (
     <TContext.Provider value={t}>
     <div
-      className="ig-ux-workspace flex h-full h-[100dvh] w-full overflow-hidden bg-background text-foreground fixed inset-0"
+      className="seek-root"
       onPaste={(e) => {
         const files = Array.from(e.clipboardData?.files ?? []);
         if (files.length) {
@@ -3424,1438 +3671,696 @@ function Index() {
         }
       }}
     >
-      {mobileNavOpen && (
-        <div
-          className="apk-nav-scrim fixed inset-0 z-40 bg-background/70 backdrop-blur-sm md:hidden"
-          onClick={() => setMobileNavOpen(false)}
-        />
-      )}
-      <aside
-        id="ig-navigation"
-        aria-label={t("Workspace navigation")}
-        data-open={mobileNavOpen || sidebarOpen}
-        className={`igseek-sidebar ${mobileNavOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden"} md:relative md:z-auto md:flex h-full max-h-screen w-[280px] shrink-0 flex-col overflow-hidden bg-white dark:bg-surface backdrop-blur-sm transition-[width] duration-300 ease-out ${
-          sidebarOpen ? "md:w-[260px] border-r border-zinc-200 dark:border-border" : "md:w-0 md:border-r-0"
-        }`}
+      <WorkspaceShortcuts
+        key={user.id}
+        uid={user.id}
+        t={t}
+        actions={[
+          ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => go(id) })),
+          ...(["projects", "skills", "assistant", "video", "settings"] as const).map((id, i) => ({
+            id,
+            label: t(["Projects", "Skills", "Assistant", "Video Studio", "Settings"][i]),
+            run: () => go(id),
+          })),
+        ]}
+      />
+      <Drawer
+        open={mobileNavOpen}
+        close={() => setMobileNavOpen(false)}
+        go={go}
+        query={chatSearch}
+        setQuery={setChatSearch}
+        newChat={startChat}
       >
-        <div className="ig-side-brand flex w-[280px] md:w-[260px] shrink-0 items-center justify-between px-4">
-          <div className="flex items-center gap-2.5 select-none">
-            <span
-              role="img"
-              aria-label="IGseek"
-              className="logo-mark h-7 w-7 shrink-0"
-              style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
-            />
-            <div className="text-[17px] font-bold tracking-tight select-none">
-              <span className="text-black dark:text-[var(--brand)] font-extrabold">IG</span>
-              <span className="text-zinc-900 dark:text-white">seek</span>
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              if (mobileNavOpen) setMobileNavOpen(false);
-              else setSidebarOpen(false);
-            }}
-            className="ig-icon-btn flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
-            title={t("Close sidebar")}
-            aria-label={t("Close sidebar")}
+        {projects.length > 0 && (
+          <select
+            className="seek-project-filter"
+            aria-label={t("Projects")}
+            value={activeDrawerProjectId || ""}
+            onChange={(e) => setActiveDrawerProjectId(e.target.value || null)}
           >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 min-h-0 w-[280px] md:w-[260px] overflow-y-auto overscroll-contain px-3 pb-3 pt-1">
-          <div className="flex flex-col gap-2 w-full">
-            <button
-              type="button"
-              onClick={() => { newChat(); setTab("chat"); setMobileNavOpen(false); }}
-              className="ig-new-chat apk-drawer-new-chat flex h-10 w-full items-center gap-2.5 rounded-xl bg-zinc-900 px-3.5 text-[13px] font-semibold text-white shadow-sm transition-all hover:bg-zinc-800 active:scale-[0.99] dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 cursor-pointer"
-            >
-              <SquarePen className="h-4 w-4 shrink-0" />
-              <span className="flex-1 text-left">{t("New chat")}</span>
-            </button>
-
-            <div className="relative w-full">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" />
-              <input
-                aria-label={t("Search chats")}
-                placeholder={t("Search chats")}
-                value={chatSearch}
-                onChange={(e) => setChatSearch(e.target.value)}
-                onFocus={(e) => { if (!isAuthed) { e.target.blur(); setAuthOpen(true); } }}
-                className="ig-side-search h-9 w-full rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-100/70 dark:bg-white/[0.03] pl-9 pr-3 text-[13px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-[var(--brand-border)] transition-colors"
+            <option value="">{t("All")}</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {filteredChats.map((c) => {
+          const engine = engineChatIds.has(c.id);
+          const active = engine
+            ? activeEngineChatId === c.id && tab === "engine"
+            : activeChatId === c.id && tab === "chat";
+          return (
+            <div key={c.id} className="seek-history" data-active={active}>
+              {editingChatId === c.id ? (
+                <input
+                  autoFocus
+                  value={editingTitle}
+                  onChange={(e) => setEditingTitle(e.target.value)}
+                  onBlur={() => {
+                    void renameChat(c.id, editingTitle);
+                    setEditingChatId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") setEditingChatId(null);
+                  }}
+                />
+              ) : (
+                <button
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    setChatSearch("");
+                    if (engine) {
+                      setActiveEngineChatId(c.id);
+                      setTab("engine");
+                    } else {
+                      setTab("chat");
+                      void loadChat(c.id);
+                    }
+                  }}
+                >
+                  {c.title || t("New chat")}
+                </button>
+              )}
+              {(generatingChatIds.has(c.id) || engineGeneratingChatIds.has(c.id)) && (
+                <Loader2 className="animate-spin" size={16} />
+              )}
+              <ActionMenu
+                actions={[
+                  {
+                    label: t("Rename"),
+                    icon: Pencil,
+                    run: () => {
+                      setEditingChatId(c.id);
+                      setEditingTitle(c.title);
+                    },
+                  },
+                  {
+                    label: t(c.is_saved ? "Unsave chat" : "Save chat"),
+                    icon: Bookmark,
+                    run: () => void toggleSaveChat(c.id, !c.is_saved),
+                  },
+                  {
+                    label: t("Delete"),
+                    icon: Trash2,
+                    run: () => {
+                      setMobileNavOpen(false);
+                      setConfirmConfig({
+                        title: t("Delete chat"),
+                        itemLabel: c.title || t("New chat"),
+                        description: t(
+                          "Chat and all messages will be deleted from this device and IGseek cloud.",
+                        ),
+                        confirmLabel: t("Delete"),
+                        cancelLabel: t("Cancel"),
+                        variant: "danger",
+                        onConfirm: () => deleteChat(c.id),
+                      });
+                    },
+                  },
+                ]}
               />
             </div>
-
-            <WorkspaceShortcuts key={user.id} uid={user.id} t={t}
-              actions={[
-                ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => { setTab(id); setMobileNavOpen(false); } })),
-                { id: "skills", label: t("Skills"), run: () => { setTab("chat"); setMobileNavOpen(false); setSkillsOpen(true); } },
-                { id: "assistant", label: t("Assistant"), run: () => { setMobileNavOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); } },
-                { id: "video", label: t("Video Studio"), run: () => { setMobileNavOpen(false); if (isLocked) setProfileOpen(true); else setVideoStudioOpen(true); } },
-                { id: "settings", label: t("Settings"), run: () => { setMobileNavOpen(false); openProfileTab("settings"); } },
-              ]}
-            />
-            <nav aria-label={t("Workspace navigation")} className="ig-destinations mt-1 flex flex-col gap-0.5 w-full">
-              {[...navPrimary]
-                .sort((a, b) => apkRuntime
-                  ? ["chat", "flow", "library", "engine", "saved", "wave", "local", "docs"].indexOf(a.id) -
-                    ["chat", "flow", "library", "engine", "saved", "wave", "local", "docs"].indexOf(b.id)
-                  : 0)
-                .map(({ id, icon: Icon, label }) => {
-                const active = tab === id;
-                return (
-                  <button
-                    key={id}
-                    data-section={id}
-                    onClick={() => { setTab(id); setMobileNavOpen(false); }}
-                    aria-current={active ? "page" : undefined}
-                    data-active={active ? "true" : undefined}
-                    className={`ig-nav-item relative w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
-                      active
-                        ? "text-zinc-950 dark:text-white"
-                        : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.05]"
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="ig-nav-active"
-                        className="ig-nav-indicator bg-zinc-200/70 dark:bg-white/[0.09]"
-                        transition={{ type: "spring", stiffness: 420, damping: 36 }}
-                      />
-                    )}
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-zinc-950 dark:text-white" : "text-zinc-500 dark:text-zinc-400"}`} strokeWidth={active ? 2 : 1.75} />
-                    <span className="text-left whitespace-nowrap">{t(label)}</span>
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => { requireAuth(() => setMemoryOpen(true)); setMemoryPulse(0); }}
-                className="ig-nav-item w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-[13px] font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
-                title={t("Memory")}
-              >
-                <NotebookText className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
-                <span className="whitespace-nowrap">{t("Memory")}</span>
-                {memoryPulse > 0 && (
-                  <span className="ml-auto text-[11px] font-mono font-semibold text-zinc-900 dark:text-[var(--brand)] tabular-nums">
-                    +{memoryPulse}
-                  </span>
-                )}
-              </button>
-            </nav>
-
-            {apkRuntime && projects.length > 0 && (
-              <div className="apk-drawer-folders mt-3 mb-2 w-full">
-                <div className="px-3 pb-2 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{t("Folders")}</div>
-                <div className="flex w-full gap-1.5 overflow-x-auto pb-1">
-                  <button
-                    type="button"
-                    onClick={() => setActiveDrawerProjectId(null)}
-                    className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                      activeDrawerProjectId === null
-                        ? "border-[var(--brand-border)] bg-[var(--brand-soft)] text-[var(--brand)]"
-                        : "border-zinc-200/80 bg-zinc-100/70 text-zinc-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-400"
-                    }`}
-                  >
-                    {t("All")}
-                  </button>
-                  {projects.map((project) => (
-                    <button
-                      key={project.id}
-                      type="button"
-                      onClick={() => setActiveDrawerProjectId(project.id)}
-                      className={`max-w-[132px] shrink-0 truncate rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                        activeDrawerProjectId === project.id
-                          ? "border-[var(--brand-border)] bg-[var(--brand-soft)] text-[var(--brand)]"
-                          : "border-zinc-200/80 bg-zinc-100/70 text-zinc-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-400"
-                      }`}
-                    >
-                      {project.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="my-2 border-t border-zinc-200/80 dark:border-white/[0.08] w-full" />
-
-            <div className="w-full">
-              <div className="flex items-center justify-between px-3 pb-1.5 text-[11px] uppercase tracking-wider text-zinc-500 font-medium select-none">
-                <span>{t("Recent")}</span>
-                {isAuthed && filteredChats.length > 0 && (
-                  <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500 tabular-nums">
-                    {filteredChats.length}
-                  </span>
-                )}
-              </div>
-              {isAuthed && filteredChats.length > 0 ? (
-                <div className="flex flex-col gap-0.5 w-full">
-                  {filteredChats.map((c) => {
-                    const isEngine = engineChatIds.has(c.id);
-                    const active = (tab === "engine" && c.id === activeEngineChatId) || (tab !== "engine" && c.id === activeChatId);
-                    const isEditing = editingChatId === c.id;
-                    return (
-                      <div
-                        key={c.id}
-                        className={`group relative flex h-9 w-full items-center gap-2 rounded-xl px-2.5 text-xs transition-colors ${
-                          active
-                            ? "bg-zinc-200/75 text-zinc-900 font-medium dark:bg-white/[0.08] dark:text-white"
-                            : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/90 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.04]"
-                        }`}
-                      >
-                        {isEngine ? (
-                          <Cpu className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[var(--brand)]" : "text-zinc-500 dark:text-zinc-400"}`} />
-                        ) : (
-                          <MessageSquare className={`h-3.5 w-3.5 shrink-0 ${active ? "text-zinc-900 dark:text-[var(--brand)]" : "opacity-55"}`} />
-                        )}
-                        {isEditing ? (
-                          <input
-                            autoFocus
-                            value={editingTitle}
-                            onChange={(e) => setEditingTitle(e.target.value)}
-                            onBlur={() => { void renameChat(c.id, editingTitle); setEditingChatId(null); }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") { void renameChat(c.id, editingTitle); setEditingChatId(null); }
-                              if (e.key === "Escape") setEditingChatId(null);
-                            }}
-                            className="flex-1 min-w-0 bg-transparent text-xs text-zinc-900 dark:text-white outline-none border-b border-zinc-900 dark:border-[var(--brand-border)]"
-                          />
-                        ) : (
-                          <button
-                            onClick={() => {
-                              if (isEngine) {
-                                setActiveEngineChatId(c.id);
-                                setTab("engine");
-                                setMobileNavOpen(false);
-                              } else {
-                                void loadChat(c.id);
-                                setMobileNavOpen(false);
-                              }
-                            }}
-                            className="flex-1 min-w-0 truncate text-left text-xs flex items-center gap-1.5 cursor-pointer"
-                            title={c.title}
-                          >
-                            <span className="truncate">{c.title || t("New chat")}</span>
-                            {isEngine && (
-                              <span className="shrink-0 text-[10px] font-medium text-zinc-500 dark:text-[var(--brand)]/85">
-                                · Engine
-                              </span>
-                            )}
-                            {(generatingChatIds.has(c.id) || engineGeneratingChatIds.has(c.id)) && (
-                              <span className="shrink-0 flex items-center ml-auto text-[var(--brand)]" title={t("AI is generating a response…")}>
-                                <Loader2 className="h-3 w-3 animate-spin text-[var(--brand)]" />
-                              </span>
-                            )}
-                          </button>
-                        )}
-                        {!isEditing && (
-                          <div className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); setEditingChatId(c.id); setEditingTitle(c.title); }}
-                              className="flex min-h-[30px] min-w-[30px] sm:min-h-[26px] sm:min-w-[26px] items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200/70 dark:text-zinc-500 dark:hover:text-white dark:hover:bg-white/10 transition-colors cursor-pointer"
-                              title={t("Rename")}
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setConfirmConfig({
-                                  title: t("Delete chat"),
-                                  itemLabel: c.title || t("New chat"),
-                                  description: t("Chat and all messages will be deleted from this device and IGseek cloud."),
-                                  confirmLabel: t("Delete"),
-                                  cancelLabel: t("Cancel"),
-                                  variant: "danger",
-                                  onConfirm: () => deleteChat(c.id),
-                                });
-                              }}
-                              className="flex min-h-[30px] min-w-[30px] sm:min-h-[26px] sm:min-w-[26px] items-center justify-center rounded-lg text-zinc-400 hover:text-red-500 hover:bg-red-500/10 dark:text-zinc-500 dark:hover:text-red-400 transition-colors cursor-pointer"
-                              title={t("Delete")}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {chatsLoading && (
-                    <div className="flex items-center justify-center py-2 text-zinc-500">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="px-3 py-4 text-center">
-                  <div role="status" className="igseek-empty-state px-3 py-3 text-[12px] text-zinc-500">{chatSearch.trim() ? t("No matching chats") : t("No chats yet")}</div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="ig-side-footer shrink-0 border-t border-zinc-200/80 dark:border-white/[0.08] p-3 space-y-2">
-            <button type="button" onClick={() => { setMobileNavOpen(false); if (!user || isGuest) setAuthOpen(true); else setAssistantOpen(true); }}
-              className="flex h-9 w-full items-center gap-2 rounded-xl border border-zinc-200/70 px-3 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.05]"
-              aria-label="Открыть помощника Pro">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--brand)]" />Помощник Pro
-            </button>
-          <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (isAuthed) {
-                openProfileTab("subscription");
-              } else {
-                setAuthOpen(true);
-              }
-            }}
-            className="min-w-0 flex-1 rounded-xl border border-zinc-200/70 dark:border-white/[0.08] bg-zinc-50/70 hover:bg-zinc-100/90 dark:bg-white/[0.02] dark:hover:bg-white/[0.05] px-2.5 h-9 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <Crown className={`h-3.5 w-3.5 shrink-0 ${subscriptionState.isPro ? "text-[var(--brand)]" : "text-zinc-500 dark:text-zinc-400"}`} />
-              <span className="text-[12px] font-medium text-zinc-700 dark:text-zinc-300 truncate">
-                {subscriptionState.isPro ? "IGseek Pro" : t("Upgrade to Pro")}
-              </span>
-            </span>
-            {subscriptionState.isPro && (
-              <span className="shrink-0 text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
-                {`${subscriptionState.daysLeft} ${t("d. left")}`}
-              </span>
-            )}
-          </button>
-          <div className="relative shrink-0">
-            <button
-              onClick={() => setLangOpen((v) => !v)}
-              onBlur={() => setTimeout(() => setLangOpen(false), 120)}
-              className="ig-icon-btn flex h-9 min-w-9 items-center justify-center gap-0.5 rounded-xl border border-zinc-200/70 dark:border-white/[0.08] px-2 text-[11px] font-semibold uppercase text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-              title={t("Language")}
-              aria-label={t("Change language")}
-            >
-              <span>{lang}</span>
-            </button>
-            <AnimatePresence>
-              {langOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute bottom-full right-0 z-50 mb-1.5 max-h-72 w-48 overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] p-1 shadow-2xl text-zinc-900 dark:text-white"
-                >
-                  {LANGUAGES.map((l) => (
-                    <button
-                      key={l.code}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setLang(l.code);
-                        setLangOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs rounded-xl transition-colors ${
-                        lang === l.code ? "text-black dark:text-[var(--brand)] font-semibold bg-zinc-100 dark:bg-[var(--brand-soft)]" : "text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 dark:text-white dark:hover:bg-white/[0.08]"
-                      }`}
-                    >
-                      <span className="text-sm leading-none">{l.flag}</span>
-                      <span className="flex-1 truncate">{l.native}</span>
-                      {lang === l.code && <Check className="h-3.5 w-3.5" />}
-                    </button>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-          <button
-            onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
-            className="ig-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/70 dark:border-white/[0.08] text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-            title={theme === "dark" ? t("Switch to light") : t("Switch to dark")}
-            aria-label={t("Toggle theme")}
-          >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-          </div>
-
-          {isAuthed ? (
-            <button
-              onClick={() => openProfileTab("settings")}
-              className="w-full rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-100/70 hover:bg-zinc-200/70 dark:bg-white/[0.03] dark:hover:bg-white/[0.06] p-2.5 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-            >
-              <div className="relative h-8 w-8 shrink-0 rounded-lg bg-zinc-900 dark:bg-[var(--brand)] flex items-center justify-center text-xs font-bold text-white">
-                {(user!.name || user!.email || "User").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-semibold text-zinc-900 dark:text-white truncate leading-tight">
-                  {user!.name || user!.email?.split("@")[0] || "User"}
-                </div>
-                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate leading-tight mt-0.5">
-                  {user!.email || ""}
-                </div>
-              </div>
-              <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500 -rotate-90" />
-            </button>
-          ) : (
-            <button
-              onClick={() => setAuthOpen(true)}
-              className="w-full rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-[var(--brand)] dark:hover:brightness-110 text-white py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              {t("Sign in")}
-            </button>
-          )}
-        </div>
-      </aside>
-
-      <main data-page={tab} className="igseek-workspace-main relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Workspace navigation is intentionally free of decorative fog. */}
-        {tab !== "chat" && (
-          <div
-            className="apk-native-canvas pointer-events-none absolute inset-0 opacity-[0.035]"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
-              backgroundSize: "48px 48px",
-            }}
-          />
+          );
+        })}
+        {!filteredChats.length && (
+          <p className="seek-muted">
+            {t(chatsLoading ? "Loading…" : chatSearch ? "No matching chats" : "No chats yet")}
+          </p>
         )}
-
-        {tab !== "flow" && (
-          <header
-            className={`apk-appbar ig-topbar shrink-0 relative z-40 flex items-center justify-between gap-3 px-3 md:px-5 transition-colors ${
-              tab === "chat" && messages.length === 0 ? "ig-topbar--bare" : ""
-            }`}
-          >
-            <div className="apk-appbar-leading flex min-w-0 flex-1 items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.innerWidth < 768) setMobileNavOpen(true);
-                  else setSidebarOpen((v) => !v);
-                }}
-                aria-controls="ig-navigation"
-                aria-label={t("Toggle sidebar")}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer ${sidebarOpen ? "md:hidden" : ""}`}
+      </Drawer>
+      {settingsOpen && (
+        <SettingsView
+          key={String(langOpen)}
+          close={() => (langOpen ? setLangOpen(false) : setSettingsOpen(false))}
+          info={() => go("docs")}
+          groups={
+            langOpen
+              ? [
+                  LANGUAGES.map((l) => ({
+                    icon: Languages,
+                    label: l.native,
+                    detail: l.code === lang ? "✓" : "",
+                    run: () => {
+                      setLang(l.code);
+                      setLangOpen(false);
+                    },
+                  })),
+                ]
+              : [
+                  [
+                    {
+                      icon: CircleUserRound,
+                      label: t("Account"),
+                      detail: user.name,
+                      run: () => detail("account"),
+                    },
+                    {
+                      icon: Sparkles,
+                      label: subscriptionState.isPro ? "IGseek Pro" : t("Upgrade to IGseek Pro"),
+                      accent: true,
+                      run: () => detail("subscription"),
+                    },
+                  ],
+                  [
+                    {
+                      icon: SlidersHorizontal,
+                      label: t("Customize IGseek"),
+                      hint: t("Agents, style and response length"),
+                      run: () => detail("settings"),
+                    },
+                  ],
+                  [
+                    {
+                      icon: theme === "dark" ? Moon : Sun,
+                      label: t("Interface"),
+                      detail: t(theme === "dark" ? "Dark" : "Light"),
+                      run: () => detail("personalization"),
+                    },
+                    {
+                      icon: Languages,
+                      label: t("Language"),
+                      detail: LANGUAGES.find((l) => l.code === lang)?.native,
+                      run: () => setLangOpen((v) => !v),
+                    },
+                    {
+                      icon: Bot,
+                      label: t("AI Model"),
+                      run: () => {
+                        setSettingsOpen(false);
+                        showModel();
+                      },
+                    },
+                    {
+                      icon: NotebookText,
+                      label: t("Memory"),
+                      detail: memoryPulse ? "+" + memoryPulse : undefined,
+                      run: () => go("memory"),
+                    },
+                    {
+                      icon: Bell,
+                      label: t("Notifications"),
+                      run: () => {
+                        detail("settings");
+                        requestAnimationFrame(() =>
+                          document.querySelector("[data-push-settings]")?.scrollIntoView(),
+                        );
+                      },
+                    },
+                    { icon: AudioLines, label: "Wave", run: () => go("wave") },
+                    {
+                      icon: Search,
+                      label: t("Quick actions"),
+                      run: () => {
+                        setSettingsOpen(false);
+                        window.dispatchEvent(new Event("igseek:open-quick-actions"));
+                      },
+                    },
+                  ],
+                ]
+          }
+        />
+      )}
+      <main className="seek-shell" data-page={tab}>
+        {tab === "more" ? (
+          <More
+            go={go}
+            menu={showMenu}
+            extra={
+              <div className="seek-links">
+                <PWAInstallButton />
+              </div>
+            }
+          />
+        ) : tab === "library" || tab === "projects" ? (
+          <LibraryView
+            key={tab}
+            libTab={tab === "library" ? "files" : "projects"}
+            back={() => go("more")}
+            projects={projects}
+            chats={chats}
+            onCreateProject={createProject}
+            onRenameProject={renameProject}
+            onDeleteProject={deleteProject}
+            onAssignChat={assignChatToProject}
+            onOpenChat={(id) => {
+              go("chat");
+              void loadChat(id);
+            }}
+            onOpenEngineChat={(id) => {
+              setActiveEngineChatId(id);
+              setTab("engine");
+            }}
+            onCreateEngineChatInProject={createEngineChatInProject}
+            onCreateRegularChatInProject={createRegularChatInProject}
+            engineChatIds={engineChatIds}
+            userId={user?.id ?? null}
+            onRequestConfirm={setConfirmConfig}
+          />
+        ) : (
+          <>
+            {tab === "chat" ? (
+              <Header
+                menu={showMenu}
+                wave={() => go("wave")}
+                actions={messages.length ? chatActions : undefined}
+              />
+            ) : (
+              tab !== "flow" && (
+                <Header
+                  back={() => go("more")}
+                  title={t(navPrimary.find((item) => item.id === tab)?.label || "IGseek")}
+                >
+                  <button onClick={() => go("settings")} aria-label={t("Settings")}>
+                    <SlidersHorizontal />
+                  </button>
+                </Header>
+              )
+            )}
+            <div
+              ref={scrollContainerRef}
+              className={tab === "engine" ? "flex flex-col flex-1 min-h-0 overflow-hidden" : "seek-scroll"}
+              data-scroll-container
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                stickToBottomRef.current = distanceFromBottom < 140;
+                const shouldShow = distanceFromBottom > 220;
+                setShowScrollToBottom((prev) => (prev === shouldShow ? prev : shouldShow));
+              }}
+            >
+              <div
+                className={
+                  tab === "chat"
+                    ? "seek-chat"
+                    : tab === "engine"
+                      ? "flex h-full flex-col min-h-0 w-full max-w-5xl mx-auto"
+                      : tab === "flow"
+                        ? "w-full"
+                        : "seek-secondary"
+                }
               >
-                <Menu className="h-4 w-4" />
-              </button>
-              {!apkRuntime && tab === "chat" && messages.length > 0 ? (
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14px] font-medium tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
-                    {activeChatTitle || t("New chat")}
-                  </div>
-                </div>
-              ) : !apkRuntime && tab !== "chat" ? (
-                (() => {
-                  const current = navPrimary.find((n) => n.id === tab);
-                  const CurrentIcon = current?.icon ?? MessageSquare;
-                  return (
-                    <div key={tab} className="ig-topbar-title flex min-w-0 flex-1 items-center gap-2">
-                      <CurrentIcon className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
-                      <span className="truncate text-[14px] font-medium tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
-                        {tab === "wave" ? "IGseek Wave" : tab === "local" ? "Local Models" : t(current?.label ?? "Chat")}
-                      </span>
-                    </div>
-                  );
-                })()
-              ) : apkRuntime && tab !== "chat" ? (
-                <div className="apk-appbar-section-title min-w-0 flex-1">
-                  <div className="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
-                    {tab === "wave"
-                      ? "IGseek Wave"
-                      : tab === "local"
-                        ? "Local Models"
-                        : t(tab === "library" ? "Library" : tab === "saved" ? "Saved" : tab === "engine" ? "Engine" : tab === "docs" ? "Docs" : "Flow")}
-                  </div>
-                  {tab === "wave" && (
-                    <div className="mt-0.5 truncate text-[10px] text-zinc-500 dark:text-zinc-400">
-                      {lang === "ru" ? "Живой голосовой диалог · Live Voice" : "Live Voice Studio · Real-time call"}
-                    </div>
+                <AnimatePresence mode="wait">
+                  {tab === "chat" &&
+                    (messages.length === 0 ? (
+                      <Welcome
+                        key="welcome"
+                        show={!apkRuntime || welcomeCards}
+                        onPick={(prompt) => {
+                          setInput(prompt);
+                          composerRef.current?.focus();
+                        }}
+                      />
+                    ) : (
+                      <div key="chat" className="seek-feed">
+                        {messages.map((m, i) => (
+                          <MessageBubble
+                            key={m.id}
+                            message={m}
+                            isStreamingLast={
+                              streamingMsgIds.has(m.id) ||
+                              (isSending && i === messages.length - 1 && m.role === "assistant")
+                            }
+                            isPro={subscriptionState.isPro}
+                            onOpenSubscription={() => openProfileTab("subscription")}
+                            onEdit={editMessage}
+                            onUpdateText={updateMessageText}
+                            onDelete={deleteMessage}
+                            onRegenerate={regenerateMessage}
+                            onSelectVariant={selectMessageVariant}
+                            disableRegenerate={isSending}
+                          />
+                        ))}
+                        <div ref={messagesEndRef} />
+                      </div>
+                    ))}
+                  {tab === "flow" && (
+                    <TabWrap key="flow">
+                      <FlowView
+                        userId={user?.id ?? null}
+                        isAuthed={isAuthed}
+                        onRequireAuth={() => setAuthOpen(true)}
+                        onOpenLibrary={() => setTab("library")}
+                        projects={projects}
+                        chats={chats}
+                        onCreateProject={createProject}
+                        agent={agent}
+                        model={model}
+                        sidebarOpen={mobileNavOpen}
+                        onToggleSidebar={showMenu}
+                      />
+                    </TabWrap>
                   )}
-                </div>
-              ) : !apkRuntime && !sidebarOpen ? (
-                <span className="ig-workspace-name">IGseek</span>
-              ) : null}
+
+                  {tab === "saved" && (
+                    <TabWrap key="saved">
+                      <SavedView
+                        isAuthed={isAuthed}
+                        onRequireAuth={() => setAuthOpen(true)}
+                        chats={chats.filter((c) => c.is_saved)}
+                        onOpenChat={(id) => {
+                          go("chat");
+                          void loadChat(id);
+                        }}
+                        onUnsave={(id) => {
+                          void toggleSaveChat(id, false);
+                        }}
+                        onOpenLibrary={() => setTab("library")}
+                        onOpenLibraryPicker={() =>
+                          openLibraryPicker((item) => {
+                            const resolvedUrl =
+                              item.resolvedDataUrl || toBase64DataUrlFromItem(item) || item.dataUrl || "";
+                            const isImg = item.type === "image";
+                            setAttachments((prev) =>
+                              prev.length >= 8
+                                ? prev
+                                : [
+                                    ...prev,
+                                    {
+                                      id: crypto.randomUUID(),
+                                      kind: isImg ? "image" : "file",
+                                      name: item.name,
+                                      mimeType: item.mimeType || (isImg ? "image/png" : "text/plain"),
+                                      sizeLabel: formatFileSize(Math.max(1024, item.content?.length || 2048)),
+                                      dataUrl: resolvedUrl,
+                                      ...(!isImg
+                                        ? {
+                                            parsedContent: item.content
+                                              ? `[File] **${item.name}** (из Library):\n\n${item.content.slice(0, 80000)}`
+                                              : `[Attachment] **${item.name}**`,
+                                          }
+                                        : {}),
+                                    },
+                                  ],
+                            );
+                            setTab("chat");
+                            toast.success(`${t("Attached from Library:")} ${item.name}`);
+                          })
+                        }
+                      />
+                    </TabWrap>
+                  )}
+
+                  {tab === "engine" && (
+                    <TabWrap key="engine" className="h-full min-h-0 flex flex-col flex-1">
+                      <EngineView
+                        cloudUid={!isGuest && user && user.id !== GUEST_ID ? user.id : null}
+                        usageUid={usageUid}
+                        model={model}
+                        agent={agent}
+                        activeChatId={activeEngineChatId}
+                        onActiveChatChange={(id) => setActiveEngineChatId(id)}
+                        onGeneratingChange={(id, gen) => {
+                          setEngineGeneratingChatIds((prev) => {
+                            const next = new Set(prev);
+                            if (gen) next.add(id);
+                            else next.delete(id);
+                            return next;
+                          });
+                        }}
+                        projects={projects}
+                        chats={chats}
+                        onCreateProject={createProject}
+                        onAssignChat={assignChatToProject}
+                        onNavigateToLibrary={() => setTab("library")}
+                        onOpenLibraryPicker={(handler) => openLibraryPicker(handler)}
+                        onRequestConfirm={setConfirmConfig}
+                        onSaveEngineChat={(
+                          id,
+                          title,
+                          userText,
+                          asstText,
+                          currentFiles,
+                          currentMessages,
+                          targetProjectId,
+                        ) => {
+                          if (deletedChatIdsRef.current.has(id)) return;
+                          markEngineChatId(id);
+                          const now = new Date().toISOString();
+                          const existingChat = chats.find((c) => c.id === id);
+                          const resolvedProjectId =
+                            targetProjectId !== undefined
+                              ? targetProjectId
+                              : (existingChat?.project_id ?? null);
+                          setChats((prev) => {
+                            const exists = prev.find((c) => c.id === id);
+                            const effectiveProjectId =
+                              targetProjectId !== undefined ? targetProjectId : (exists?.project_id ?? null);
+                            if (exists) {
+                              return prev.map((c) =>
+                                c.id === id
+                                  ? {
+                                      ...c,
+                                      updated_at: now,
+                                      title: title || c.title,
+                                      project_id: effectiveProjectId,
+                                    }
+                                  : c,
+                              );
+                            }
+                            return [
+                              { id, title, updated_at: now, is_saved: false, project_id: effectiveProjectId },
+                              ...prev,
+                            ];
+                          });
+
+                          try {
+                            window.localStorage.setItem(
+                              `igseek:engine_proj_${id}`,
+                              JSON.stringify({
+                                files: currentFiles,
+                                chatMessages: currentMessages,
+                                title,
+                                updatedAt: now,
+                              }),
+                            );
+                          } catch {}
+
+                          if (isGuest || user?.id === GUEST_ID) {
+                            const store = readGuestStore();
+                            const exists = store.chats.find((c) => c.id === id);
+                            const effectiveProjectId =
+                              targetProjectId !== undefined ? targetProjectId : (exists?.project_id ?? null);
+                            if (!exists) {
+                              store.chats.unshift({
+                                id,
+                                title,
+                                updated_at: now,
+                                is_saved: false,
+                                project_id: effectiveProjectId,
+                              });
+                            } else {
+                              store.chats = store.chats.map((c) =>
+                                c.id === id
+                                  ? {
+                                      ...c,
+                                      updated_at: now,
+                                      title: title || c.title,
+                                      project_id: effectiveProjectId,
+                                    }
+                                  : c,
+                              );
+                            }
+                            store.messages[id] = currentMessages.map((m: any, idx: number) => ({
+                              id: m.id,
+                              role: m.role,
+                              content: m.content,
+                              position: idx,
+                            }));
+                            writeGuestStore(store);
+                          } else if (user) {
+                            void saveCloudEngineProject(user.id, {
+                              id,
+                              title,
+                              projectId: resolvedProjectId,
+                              files: currentFiles,
+                              chatMessages: currentMessages,
+                            });
+                            void (async () => {
+                              const { data: existing } = await supabase
+                                .from("chats")
+                                .select("id, project_id")
+                                .eq("id", id)
+                                .maybeSingle();
+                              const effectiveProjectId =
+                                targetProjectId !== undefined
+                                  ? targetProjectId
+                                  : (existing?.project_id ?? null);
+                              if (existing) {
+                                await supabase
+                                  .from("chats")
+                                  .update({
+                                    title,
+                                    updated_at: now,
+                                    project_id: effectiveProjectId,
+                                    chat_type: "engine",
+                                  })
+                                  .eq("id", id);
+                              } else {
+                                await supabase
+                                  .from("chats")
+                                  .insert({
+                                    id,
+                                    title,
+                                    user_id: user.id,
+                                    updated_at: now,
+                                    project_id: effectiveProjectId,
+                                    chat_type: "engine",
+                                  });
+                              }
+                            })();
+                          }
+                        }}
+                      />
+                    </TabWrap>
+                  )}
+                  {tab === "wave" && (
+                    <TabWrap key="wave">
+                      <WaveLiveCall
+                        onGoToChat={() => setTab("chat")}
+                        onOpenLibrary={() => setTab("library")}
+                        nativeLayout={apkRuntime}
+                        lang={lang}
+                        model={model}
+                        agent={agent}
+                      />
+                    </TabWrap>
+                  )}
+                  {tab === "local" && (
+                    <TabWrap key="local">
+                      <LocalModelsView />
+                    </TabWrap>
+                  )}
+                  {tab === "docs" && (
+                    <TabWrap key="docs">
+                      <DocsView onOpenLibrary={() => setTab("library")} />
+                    </TabWrap>
+                  )}
+                </AnimatePresence>
+              </div>
             </div>
 
-            <button type="button" className="ig-ux-quick-trigger" aria-label={t("Quick actions")} title={t("Quick actions")} onClick={() => window.dispatchEvent(new Event("igseek:open-quick-actions"))}><Search className="h-4 w-4" aria-hidden="true" /></button>
-            {apkRuntime && tab === "chat" && (
-              <button
-                type="button"
-                onClick={() => setModelSheetOpen(true)}
-                title={t("Choose the base language model for chatting and generation")}
-                aria-label={t("Choose model")}
-                className="apk-model-selector inline-flex min-w-0 max-w-[54%] shrink items-center justify-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
-              >
-                <span
-                  aria-hidden="true"
-                  className="logo-mark apk-model-mark h-4 w-4 shrink-0"
-                  style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
-                />
-                <span className="truncate">
-                  {MODELS.find((m) => m.id === model)?.name || "IGseek Instinct"}
-                </span>
-                <span
-                  className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                    subscriptionState.isPro
-                      ? "bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)]"
-                      : "bg-zinc-200/70 text-zinc-700 dark:bg-white/10 dark:text-zinc-300"
-                  }`}
-                >
-                  {subscriptionState.isPro ? "Pro" : "Free"}
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-              </button>
-            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="*/*"
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void attachFiles(files);
+              }}
+            />
 
             {tab === "chat" && (
-              <div className="apk-appbar-actions flex shrink-0 flex-nowrap items-center gap-1.5">
-                {!apkRuntime && (
-                  <button
-                    type="button"
-                    onClick={() => setModelSheetOpen(true)}
-                    title={t("Choose the base language model for chatting and generation")}
-                    className="ig-bar-pill inline-flex h-9 min-w-0 max-w-[148px] sm:max-w-[210px] items-center gap-1.5 rounded-full border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 sm:px-3 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
-                  >
-                    <span className="truncate">
-                      {MODELS.find((m) => m.id === model)?.name || "IGseek Instinct"}
-                    </span>
-                    <span
-                      className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                        subscriptionState.isPro
-                          ? "bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)]"
-                          : "bg-zinc-200/70 text-zinc-700 dark:bg-white/10 dark:text-zinc-300"
-                      }`}
+              <div className="seek-input-area">
+                <AnimatePresence>
+                  {showScrollToBottom && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                      transition={{ duration: 0.16 }}
+                      className="pointer-events-none absolute -top-11 inset-x-0 flex justify-center"
                     >
-                      {subscriptionState.isPro ? "Pro" : "Free"}
-                    </span>
-                  </button>
-                )}
-                {messages.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!subscriptionState.isPro) {
-                          toast.info(
-                            lang === "ru"
-                              ? "Экспорт чата в Markdown (.md) доступен в IGseek Pro"
-                              : "1-click Markdown (.md) chat export is an IGseek Pro feature",
-                          );
-                          openProfileTab("subscription");
-                          return;
-                        }
-                        const title = activeChatTitle || "IGseek Chat";
-                        const mdLines = [
-                          `# ${title}`,
-                          `_Exported from IGseek · ${new Date().toLocaleString(localeFor(lang))}_`,
-                          "",
-                          ...messages.flatMap((m) => [
-                            `## ${m.role === "user" ? (lang === "ru" ? "Пользователь" : "User") : "IGseek"}`,
-                            m.content || "",
-                            "",
-                          ]),
-                        ];
-                        const blob = new Blob([mdLines.join("\n")], { type: "text/markdown;charset=utf-8" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `${title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40) || "igseek-chat"}.md`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                        toast.success(lang === "ru" ? "Чат экспортирован в .md" : "Chat exported to .md");
-                      }}
-                      title={
-                        subscriptionState.isPro
-                          ? lang === "ru"
-                            ? "Экспорт чата в .md"
-                            : "Export chat (.md)"
-                          : lang === "ru"
-                            ? "Экспорт в .md (Pro)"
-                            : "Export to .md (Pro)"
-                      }
-                      aria-label={lang === "ru" ? "Экспорт чата в Markdown" : "Export chat to Markdown"}
-                      className="ig-bar-btn relative flex h-9 w-9 sm:w-auto sm:px-2.5 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
-                    >
-                      <Download className="h-4 w-4 shrink-0" />
-                      {!apkRuntime && !subscriptionState.isPro && (
-                        <span className="ig-pro-chip hidden sm:inline-flex">
-                          PRO
-                        </span>
-                      )}
-                    </button>
-                    {apkRuntime && (
                       <button
                         type="button"
                         onClick={() => {
-                          if (activeChatId) void toggleSaveChat(activeChatId, !Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved));
+                          stickToBottomRef.current = true;
+                          setShowScrollToBottom(false);
+                          messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
                         }}
-                        disabled={!activeChatId}
-                        aria-pressed={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)}
-                        title={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
-                        aria-label={Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved) ? t("Unsave chat") : t("Save chat")}
-                        className={`apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-40 ${
-                          Boolean(chats.find((chat) => chat.id === activeChatId)?.is_saved)
-                            ? "text-[var(--brand)] border-[var(--brand-border)] bg-[var(--brand-soft)]"
-                            : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
-                        }`}
+                        aria-label={t("Scroll to bottom")}
+                        className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#1a1a1f]/95 text-zinc-700 dark:text-zinc-200 shadow-sm hover:bg-zinc-100 dark:hover:bg-[#24242b] transition-colors cursor-pointer"
                       >
-                        <Bookmark className="h-4 w-4" />
+                        <ArrowDown className="h-4 w-4" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={newChat}
-                      title={t("New chat")}
-                      aria-label={t("New chat")}
-                      className="apk-appbar-action flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/90 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer"
-                    >
-                      <SquarePen className="h-4 w-4" />
-                    </button>
-                  </>
-                )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <LongTextModal
+                  isOpen={composerLongTextOpen}
+                  title={t("Message text")}
+                  subtitle={t("Draft before sending")}
+                  initialText={input}
+                  onClose={() => setComposerLongTextOpen(false)}
+                  onSave={(next) => {
+                    setInput(next);
+                    toast.success(t("Draft updated"));
+                  }}
+                />
+                <Composer
+                  field={composerRef}
+                  value={input}
+                  change={setInput}
+                  send={() => sendChat(input)}
+                  busy={isSending}
+                  stop={stopStreaming}
+                  disabled={attachments.some((a) => a.parsing)}
+                  recording={chatVoice.isRecording}
+                  transcribing={chatVoice.isTranscribing}
+                  mic={() => chatVoice.toggle()}
+                  attach={pickFiles}
+                  expand={() => setComposerLongTextOpen(true)}
+                  tray={
+                    attachments.length > 0 ? (
+                      <ComposerAttachmentsTray
+                        attachments={attachments}
+                        onRemove={removeAttachment}
+                        embedded
+                      />
+                    ) : null
+                  }
+                  model={
+                    (MODELS.find((m) => m.id === model)?.name || "IGseek").replace("IGseek ", "") +
+                    " · " +
+                    (agent === "universal"
+                      ? t(effort === "high" ? "High" : effort === "low" ? "Low" : "Medium")
+                      : AGENTS.find((a) => a.id === agent)?.name)
+                  }
+                  choose={showModel}
+                  research
+                  plugins={[
+                    {
+                      icon: ImageIcon,
+                      label: t("Create image"),
+                      color: "#56cafa",
+                      run: () => {
+                        setInput(t("Create an image of ") + input.replace(/^@/, ""));
+                        composerRef.current?.focus();
+                      },
+                    },
+                    {
+                      icon: Globe,
+                      label: t("Web search"),
+                      selected: webSearch,
+                      color: "#60b4ff",
+                      run: () => setWebSearch((v) => !v),
+                    },
+                    { icon: Library, label: t("Library"), color: "#ffd875", run: chooseFromLibrary },
+                    { icon: BookOpen, label: t("Skills"), color: "#edaf86", run: () => go("skills") },
+                    { icon: Brain, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
+                    { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
+                    { icon: Film, label: t("Video Studio"), run: () => go("video") },
+                    { icon: Bot, label: t("AI Model"), run: showModel },
+                    {
+                      icon: Sparkles,
+                      label: t("Enhance prompt"),
+                      run: enhance,
+                      disabled: isEnhancingPrompt || input.trim().length < 3,
+                    },
+                  ]}
+                />
               </div>
             )}
-          </header>
+          </>
         )}
-
-        <div
-          ref={scrollContainerRef}
-          className={`relative z-10 flex-1 min-h-0 scroll-smooth overscroll-contain ${tab === "engine" ? "overflow-hidden flex flex-col" : "overflow-y-auto"} ${
-            apkRuntime && apkDockEnabled && user && tab !== "chat" && tab !== "engine" ? "apk-with-dock" : ""
-          }`}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-            stickToBottomRef.current = distanceFromBottom < 140;
-            const shouldShow = distanceFromBottom > 220;
-            setShowScrollToBottom((prev) => (prev === shouldShow ? prev : shouldShow));
-          }}
-        >
-          <div className={`ig-content-column mx-auto flex w-full flex-col ${tab === "flow" ? "px-0 max-w-full min-h-full pb-16 pt-0" : "px-3 sm:px-5 md:px-6"} ${tab === "engine" ? "max-w-5xl h-full pb-2 pt-2 min-h-0 flex-1" : tab === "flow" ? "" : tab === "chat" ? "min-h-full max-w-3xl pb-8" : "min-h-full max-w-4xl pb-12"} ${tab === "chat" && messages.length === 0 ? "justify-center pt-2 pb-16" : tab === "engine" || tab === "flow" ? "" : "pt-6 md:pt-10"}`}>
-            <AnimatePresence mode="wait">
-              {tab === "chat" && (
-                <TabWrap
-                  key="chat"
-                  className={apkRuntime && messages.length === 0 ? "apk-native-empty-chat flex min-h-full flex-1 flex-col" : ""}
-                >
-                  <ChatView
-                    isAuthed={isAuthed}
-                    isLocked={isLocked}
-                    input={input}
-                    setInput={setInput}
-                    attachments={attachments}
-                    onRemoveAttachment={removeAttachment}
-                    onAttach={() => fileInputRef.current?.click()}
-                    onOpenSkills={() => setSkillsOpen(true)}
-                    onOpenLibraryPicker={() =>
-                      openLibraryPicker((item) => {
-                        const resolvedUrl = item.resolvedDataUrl || toBase64DataUrlFromItem(item) || item.dataUrl || "";
-                        const isImg = item.type === "image";
-                        const approxBytes = item.content ? item.content.length : Math.round((resolvedUrl.length * 3) / 4);
-                        const looksCorrupted =
-                          typeof item.content === "string" &&
-                          (item.content.startsWith("PK\u0003\u0004") ||
-                            item.content.startsWith("PK\\x03\\x04") ||
-                            ((item.content.includes("word/document.xml") || item.content.includes("ppt/slides/slide") || item.content.includes("xl/workbook.xml")) &&
-                              item.content.includes("PK")));
-                        const hasCleanContent =
-                          typeof item.content === "string" &&
-                          item.content.length > 0 &&
-                          !item.content.startsWith("data:") &&
-                          !looksCorrupted;
-                        const isExtractable =
-                          !isImg &&
-                          !hasCleanContent &&
-                          Boolean(resolvedUrl) &&
-                          /\.(docx?|docm|dotx|dotm|odt|ott|ods|ots|odp|otp|rtf|xlsx?|xlsm|xlsb|xltx|xltm|pptx?|pptm|ppsx|ppsm|potx|potm|pdf|fb2|epub|d|di)$/i.test(item.name);
-                        const newAttId = crypto.randomUUID();
-                        setAttachments((prev) =>
-                          prev.length >= 8
-                            ? prev
-                            : [
-                                ...prev,
-                                {
-                                  id: newAttId,
-                                  kind: isImg ? "image" : "file",
-                                  name: item.name,
-                                  mimeType: item.mimeType || (isImg ? "image/png" : "text/plain"),
-                                  sizeLabel: formatFileSize(Math.max(1024, approxBytes)),
-                                  dataUrl: resolvedUrl,
-                                  ...(isExtractable ? { parsing: true } : {}),
-                                  ...(!isImg && !isExtractable
-                                    ? {
-                                        parsedContent: hasCleanContent
-                                          ? `[File] **${item.name}** (из Library):\n\n${item.content!.slice(0, 80000)}`
-                                          : `[Attachment] **${item.name}** (из Library)`,
-                                      }
-                                    : {}),
-                                },
-                              ],
-                        );
-                        if (isExtractable) {
-                          void (async () => {
-                            try {
-                              const { decodeBase64DataUrlToBytes } = await import("@/lib/word-parser");
-                              const decoded = decodeBase64DataUrlToBytes(resolvedUrl);
-                              if (decoded) {
-                                const { parseAttachment } = await import("@/lib/file-parsers");
-                                const bytesCopy = new Uint8Array(decoded.bytes);
-                                const file = new File([bytesCopy], item.name, {
-                                  type: decoded.mime || item.mimeType || "application/octet-stream",
-                                });
-                                const res = await parseAttachment(file);
-                                setAttachments((prev) =>
-                                  prev.map((a) =>
-                                    a.id === newAttId
-                                      ? { ...a, parsedContent: res.content, parsing: false }
-                                      : a,
-                                  ),
-                                );
-                                return;
-                              }
-                            } catch {
-                            }
-                            setAttachments((prev) =>
-                              prev.map((a) =>
-                                a.id === newAttId
-                                  ? { ...a, parsedContent: `[Attachment] **${item.name}** (из Library)`, parsing: false }
-                                  : a,
-                              ),
-                            );
-                          })();
-                        }
-                        toast.success(`${t("Attached from Library:")} ${item.name}`);
-                      })
-                    }
-                    onRequireAuth={() => setAuthOpen(true)}
-                    onLocked={() => setProfileOpen(true)}
-                    isPro={subscriptionState.isPro}
-                    nativeLayout={apkRuntime}
-                    nativeModelLabel={MODELS.find((m) => m.id === model)?.name || "IGseek Instinct"}
-                    nativePlanLabel={subscriptionState.isPro ? "Pro" : "Free"}
-                    nativeAgentLabel={AGENTS.find((a) => a.id === agent)?.name || "Universal"}
-                    onOpenSubscription={() => openProfileTab("subscription")}
-                    thinking={thinking}
-                    onToggleThinking={() => {
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      if (!thinking && !subscriptionState.isPro) {
-                        toast.info(
-                          lang === "ru"
-                            ? "Глубокое мышление (Deep Reasoning) доступно в IGseek Pro"
-                            : "Deep Reasoning mode is an IGseek Pro feature",
-                        );
-                        openProfileTab("subscription");
-                        return;
-                      }
-                      setThinking((v) => !v);
-                    }}
-                    councilMode={councilMode}
-                    onToggleCouncilMode={() => {
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      if (!councilMode && !subscriptionState.isPro) {
-                        toast.info(
-                          lang === "ru"
-                            ? "⚔️ Совет ИИ (2 эксперта + синтез) доступен в IGseek Pro"
-                            : "⚔️ AI Council (2 parallel experts + synthesis) is an IGseek Pro feature",
-                        );
-                        openProfileTab("subscription");
-                        return;
-                      }
-                      setCouncilMode((v) => !v);
-                    }}
-                    isEnhancingPrompt={isEnhancingPrompt}
-                    onEnhancePrompt={async () => {
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      const draft = input.trim();
-                      if (draft.length < 3 || isEnhancingPrompt) return;
-                      if (!subscriptionState.isPro) {
-                        toast.info(
-                          lang === "ru"
-                            ? "✨ Усиление промпта в 1 клик доступно в IGseek Pro"
-                            : "✨ 1-Click Magic Prompt Enhancer is an IGseek Pro feature",
-                        );
-                        openProfileTab("subscription");
-                        return;
-                      }
-                      setIsEnhancingPrompt(true);
-                      try {
-                        let token = accessTokenRef.current.token || "";
-                        if (!token) {
-                          const { data } = await supabase.auth.getSession();
-                          token = data.session?.access_token ?? "";
-                          if (token) accessTokenRef.current = { token, fetchedAt: Date.now() };
-                        }
-                        const subProof = getStoredSubscriptionProof(user?.id);
-                        const res = await fetch("/api/chat", {
-                          method: "POST",
-                          headers: {
-                            "content-type": "application/json",
-                            ...(token ? { authorization: `Bearer ${token}` } : {}),
-                            ...(subProof ? { "x-igseek-sub-proof": subProof } : {}),
-                          },
-                          body: JSON.stringify({
-                            messages: [{ role: "user", content: draft }],
-                            enhancePrompt: true,
-                          }),
-                        });
-                        const data = await res.json().catch(() => null);
-                        if (!res.ok) {
-                          if (res.status === 403) openProfileTab("subscription");
-                          toast.error(data?.error || (lang === "ru" ? "Не удалось усилить промпт" : "Failed to enhance prompt"));
-                          return;
-                        }
-                        const enhanced = typeof data?.enhanced === "string" ? data.enhanced.trim() : "";
-                        if (enhanced) {
-                          setInput(enhanced);
-                          toast.success(lang === "ru" ? "✨ Промпт усилен!" : "✨ Prompt enhanced!");
-                        }
-                      } catch {
-                        toast.error(lang === "ru" ? "Ошибка сети при усилении промпта" : "Network error while enhancing prompt");
-                      } finally {
-                        setIsEnhancingPrompt(false);
-                      }
-                    }}
-                    webSearch={webSearch}
-                    onToggleWebSearch={() => {
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      setWebSearch((v) => !v);
-                    }}
-                    onOpenVideoStudio={() => {
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      setVideoStudioOpen(true);
-                    }}
-                    isVoiceRecording={chatVoice.isRecording}
-                    isVoiceTranscribing={chatVoice.isTranscribing}
-                    onToggleVoice={() => {
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      chatVoice.toggle();
-                    }}
-                    messages={messages}
-                    isSending={isSending}
-                    streamingMsgIds={streamingMsgIds}
-                    onSend={sendChat}
-                    onStop={stopStreaming}
-                    onEdit={editMessage}
-                    onUpdateText={updateMessageText}
-                    onDelete={deleteMessage}
-                    onRegenerate={regenerateMessage}
-                    onSelectVariant={selectMessageVariant}
-                    messagesEndRef={messagesEndRef}
-                  />
-
-                </TabWrap>
-              )}
-
-              {tab === "flow" && (
-                <TabWrap key="flow">
-                  <FlowView
-                    userId={user?.id ?? null}
-                    isAuthed={isAuthed}
-                    onRequireAuth={() => setAuthOpen(true)}
-                    onOpenLibrary={() => setTab("library")}
-                    projects={projects}
-                    chats={chats}
-                    onCreateProject={createProject}
-                    agent={agent}
-                    model={model}
-                    sidebarOpen={sidebarOpen}
-                    onToggleSidebar={() => {
-                      if (window.innerWidth < 768) setMobileNavOpen((v) => !v);
-                      else setSidebarOpen((v) => !v);
-                    }}
-                  />
-                </TabWrap>
-              )}
-
-              {tab === "library" && <TabWrap key="library"><LibraryView
-                isAuthed={isAuthed}
-                onRequireAuth={() => setAuthOpen(true)}
-                projects={projects}
-                chats={chats}
-                onCreateProject={createProject}
-                onRenameProject={renameProject}
-                onDeleteProject={deleteProject}
-                onAssignChat={assignChatToProject}
-                onOpenChat={(id) => { void loadChat(id); }}
-                onOpenEngineChat={(id) => {
-                  setActiveEngineChatId(id);
-                  setTab("engine");
-                }}
-                onCreateEngineChatInProject={createEngineChatInProject}
-                onCreateRegularChatInProject={createRegularChatInProject}
-                engineChatIds={engineChatIds}
-                userId={user?.id ?? null}
-                onRequestConfirm={setConfirmConfig}
-              /></TabWrap>}
-              {tab === "saved" && <TabWrap key="saved"><SavedView
-                isAuthed={isAuthed}
-                onRequireAuth={() => setAuthOpen(true)}
-                chats={chats.filter((c) => c.is_saved)}
-                onOpenChat={(id) => { void loadChat(id); }}
-                onUnsave={(id) => { void toggleSaveChat(id, false); }}
-                onOpenLibrary={() => setTab("library")}
-                onOpenLibraryPicker={() =>
-                  openLibraryPicker((item) => {
-                    const resolvedUrl = item.resolvedDataUrl || toBase64DataUrlFromItem(item) || item.dataUrl || "";
-                    const isImg = item.type === "image";
-                    setAttachments((prev) =>
-                      prev.length >= 8
-                        ? prev
-                        : [
-                            ...prev,
-                            {
-                              id: crypto.randomUUID(),
-                              kind: isImg ? "image" : "file",
-                              name: item.name,
-                              mimeType: item.mimeType || (isImg ? "image/png" : "text/plain"),
-                              sizeLabel: formatFileSize(Math.max(1024, item.content?.length || 2048)),
-                              dataUrl: resolvedUrl,
-                              ...(!isImg
-                                ? { parsedContent: item.content ? `[File] **${item.name}** (из Library):\n\n${item.content.slice(0, 80000)}` : `[Attachment] **${item.name}**` }
-                                : {}),
-                            },
-                          ],
-                    );
-                    setTab("chat");
-                    toast.success(`${t("Attached from Library:")} ${item.name}`);
-                  })
-                }
-              /></TabWrap>}
-
-              {tab === "engine" && (
-                <TabWrap key="engine" className="h-full min-h-0 flex flex-col flex-1">
-                  <EngineView
-                    cloudUid={!isGuest && user && user.id !== GUEST_ID ? user.id : null}
-                    usageUid={usageUid}
-                    model={model}
-                    agent={agent}
-                    activeChatId={activeEngineChatId}
-                    onActiveChatChange={(id) => setActiveEngineChatId(id)}
-                    onGeneratingChange={(id, gen) => {
-                      setEngineGeneratingChatIds((prev) => {
-                        const next = new Set(prev);
-                        if (gen) next.add(id);
-                        else next.delete(id);
-                        return next;
-                      });
-                    }}
-                    projects={projects}
-                    chats={chats}
-                    onCreateProject={createProject}
-                    onAssignChat={assignChatToProject}
-                    onNavigateToLibrary={() => setTab("library")}
-                    onOpenLibraryPicker={(handler) => openLibraryPicker(handler)}
-                    onRequestConfirm={setConfirmConfig}
-                    onSaveEngineChat={(id, title, userText, asstText, currentFiles, currentMessages, targetProjectId) => {
-                      if (deletedChatIdsRef.current.has(id)) return;
-                      markEngineChatId(id);
-                      const now = new Date().toISOString();
-                      const existingChat = chats.find((c) => c.id === id);
-                      const resolvedProjectId = targetProjectId !== undefined ? targetProjectId : (existingChat?.project_id ?? null);
-                      setChats((prev) => {
-                        const exists = prev.find((c) => c.id === id);
-                        const effectiveProjectId = targetProjectId !== undefined ? targetProjectId : (exists?.project_id ?? null);
-                        if (exists) {
-                          return prev.map((c) => (c.id === id ? { ...c, updated_at: now, title: title || c.title, project_id: effectiveProjectId } : c));
-                        }
-                        return [{ id, title, updated_at: now, is_saved: false, project_id: effectiveProjectId }, ...prev];
-                      });
-
-                      try {
-                        window.localStorage.setItem(
-                          `igseek:engine_proj_${id}`,
-                          JSON.stringify({ files: currentFiles, chatMessages: currentMessages, title, updatedAt: now })
-                        );
-                      } catch {}
-
-                      if (isGuest || user?.id === GUEST_ID) {
-                        const store = readGuestStore();
-                        const exists = store.chats.find((c) => c.id === id);
-                        const effectiveProjectId = targetProjectId !== undefined ? targetProjectId : (exists?.project_id ?? null);
-                        if (!exists) {
-                          store.chats.unshift({ id, title, updated_at: now, is_saved: false, project_id: effectiveProjectId });
-                        } else {
-                          store.chats = store.chats.map((c) => (c.id === id ? { ...c, updated_at: now, title: title || c.title, project_id: effectiveProjectId } : c));
-                        }
-                        store.messages[id] = currentMessages.map((m: any, idx: number) => ({
-                          id: m.id,
-                          role: m.role,
-                          content: m.content,
-                          position: idx,
-                        }));
-                        writeGuestStore(store);
-                      } else if (user) {
-                        void saveCloudEngineProject(user.id, {
-                          id,
-                          title,
-                          projectId: resolvedProjectId,
-                          files: currentFiles,
-                          chatMessages: currentMessages,
-                        });
-                        void (async () => {
-                          const { data: existing } = await supabase.from("chats").select("id, project_id").eq("id", id).maybeSingle();
-                          const effectiveProjectId = targetProjectId !== undefined ? targetProjectId : (existing?.project_id ?? null);
-                          if (existing) {
-                            await supabase.from("chats").update({ title, updated_at: now, project_id: effectiveProjectId, chat_type: "engine" }).eq("id", id);
-                          } else {
-                            await supabase.from("chats").insert({ id, title, user_id: user.id, updated_at: now, project_id: effectiveProjectId, chat_type: "engine" });
-                          }
-                        })();
-                      }
-                    }}
-                  />
-                </TabWrap>
-              )}
-              {tab === "wave" && (
-                <TabWrap key="wave">
-                  <WaveLiveCall
-                    onGoToChat={() => setTab("chat")}
-                    onOpenLibrary={() => setTab("library")}
-                    nativeLayout={apkRuntime}
-                    lang={lang}
-                    model={model}
-                    agent={agent}
-                  />
-                </TabWrap>
-              )}
-              {tab === "local" && <TabWrap key="local"><LocalModelsView /></TabWrap>}
-              {tab === "docs" && <TabWrap key="docs"><DocsView onOpenLibrary={() => setTab("library")} /></TabWrap>}
-            </AnimatePresence>
-          </div>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="*/*"
-          className="hidden"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = "";
-            void attachFiles(files);
-          }}
-        />
-
-        {tab === "chat" && messages.length > 0 && (
-          <div className="relative shrink-0 z-30 px-3 sm:px-5 pt-2 bg-gradient-to-t from-background via-background/95 to-background/80 backdrop-blur-md igseek-safe-bottom">
-            <AnimatePresence>
-              {showScrollToBottom && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 6 }}
-                  transition={{ duration: 0.16 }}
-                  className="pointer-events-none absolute -top-11 inset-x-0 flex justify-center"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stickToBottomRef.current = true;
-                      setShowScrollToBottom(false);
-                      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-                    }}
-                    aria-label={t("Scroll to bottom")}
-                    className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#1a1a1f]/95 text-zinc-700 dark:text-zinc-200 shadow-sm hover:bg-zinc-100 dark:hover:bg-[#24242b] transition-colors cursor-pointer"
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <div className="mx-auto w-full max-w-3xl">
-              <LongTextModal
-                isOpen={composerLongTextOpen}
-                title={t("Message text")}
-                subtitle={t("Draft before sending")}
-                initialText={input}
-                onClose={() => setComposerLongTextOpen(false)}
-                onSave={(next) => {
-                  setInput(next);
-                  toast.success(t("Draft updated"));
-                }}
-              />
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!isAuthed) { setAuthOpen(true); return; }
-                  if (isLocked) { setProfileOpen(true); return; }
-                  if (isSending) return;
-                  sendChat(input);
-                }}
-                className="igseek-chat-composer relative flex flex-col rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#151518]/95 shadow-[0_2px_16px_rgba(0,0,0,0.04)] dark:shadow-[0_6px_28px_rgba(0,0,0,0.35)] focus-within:border-zinc-400 dark:focus-within:border-white/25 transition-colors w-full min-w-0"
-              >
-                {attachments.length > 0 && (
-                  <ComposerAttachmentsTray
-                    attachments={attachments}
-                    onRemove={removeAttachment}
-                    embedded
-                  />
-                )}
-                <SkillDraftChip draft={input} onChange={setInput} t={t} />
-                <textarea
-                  ref={composerRef}
-                  aria-label={t("Message text")}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onInput={syncComposerHeight}
-                  onFocus={(e) => {
-                    if (!isAuthed) { e.target.blur(); setAuthOpen(true); }
-                    else if (isLocked) { e.target.blur(); setProfileOpen(true); }
-                  }}
-                  onKeyDown={(e) => {
-                    // On touch keyboards Enter is the only practical way to insert a
-                    // paragraph. Keep Enter-to-send only for desktop keyboards.
-                    const isTouchKeyboard =
-                      typeof navigator !== "undefined" &&
-                      (navigator.maxTouchPoints > 0 || window.matchMedia?.("(pointer: coarse)")?.matches);
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !isTouchKeyboard) {
-                      e.preventDefault();
-                      if (!isAuthed) { setAuthOpen(true); return; }
-                      if (isLocked) { setProfileOpen(true); return; }
-                      if (!isSending) sendChat(input);
-                    }
-                  }}
-                  rows={1}
-                  readOnly={!isAuthed || isLocked}
-                  placeholder={
-                    !isAuthed
-                      ? t("Sign in to start chatting…")
-                      : t("Напишите сообщение или задачу…")
-                  }
-                  className="w-full min-w-0 min-h-[44px] max-h-[184px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-[1.5] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:outline-none focus-visible:outline-none"
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 pb-2.5 pt-1">
-                  <ComposerToolsWrap className={apkRuntime ? "apk-tools-details" : "apk-tools-details--web"}>
-                    {apkRuntime && <summary aria-label={t("Tools & attachments")} title={t("Tools & attachments")}><Plus className="h-5 w-5" /></summary>}
-                    <div className="apk-tools-menu-content flex flex-wrap items-center gap-1 min-w-0" onClick={(event) => { if (apkRuntime && (event.target as HTMLElement).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open"); }}>
-                    <button type="button" className="ig-ux-composer-tool" aria-label={t("Skills")} title={t("Skills")} onClick={() => { if (!isAuthed) { setAuthOpen(true); return; } if (isLocked) { setProfileOpen(true); return; } setSkillsOpen(true); }}><BookOpen className="h-4 w-4" aria-hidden="true" /></button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        fileInputRef.current?.click();
-                      }}
-                      title={t("Attach file")}
-                      aria-label={t("Attach file")}
-                      className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                    >
-                      <Paperclip className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        openLibraryPicker((item) => {
-                          const resolvedUrl = item.resolvedDataUrl || toBase64DataUrlFromItem(item) || item.dataUrl || "";
-                          const isImg = item.type === "image";
-                          const approxBytes = item.content ? item.content.length : Math.round((resolvedUrl.length * 3) / 4);
-                          setAttachments((prev) =>
-                            prev.length >= 8
-                              ? prev
-                              : [
-                                  ...prev,
-                                  {
-                                    id: crypto.randomUUID(),
-                                    kind: isImg ? "image" : "file",
-                                    name: item.name,
-                                    mimeType: item.mimeType || (isImg ? "image/png" : "text/plain"),
-                                    sizeLabel: formatFileSize(Math.max(1024, approxBytes)),
-                                    dataUrl: resolvedUrl,
-                                    ...(!isImg
-                                      ? {
-                                          parsedContent: item.content
-                                            ? `[File] **${item.name}** (из Library):\n\n${item.content.slice(0, 80000)}`
-                                            : `[Attachment] **${item.name}** (из Library)`,
-                                        }
-                                      : {}),
-                                  },
-                                ],
-                          );
-                          toast.success(`${t("Attached from Library:")} ${item.name}`);
-                        });
-                      }}
-                      title={t("Select from Library")}
-                      aria-label={t("Select from Library")}
-                      className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                    >
-                      <BookOpen className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        chatVoice.toggle();
-                      }}
-                      disabled={chatVoice.isTranscribing}
-                      aria-pressed={chatVoice.isRecording}
-                      aria-label={
-                        chatVoice.isTranscribing
-                          ? t("Transcribing…")
-                          : chatVoice.isRecording
-                            ? t("Stop recording")
-                            : t("Voice input")
-                      }
-                      title={
-                        chatVoice.isTranscribing
-                          ? t("Transcribing…")
-                          : chatVoice.isRecording
-                            ? t("Stop recording")
-                            : t("Voice input")
-                      }
-                      className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
-                        chatVoice.isRecording
-                          ? "bg-red-500/15 text-red-600 dark:bg-red-500/20 dark:text-red-400 ring-2 ring-red-500/30 animate-pulse"
-                          : chatVoice.isTranscribing
-                            ? "bg-zinc-900/10 text-zinc-900 dark:bg-[var(--brand-soft)] dark:text-[var(--brand)]"
-                            : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                      }`}
-                    >
-                      {chatVoice.isTranscribing ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : chatVoice.isRecording ? (
-                        <MicOff className="h-4 w-4" />
-                      ) : (
-                        <Mic className="h-4 w-4" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        if (!thinking && !subscriptionState.isPro) {
-                          toast.info(
-                            lang === "ru"
-                              ? "Глубокое мышление (Deep Reasoning) доступно в IGseek Pro"
-                              : "Deep Reasoning mode is an IGseek Pro feature",
-                          );
-                          openProfileTab("subscription");
-                          return;
-                        }
-                        setThinking((v) => !v);
-                      }}
-                      title={thinking ? t("Reasoner on") : t("Reasoner off")}
-                      aria-label={thinking ? t("Reasoner on") : t("Reasoner off")}
-                      aria-pressed={thinking}
-                      className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                        thinking
-                          ? "bg-zinc-900/10 text-zinc-950 dark:bg-[var(--brand-soft)] dark:text-[var(--brand)]"
-                          : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                      }`}
-                    >
-                      <Brain className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        if (!councilMode && !subscriptionState.isPro) {
-                          toast.info(
-                            lang === "ru"
-                              ? "⚔️ Совет ИИ (2 эксперта + синтез) доступен в IGseek Pro"
-                              : "⚔️ AI Council (2 parallel experts + synthesis) is an IGseek Pro feature",
-                          );
-                          openProfileTab("subscription");
-                          return;
-                        }
-                        setCouncilMode((v) => !v);
-                      }}
-                      title={
-                        lang === "ru"
-                          ? councilMode
-                            ? "Совет ИИ включён (2 эксперта + синтез)"
-                            : "Совет ИИ — Pro (2 эксперта + синтез)"
-                          : councilMode
-                            ? "AI Council on (2 experts + synthesis)"
-                            : "AI Council — Pro (2 experts + synthesis)"
-                      }
-                      aria-label={lang === "ru" ? "Совет ИИ" : "AI Council"}
-                      aria-pressed={councilMode}
-                      className={`flex h-8 sm:h-9 shrink-0 items-center justify-center gap-1 rounded-full px-2 sm:px-2.5 transition-colors cursor-pointer ${
-                        councilMode
-                          ? "bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/35 dark:bg-amber-400/15 dark:text-amber-300"
-                          : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                      }`}
-                    >
-                      <Users className="h-4 w-4 shrink-0" />
-                      {councilMode && (
-                        <span className="hidden sm:inline text-[11px] font-semibold">
-                          {lang === "ru" ? "Совет ИИ" : "Council"}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        setWebSearch((v) => !v);
-                      }}
-                      title={webSearch ? t("Web search on") : t("Web search off")}
-                      aria-label={webSearch ? t("Web search on") : t("Web search off")}
-                      aria-pressed={webSearch}
-                      className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                        webSearch
-                          ? "bg-zinc-900/10 text-zinc-950 dark:bg-[var(--brand-soft)] dark:text-[var(--brand)]"
-                          : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                      }`}
-                    >
-                      <Globe className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAuthed) { setAuthOpen(true); return; }
-                        if (isLocked) { setProfileOpen(true); return; }
-                        setVideoStudioOpen(true);
-                      }}
-                      title="Video Studio"
-                      aria-label="Video Studio"
-                      className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                    >
-                      <Film className="h-4 w-4" />
-                    </button>
-                    </div>
-                  </ComposerToolsWrap>
-
-                  <div className="flex shrink-0 items-center gap-1.5 ml-auto">
-                    {input.trim().length >= 3 && !isSending && (
-                      <button
-                        type="button"
-                        disabled={isEnhancingPrompt}
-                        onClick={async () => {
-                          if (!isAuthed) { setAuthOpen(true); return; }
-                          if (isLocked) { setProfileOpen(true); return; }
-                          if (!subscriptionState.isPro) {
-                            toast.info(
-                              lang === "ru"
-                                ? "✨ Усиление промпта в 1 клик доступно в IGseek Pro"
-                                : "✨ 1-Click Magic Prompt Enhancer is an IGseek Pro feature",
-                            );
-                            openProfileTab("subscription");
-                            return;
-                          }
-                          if (isEnhancingPrompt) return;
-                          setIsEnhancingPrompt(true);
-                          try {
-                            let token = accessTokenRef.current.token || "";
-                            if (!token) {
-                              const { data } = await supabase.auth.getSession();
-                              token = data.session?.access_token ?? "";
-                              if (token) accessTokenRef.current = { token, fetchedAt: Date.now() };
-                            }
-                            const subProof = getStoredSubscriptionProof(user?.id);
-                            const res = await fetch("/api/chat", {
-                              method: "POST",
-                              headers: {
-                                "content-type": "application/json",
-                                ...(token ? { authorization: `Bearer ${token}` } : {}),
-                                ...(subProof ? { "x-igseek-sub-proof": subProof } : {}),
-                              },
-                              body: JSON.stringify({
-                                messages: [{ role: "user", content: input.trim() }],
-                                enhancePrompt: true,
-                              }),
-                            });
-                            const data = await res.json().catch(() => null);
-                            if (!res.ok) {
-                              if (res.status === 403) openProfileTab("subscription");
-                              toast.error(data?.error || (lang === "ru" ? "Не удалось усилить промпт" : "Failed to enhance prompt"));
-                              return;
-                            }
-                            const enhanced = typeof data?.enhanced === "string" ? data.enhanced.trim() : "";
-                            if (enhanced) {
-                              setInput(enhanced);
-                              toast.success(lang === "ru" ? "✨ Промпт усилен!" : "✨ Prompt enhanced!");
-                            }
-                          } catch {
-                            toast.error(lang === "ru" ? "Ошибка сети при усилении промпта" : "Network error while enhancing prompt");
-                          } finally {
-                            setIsEnhancingPrompt(false);
-                          }
-                        }}
-                        title={lang === "ru" ? "✨ Усилить промпт в 1 клик (Pro)" : "✨ Enhance prompt in 1 click (Pro)"}
-                        aria-label={lang === "ru" ? "Усилить промпт" : "Enhance prompt"}
-                        className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        {isEnhancingPrompt ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-4 w-4" />
-                        )}
-                      </button>
-                    )}
-                    {isLongTextOverLimit(input) && (
-                      <button
-                        type="button"
-                        onClick={() => setComposerLongTextOpen(true)}
-                        title={`${t("Full text")} (${countTextLines(input)})`}
-                        aria-label={t("Full text")}
-                        className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                      >
-                        <Maximize2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    {isSending ? (
-                      <button
-                        type="button"
-                        onClick={stopStreaming}
-                        title={t("Stop generation")}
-                        aria-label={t("Stop generation")}
-                        className="flex h-8 sm:h-9 px-3 shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-950 text-xs font-semibold transition-all active:scale-95 cursor-pointer shadow-sm"
-                      >
-                        <Square className="h-3 w-3 shrink-0" fill="currentColor" />
-                        <span>{t("Stop")}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="submit"
-                        disabled={attachments.some((a) => a.parsing) || (isAuthed && !input.trim() && !attachments.length)}
-                        title={isAuthed ? t("Send") : t("Sign in to send")}
-                        aria-label={isAuthed ? t("Send") : t("Sign in to send")}
-                        className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-zinc-900 dark:bg-[var(--brand)] hover:bg-zinc-800 dark:hover:brightness-110 text-white transition-all active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                      >
-                        <ArrowUp className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* APK runtime only: native IGseek dock (Chat / Flow / Library / Engine / More). */}
-        {apkRuntime && apkDockEnabled && user && tab !== "chat" && (
-          <ApkDock
-            activeTab={tab}
-            lang={lang}
-            onSelectTab={(next) => {
-              setTab(next);
-              setMobileNavOpen(false);
-            }}
-            onOpenMenu={() => setMobileNavOpen(true)}
-          />
+        {(!apkRuntime || apkDockEnabled) && (
+          <Dock active={tab === "chat" || tab === "flow" ? tab : "more"} go={go} />
         )}
       </main>
 
@@ -5105,570 +4610,36 @@ function TabWrap({ children, className }: { children: React.ReactNode; className
   );
 }
 
-function ChatView({
-  isAuthed,
-  isLocked,
-  input,
-  setInput,
-  attachments,
-  onRemoveAttachment,
-  onAttach,
-  onOpenLibraryPicker,
-  onRequireAuth,
-  onLocked,
-  isPro = false,
-  onOpenSubscription,
-  thinking = false,
-  onToggleThinking,
-  councilMode = false,
-  onToggleCouncilMode,
-  isEnhancingPrompt = false,
-  onEnhancePrompt,
-  webSearch = false,
-  onToggleWebSearch,
-  onOpenVideoStudio,
-  onOpenSkills,
-  isVoiceRecording = false,
-  isVoiceTranscribing = false,
-  onToggleVoice,
-  messages,
-  isSending,
-  streamingMsgIds,
-  onSend,
-  onStop,
-  onEdit,
-  onUpdateText,
-  onDelete,
-  onRegenerate,
-  onSelectVariant,
-  messagesEndRef,
-  nativeLayout = false,
-  nativeModelLabel = "IGseek Instinct",
-  nativePlanLabel = "Free",
-  nativeAgentLabel = "Universal",
-}: {
-  isAuthed: boolean;
-  isLocked: boolean;
-  input: string;
-  setInput: (v: string) => void;
-  attachments: ChatAttachmentItem[];
-  onRemoveAttachment: (id: string) => void;
-  onAttach: () => void;
-  onOpenLibraryPicker?: () => void;
-  onRequireAuth: () => void;
-  onLocked: () => void;
-  isPro?: boolean;
-  onOpenSubscription?: () => void;
-  thinking?: boolean;
-  onToggleThinking?: () => void;
-  councilMode?: boolean;
-  onToggleCouncilMode?: () => void;
-  isEnhancingPrompt?: boolean;
-  onEnhancePrompt?: () => void;
-  webSearch?: boolean;
-  onToggleWebSearch?: () => void;
-  onOpenVideoStudio?: () => void;
-  onOpenSkills?: () => void;
-  isVoiceRecording?: boolean;
-  isVoiceTranscribing?: boolean;
-  onToggleVoice?: () => void;
-  messages: ChatMessage[];
-  isSending: boolean;
-  streamingMsgIds?: Set<string>;
-  onSend: (text: string) => void;
-  onStop?: () => void;
-  onEdit: (msgId: string, newText: string) => void;
-  onUpdateText?: (msgId: string, newText: string) => void;
-  onDelete: (msgId: string) => void;
-  onRegenerate?: (msgId: string) => void;
-  onSelectVariant?: (msgId: string, variantIdx: number) => void;
-  messagesEndRef: React.RefObject<HTMLDivElement | null>;
-  nativeLayout?: boolean;
-  nativeModelLabel?: string;
-  nativePlanLabel?: string;
-  nativeAgentLabel?: string;
-}) {
+function UserText({ text }: { text: string }) {
   const t = useT();
-  const lang = useLang();
-  const isEn = lang === "en";
-  const [heroLongTextOpen, setHeroLongTextOpen] = useState(false);
-  const [showWelcomeCards, setShowWelcomeCards] = useState(() => {
-    try { return window.localStorage.getItem("igseek:apk:welcomeCards") !== "0"; } catch { return true; }
-  });
-  useEffect(() => {
-    const sync = (event: Event) => {
-      const detail = (event as CustomEvent<{ key?: string; value?: boolean }>).detail;
-      if (detail?.key === "welcomeCards") setShowWelcomeCards(Boolean(detail.value));
-    };
-    window.addEventListener("igseek:apk-preferences-changed", sync);
-    return () => window.removeEventListener("igseek:apk-preferences-changed", sync);
-  }, []);
-  const heroComposerRef = useRef<HTMLTextAreaElement | null>(null);
-  const syncHeroComposerHeight = useAutoResizeTextarea(heroComposerRef, input, {
-    maxViewportFraction: 0.4,
-    maxHeightPx: 184,
-    deps: [messages.length === 0],
-  });
-  const [welcomeChips, setWelcomeChips] = useState<
-    Array<{
-      icon: any;
-      label: string;
-      hint?: string;
-      prompt: string;
-      category: string;
-      color: string;
-    }>
-  >([]);
-
-  useEffect(() => {
-    if (nativeLayout) {
-      const nativePool = isEn
-        ? [
-            { icon: ChartSpline, label: "Analyze trends", hint: "in your niche this week", prompt: "Analyze the biggest emerging trends in tech and AI productivity this week", category: "Analytics", color: "apk-chip-icon apk-chip-icon--trends" },
-            { icon: CodeXml, label: "Write clean code", hint: "architecture & edge cases", prompt: "Write a clean TypeScript utility with strong types and edge-case handling", category: "Code", color: "apk-chip-icon apk-chip-icon--code" },
-            { icon: RouteIcon, label: "Build a roadmap", hint: "14-day focused plan", prompt: "Create a structured 14-day roadmap to launch a side project from scratch", category: "Planning", color: "apk-chip-icon apk-chip-icon--plan" },
-            { icon: WandSparkles, label: "Brainstorm ideas", hint: "fresh angles & concepts", prompt: "Give me 5 original product ideas that solve real everyday problems", category: "Ideas", color: "apk-chip-icon apk-chip-icon--ideas" },
-          ]
-        : [
-            { icon: BookOpen, label: "Объясни просто", hint: "сложные темы на примерах", prompt: "Объясни простыми словами, как работают нейросети и трансформеры", category: "Обучение", color: "apk-chip-icon apk-chip-icon--trends" },
-            { icon: CodeXml, label: "Напиши код", hint: "чисто и с разбором", prompt: "Напиши чистый и современный скрипт с разбором архитектуры и крайних случаев", category: "Код", color: "apk-chip-icon apk-chip-icon--code" },
-            { icon: RouteIcon, label: "Составь план", hint: "пошагово с приоритетами", prompt: "Составь пошаговый план запуска IT-проекта на 14 дней с приоритетами", category: "Планирование", color: "apk-chip-icon apk-chip-icon--plan" },
-            { icon: WandSparkles, label: "Придумай идеи", hint: "свежие решения и концепты", prompt: "Предложи 5 свежих идей для продукта, которые реально решают повседневные задачи", category: "Идеи", color: "apk-chip-icon apk-chip-icon--ideas" },
-          ];
-      setWelcomeChips(nativePool);
-      return;
-    }
-
-    const pool = [
-      {
-        icon: TrendingUp,
-        label: "Weekly trend analysis",
-        prompt: "Find and analyze the key trends in my niche for this week",
-        category: "Analytics",
-        color: "bg-[var(--brand-soft)] text-[var(--brand)]",
-      },
-      {
-        icon: MailIcon,
-        label: "Birthday card via Gmail",
-        prompt: "Generate a birthday card and send it to my mom via Gmail",
-        category: "Email",
-        color: "bg-red-500/10 text-red-600 dark:bg-red-500/15 dark:text-red-400",
-      },
-      {
-        icon: FileText,
-        label: "Send report to boss",
-        prompt: "Read the report from memory and send it to my boss via email",
-        category: "Reports",
-        color: "bg-blue-500/10 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400",
-      },
-      {
-        icon: CalendarIcon,
-        label: "Schedule a meeting",
-        prompt: "Schedule a meeting tomorrow at 15:00 in Google Calendar",
-        category: "Calendar",
-        color: "bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400",
-      },
-      {
-        icon: CheckSquareIcon,
-        label: "Task list in Tasks",
-        prompt: "Add tasks for today in Google Tasks: 1. Review code 2. Send report",
-        category: "Tasks",
-        color: "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400",
-      },
-      {
-        icon: ImageIcon,
-        label: "Generate AI art",
-        prompt: "Generate futuristic concept art of a neon city of the future",
-        category: "AI Art",
-        color: "bg-purple-500/10 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400",
-      },
-      {
-        icon: Code2,
-        label: "TypeScript service",
-        prompt: "Write an efficient TypeScript module for parallel data processing",
-        category: "Code",
-        color: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-300",
-      },
-      {
-        icon: Globe,
-        label: "AI news summary",
-        prompt: "Find the latest news about artificial intelligence today",
-        category: "Web search",
-        color: "bg-green-500/10 text-green-600 dark:text-green-300",
-      },
-      {
-        icon: Brain,
-        label: "Attachments & memory",
-        prompt: "Read my recent attachments from memory and summarize the key points",
-        category: "Memory",
-        color: "bg-pink-500/10 text-pink-600 dark:text-pink-300",
-      },
-      {
-        icon: Zap,
-        label: "Marketing strategy",
-        prompt: "Create a step-by-step plan for launching a product and acquiring customers",
-        category: "Strategy",
-        color: "bg-orange-500/10 text-orange-600 dark:text-orange-300",
-      },
-      {
-        icon: Users,
-        label: "Competitor audit",
-        prompt: "Run a quick audit of key competitors and their market positioning",
-        category: "Analysis",
-        color: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300",
-      },
-      {
-        icon: Hash,
-        label: "Content topics",
-        prompt: "Suggest 5 high-impact topics for this week's content plan",
-        category: "Content",
-        color: "bg-rose-500/10 text-rose-600 dark:text-rose-300",
-      },
-    ];
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    setWelcomeChips(shuffled.slice(0, 4));
-  }, [nativeLayout, isEn]);
-
-  const guard = (): boolean => {
-    if (!isAuthed) { onRequireAuth(); return false; }
-    if (isLocked) { onLocked(); return false; }
-    return true;
-  };
-
-  const submit = (text: string) => {
-    const value = text.trim();
-    if (!guard() || (!value && !attachments.length)) return;
-    onSend(value);
-  };
-
-  if (messages.length > 0) {
-    return (
-      <div className="apk-chat-feed ig-chat-feed flex flex-col gap-5 sm:gap-6 w-full min-w-0 max-w-full">
-        {messages.map((m, i) => (
-          <MessageBubble
-            key={m.id}
-            message={m}
-            isStreamingLast={Boolean(streamingMsgIds?.has(m.id)) || (isSending && i === messages.length - 1 && m.role === "assistant")}
-            isPro={isPro}
-            onOpenSubscription={onOpenSubscription}
-            onEdit={onEdit}
-            onUpdateText={onUpdateText}
-            onDelete={onDelete}
-            onRegenerate={onRegenerate}
-            onSelectVariant={onSelectVariant}
-            disableRegenerate={isSending}
-          />
-        ))}
-        <div ref={messagesEndRef} />
-      </div>
-    );
-  }
-
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setLong(el.scrollHeight > 252);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
   return (
-    <>
-      <div
-        className={`igseek-chat-welcome relative z-10 flex flex-col items-center text-center w-full max-w-[720px] mx-auto px-0 sm:px-2 ${nativeLayout ? "apk-chat-welcome flex-1 min-h-full" : ""}`}
-      >
-        {!nativeLayout && <HeroShaderAccent />}
-        <div className="relative z-[1] mb-7 mt-4 flex items-center justify-center dark:drop-shadow-[0_0_28px_var(--brand-glow-shadow)]">
-          <PortalRings size={nativeLayout ? 120 : 150} />
-          <span
-            role="img"
-            aria-label="IGseek"
-            className={`logo-mark relative ${nativeLayout ? "h-16 w-16" : "h-14 w-14"}`}
-            style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
-          />
-        </div>
-
-        <h1 className={nativeLayout
-          ? "apk-chat-welcome-title text-[25px] sm:text-[28px] font-semibold tracking-tight text-zinc-900 dark:text-white"
-          : "ig-welcome-title font-display text-[32px] sm:text-[40px] md:text-[46px] leading-[1.12] text-zinc-900 dark:text-white font-normal tracking-[-0.02em] text-balance"}
-        >
-          {nativeLayout
-            ? (isEn ? "How can I help today?" : "Чем помочь сегодня?")
-            : <>
-                {t("What are we")}{" "}
-                <em className="font-serif text-[var(--ig-ink)]">{t("seeking")}</em>{" "}
-                {t("today?")}
-              </>}
-        </h1>
-
-        <p className={`igseek-chat-welcome__intro relative z-[1] ${nativeLayout
-          ? "mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400"
-          : "mt-4 max-w-[480px] text-[14px] md:text-[15px] leading-relaxed text-zinc-500 dark:text-zinc-400"}`}
-        >
-          {nativeLayout
-            ? `${nativeModelLabel} · ${nativePlanLabel} · ${nativeAgentLabel}`
-            : t("Ask a question, attach a file or choose an example below.")}
-        </p>
-
-        <div className={`relative z-[1] mt-8 flex w-full max-w-none flex-col`}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (isSending) return;
-              submit(input);
-            }}
-            className="igseek-chat-composer ig-composer-elevated relative flex flex-col w-full min-w-0 rounded-[24px] border border-zinc-200/90 dark:border-white/[0.11] bg-white/95 dark:bg-[#0d0d10]/95 shadow-[0_2px_18px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)] focus-within:border-zinc-400 dark:focus-within:border-[#e52430]/50 transition-all"
-          >
-            {attachments.length > 0 && (
-              <ComposerAttachmentsTray
-                attachments={attachments}
-                onRemove={onRemoveAttachment}
-                embedded
-              />
-            )}
-            <SkillDraftChip draft={input} onChange={setInput} t={t} />
-            <textarea
-              ref={heroComposerRef}
-              aria-label={t("Message text")}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onInput={syncHeroComposerHeight}
-              onKeyDown={(e) => {
-                const isTouchKeyboard =
-                  typeof navigator !== "undefined" &&
-                  (navigator.maxTouchPoints > 0 || window.matchMedia?.("(pointer: coarse)")?.matches);
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !isTouchKeyboard) {
-                  e.preventDefault();
-                  if (!isSending) submit(input);
-                }
-              }}
-              onFocus={(e) => {
-                if (!isAuthed) { e.currentTarget.blur(); onRequireAuth(); }
-                else if (isLocked) { e.currentTarget.blur(); onLocked(); }
-              }}
-              rows={1}
-              readOnly={!isAuthed || isLocked}
-              placeholder={
-                !isAuthed
-                  ? t("Sign in to start chatting…")
-                  : t("Напишите сообщение или задачу…")
-              }
-              className="w-full min-w-0 min-h-[44px] max-h-[184px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-[1.5] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:outline-none focus-visible:outline-none text-left"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 pb-2.5 pt-1">
-              <details className="apk-tools-details apk-tools-details--web">
-                <summary aria-label={t("Tools & attachments")} title={t("Tools & attachments")}><Plus className="h-5 w-5" /></summary>
-                <div className="apk-tools-menu-content flex flex-wrap items-center gap-1 min-w-0" onClick={(event) => { if (nativeLayout && (event.target as HTMLElement).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open"); }}>
-                {onOpenSkills && <button type="button" className="ig-ux-composer-tool" aria-label={t("Skills")} title={t("Skills")} onClick={() => { if (guard()) onOpenSkills(); }}><BookOpen className="h-4 w-4" aria-hidden="true" /></button>}
-                <button
-                  type="button"
-                  onClick={() => { if (guard()) onAttach(); }}
-                  title={t("Attach file")}
-                  aria-label={t("Attach file")}
-                  className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
-                {onOpenLibraryPicker && (
-                  <button
-                    type="button"
-                    onClick={() => { if (guard()) onOpenLibraryPicker(); }}
-                    title={t("Select from Library")}
-                    aria-label={t("Select from Library")}
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                  >
-                    <BookOpen className="h-4 w-4" />
-                  </button>
-                )}
-                {onToggleVoice && (
-                  <button
-                    type="button"
-                    onClick={() => { if (guard()) onToggleVoice(); }}
-                    disabled={isVoiceTranscribing}
-                    aria-pressed={isVoiceRecording}
-                    aria-label={
-                      isVoiceTranscribing
-                        ? t("Transcribing…")
-                        : isVoiceRecording
-                          ? t("Stop recording")
-                          : t("Voice input")
-                    }
-                    title={
-                      isVoiceTranscribing
-                        ? t("Transcribing…")
-                        : isVoiceRecording
-                          ? t("Stop recording")
-                          : t("Voice input")
-                    }
-                    className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
-                      isVoiceRecording
-                        ? "bg-red-500/15 text-red-600 dark:bg-red-500/20 dark:text-red-400 ring-2 ring-red-500/30 animate-pulse"
-                        : isVoiceTranscribing
-                          ? "bg-zinc-900/10 text-zinc-900 dark:bg-[var(--brand-soft)] dark:text-[var(--brand)]"
-                          : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                    }`}
-                  >
-                    {isVoiceTranscribing ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : isVoiceRecording ? (
-                      <MicOff className="h-4 w-4" />
-                    ) : (
-                      <Mic className="h-4 w-4" />
-                    )}
-                  </button>
-                )}
-                {onToggleThinking && (
-                  <button
-                    type="button"
-                    onClick={() => { if (guard()) onToggleThinking(); }}
-                    title={thinking ? t("Reasoner on") : t("Reasoner off")}
-                    aria-label={thinking ? t("Reasoner on") : t("Reasoner off")}
-                    aria-pressed={thinking}
-                    className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                      thinking
-                        ? "bg-zinc-900/10 text-zinc-950 dark:bg-[var(--brand-soft)] dark:text-[var(--brand)]"
-                        : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                    }`}
-                  >
-                    <Brain className="h-4 w-4" />
-                  </button>
-                )}
-                {onToggleCouncilMode && (
-                  <button
-                    type="button"
-                    onClick={() => { if (guard()) onToggleCouncilMode(); }}
-                    title={councilMode ? "Совет ИИ включён (2 эксперта + синтез)" : "Совет ИИ — Pro (2 эксперта + синтез)"}
-                    aria-label="AI Council"
-                    aria-pressed={councilMode}
-                    className={`flex h-8 sm:h-9 shrink-0 items-center justify-center gap-1 rounded-full px-2 sm:px-2.5 transition-colors cursor-pointer ${
-                      councilMode
-                        ? "bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/35 dark:bg-amber-400/15 dark:text-amber-300"
-                        : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                    }`}
-                  >
-                    <Users className="h-4 w-4 shrink-0" />
-                    {councilMode && <span className="hidden sm:inline text-[11px] font-semibold">Совет ИИ</span>}
-                  </button>
-                )}
-                {onToggleWebSearch && (
-                  <button
-                    type="button"
-                    onClick={() => { if (guard()) onToggleWebSearch(); }}
-                    title={webSearch ? t("Web search on") : t("Web search off")}
-                    aria-label={webSearch ? t("Web search on") : t("Web search off")}
-                    aria-pressed={webSearch}
-                    className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                      webSearch
-                        ? "bg-zinc-900/10 text-zinc-950 dark:bg-[var(--brand-soft)] dark:text-[var(--brand)]"
-                        : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08]"
-                    }`}
-                  >
-                    <Globe className="h-4 w-4" />
-                  </button>
-                )}
-                {onOpenVideoStudio && (
-                  <button
-                    type="button"
-                    onClick={() => { if (guard()) onOpenVideoStudio(); }}
-                    title="Video Studio"
-                    aria-label="Video Studio"
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                  >
-                    <Film className="h-4 w-4" />
-                  </button>
-                )}
-                </div>
-              </details>
-              <div className="flex shrink-0 items-center gap-1.5 ml-auto">
-                {onEnhancePrompt && input.trim().length >= 3 && !isSending && (
-                  <button
-                    type="button"
-                    disabled={isEnhancingPrompt}
-                    onClick={() => { if (guard()) onEnhancePrompt(); }}
-                    title="✨ Усилить промпт в 1 клик (Pro)"
-                    aria-label="Enhance prompt"
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {isEnhancingPrompt ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-4 w-4" />
-                    )}
-                  </button>
-                )}
-                {isLongTextOverLimit(input) && (
-                  <button
-                    type="button"
-                    onClick={() => setHeroLongTextOpen(true)}
-                    title={`${t("Full text")} (${countTextLines(input)})`}
-                    aria-label={t("Full text")}
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                {isSending && onStop ? (
-                  <button
-                    type="button"
-                    onClick={onStop}
-                    title={t("Stop generation")}
-                    aria-label={t("Stop generation")}
-                    className="flex h-8 sm:h-9 px-3 shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-950 text-xs font-semibold transition-all active:scale-95 cursor-pointer shadow-sm"
-                  >
-                    <Square className="h-3 w-3 shrink-0" fill="currentColor" />
-                    <span>{t("Stop")}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={attachments.some((a) => a.parsing) || (isAuthed && !input.trim() && !attachments.length)}
-                    title={isAuthed ? t("Send") : t("Sign in to send")}
-                    aria-label={isAuthed ? t("Send") : t("Sign in to send")}
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-zinc-900 dark:bg-[var(--brand)] hover:bg-zinc-800 dark:hover:brightness-110 text-white transition-all active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </form>
-        </div>
-
-        <LongTextModal
-          isOpen={heroLongTextOpen}
-          title={t("Prompt text")}
-          subtitle={t("Chat draft")}
-          initialText={input}
-          onClose={() => setHeroLongTextOpen(false)}
-          onSave={(next) => {
-            setInput(next);
-            toast.success(t("Draft updated"));
-          }}
-        />
-
-        {(!nativeLayout || showWelcomeCards) && (
-        <div className={`apk-native-suggestions relative z-[1] mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-none ${nativeLayout ? "" : "ig-prompt-grid"}`}>
-          {welcomeChips.map((chip, idx) => (
-            <button
-              key={idx + chip.label}
-              type="button"
-              onClick={() => submit(t(chip.prompt))}
-              className="apk-native-prompt w-full min-w-0 min-h-0 h-12 rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white/90 hover:bg-zinc-50 dark:bg-[#151518] dark:hover:bg-[#1b1b20] px-3 flex flex-row items-center gap-2.5 transition-colors active:scale-[0.99] group cursor-pointer text-left"
-            >
-              <span className={`flex h-7 w-7 items-center justify-center rounded-lg shrink-0 ${chip.color}`}>
-                <chip.icon className="h-4 w-4" strokeWidth={1.8} />
-              </span>
-              <span className="ig-prompt-copy min-w-0 flex-1 text-left">
-                <span className="block truncate text-[12px] leading-tight font-medium text-zinc-800 dark:text-zinc-200">
-                  {t(chip.label)}
-                </span>
-                {chip.hint && (
-                  <span className="mt-0.5 block truncate text-[10px] leading-tight text-zinc-500 dark:text-zinc-400">
-                    {t(chip.hint)}
-                  </span>
-                )}
-              </span>
-              {!nativeLayout && <ArrowUpRight aria-hidden="true" className="ig-prompt-arrow" size={16} />}
-            </button>
-          ))}
-        </div>
-        )}
+    <div className="seek-bubble">
+      <div ref={ref} data-folded={long && !expanded}>
+        {text.replace(/\*\*(.+?)\*\*/g, "$1")}
       </div>
-    </>
+      {long && (
+        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {t(expanded ? "Show less" : "Show more")}
+          <ChevronDown size={15} />
+        </button>
+      )}
+    </div>
   );
 }
+
+
 const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; language: string }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
@@ -7909,6 +6880,7 @@ const MessageBubble = memo(function MessageBubble({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18 }}
+      data-role={message.role}
       className={`group flex w-full min-w-0 ${isUser ? "justify-end" : "justify-start"}`}
     >
       {menuOpen &&
@@ -8184,18 +7156,11 @@ const MessageBubble = memo(function MessageBubble({
                           ))}
                         </div>
                       )}
-                      {textParts.map((p, idx) => (
-                        <div
-                          key={idx}
-                          className="ig-bubble ig-bubble--user w-fit max-w-full min-w-0 rounded-[20px] rounded-br-[6px] bg-zinc-900 border border-zinc-900/90 text-white dark:bg-[var(--brand-bubble-bg)] dark:border-[var(--brand-border)] dark:text-white px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word]"
-                        >
-                          {p.text.replace(/\*\*(.+?)\*\*/g, "$1")}
-                        </div>
-                      ))}
+                      {textParts.map((p, idx) => <UserText key={idx} text={p.text}/>)}
                     </div>
 
                     {showFooterRow && (
-                      <div className="mt-0.5 pr-1 flex flex-wrap items-center justify-end gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      <div className="seek-user-options mt-0.5 pr-1 flex flex-wrap items-center justify-end gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
                         {showLongTextBtn && (
                           <button
                             type="button"
@@ -8252,22 +7217,8 @@ const MessageBubble = memo(function MessageBubble({
           <div className="flex flex-col items-start min-w-0 w-full">
             <div className="min-w-0 w-full">
               {shouldRenderBubble && (
-                <div className="ig-msg-head" aria-hidden="true">
-                  <span className="ig-avatar">
-                    <span
-                      className="logo-mark h-3.5 w-3.5"
-                      style={{ WebkitMaskImage: `url(${logoAsset})`, maskImage: `url(${logoAsset})` }}
-                    />
-                  </span>
-                  <span className="ig-msg-head__name">IGseek</span>
-                  {isStreamingLast && <span className="ig-typing"><i /><i /><i /></span>}
-                </div>
-              )}
-              {shouldRenderBubble && (
                 <div
-                  className={`ig-bubble ig-bubble--ai ${hasWideBlock ? "w-full" : "w-fit"} max-w-full min-w-0 overflow-hidden rounded-[20px] rounded-tl-[6px] border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/90 dark:bg-[#151518] px-4 py-3 text-zinc-900 dark:text-zinc-100 break-words [overflow-wrap:anywhere] [word-break:break-word] transition-shadow ${
-                    menuOpen ? "ring-2 ring-[var(--brand)] ring-offset-2 ring-offset-background" : ""
-                  }`}
+                  className="seek-answer"
                 >
                   {message.reasoning !== undefined && (
                     <div className="mb-2.5 overflow-hidden rounded-[12px] border border-zinc-200/70 dark:border-white/[0.07] bg-white/75 dark:bg-white/[0.03]">
@@ -8304,10 +7255,7 @@ const MessageBubble = memo(function MessageBubble({
                   ) : (
                     !message.reasoning && !hasAnyCards && (
                       isStreamingLast ? (
-                        <div className="flex items-center gap-2 text-[13px] text-zinc-500 dark:text-zinc-400">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                          <span>{t("Thinking")}…</span>
-                        </div>
+                        <div className="seek-thinking" role="status">{isRu?"Обдумывание":t("Thinking")}</div>
                       ) : (
                         <div className="flex items-center gap-2 text-[13px] text-amber-600 dark:text-amber-400">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -8415,10 +7363,7 @@ const MessageBubble = memo(function MessageBubble({
               ) : null}
 
               {showFooterRow && (
-                <div className="mt-1.5 pl-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
-                  {message.timestamp && (
-                    <span className="tabular-nums select-none">{message.timestamp}</span>
-                  )}
+                <div className="seek-reply-options">
                   {showLongTextBtn && (
                     <button
                       type="button"
@@ -8429,7 +7374,7 @@ const MessageBubble = memo(function MessageBubble({
                       <span>{t("Full text")}</span>
                     </button>
                   )}
-                  <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  <div className="seek-buttons">
                     {copyableText.trim().length > 0 && (
                       <button
                         type="button"
@@ -8440,6 +7385,8 @@ const MessageBubble = memo(function MessageBubble({
                         {copiedInline ? <Check className="h-3 w-3 text-brand" /> : <Copy className="h-3 w-3" />}
                       </button>
                     )}
+                    {copyableText.trim() && typeof navigator.share === "function" &&
+                      <button title={t("Share")} onClick={()=>void navigator.share({text:copyableText}).catch(()=>{})}><Share2/></button>}
                     {!isUser && copyableText.trim().length > 0 && (
                       <button
                         type="button"
@@ -8517,19 +7464,10 @@ const MessageBubble = memo(function MessageBubble({
                         className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:text-zinc-100 dark:hover:bg-white/[0.07] disabled:opacity-40 transition-colors cursor-pointer select-none"
                       >
                         <RefreshCw className="h-3 w-3" />
-                        <span className="text-[11px]">{isRu ? "Ещё раз" : t("Retry")}</span>
+                        <span className="sr-only">{isRu ? "Ещё раз" : t("Retry")}</span>
                       </button>
                     )}
-                    {onDelete && (
-                      <button
-                        type="button"
-                        onClick={handleDeleteAction}
-                        title={t("Delete")}
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-500/10 dark:hover:text-red-400 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
+                    <button title={t("More")} aria-label={t("More")} onClick={()=>openActionMenu()}><EllipsisVertical/></button>
                   </div>
                   {!isUser && isPro && variants.length > 1 && (
                     <button
@@ -8671,8 +7609,8 @@ type ChatRow = { id: string; title: string; updated_at: string; is_saved: boolea
 type ProjectRow = { id: string; name: string; updated_at: string };
 
 function LibraryView({
-  isAuthed,
-  onRequireAuth,
+  libTab,
+  back,
   projects,
   chats,
   onCreateProject,
@@ -8687,8 +7625,8 @@ function LibraryView({
   userId,
   onRequestConfirm,
 }: {
-  isAuthed: boolean;
-  onRequireAuth: () => void;
+  libTab: "files" | "projects";
+  back: () => void;
   projects: ProjectRow[];
   chats: ChatRow[];
   onCreateProject: (name: string) => Promise<ProjectRow | null>;
@@ -8704,11 +7642,15 @@ function LibraryView({
   onRequestConfirm?: (cfg: ConfirmDialogConfig) => void;
 }) {
   const t = useT();
-  const [libTab, setLibTab] = useState<"files" | "projects">("files");
+  const lang = useLang();
+  const [adding, setAdding] = useState(false);
+  const [projectFilter, setProjectFilter] = useState("all");
   const [fileQuery, setFileQuery] = useState("");
   const [fileCategory, setFileCategory] = useState<"all" | "image" | "doc" | "artifact" | "flow">("all");
   const [refreshKey, setRefreshKey] = useState(0);
-  const [previewFile, setPreviewFile] = useState<{ name: string; content: string; source: string } | null>(null);
+  const [previewFile, setPreviewFile] = useState<{ name: string; content: string; source: string } | null>(
+    null,
+  );
   const [renamingFileId, setRenamingFileId] = useState<string | null>(null);
   const [renamingFileName, setRenamingFileName] = useState("");
 
@@ -8769,7 +7711,11 @@ function LibraryView({
         const res = await fetch("/api/flow", {
           method: "POST",
           headers,
-          body: JSON.stringify({ action: "list_library", projectId: openProjectId || null, includeContent: true }),
+          body: JSON.stringify({
+            action: "list_library",
+            projectId: openProjectId || null,
+            includeContent: true,
+          }),
         });
         if (!res.ok || cancelled) return;
         const json = await res.json();
@@ -8782,25 +7728,23 @@ function LibraryView({
                 type: f.type || "document",
                 content: f.content,
                 projectId: f.projectId ?? openProjectId ?? null,
-              }))
+              })),
             );
           }
         }
-      } catch {
-      }
+      } catch {}
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [openProjectId, userId]);
 
-  const openProject = openProjectId ? projects.find((p) => p.id === openProjectId) ?? null : null;
+  const openProject = openProjectId ? (projects.find((p) => p.id === openProjectId) ?? null) : null;
   const projectChats = useMemo(
     () => chats.filter((c) => c.project_id === openProjectId),
     [chats, openProjectId],
   );
-  const unassignedChats = useMemo(
-    () => chats.filter((c) => !c.project_id),
-    [chats],
-  );
+  const unassignedChats = useMemo(() => chats.filter((c) => !c.project_id), [chats]);
 
   useEffect(() => {
     let cancelled = false;
@@ -8838,7 +7782,9 @@ function LibraryView({
       }
       setArtifacts(flat);
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [openProjectId, userId, projectChats]);
 
   const allLibraryFiles = useMemo(() => {
@@ -8855,6 +7801,7 @@ function LibraryView({
       timestamp?: string;
       source: "user_upload" | "generated" | "artifact" | "flow";
       snippet?: string;
+      fromFlow?: boolean;
       flowFileId?: string;
       projectId?: string | null;
     }> = [];
@@ -8876,6 +7823,7 @@ function LibraryView({
       list.push({
         id: ff.id,
         flowFileId: ff.id,
+        fromFlow: ff.source === "flow",
         name: ff.name,
         type: mappedType,
         ...(isDataUrl
@@ -8887,7 +7835,9 @@ function LibraryView({
                 dataUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(ff.content || "")}`,
               }),
         chatId: "",
-        chatTitle: ff.taskTitle ? `Flow: ${ff.taskTitle}${projLabel ? ` (${projLabel})` : ""}` : `Flow${projLabel ? ` (${projLabel})` : ""}`,
+        chatTitle: ff.source === "flow"
+          ? `Flow${ff.taskTitle ? " · " + ff.taskTitle : ""}${projLabel ? ` (${projLabel})` : ""}`
+          : projLabel || t("Library"),
         messageId: "",
         timestamp: ff.updatedAt,
         source: "flow",
@@ -8899,7 +7849,10 @@ function LibraryView({
     const chatTitleMap = new Map<string, string>();
     chats.forEach((c) => chatTitleMap.set(c.id, c.title));
 
-    const appendMessagesMedia = (chatId: string, msgs: Array<{ id: string; content?: string; images?: any[]; artifacts?: any[] }>) => {
+    const appendMessagesMedia = (
+      chatId: string,
+      msgs: Array<{ id: string; content?: string; images?: any[]; artifacts?: any[] }>,
+    ) => {
       const title = chatTitleMap.get(chatId) || t("Chat");
       for (const m of msgs) {
         if (!m) continue;
@@ -8940,7 +7893,11 @@ function LibraryView({
           for (const art of m.artifacts) {
             list.push({
               id: art.id || `${m.id}_art`,
-              name: art.title ? (art.title.includes(".") ? art.title : `${art.title}.${art.language || "txt"}`) : `${t("Artifact")}.txt`,
+              name: art.title
+                ? art.title.includes(".")
+                  ? art.title
+                  : `${art.title}.${art.language || "txt"}`
+                : `${t("Artifact")}.txt`,
               type: "artifact",
               content: art.content || "",
               dataUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(art.content || "")}`,
@@ -8975,7 +7932,7 @@ function LibraryView({
     }
 
     return list;
-  }, [chats, projects, cloudMediaMsgs, userId, refreshKey]);
+  }, [chats, projects, cloudMediaMsgs, userId, refreshKey, lang]);
 
   const filteredLibraryFiles = useMemo(() => {
     return allLibraryFiles.filter((item) => {
@@ -8985,12 +7942,12 @@ function LibraryView({
         item.chatTitle.toLowerCase().includes(fileQuery.trim().toLowerCase());
       const matchesCat =
         fileCategory === "all" ||
-        (fileCategory === "flow" ? item.source === "flow" : item.type === fileCategory);
+        (fileCategory === "flow" ? item.fromFlow : item.type === fileCategory);
       return matchesSearch && matchesCat;
     });
   }, [allLibraryFiles, fileQuery, fileCategory]);
 
-  const handleDownload = async (file: typeof allLibraryFiles[0]) => {
+  const handleDownload = async (file: (typeof allLibraryFiles)[0]) => {
     try {
       await downloadBrowserFile(file.name || "attachment", file.dataUrl || file.url, file.content);
       toast.success(`${t("File downloaded:")} ${file.name}`);
@@ -8999,12 +7956,12 @@ function LibraryView({
     }
   };
 
-  const startInlineRename = (file: typeof allLibraryFiles[0]) => {
+  const startInlineRename = (file: (typeof allLibraryFiles)[0]) => {
     setRenamingFileId(file.id);
     setRenamingFileName(file.name);
   };
 
-  const commitInlineRename = async (file: typeof allLibraryFiles[0], rawName: string) => {
+  const commitInlineRename = async (file: (typeof allLibraryFiles)[0], rawName: string) => {
     setRenamingFileId(null);
     const clean = rawName.trim();
     if (!clean || clean === file.name) return;
@@ -9050,7 +8007,9 @@ function LibraryView({
           content = content.replaceAll(`![${file.name}]`, `![${clean}]`);
         }
         const images = m.images?.map((img) => (img.title === file.name ? { ...img, title: clean } : img));
-        const artifactsArr = m.artifacts?.map((art) => (art.title === file.name ? { ...art, title: clean } : art));
+        const artifactsArr = m.artifacts?.map((art) =>
+          art.title === file.name ? { ...art, title: clean } : art,
+        );
         return { ...m, content, images, artifacts: artifactsArr };
       });
       writeGuestStore(store);
@@ -9059,7 +8018,7 @@ function LibraryView({
     }
   };
 
-  const performDeleteFile = async (file: typeof allLibraryFiles[0]) => {
+  const performDeleteFile = async (file: (typeof allLibraryFiles)[0]) => {
     if (file.source === "flow" && file.flowFileId) {
       const removed = deleteStoredFlowLibraryFile(file.flowFileId);
       if (removed) {
@@ -9099,7 +8058,9 @@ function LibraryView({
         const escaped = file.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         content = content.replace(new RegExp(`!\\[${escaped}\\]\\(data:[^)]+\\)\\n?`, "g"), "").trim();
         const images = m.images?.filter((img) => img.title !== file.name);
-        const artifactsArr = m.artifacts?.filter((art) => art.title !== file.name && `${art.title}.${art.language}` !== file.name);
+        const artifactsArr = m.artifacts?.filter(
+          (art) => art.title !== file.name && `${art.title}.${art.language}` !== file.name,
+        );
         return { ...m, content, images, artifacts: artifactsArr };
       });
       writeGuestStore(store);
@@ -9108,7 +8069,7 @@ function LibraryView({
     }
   };
 
-  const handleDelete = (file: typeof allLibraryFiles[0]) => {
+  const handleDelete = (file: (typeof allLibraryFiles)[0]) => {
     if (onRequestConfirm) {
       onRequestConfirm({
         title: t("Delete file from Library?"),
@@ -9130,643 +8091,599 @@ function LibraryView({
     const p = await onCreateProject(name);
     setCreating(false);
     setNewName("");
-    if (p) setOpenProjectId(p.id);
+    if (p) {
+      setOpenProjectId(p.id);
+      setAdding(false);
+      setFileQuery("");
+    }
   };
 
+  const upload = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.onchange = async (e) => {
+      const picked = Array.from((e.target as HTMLInputElement).files || []);
+      for (const f of picked) {
+        try {
+          await addFileToUnifiedLibrary(f, { projectId: openProjectId || null, taskTitle: t("Library") });
+          toast.success(`${t("Added to Library:")} ${f.name}`);
+        } catch {
+          toast.error(`${t("Failed to read file:")} ${f.name}`);
+        }
+      }
+      setRefreshKey((k) => k + 1);
+    };
+    input.click();
+  };
+  const visibleProjects = projects.filter(
+    (p) =>
+      p.name.toLowerCase().includes(fileQuery.trim().toLowerCase()) &&
+      (projectFilter === "all" ||
+        chats.some(
+          (c) =>
+            c.project_id === p.id &&
+            (projectFilter === "engine" ? engineChatIds?.has(c.id) : !engineChatIds?.has(c.id)),
+        )),
+  );
+  const files = libTab === "files";
   return (
-    <LockedShell
-      title={t("Library")}
-      description={t("All attached files across all chats and project workspaces.")}
-      icon={Library}
-      isAuthed={isAuthed}
-      onRequireAuth={onRequireAuth}
-    >
-      {previewFile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4" onClick={() => setPreviewFile(null)}>
-          <div className="w-full max-w-2xl rounded-2xl border border-border bg-background p-5 shadow-2xl space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-foreground truncate">{previewFile.name}</h3>
-                <span className="text-[11px] text-muted-foreground">{previewFile.source}</span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  onClick={() => {
-                    void navigator.clipboard.writeText(previewFile.content || "");
-                    toast.success(t("Copied"));
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer"
-                  title={t("Copy")}
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t("Copy")}</span>
-                </button>
-                <button
-                  onClick={() => void downloadBrowserFile(previewFile.name, undefined, previewFile.content)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer"
-                  title={t("Download")}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t("Download")}</span>
-                </button>
-                <button aria-label={t("Close")} onClick={() => setPreviewFile(null)} className="rounded-lg p-1.5 hover:bg-surface-elevated text-muted-foreground hover:text-foreground cursor-pointer">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <pre className="max-h-[60vh] overflow-y-auto rounded-xl border border-border/60 bg-zinc-950 p-4 text-xs font-mono text-zinc-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-              {previewFile.content || t("(file is empty)")}
-            </pre>
-          </div>
+    <>
+      <Header
+        title={openProject?.name || t(files ? "Library" : "Projects")}
+        back={
+          openProject
+            ? () => {
+                setOpenProjectId(null);
+                setAdding(false);
+                setAddOpen(false);
+              }
+            : back
+        }
+      >
+        <button
+          aria-label={t(files || openProject ? "Upload to Library" : "Create project")}
+          onClick={files || openProject ? upload : () => setAdding((v) => !v)}
+        >
+          <Plus />
+        </button>
+      </Header>
+      {!openProject && (
+        <div className="seek-filters">
+          {(files
+            ? [
+                ["all", "All"],
+                ["flow", "From Flow"],
+                ["image", "Images"],
+                ["doc", "Docs & Code"],
+                ["artifact", "Artifacts"],
+              ]
+            : [
+                ["all", "All"],
+                ["chat", "Chats"],
+                ["engine", "Engine"],
+              ]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              aria-pressed={(files ? fileCategory : projectFilter) === id}
+              onClick={() => (files ? setFileCategory(id as typeof fileCategory) : setProjectFilter(id))}
+            >
+              {t(label)}
+            </button>
+          ))}
         </div>
       )}
+      <div className="seek-scroll">
+        <div className="seek-library">
+          {previewFile && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4"
+              onClick={() => setPreviewFile(null)}
+            >
+              <div
+                className="w-full max-w-2xl rounded-2xl border border-border bg-background p-5 shadow-2xl space-y-3"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-foreground truncate">{previewFile.name}</h3>
+                    <span className="text-[11px] text-muted-foreground">{previewFile.source}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => {
+                        void navigator.clipboard.writeText(previewFile.content || "");
+                        toast.success(t("Copied"));
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer"
+                      title={t("Copy")}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{t("Copy")}</span>
+                    </button>
+                    <button
+                      onClick={() =>
+                        void downloadBrowserFile(previewFile.name, undefined, previewFile.content)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer"
+                      title={t("Download")}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{t("Download")}</span>
+                    </button>
+                    <button
+                      aria-label={t("Close")}
+                      onClick={() => setPreviewFile(null)}
+                      className="rounded-lg p-1.5 hover:bg-surface-elevated text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <pre className="max-h-[60vh] overflow-y-auto rounded-xl border border-border/60 bg-zinc-950 p-4 text-xs font-mono text-zinc-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  {previewFile.content || t("(file is empty)")}
+                </pre>
+              </div>
+            </div>
+          )}
 
-      <div className="ig-library-actions">
-        <div className="ig-library-switch">
-          <button
-            aria-pressed={libTab === "files"}
-            onClick={() => setLibTab("files")}
-            className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              libTab === "files"
-                ? "bg-zinc-900 text-white dark:bg-[var(--brand)] dark:text-white shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Paperclip className="h-3.5 w-3.5" />
-            <span>{t("All files & attachments")}</span>
-            <span className={`font-mono text-[11px] tabular-nums ${libTab === "files" ? "opacity-80" : "text-muted-foreground/70"}`}>
-              {allLibraryFiles.length}
-            </span>
-          </button>
-          <button
-            aria-pressed={libTab === "projects"}
-            onClick={() => setLibTab("projects")}
-            className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              libTab === "projects"
-                ? "bg-zinc-900 text-white dark:bg-[var(--brand)] dark:text-white shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Folder className="h-3.5 w-3.5" />
-            <span>{t("Projects")}</span>
-            <span className={`font-mono text-[11px] tabular-nums ${libTab === "projects" ? "opacity-80" : "text-muted-foreground/70"}`}>
-              {projects.length}
-            </span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            const input = document.createElement("input");
-            input.type = "file";
-            input.multiple = true;
-            input.onchange = async (e) => {
-              const picked = Array.from((e.target as HTMLInputElement).files || []);
-              for (const f of picked) {
-                try {
-                  await addFileToUnifiedLibrary(f, { projectId: openProjectId || null, taskTitle: t("Library") });
-                  toast.success(`${t("Added to Library:")} ${f.name}`);
-                } catch {
-                  toast.error(`${t("Failed to read file:")} ${f.name}`);
-                }
-              }
-              setRefreshKey((k) => k + 1);
-            };
-            input.click();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-[var(--brand)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 transition-all shadow-sm cursor-pointer"
-        >
-          <Upload className="h-3.5 w-3.5" />
-          <span>{t("Upload to Library")}</span>
-        </button>
-      </div>
-
-      {libTab === "files" ? (
-        <div>
-          <div className="ig-file-filters">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <input
-                value={fileQuery}
-                onChange={(e) => setFileQuery(e.target.value)}
-                aria-label={t("Search by file, chat, or Flow name…")}
-                placeholder={t("Search by file, chat, or Flow name…")}
-                className="w-full rounded-xl border border-border/80 bg-surface/60 pl-9 pr-3 py-2 text-xs outline-none focus:border-brand transition-colors"
+          {files ? (
+            filteredLibraryFiles.length === 0 ? (
+              <WorkspaceState
+                kind="empty"
+                title={t("No files found")}
+                description={t("Attach files in chat or create documents in Flow.")}
               />
-            </div>
-            <div className="flex items-center gap-1 shrink-0 overflow-x-auto pb-1 sm:pb-0">
-              {[
-                { id: "all", label: t("All") },
-                { id: "flow", label: t("From Flow") },
-                { id: "image", label: t("Images") },
-                { id: "doc", label: t("Docs & Code") },
-                { id: "artifact", label: t("Artifacts") },
-              ].map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setFileCategory(c.id as any)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-                    fileCategory === c.id
-                      ? "bg-brand/15 text-brand border border-brand/30"
-                      : "border border-transparent text-muted-foreground hover:text-foreground hover:bg-surface-elevated/70"
-                  }`}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredLibraryFiles.length === 0 ? (
-            <WorkspaceState kind="empty" title={t("No files found")} description={t("Attach files in chat or create documents in Flow — they will automatically appear here.")} actionLabel={fileQuery.trim() || fileCategory !== "all" ? t("Clear filters") : undefined} onAction={() => { setFileQuery(""); setFileCategory("all"); }} />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {filteredLibraryFiles.map((file) => {
-                const isRenaming = renamingFileId === file.id;
-                const typeLabel =
-                  file.type === "image"
-                    ? file.source === "generated"
-                      ? t("AI Art")
-                      : t("Photo")
-                    : file.source === "flow"
-                      ? "Flow"
-                      : file.type === "artifact"
-                        ? t("Artifact")
-                        : t("Document");
-                return (
-                <div
-                  key={file.id}
-                  className="group flex flex-col justify-between rounded-xl border border-border/80 bg-surface/60 p-3.5 hover:border-brand/45 transition-all"
-                >
-                  <div>
-                    {file.type === "image" && file.dataUrl ? (
-                      <div className="relative mb-3 h-36 w-full overflow-hidden rounded-lg bg-surface-elevated border border-border/60">
-                        <img src={file.dataUrl} alt={file.name} className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-300" />
-                      </div>
-                    ) : (
-                      <div
-                        onClick={() => {
-                          if (file.content !== undefined || file.dataUrl) {
-                            const rawSrc = file.content && !file.content.startsWith("data:") && !file.content.startsWith("PK\u0003\u0004")
-                              ? file.content
-                              : "";
-                            if (rawSrc) {
-                              setPreviewFile({ name: file.name, content: rawSrc, source: file.chatTitle });
-                            } else if (file.dataUrl) {
-                              setPreviewFile({ name: file.name, content: "Извлечение текста документа...", source: file.chatTitle });
-                              void (async () => {
-                                try {
-                                  const { decodeBase64DataUrlToBytes, isRichDocumentExtension } = await import("@/lib/word-parser");
-                                  const decoded = decodeBase64DataUrlToBytes(file.dataUrl || "");
-                                  if (decoded && (isRichDocumentExtension(file.name) || file.name.toLowerCase().endsWith(".pdf"))) {
-                                    const { parseAttachment } = await import("@/lib/file-parsers");
-                                    const res = await parseAttachment(new File([new Uint8Array(decoded.bytes)], file.name, { type: decoded.mime }));
-                                    setPreviewFile({ name: file.name, content: res.content, source: file.chatTitle });
-                                    return;
-                                  }
-                                } catch {}
-                                setPreviewFile({ name: file.name, content: file.content || "(бинарный файл — скачайте для просмотра)", source: file.chatTitle });
-                              })();
-                            }
-                          }
-                        }}
-                        className={`mb-3 flex h-12 w-full items-center gap-3 rounded-lg bg-surface-elevated/80 px-3 py-2 border border-border/60 ${file.content !== undefined || file.dataUrl ? "cursor-pointer hover:border-brand/40 transition-colors" : ""}`}
-                      >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand/12 text-brand">
-                          {file.type === "artifact" ? <Code2 className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium text-foreground">{file.snippet || file.name}</div>
-                          <div className="text-[11px] text-muted-foreground">{typeLabel}</div>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="min-w-0">
-                      {isRenaming ? (
-                        <div className="flex items-center gap-1">
+            ) : (
+              <div className="seek-files">
+                {filteredLibraryFiles.map((file) => {
+                  const typeLabel =
+                    file.type === "image"
+                      ? file.source === "generated"
+                        ? t("AI Art")
+                        : t("Photo")
+                      : file.fromFlow
+                        ? "Flow"
+                        : file.type === "artifact"
+                          ? t("Artifact")
+                          : t("Document");
+                  const preview = () => {
+                    if (file.type === "image") {
+                      if (file.chatId && chats.some((c) => c.id === file.chatId)) onOpenChat(file.chatId);
+                      else void handleDownload(file);
+                      return;
+                    }
+                    const rawSrc =
+                      file.content &&
+                      !file.content.startsWith("data:") &&
+                      !file.content.startsWith("PK\u0003\u0004")
+                        ? file.content
+                        : "";
+                    if (rawSrc || !file.dataUrl) {
+                      setPreviewFile({ name: file.name, content: rawSrc || "", source: file.chatTitle });
+                      return;
+                    }
+                    setPreviewFile({
+                      name: file.name,
+                      content: "Извлечение текста документа...",
+                      source: file.chatTitle,
+                    });
+                    void (async () => {
+                      try {
+                        const { decodeBase64DataUrlToBytes, isRichDocumentExtension } =
+                          await import("@/lib/word-parser");
+                        const decoded = decodeBase64DataUrlToBytes(file.dataUrl || "");
+                        if (
+                          decoded &&
+                          (isRichDocumentExtension(file.name) || file.name.toLowerCase().endsWith(".pdf"))
+                        ) {
+                          const { parseAttachment } = await import("@/lib/file-parsers");
+                          const res = await parseAttachment(
+                            new File([new Uint8Array(decoded.bytes)], file.name, { type: decoded.mime }),
+                          );
+                          setPreviewFile({ name: file.name, content: res.content, source: file.chatTitle });
+                          return;
+                        }
+                      } catch {}
+                      setPreviewFile({
+                        name: file.name,
+                        content: file.content || "(бинарный файл — скачайте для просмотра)",
+                        source: file.chatTitle,
+                      });
+                    })();
+                  };
+                  return (
+                    <article key={file.id}>
+                      <button className="seek-file-thumb" aria-label={file.name} onClick={preview}>
+                        {file.type === "image" && file.dataUrl ? (
+                          <img alt="" src={file.dataUrl} />
+                        ) : file.type === "artifact" ? (
+                          <Code2 />
+                        ) : (
+                          <FileText />
+                        )}
+                      </button>
+                      <div>
+                        {renamingFileId === file.id ? (
                           <input
                             autoFocus
+                            aria-label={t("Rename")}
                             value={renamingFileName}
                             onChange={(e) => setRenamingFileName(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === "Enter") void commitInlineRename(file, renamingFileName);
+                              if (e.key === "Enter") e.currentTarget.blur();
                               if (e.key === "Escape") setRenamingFileId(null);
                             }}
-                            className="flex-1 min-w-0 rounded-md border border-brand/60 bg-background px-2 py-1 text-xs font-medium text-foreground outline-none"
+                            onBlur={() => void commitInlineRename(file, renamingFileName)}
                           />
-                          <button
-                            type="button"
-                            onClick={() => void commitInlineRename(file, renamingFileName)}
-                            className="rounded-md bg-brand p-1 text-white hover:opacity-90 cursor-pointer"
-                            title={t("Save")}
-                          >
-                            <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <button className="seek-file-name" onClick={preview} title={file.name}>
+                            {file.name}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setRenamingFileId(null)}
-                            className="rounded-md border border-border p-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                            title={t("Cancel")}
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="truncate text-[13px] font-semibold text-foreground leading-snug" title={file.name}>
-                          {file.name}
-                        </div>
-                      )}
-                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground truncate" title={file.chatTitle}>
-                        <span className="shrink-0 font-medium text-foreground/70">{typeLabel}</span>
-                        <span>·</span>
-                        <span className="truncate">{file.chatTitle}</span>
+                        )}
+                        <small>{typeLabel}</small>
+                        <ActionMenu
+                          actions={[
+                            {
+                              label: t("Download file"),
+                              icon: Download,
+                              run: () => void handleDownload(file),
+                            },
+                            { label: t("Rename"), icon: Pencil, run: () => startInlineRename(file) },
+                            { label: t("Delete"), icon: Trash2, run: () => handleDelete(file) },
+                          ]}
+                        />
                       </div>
-                    </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : !openProject ? (
+            <div>
+              {adding && (
+                <div className="seek-create">
+                  <input
+                    autoFocus
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void handleCreate();
+                    }}
+                    placeholder={t("New project name")}
+                    className="flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/60"
+                  />
+                  <button
+                    onClick={() => void handleCreate()}
+                    disabled={creating || !newName.trim()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-[var(--brand)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> {t("Create project")}
+                  </button>
+                </div>
+              )}
+              {visibleProjects.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
+                  <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-border/70 text-muted-foreground">
+                    <Library className="h-4 w-4" />
                   </div>
-
-                  <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5">
-                    {file.source === "flow" || (file.type !== "image" && (file.content || file.dataUrl)) ? (
-                      <button
-                        onClick={() => {
-                          const rawSrc = file.content && !file.content.startsWith("data:") && !file.content.startsWith("PK\u0003\u0004")
-                            ? file.content
-                            : "";
-                          if (rawSrc || !file.dataUrl) {
-                            setPreviewFile({ name: file.name, content: rawSrc || "", source: file.chatTitle });
-                            return;
-                          }
-                          setPreviewFile({ name: file.name, content: "Извлечение текста документа...", source: file.chatTitle });
-                          void (async () => {
-                            try {
-                              const { decodeBase64DataUrlToBytes, isRichDocumentExtension } = await import("@/lib/word-parser");
-                              const decoded = decodeBase64DataUrlToBytes(file.dataUrl || "");
-                              if (decoded && (isRichDocumentExtension(file.name) || file.name.toLowerCase().endsWith(".pdf"))) {
-                                const { parseAttachment } = await import("@/lib/file-parsers");
-                                const res = await parseAttachment(new File([new Uint8Array(decoded.bytes)], file.name, { type: decoded.mime }));
-                                setPreviewFile({ name: file.name, content: res.content, source: file.chatTitle });
-                                return;
-                              }
-                            } catch {}
-                            setPreviewFile({ name: file.name, content: file.content || "(бинарный файл — скачайте для просмотра)", source: file.chatTitle });
-                          })();
+                  <div role="status">{t(projects.length ? "No results" : "No projects yet")}</div>
+                  {!projects.length && <p>{t("Create a project to group chats and artifacts.")}</p>}
+                </div>
+              ) : (
+                visibleProjects.map((p) => (
+                  <div key={p.id} className="seek-project">
+                    <span>
+                      <FolderClosed />
+                    </span>
+                    {editingId === p.id ? (
+                      <input
+                        autoFocus
+                        value={editName}
+                        aria-label={t("Rename")}
+                        onChange={(e) => setEditName(e.target.value)}
+                        onBlur={() => {
+                          void onRenameProject(p.id, editName);
+                          setEditingId(null);
                         }}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline cursor-pointer"
-                        title={t("Open file contents")}
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        <span>{t("Open")}</span>
-                      </button>
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                      />
                     ) : (
-                      <button
-                        onClick={() => onOpenChat(file.chatId)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline cursor-pointer"
-                        title={t("Go to chat with this file")}
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" />
-                        <span>{t("Go to chat")}</span>
+                      <button onClick={() => setOpenProjectId(p.id)}>
+                        {p.name}
+                        <small>
+                          {new Date(p.updated_at).toLocaleDateString(localeFor(lang), {
+                            day: "numeric",
+                            month: "long",
+                          })}
+                        </small>
                       </button>
                     )}
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleDownload(file)}
-                        className="rounded-lg border border-transparent hover:border-border/70 hover:bg-surface-elevated p-1.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                        title={t("Download file")}
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => startInlineRename(file)}
-                        className="rounded-lg border border-transparent hover:border-border/70 hover:bg-surface-elevated p-1.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                        title={t("Rename")}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(file)}
-                        className="rounded-lg border border-transparent hover:border-destructive/30 hover:bg-destructive/10 p-1.5 text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
-                        title={t("Delete")}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    <ActionMenu
+                      actions={[
+                        {
+                          icon: Pencil,
+                          label: t("Rename"),
+                          run: () => {
+                            setEditingId(p.id);
+                            setEditName(p.name);
+                          },
+                        },
+                        {
+                          icon: Trash2,
+                          label: t("Delete"),
+                          run: () => {
+                            if (onRequestConfirm) {
+                              onRequestConfirm({
+                                title: t("Delete project"),
+                                itemLabel: p.name,
+                                description: t("Chats inside this project will stay available in Recent."),
+                                confirmLabel: t("Delete"),
+                                cancelLabel: t("Cancel"),
+                                variant: "danger",
+                                onConfirm: () => onDeleteProject(p.id),
+                              });
+                            } else {
+                              void onDeleteProject(p.id);
+                            }
+                          },
+                        },
+                      ]}
+                    />
                   </div>
-                </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      ) : !openProject ? (
-        <div>
-          <div className="mb-4 flex flex-col gap-2 rounded-xl border border-border/80 bg-surface/60 p-3 sm:flex-row">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") void handleCreate(); }}
-              placeholder={t("New project name")}
-              className="flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/60"
-            />
-            <button
-              onClick={() => void handleCreate()}
-              disabled={creating || !newName.trim()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-[var(--brand)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" /> {t("Create project")}
-            </button>
-          </div>
-          {projects.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
-              <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-border/70 text-muted-foreground">
-                <Library className="h-4 w-4" />
-              </div>
-              <div role="status" className="mt-3 text-sm font-medium">{t("No projects yet")}</div>
-              <p className="mt-1 text-[12px] text-muted-foreground">{t("Create a project to group chats and artifacts.")}</p>
+                ))
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {projects.map((p) => {
-                const count = chats.filter((c) => c.project_id === p.id).length;
-                const isEditing = editingId === p.id;
-                return (
-                  <div key={p.id} className="glass-card group flex items-center justify-between rounded-xl border border-border/80 bg-surface/50 p-4 transition-colors hover:border-brand/40">
+            <div>
+              <div className="glass-card mb-4 rounded-xl border border-border/80 bg-surface/50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      {t("Project")}
+                    </div>
+                    <div className="mt-0.5 truncate text-lg font-semibold">{openProject.name}</div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
-                      onClick={() => setOpenProjectId(p.id)}
-                      className="min-w-0 flex-1 text-left cursor-pointer"
+                      onClick={() => onCreateEngineChatInProject(openProject.id)}
+                      className="flex items-center gap-1.5 rounded-xl border border-[var(--brand-border)] bg-[var(--brand-soft)] hover:brightness-110 px-3 py-1.5 text-xs font-semibold text-[var(--brand)] transition-colors shadow-sm cursor-pointer"
+                      title={t("Create code and a Vercel project in Engine for this project")}
                     >
-                      {isEditing ? (
-                        <input
-                          autoFocus
-                          value={editName}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => setEditName(e.target.value)}
-                          onBlur={() => { void onRenameProject(p.id, editName); setEditingId(null); }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") { void onRenameProject(p.id, editName); setEditingId(null); }
-                            if (e.key === "Escape") setEditingId(null);
-                          }}
-                          className="w-full bg-transparent text-sm font-medium outline-none border-b border-brand/50"
-                        />
-                      ) : (
-                        <div className="truncate text-sm font-medium">{p.name}</div>
-                      )}
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">{count} {t("chats")}</div>
+                      <Cpu className="h-3.5 w-3.5" />
+                      <span>+ {t("Engine chat")}</span>
                     </button>
-                    <div className="ml-3 flex items-center gap-1.5 transition-opacity">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); setEditingId(p.id); setEditName(p.name); }}
-                        className="glass-button p-1.5 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                        title={t("Rename")}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onRequestConfirm) {
-                            onRequestConfirm({
-                              title: t("Delete project"),
-                              itemLabel: p.name,
-                              description: t("Chats inside this project will stay available in Recent."),
-                              confirmLabel: t("Delete"),
-                              cancelLabel: t("Cancel"),
-                              variant: "danger",
-                              onConfirm: () => onDeleteProject(p.id),
-                            });
-                          } else {
-                            void onDeleteProject(p.id);
-                          }
-                        }}
-                        className="glass-button p-1.5 rounded-lg text-muted-foreground hover:text-brand cursor-pointer"
-                        title={t("Delete")}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
+                    <button
+                      onClick={() => onCreateRegularChatInProject(openProject.id)}
+                      className="glass-button flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 hover:text-brand cursor-pointer"
+                      title={t("Create a regular conversation in this project")}
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>+ {t("Chat")}</span>
+                    </button>
+                    <button
+                      onClick={() => setAddOpen((v) => !v)}
+                      className={`glass-button shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        addOpen ? "border-brand text-brand" : "hover:border-brand/40 hover:text-brand"
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> {t("Add chat")}
+                    </button>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div>
-          <button
-            onClick={() => { setOpenProjectId(null); setAddOpen(false); }}
-            className="glass-button mb-3 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            ← {t("All projects")}
-          </button>
-          <div className="glass-card mb-4 rounded-xl border border-border/80 bg-surface/50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Project")}</div>
-                <div className="mt-0.5 truncate text-lg font-semibold">{openProject.name}</div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => onCreateEngineChatInProject(openProject.id)}
-                  className="flex items-center gap-1.5 rounded-xl border border-[var(--brand-border)] bg-[var(--brand-soft)] hover:brightness-110 px-3 py-1.5 text-xs font-semibold text-[var(--brand)] transition-colors shadow-sm cursor-pointer"
-                  title={t("Create code and a Vercel project in Engine for this project")}
-                >
-                  <Cpu className="h-3.5 w-3.5" />
-                  <span>+ {t("Engine chat")}</span>
-                </button>
-                <button
-                  onClick={() => onCreateRegularChatInProject(openProject.id)}
-                  className="glass-button flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 hover:text-brand cursor-pointer"
-                  title={t("Create a regular conversation in this project")}
-                >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  <span>+ {t("Chat")}</span>
-                </button>
-                <button
-                  onClick={() => setAddOpen((v) => !v)}
-                  className={`glass-button shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                    addOpen ? "border-brand text-brand" : "hover:border-brand/40 hover:text-brand"
-                  }`}
-                >
-                  <Plus className="h-3.5 w-3.5" /> {t("Add chat")}
-                </button>
-              </div>
-            </div>
-            {addOpen && (
-              <div className="glass-card mt-3 rounded-lg border border-border/60 bg-background/60 p-2.5">
-                <div className="mb-2 flex items-center justify-between px-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    {t("Select a chat to add to the project")}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground/80">
-                    {t("Available:")} {unassignedChats.length}
-                  </span>
                 </div>
-                {unassignedChats.length === 0 ? (
-                  <div className="px-2 py-4 text-center text-[12px] text-muted-foreground">
-                    {t("No unassigned chats.")}
-                    <div className="mt-2.5 flex items-center justify-center gap-2">
-                      <button
-                        onClick={() => onCreateEngineChatInProject(openProject.id)}
-                        className="text-xs text-[var(--brand)] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Cpu className="h-3 w-3" /> + {t("Create Engine chat")}
-                      </button>
-                      <span>•</span>
-                      <button
-                        onClick={() => onCreateRegularChatInProject(openProject.id)}
-                        className="text-xs text-brand hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                      >
-                        <MessageSquare className="h-3 w-3" /> + {t("Create regular chat")}
-                      </button>
+                {addOpen && (
+                  <div className="glass-card mt-3 rounded-lg border border-border/60 bg-background/60 p-2.5">
+                    <div className="mb-2 flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        {t("Select a chat to add to the project")}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground/80">
+                        {t("Available:")} {unassignedChats.length}
+                      </span>
                     </div>
+                    {unassignedChats.length === 0 ? (
+                      <div className="px-2 py-4 text-center text-[12px] text-muted-foreground">
+                        {t("No unassigned chats.")}
+                        <div className="mt-2.5 flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => onCreateEngineChatInProject(openProject.id)}
+                            className="text-xs text-[var(--brand)] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Cpu className="h-3 w-3" /> + {t("Create Engine chat")}
+                          </button>
+                          <span>•</span>
+                          <button
+                            onClick={() => onCreateRegularChatInProject(openProject.id)}
+                            className="text-xs text-brand hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageSquare className="h-3 w-3" /> + {t("Create regular chat")}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+                        {unassignedChats.map((c) => {
+                          const isEngine = engineChatIds?.has(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              onClick={() => {
+                                void onAssignChat(c.id, openProject.id);
+                              }}
+                              className="glass-button flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-muted-foreground hover:text-foreground group cursor-pointer"
+                            >
+                              {isEngine ? (
+                                <Cpu className="h-3.5 w-3.5 text-[var(--brand)] shrink-0" />
+                              ) : (
+                                <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                              <span className="truncate flex-1">{c.title || t("New chat")}</span>
+                              {isEngine && (
+                                <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)]">
+                                  engine
+                                </span>
+                              )}
+                              <Plus className="ml-2 h-3.5 w-3.5 text-brand opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
-                    {unassignedChats.map((c) => {
-                      const isEngine = engineChatIds?.has(c.id);
-                      return (
+                )}
+              </div>
+
+              <div className="mb-2 flex items-center justify-between px-1">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Chats")}</div>
+                <div className="text-[10px] text-muted-foreground/70">{projectChats.length}</div>
+              </div>
+              {projectChats.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
+                  {t("No chats in this project yet.")}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {projectChats.map((c) => {
+                    const isEngine = engineChatIds?.has(c.id);
+                    return (
+                      <div
+                        key={c.id}
+                        className="glass-card group flex items-center gap-2 rounded-lg border border-border/70 bg-surface/40 px-3 py-2"
+                      >
+                        {isEngine ? (
+                          <Cpu className="h-3.5 w-3.5 text-[var(--brand)] shrink-0" />
+                        ) : (
+                          <MessageSquare className="h-3.5 w-3.5 text-brand shrink-0" />
+                        )}
                         <button
-                          key={c.id}
-                          onClick={() => { void onAssignChat(c.id, openProject.id); }}
-                          className="glass-button flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-muted-foreground hover:text-foreground group cursor-pointer"
+                          onClick={() => {
+                            if (isEngine) {
+                              onOpenEngineChat(c.id);
+                            } else {
+                              onOpenChat(c.id);
+                            }
+                          }}
+                          className="min-w-0 flex-1 truncate text-left text-[13px] flex items-center gap-2 hover:underline cursor-pointer"
                         >
-                          {isEngine ? (
-                            <Cpu className="h-3.5 w-3.5 text-[var(--brand)] shrink-0" />
-                          ) : (
-                            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                          <span className="truncate flex-1">{c.title || t("New chat")}</span>
+                          <span className="truncate">{c.title || t("New chat")}</span>
                           {isEngine && (
                             <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)]">
                               engine
                             </span>
                           )}
-                          <Plus className="ml-2 h-3.5 w-3.5 text-brand opacity-0 group-hover:opacity-100 transition-opacity" />
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
+                        <button
+                          onClick={() => {
+                            void onAssignChat(c.id, null);
+                          }}
+                          className="glass-button opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-brand cursor-pointer"
+                          title={t("Remove from project")}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="mt-6 mb-2 flex items-center justify-between px-1">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {t("Artifacts")}
+                </div>
+                <div className="text-[10px] text-muted-foreground/70">{artifacts.length}</div>
               </div>
-            )}
-          </div>
-
-          <div className="mb-2 flex items-center justify-between px-1">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Chats")}</div>
-            <div className="text-[10px] text-muted-foreground/70">{projectChats.length}</div>
-          </div>
-          {projectChats.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
-              {t("No chats in this project yet.")}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {projectChats.map((c) => {
-                const isEngine = engineChatIds?.has(c.id);
-                return (
-                  <div key={c.id} className="glass-card group flex items-center gap-2 rounded-lg border border-border/70 bg-surface/40 px-3 py-2">
-                    {isEngine ? (
-                      <Cpu className="h-3.5 w-3.5 text-[var(--brand)] shrink-0" />
-                    ) : (
-                      <MessageSquare className="h-3.5 w-3.5 text-brand shrink-0" />
-                    )}
+              {artifacts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
+                  {t("Artifacts created in this project's chats will appear here.")}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {artifacts.map((a) => (
                     <button
-                      onClick={() => {
-                        if (isEngine) {
-                          onOpenEngineChat(c.id);
-                        } else {
-                          onOpenChat(c.id);
+                      key={a.id + a.chatId}
+                      onClick={() => onOpenChat(a.chatId)}
+                      className="glass-card group flex items-center gap-3 rounded-lg border border-border/70 bg-surface/40 px-3 py-2.5 text-left transition-colors hover:border-brand/40"
+                    >
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
+                        <FileCode className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] font-medium">{a.title}</div>
+                        <div className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+                          {a.language}
+                        </div>
+                      </div>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-brand" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="mt-6 mb-2 flex items-center justify-between px-1">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {t("Flow files in project")}
+                </div>
+                <div className="text-[10px] text-muted-foreground/70">
+                  {
+                    allLibraryFiles.filter((f) => f.source === "flow" && f.projectId === openProject.id)
+                      .length
+                  }
+                </div>
+              </div>
+              {allLibraryFiles.filter((f) => f.source === "flow" && f.projectId === openProject.id).length ===
+              0 ? (
+                <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
+                  {t("Files created by the Flow agent for this project will appear here.")}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {allLibraryFiles
+                    .filter((f) => f.source === "flow" && f.projectId === openProject.id)
+                    .map((file) => (
+                      <button
+                        key={file.id}
+                        onClick={() =>
+                          setPreviewFile({
+                            name: file.name,
+                            content: file.content || "",
+                            source: file.chatTitle,
+                          })
                         }
-                      }}
-                      className="min-w-0 flex-1 truncate text-left text-[13px] flex items-center gap-2 hover:underline cursor-pointer"
-                    >
-                      <span className="truncate">{c.title || t("New chat")}</span>
-                      {isEngine && (
-                        <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)]">
-                          engine
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      onClick={() => { void onAssignChat(c.id, null); }}
-                      className="glass-button opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-brand cursor-pointer"
-                      title={t("Remove from project")}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="mt-6 mb-2 flex items-center justify-between px-1">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Artifacts")}</div>
-            <div className="text-[10px] text-muted-foreground/70">{artifacts.length}</div>
-          </div>
-          {artifacts.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
-              {t("Artifacts created in this project's chats will appear here.")}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {artifacts.map((a) => (
-                <button
-                  key={a.id + a.chatId}
-                  onClick={() => onOpenChat(a.chatId)}
-                  className="glass-card group flex items-center gap-3 rounded-lg border border-border/70 bg-surface/40 px-3 py-2.5 text-left transition-colors hover:border-brand/40"
-                >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
-                    <FileCode className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-medium">{a.title}</div>
-                    <div className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">{a.language}</div>
-                  </div>
-                  <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-brand" />
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="mt-6 mb-2 flex items-center justify-between px-1">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Flow files in project")}</div>
-            <div className="text-[10px] text-muted-foreground/70">
-              {allLibraryFiles.filter((f) => f.source === "flow" && f.projectId === openProject.id).length}
-            </div>
-          </div>
-          {allLibraryFiles.filter((f) => f.source === "flow" && f.projectId === openProject.id).length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
-              {t("Files created by the Flow agent for this project will appear here.")}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {allLibraryFiles
-                .filter((f) => f.source === "flow" && f.projectId === openProject.id)
-                .map((file) => (
-                  <button
-                    key={file.id}
-                    onClick={() => setPreviewFile({ name: file.name, content: file.content || "", source: file.chatTitle })}
-                    className="glass-card group flex items-center gap-3 rounded-lg border border-border/70 bg-surface/40 px-3 py-2.5 text-left transition-colors hover:border-brand/40 cursor-pointer"
-                  >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
-                      <FileText className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13px] font-medium">{file.name}</div>
-                      <div className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">{file.chatTitle}</div>
-                    </div>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-brand" />
-                  </button>
-                ))}
+                        className="glass-card group flex items-center gap-3 rounded-lg border border-border/70 bg-surface/40 px-3 py-2.5 text-left transition-colors hover:border-brand/40 cursor-pointer"
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
+                          <FileText className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[13px] font-medium">{file.name}</div>
+                          <div className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+                            {file.chatTitle}
+                          </div>
+                        </div>
+                        <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-brand" />
+                      </button>
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </div>
+      </div>
+      {!openProject && (
+        <SearchField
+          value={fileQuery}
+          setValue={setFileQuery}
+          label={t(files ? "Search files" : "Search projects")}
+        />
       )}
-    </LockedShell>
+    </>
   );
 }
+
 
 function SavedView({
   isAuthed,
@@ -12290,7 +11207,7 @@ function ProfileModal({
           <Sparkles className="h-5 w-5 shrink-0 text-brand" />
           <span><span className="block text-sm font-medium">{lang === "ru" ? "Помощник Pro" : "Pro Assistant"}</span><span className="block text-xs text-muted-foreground">{lang === "ru" ? "Брифинг · Inbox Zero · Автопилот" : "Briefing · Inbox Zero · Autopilot"}</span></span>
         </button>
-        <PushNotificationSettingsSection />
+        <div data-push-settings><PushNotificationSettingsSection /></div>
       </ApkSettingsScreen>
     );
   }
@@ -12611,7 +11528,7 @@ function ProfileModal({
                 </div>
               </div>
 
-              <PushNotificationSettingsSection />
+              <div data-push-settings><PushNotificationSettingsSection /></div>
             </>
           ) : activeTab === "personalization" ? (
             <div className="rounded-2xl border border-border/70 bg-surface-elevated/40 p-4 sm:p-5 space-y-5 shadow-sm">

@@ -13,9 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { useT } from "../lib/i18n";
-import { PWAInstallButton, OfflineIndicator } from "../components/PWAInstallButton";
-import { NotificationPermissionPrompt } from "../components/NotificationPermissionPrompt";
-import { AccentColorPicker } from "../components/ui/AccentColorPicker";
+import { OfflineIndicator } from "../components/PWAInstallButton";
 import { DeepResearchAddon } from "../components/research/DeepResearchAddon";
 import { AutoAssistantBridge } from "../components/assistant/AutoAssistantBridge";
 
@@ -145,12 +143,9 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
-      <AccentColorPicker />
       <DeepResearchAddon />
       <AutoAssistantBridge />
-      <PWAInstallButton variant="floating" />
       <OfflineIndicator />
-      <NotificationPermissionPrompt />
     </QueryClientProvider>
   );
 }

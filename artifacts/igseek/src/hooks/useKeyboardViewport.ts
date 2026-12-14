@@ -1,11 +1,10 @@
 import { useEffect } from "react";
-import { isApkRuntime } from "@/lib/app-runtime";
 
-/** Only adjust our APK shell, and only while a text editor is focused. */
+/** Keep the composer above software keyboards while a text editor is focused. */
 export function useKeyboardViewport() {
   useEffect(() => {
     const viewport = window.visualViewport;
-    if (!isApkRuntime() || !viewport) return;
+    if (!viewport) return;
     const root = document.documentElement;
     const sync = () => {
       const focused = document.activeElement;

@@ -9,14 +9,13 @@ import './fx.css';
 import './redesign-2026.css';
 import './styles/tokens-polish.css';
 import './styles/pages.css';
-import { ImmersiveFx } from './components/fx/ImmersiveFx';
+import './styles/workspace.css';
 
 
 createRoot(document.getElementById('root')!).render(
   <div className="igseek-visual-shell">
     <div className="igseek-app-layer">
       <MotionConfig reducedMotion="user">
-        <ImmersiveFx />
         <App />
       </MotionConfig>
     </div>

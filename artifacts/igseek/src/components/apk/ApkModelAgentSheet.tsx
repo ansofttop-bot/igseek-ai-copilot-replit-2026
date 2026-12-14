@@ -59,7 +59,7 @@ export function ApkModelAgentSheet({
         className="apk-model-sheet w-full md:max-w-[460px] rounded-t-[26px] md:rounded-[24px] border border-border bg-background/98 shadow-2xl overflow-hidden"
         role="dialog"
         aria-modal="true"
-        aria-label={isEn ? "Model, effort and agent" : "Модель, effort и агент"}
+        aria-label={isEn ? "Model, effort and agent" : "Модель, уровень рассуждения и агент"}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="apk-model-sheet-grabber md:hidden" />
@@ -69,10 +69,10 @@ export function ApkModelAgentSheet({
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-foreground">
-              {isEn ? "Model & Effort" : "Модель и Effort"}
+              {isEn ? "Model & Effort" : "Модель и агент"}
             </h2>
             <p className="text-[11px] text-muted-foreground">
-              {isEn ? "Tune intelligence level, effort and persona" : "Выберите уровень модели, effort и роль агента"}
+              {isEn ? "Tune intelligence level, effort and persona" : "Выберите модель, глубину рассуждения и роль агента"}
             </p>
           </div>
           <button
@@ -89,7 +89,7 @@ export function ApkModelAgentSheet({
           {/* MODELS */}
           <div className="space-y-2">
             <div className="apk-model-sheet-label text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {isEn ? "MODEL" : "МОДЕЛЬ"}
+              {isEn ? "MODEL" : "Модель"}
             </div>
             <div className="apk-model-sheet-options flex flex-col gap-2">
               {models.map((item) => {
@@ -130,10 +130,10 @@ export function ApkModelAgentSheet({
               <div className="flex items-center justify-between">
                 <span className="apk-model-sheet-label inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                   <Gauge className="h-3.5 w-3.5 text-[var(--brand)]" />
-                  {isEn ? "REASONING EFFORT" : "УРОВЕНЬ EFFORT"}
+                  {isEn ? "REASONING EFFORT" : "Глубина рассуждения"}
                 </span>
                 <span className="font-mono text-[10.5px] uppercase text-muted-foreground">
-                  {effort}
+                  {isEn ? effort : EFFORT_OPTIONS.find(opt => opt.id === effort)?.labelRu}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
@@ -167,7 +167,7 @@ export function ApkModelAgentSheet({
           {/* AGENT PERSONA */}
           <div className="space-y-2">
             <div className="apk-model-sheet-label apk-model-sheet-agent-label text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {isEn ? "AGENT PERSONA" : "РОЛЬ АГЕНТА"}
+              {isEn ? "AGENT PERSONA" : "Роль агента"}
             </div>
             <div className="apk-model-sheet-agents flex flex-wrap gap-2">
               {agents.map((item) => {

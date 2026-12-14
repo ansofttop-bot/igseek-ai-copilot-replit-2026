@@ -1,0 +1,1265 @@
+/* The app owns the usable viewport. OS status bars and keyboard stay native. */
+:root {
+  --seek-bg: #fff;
+  --seek-ink: #161616;
+  --seek-muted: #656565;
+  --seek-panel: #f1f1f1;
+  --seek-secondary: #f5f5f5;
+  --seek-raised: #dedede;
+  --seek-line: #00000013;
+  --seek-blue: #007eba;
+  --seek-link: #0072a9;
+  --seek-bubble: #d8f1ff;
+  --seek-gutter: clamp(14px, 5.55vw, 24px);
+  --seek-safe: max(10px, env(safe-area-inset-bottom));
+}
+:root.dark {
+  --seek-bg: #000;
+  --seek-ink: #fafafa;
+  --seek-muted: #b0b0b0;
+  --seek-panel: #303030;
+  --seek-secondary: #212121;
+  --seek-raised: #414141;
+  --seek-line: #ffffff16;
+  --seek-blue: #00a4e8;
+  --seek-link: #8edbff;
+  --seek-bubble: #042634;
+}
+:root[data-accent]:not([data-accent="default"]) {
+  --seek-blue: var(--brand);
+  --seek-bubble: color-mix(in srgb, var(--brand) 22%, var(--seek-bg));
+  --seek-link: color-mix(in srgb, var(--brand) 57%, var(--seek-ink));
+}
+.seek-root,
+.seek-settings,
+.seek-menu,
+.seek-drawer {
+  background: var(--seek-bg);
+  color: var(--seek-ink);
+  font:
+    400 17px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  letter-spacing: -0.018em;
+  -webkit-tap-highlight-color: transparent;
+}
+.seek-root,
+.seek-settings {
+  position: fixed;
+  inset: 0;
+  height: var(--ig-keyboard-height, 100dvh);
+  overflow: hidden;
+}
+.seek-shell,
+.seek-settings {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  margin: auto;
+  padding: max(10px, env(safe-area-inset-top)) 0 var(--seek-safe);
+}
+.seek-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--seek-raised) transparent;
+}
+.seek-chat,
+.seek-secondary,
+.seek-library,
+.seek-grid,
+.seek-input-area,
+.seek-search,
+.seek-filters {
+  width: min(calc(100% - var(--seek-gutter) * 2), 760px);
+  margin-inline: auto;
+}
+.seek-secondary {
+  padding-block: 20px;
+  max-width: 980px;
+}
+.seek-chat {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.seek-root > .ig-ux-shortcuts {
+  display: none;
+}
+:is(.seek-shell, .seek-drawer, .seek-settings, .seek-menu) button {
+  cursor: pointer;
+  letter-spacing: inherit;
+}
+:is(.seek-shell, .seek-drawer, .seek-settings, .seek-menu) button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.seek-shell, .seek-drawer, .seek-settings, .seek-menu) button:focus-visible {
+  outline: 2px solid var(--seek-link);
+  outline-offset: -3px;
+}
+:is(.seek-shell, .seek-settings, .seek-drawer, .seek-menu) :where(button, textarea, input) {
+  font-family: inherit;
+}
+.seek-head,
+.seek-drawer-foot,
+.seek-actions,
+.seek-round,
+.seek-dock,
+.seek-dock button,
+.seek-search,
+.seek-compose > button,
+.seek-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.seek-head {
+  width: 100%;
+  padding: 0 var(--seek-gutter);
+  min-height: 52px;
+  justify-content: space-between;
+  position: relative;
+  gap: 12px;
+  margin: 0 auto 18px;
+}
+.seek-head h1,
+.seek-brand {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 54%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.55;
+}
+.seek-brand {
+  display: none;
+}
+.seek-brand i {
+  display: inline-block;
+  width: 25px;
+  height: 25px;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  background: currentColor;
+}
+.seek-round,
+.seek-actions,
+.seek-compose,
+.seek-search,
+.seek-primary {
+  border-radius: 999px;
+  background: var(--seek-panel);
+  box-shadow: inset 0 0 0 1px var(--seek-line);
+}
+.seek-actions:empty {
+  display: none;
+}
+.seek-actions button,
+.seek-round {
+  height: 52px;
+  width: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.seek-actions:has(button:nth-child(2)) {
+  gap: 6px;
+  padding-inline: 1px;
+}
+.seek-head svg,
+.seek-drawer-foot svg {
+  height: 23px;
+  width: 23px;
+  stroke-width: 2;
+}
+.seek-dock {
+  width: min(72%, 300px);
+  margin: 13px auto 2px;
+  justify-content: space-between;
+}
+.seek-dock button {
+  width: 66px;
+  height: 41px;
+  border-radius: 99px;
+  color: var(--seek-muted);
+}
+.seek-dock button[aria-current] {
+  background: var(--seek-secondary);
+  color: var(--seek-ink);
+}
+.seek-dock svg {
+  width: 23px;
+  height: 23px;
+  stroke-width: 2.2;
+}
+.seek-welcome {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 24px 0 34px;
+  text-align: center;
+}
+.seek-welcome h1,
+.seek-welcome p {
+  font-size: clamp(18px, 5.55vw, 22px);
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.022em;
+}
+.seek-welcome p,
+.seek-muted {
+  color: var(--seek-muted);
+}
+.seek-suggestion {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 480px);
+  margin: 23px 0 12px;
+  min-height: 73px;
+  padding: 12px 12px 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: start;
+  border-radius: 25px;
+}
+.seek-suggestion::before,
+.seek-suggestion::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--seek-secondary);
+  border: 1px solid var(--seek-line);
+  border-radius: inherit;
+}
+.seek-suggestion::before {
+  inset: 12px 7px -11px;
+  z-index: -2;
+}
+.seek-suggestion > span:first-child {
+  font-size: 35px;
+  line-height: 1;
+}
+.seek-suggestion > span + span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 88%, transparent);
+}
+.seek-suggestion strong,
+.seek-suggestion small {
+  display: block;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 1.52;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.seek-suggestion small {
+  font-weight: 400;
+  opacity: 0.78;
+}
+.seek-input-area {
+  position: relative;
+  flex: none;
+}
+.seek-compose {
+  display: flex;
+  position: relative;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 56px;
+  padding: 6px;
+  gap: 0;
+  flex: none;
+}
+.seek-compose > textarea,
+.seek-search input {
+  background: transparent !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  padding: 0;
+  line-height: 24px;
+  min-height: 24px;
+  font-size: 17px;
+  text-align: center;
+  color: inherit;
+  min-width: 0;
+  flex: 1;
+  resize: none;
+}
+.seek-compose textarea::placeholder,
+.seek-search input::placeholder {
+  color: var(--seek-muted);
+  opacity: 1;
+}
+.seek-compose > button {
+  width: 44px;
+  height: 44px;
+  border-radius: 99px;
+}
+.seek-compose > button svg:not([size]) {
+  stroke-width: 2;
+}
+.seek-compose > .seek-plus {
+  order: -1;
+}
+.seek-compose > .seek-send {
+  background: var(--seek-blue);
+  color: #fff;
+  width: 35px;
+  height: 35px;
+  margin-inline: 8px;
+}
+.seek-compose[data-expanded="true"] {
+  border-radius: 28px;
+  padding: 10px 6px 6px;
+}
+.seek-compose[data-expanded="true"] > textarea {
+  flex: 0 0 100%;
+  text-align: start;
+  padding: 5px 12px;
+  margin-bottom: 6px;
+}
+.seek-compose[data-expanded="true"] > .seek-plus {
+  order: 0;
+}
+.seek-compose > .seek-model {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+  gap: 6px;
+  margin-inline-start: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 10px;
+}
+.seek-model span {
+  color: var(--seek-link);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seek-compose > .seek-mic[aria-pressed="true"] {
+  color: var(--seek-link);
+  background: var(--seek-secondary);
+}
+.seek-picker,
+.seek-menu {
+  max-height: calc(var(--ig-keyboard-height, 100dvh) - 200px);
+  overflow: auto;
+  border: 1px solid var(--seek-line);
+  border-radius: 28px;
+  padding: 8px;
+  background: var(--seek-panel);
+  box-shadow: 0 8px 36px #0002;
+}
+.seek-picker {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: calc(100% + 11px);
+  width: 100%;
+  z-index: 5;
+  overscroll-behavior: contain;
+}
+.seek-picker h2 {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--seek-muted);
+  margin: 8px 12px;
+}
+.seek-picker button,
+.seek-menu button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: start;
+  padding: 8px 14px;
+  min-height: 51px;
+  border-radius: 16px;
+  font-size: 17px;
+}
+.seek-picker button[aria-pressed="true"],
+.seek-plugins > .seek-option:first-of-type > button {
+  background: var(--seek-raised);
+}
+.seek-picker button > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.seek-picker button svg,
+.seek-menu button svg {
+  width: 23px;
+  height: 23px;
+  flex-shrink: 0;
+}
+.seek-picker button > span + svg {
+  margin-inline-start: auto;
+}
+.seek-plugins {
+  max-height: min(350px, calc(var(--ig-keyboard-height, 100dvh) - 190px));
+}
+.seek-plugins [data-research-menu],
+.seek-option {
+  display: contents;
+}
+.seek-plugins [data-research-menu] button {
+  color: inherit;
+}
+.seek-plugins [data-research-menu] svg {
+  color: #5bbfff;
+}
+.seek-attach {
+  width: min(282px, calc(100% - 52px));
+  border-radius: 34px;
+  padding: 8px;
+  bottom: 9px;
+}
+.seek-attach button {
+  min-height: 66px;
+  padding: 8px 9px;
+}
+.seek-attach button > span {
+  width: 48px;
+  height: 48px;
+  background: var(--seek-raised);
+  border-radius: 50%;
+}
+.seek-menu {
+  z-index: 155;
+  min-width: 195px;
+  max-width: calc(100vw - 28px);
+  border-radius: 22px;
+}
+.seek-menu button {
+  font-size: 16px;
+  min-height: 46px;
+}
+.seek-menu button svg {
+  width: 19px;
+  height: 19px;
+}
+.seek-search {
+  min-height: 56px;
+  justify-content: space-between;
+  padding: 0 16px;
+  margin-top: 12px;
+  gap: 6px;
+}
+.seek-search > *:not(input) {
+  width: 24px;
+  flex: none;
+}
+.seek-search input:not(:placeholder-shown) {
+  text-align: start;
+  padding-inline-start: 7px;
+}
+.seek-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  padding: 12px 0;
+}
+.seek-grid button {
+  background: var(--seek-panel);
+  box-shadow: inset 0 0 0 1px var(--seek-line);
+  border-radius: 26px;
+  min-height: clamp(106px, 30vw, 142px);
+  padding: clamp(15px, 5vw, 23px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  text-align: start;
+  gap: 12px;
+  font-size: clamp(16px, 4.6vw, 19px);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.seek-grid button svg {
+  width: 25px;
+  height: 25px;
+}
+.seek-grid button:nth-child(4n + 3),
+.seek-grid button:nth-child(4n + 4) {
+  margin-bottom: 16px;
+}
+.seek-muted {
+  padding: 18px 0;
+  font-size: 16px;
+  text-align: center;
+}
+.seek-shade {
+  position: fixed;
+  inset: 0;
+  background: #0006;
+  z-index: 100;
+  backdrop-filter: blur(19px);
+}
+.seek-drawer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 101;
+  width: min(100%, 414px);
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--seek-secondary) 93%, transparent),
+    color-mix(in srgb, var(--seek-bg) 66%, transparent)
+  );
+}
+.seek-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: max(32px, env(safe-area-inset-top)) 24px 16px;
+  overscroll-behavior: contain;
+}
+.seek-dismiss {
+  position: absolute;
+  inset-inline-end: 18px;
+  top: max(16px, env(safe-area-inset-top));
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  opacity: 0.72;
+}
+.seek-drawer nav button {
+  display: flex;
+  align-items: center;
+  gap: 19px;
+  font-size: 26px;
+  height: 63px;
+  width: 85%;
+  padding-inline-start: 8px;
+}
+.seek-drawer nav svg {
+  width: 27px;
+  height: 27px;
+  stroke-width: 2.2;
+}
+.seek-drawer h2 {
+  font-size: 18px;
+  margin: 23px 7px 12px;
+  display: inline-block;
+}
+.seek-project-filter {
+  max-width: 46%;
+  font-size: 14px;
+  background: transparent;
+  color: var(--seek-muted);
+  margin-inline-start: 16px;
+}
+.seek-project-filter option {
+  background: var(--seek-bg);
+}
+.seek-history,
+.seek-project {
+  display: flex;
+  align-items: center;
+  min-height: 53px;
+  gap: 10px;
+  width: 100%;
+  padding-inline: 7px 0;
+}
+.seek-history > button:first-child,
+.seek-history input,
+.seek-project > button:not(:last-child),
+.seek-project input {
+  text-align: start;
+  font-size: 18px;
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  min-height: 46px;
+}
+.seek-history [aria-haspopup],
+.seek-project [aria-haspopup],
+.seek-files [aria-haspopup] {
+  display: grid;
+  place-items: center;
+  color: var(--seek-muted);
+  width: 35px;
+  height: 42px;
+}
+.seek-history [aria-haspopup] svg,
+.seek-project [aria-haspopup] svg,
+.seek-files [aria-haspopup] svg {
+  width: 18px;
+}
+.seek-history[data-active="true"] {
+  background: var(--seek-line);
+  border-radius: 16px;
+}
+.seek-drawer-foot {
+  padding: 8px 18px var(--seek-safe);
+  justify-content: space-between;
+}
+.seek-drawer-foot .seek-search {
+  margin: 0;
+  width: 100%;
+}
+.seek-primary {
+  background: var(--seek-blue);
+  color: white;
+  min-height: 52px;
+  padding: 0 22px;
+  gap: 10px;
+  font-size: 17px;
+}
+.seek-settings {
+  z-index: 101;
+  width: min(100%, 640px);
+  height: var(--ig-keyboard-height, 100dvh);
+}
+.seek-settings .seek-scroll {
+  padding: 5px var(--seek-gutter);
+}
+.seek-settings section {
+  background: var(--seek-panel);
+  border: 1px solid var(--seek-line);
+  border-radius: 28px;
+  overflow: hidden;
+  margin-bottom: 34px;
+}
+.seek-settings section button {
+  min-height: 60px;
+  width: 100%;
+  text-align: start;
+  padding: 13px 15px 13px 19px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  font-size: 18px;
+}
+.seek-settings button[data-accent="true"] {
+  color: var(--seek-link);
+}
+.seek-settings section button + button {
+  border-top: 1px solid var(--seek-line);
+}
+.seek-settings section button span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.seek-settings section button small,
+.seek-settings em,
+.seek-project small,
+.seek-files small {
+  display: block;
+  font-size: 0.86em;
+  color: var(--seek-muted);
+  font-style: normal;
+}
+.seek-settings em {
+  max-width: 40%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 1em;
+}
+.seek-settings section svg:last-child {
+  width: 17px;
+  height: 17px;
+  stroke-width: 3;
+  color: var(--seek-muted);
+}
+.seek-settings .seek-search input {
+  text-align: start;
+  padding-inline: 8px;
+}
+.seek-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  padding: 1px 0 15px;
+  scrollbar-width: none;
+}
+.seek-filters button {
+  flex: none;
+  padding: 11px 17px;
+  border-radius: 50px;
+  color: var(--seek-muted);
+  font-size: 16px;
+}
+.seek-filters [aria-pressed="true"] {
+  background: var(--seek-raised);
+  color: inherit;
+}
+.seek-files {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding-bottom: 8px;
+}
+.seek-files article {
+  background: var(--seek-secondary);
+  border: 1px solid var(--seek-line);
+  border-radius: 26px;
+  overflow: hidden;
+  min-width: 0;
+}
+.seek-file-thumb {
+  height: auto;
+  aspect-ratio: 1.82;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  border-bottom: 1px solid var(--seek-line);
+  overflow: hidden;
+  color: var(--seek-link);
+}
+.seek-file-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  min-height: 0;
+}
+.seek-files article > div {
+  position: relative;
+  padding: 13px 12px;
+}
+.seek-file-name,
+.seek-files input {
+  width: 100%;
+  text-align: start;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+  font-size: 16px;
+}
+.seek-files small,
+.seek-project small {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.seek-files [aria-haspopup] {
+  position: absolute;
+  bottom: 0;
+  inset-inline-end: 3px;
+  height: 36px;
+}
+.seek-project {
+  padding: 0;
+  gap: 13px;
+  margin-bottom: 15px;
+}
+.seek-project > span {
+  display: grid;
+  place-items: center;
+  width: 51px;
+  height: 51px;
+  border-radius: 14px;
+  background: var(--seek-secondary);
+}
+.seek-project button {
+  font-size: 17px !important;
+}
+.seek-create {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--seek-panel);
+  border-radius: 22px;
+  padding: 14px;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.seek-create input {
+  min-width: 120px;
+}
+.seek-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding: 5px 0 10px;
+}
+.seek-feed > [data-role="user"] > div:last-child {
+  max-width: 78%;
+}
+.seek-feed > [data-role="assistant"] > div:last-child {
+  width: 100%;
+  max-width: 100%;
+}
+.seek-bubble {
+  border-radius: 24px;
+  background: var(--seek-bubble);
+  padding: 12px 17px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  max-width: 100%;
+}
+.seek-bubble [data-folded="true"] {
+  max-height: 250px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 77%, transparent);
+}
+.seek-bubble button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--seek-link);
+  font-size: 16px;
+  margin: 5px 0 3px;
+}
+.seek-bubble button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.seek-answer {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.seek-answer .prose,
+.seek-answer .prose p {
+  font-size: 17px !important;
+  color: inherit !important;
+  line-height: 1.58 !important;
+  letter-spacing: -0.015em;
+}
+.seek-feed .prose a {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  color: inherit;
+}
+.seek-thinking {
+  color: var(--seek-muted);
+  font-size: 17px;
+  animation: seek-pulse 1.4s ease-in-out infinite alternate;
+}
+.seek-reply-options,
+.seek-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--seek-muted);
+}
+.seek-reply-options {
+  margin: 12px 0 0 -7px;
+}
+.seek-buttons button {
+  width: 38px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+}
+.seek-buttons button svg {
+  width: 18px;
+  height: 18px;
+}
+.seek-user-options {
+  display: none;
+}
+.seek-feed [data-role="user"]:focus-within .seek-user-options {
+  display: flex;
+}
+@keyframes seek-pulse {
+  to {
+    opacity: 0.58;
+  }
+}
+@media (hover: hover) {
+  :is(
+      .seek-head,
+      .seek-actions,
+      .seek-dock,
+      .seek-menu,
+      .seek-picker,
+      .seek-settings section,
+      .seek-history,
+      .seek-grid,
+      .seek-compose,
+      .seek-buttons
+    )
+    button:hover {
+    background-color: var(--seek-raised);
+  }
+  .seek-suggestion:hover::after {
+    background: var(--seek-panel);
+  }
+  .seek-feed [data-role="user"]:hover .seek-user-options {
+    display: flex;
+  }
+}
+@media (min-width: 740px) {
+  .seek-shell,
+  .seek-settings {
+    padding-top: 22px;
+    padding-bottom: 18px;
+  }
+  .seek-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 20px;
+  }
+  .seek-welcome h1,
+  .seek-welcome p {
+    font-size: 29px;
+    line-height: 1.35;
+  }
+  .seek-suggestion {
+    margin-top: 30px;
+  }
+  .seek-grid,
+  .seek-files {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .seek-grid button {
+    margin: 0 !important;
+  }
+  .seek-settings {
+    height: min(90dvh, 860px);
+    border-radius: 34px;
+  }
+  .seek-compose {
+    padding-inline: 10px;
+  }
+  .seek-input-area,
+  .seek-shell > .seek-search {
+    max-width: 720px;
+  }
+  .seek-head {
+    max-width: 1360px;
+  }
+}
+@media (max-width: 359px) {
+  .seek-grid {
+    gap: 12px;
+  }
+  .seek-settings section button {
+    font-size: 16px;
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .seek-primary {
+    padding: 0 14px;
+  }
+  .seek-drawer-foot {
+    padding-inline: 12px;
+  }
+}
+@media (max-height: 520px) {
+  .seek-head {
+    min-height: 42px;
+    margin-bottom: 8px;
+  }
+  .seek-round,
+  .seek-actions button {
+    height: 42px;
+    width: 42px;
+  }
+  .seek-welcome {
+    padding: 12px 0 22px;
+  }
+  .seek-welcome h1,
+  .seek-welcome p {
+    font-size: 18px;
+  }
+  .seek-dock {
+    margin-top: 5px;
+  }
+}
+:root[style*="--ig-keyboard-height"] .seek-dock {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seek-thinking {
+    animation: none;
+  }
+}
+.seek-actions .seek-login {
+  width: auto;
+  padding-inline: 5px 17px;
+  font-size: 16px;
+}
+.seek-demo {
+  margin: auto;
+  width: min(100%, 560px);
+  display: grid;
+  gap: 14px;
+}
+.seek-demo > button:first-child {
+  justify-self: end;
+}
+.seek-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 22px;
+  padding-block: 22px;
+  color: var(--seek-link);
+}
+.seek-signin-row {
+  display: block;
+  text-align: start;
+  padding: 14px 7px;
+}
+.ig-auth-screen,
+.ig-account-page {
+  background: var(--seek-bg) !important;
+}
+.ig-auth-screen .igseek-auth-card,
+.ig-profile-panel {
+  background: var(--seek-secondary) !important;
+  color: var(--seek-ink) !important;
+  border-radius: 30px !important;
+  border: 1px solid var(--seek-line) !important;
+  box-shadow: none !important;
+}
+.ig-auth-screen .igseek-auth-card :is(input, button.w-full) {
+  border-radius: 24px !important;
+  min-height: 48px;
+}
+
+.seek-grid button:nth-child(7),
+.seek-grid button:nth-child(8) {
+  margin-bottom: 38px;
+}
+.seek-grid button svg {
+  filter: drop-shadow(0 1px 1px #0001);
+}
+.seek-grid button svg:not([fill="none"]) {
+  stroke-width: 1.75;
+}
+.seek-grid button svg[fill="none"] {
+  fill: color-mix(in srgb, currentColor 22%, transparent);
+}
+.seek-shell[data-page="more"] .seek-scroll {
+  mask-image: linear-gradient(black calc(100% - 18px), transparent);
+}
+.seek-root .apk-model-sheet,
+.seek-root .ig-profile-panel {
+  --brand: var(--seek-blue);
+  --brand-soft: color-mix(in srgb, var(--seek-blue) 15%, transparent);
+  --surface: var(--seek-panel);
+  --surface-elevated: var(--seek-raised);
+  --border: var(--seek-line);
+  --background: var(--seek-secondary);
+  --foreground: var(--seek-ink);
+  --muted-foreground: var(--seek-muted);
+}
+.seek-root .apk-model-sheet {
+  background: var(--seek-secondary) !important;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+}
+.seek-root .apk-model-sheet-scroll {
+  min-height: 0;
+}
+.seek-root .apk-model-sheet-option,
+.seek-root .apk-model-sheet-agent {
+  background: var(--seek-panel);
+  border-color: var(--seek-line);
+}
+.seek-root .apk-model-sheet .is-selected {
+  background: var(--brand-soft);
+  border-color: var(--seek-blue);
+}
+.seek-root .apk-model-sheet-label {
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.seek-root .apk-model-sheet-header h2 {
+  font-size: 18px;
+}
+.seek-root .apk-model-sheet-header p {
+  font-size: 13px;
+}
+.seek-root .apk-model-sheet-agent {
+  font-size: 14px;
+}
+.seek-shell .seek-compose:has(.seek-send):not([data-expanded="true"]) textarea {
+  padding-inline-start: 45px;
+}
+.seek-settings section button small {
+  font-size: 16px;
+  line-height: 1.35;
+}
+.seek-settings section:nth-child(2) button {
+  padding-block: 16px;
+}
+:root[data-accent="default"] :is(.seek-root, .ig-auth-screen) {
+  --brand: var(--seek-blue);
+  --brand-soft: color-mix(in srgb, var(--seek-blue) 14%, transparent);
+  --brand-border: color-mix(in srgb, var(--seek-blue) 40%, transparent);
+  --brand-active-bg: var(--seek-bubble);
+  --brand-bubble-bg: var(--seek-bubble);
+  --primary: var(--seek-blue);
+  --primary-foreground: white;
+}
+.seek-root {
+  --background: var(--seek-bg);
+  --foreground: var(--seek-ink);
+  --surface: var(--seek-secondary);
+  --surface-elevated: var(--seek-panel);
+  --muted-foreground: var(--seek-muted);
+  --border: var(--seek-line);
+}
+.seek-root .seek-secondary :is(.glass-card, .ig-page-card),
+.seek-library .glass-card {
+  border-radius: 24px;
+  box-shadow: none;
+  background: var(--seek-secondary);
+}
+
+/* Dedicated editors keep their tools and use the same controls as the chat. */
+.seek-shell :is(.ig-flow-start, .ig-engine-start) .ig-section-heading {
+  text-align: center;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  padding-bottom: 0;
+  gap: 12px;
+}
+.seek-shell :is(.ig-flow-start, .ig-engine-start) .ig-section-heading h1 {
+  font-size: 23px !important;
+  font-weight: 500 !important;
+  letter-spacing: -.025em;
+}
+.seek-shell :is(.ig-flow-start, .ig-engine-start) .ig-section-heading p {
+  margin: 4px auto 0;
+  color: var(--seek-muted);
+  font-size: 16px;
+}
+.seek-shell .ig-engine-start {
+  padding: 18px var(--seek-gutter);
+}
+.seek-shell .ig-flow-header {
+  padding: 0 var(--seek-gutter);
+  border: 0;
+}
+.seek-shell .ig-flow-header > div:first-child > button,
+.seek-shell .ig-flow-actions > button[aria-label="GitHub"] {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--seek-panel);
+}
+.seek-shell .ig-flow-header > div:first-child > button svg {
+  width: 21px;
+  height: 21px;
+}
+.seek-shell .ig-flow-header > div:first-child > div > span {
+  font-size: 16px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.seek-shell .ig-autonomy {
+  background: var(--seek-panel);
+  border-radius: 26px;
+}
+.seek-shell .ig-autonomy button[aria-pressed=true] {
+  background: var(--seek-raised);
+  color: var(--seek-ink);
+}
+.seek-shell .ig-flow-header + div {
+  padding-inline: var(--seek-gutter);
+}
+.seek-root .seek-shell :is(.ig-flow-start, .ig-engine-start) form {
+  border-radius: 28px !important;
+  border-color: var(--seek-line) !important;
+  background: var(--seek-panel) !important;
+  box-shadow: none !important;
+}
+.seek-root .seek-shell :is(.ig-flow-start, .ig-engine-start) textarea {
+  font-size: 16px !important;
+  color: var(--seek-ink) !important;
+}
+.seek-root .seek-shell :is(.ig-flow-start, .ig-engine-start) textarea::placeholder {
+  color: var(--seek-muted) !important;
+}
+.seek-shell .ig-task-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.seek-shell .ig-task-grid button {
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: start;
+  min-height: 110px;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--seek-secondary);
+}
+.seek-shell .ig-task-grid button .truncate {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.seek-shell .ig-task-grid button .truncate + span {
+  display: none;
+}
+.seek-shell .ig-task-grid button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.seek-shell .ig-flow-actions > button[aria-label="GitHub"] {
+  width: auto;
+  min-width: 46px;
+  justify-content: center;
+  border-radius: 24px;
+}
+@media (max-width: 639px) {
+  .seek-shell .ig-flow-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+  }
+  .seek-shell .ig-flow-actions {
+    display: contents;
+  }
+  .seek-shell .ig-autonomy,
+  .seek-shell .ig-flow-actions > button:not([aria-label="GitHub"]) {
+    grid-column: 1 / -1;
+    order: 2;
+    justify-content: center;
+  }
+  .seek-shell .ig-autonomy button {
+    flex: auto;
+    justify-content: center;
+    padding-inline: 5px;
+  }
+}

@@ -241,6 +241,7 @@ export function applyAccent(accentId: AccentId = getStoredAccent(), theme: Theme
   if (typeof document === "undefined") return;
 
   const safeId: AccentId = VALID_ACCENT_IDS.has(accentId) ? accentId : "default";
+  document.documentElement.dataset.accent = safeId;
   const isLight = theme === "light";
 
   let color: string;
@@ -310,7 +311,7 @@ export function applyAccent(accentId: AccentId = getStoredAccent(), theme: Theme
 export function syncSystemChromeForTheme(theme: Theme) {
   if (typeof document === "undefined") return;
   const isDark = theme === "dark";
-  const bg = isDark ? "#09090B" : "#FFFFFF";
+  const bg = isDark ? "#000000" : "#FFFFFF";
   const root = document.documentElement;
 
   root.style.colorScheme = isDark ? "dark" : "only light";

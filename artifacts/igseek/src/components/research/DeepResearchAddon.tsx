@@ -169,6 +169,9 @@ export function DeepResearchAddon() {
   });
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("igseek:research-change", { detail: enabled }));
+  }, [enabled]);
 
   const [usedToday, setUsedToday] = useState<number>(() => readDailyUsage());
   const [limitNotice, setLimitNotice] = useState<boolean>(false);
@@ -236,11 +239,9 @@ export function DeepResearchAddon() {
       }
 
       const menuContent = document.querySelector<HTMLElement>(
-        ".igseek-chat-composer .apk-tools-menu-content, .fx-composer .apk-tools-menu-content",
+        "[data-research-menu], .igseek-chat-composer .apk-tools-menu-content, .fx-composer .apk-tools-menu-content",
       );
-      if (menuContent) {
-        setMenuHost((prev) => (prev === menuContent ? prev : menuContent));
-      }
+      setMenuHost((prev) => (prev === menuContent ? prev : menuContent));
     };
 
     upgradeComposers();
@@ -578,7 +579,7 @@ export function DeepResearchAddon() {
               enabled ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <TelescopeIcon size={16} className={enabled ? "text-primary" : ""} />
+            <TelescopeIcon size={21} className={enabled ? "text-primary" : ""} />{menuHost.hasAttribute("data-research-menu") && researchLabel}
           </button>,
           menuHost,
         )}
