@@ -1559,7 +1559,7 @@ export function FlowView({
           <div className="ig-flow-start">
             <header className="ig-section-heading">
               <div>
-                <h1>IGseek Flow</h1>
+                <h1>{t("New task")}</h1>
                 <p>{t("Describe a task to get a plan and a report.")}</p>
               </div>
             </header>
@@ -1742,7 +1742,7 @@ export function FlowView({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-100 dark:border-white/5">
+                <div className="seek-flow-tools flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-100 dark:border-white/5">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"

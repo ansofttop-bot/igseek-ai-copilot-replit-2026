@@ -653,12 +653,10 @@ function Landing() {
                   </div>
                 ) : (
                   <Welcome
-                    onPick={example}
-                    example={{
-                      title: t("Explore IGseek"),
-                      text: t(
-                        "Try a sample conversation before signing in. Switch agents to see code, explanations and ideas.",
-                      ),
+                    demo={example}
+                    onPick={(prompt) => {
+                      setDraft((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
+                      field.current?.focus();
                     }}
                   />
                 )}
@@ -681,15 +679,14 @@ function Landing() {
                   {
                     icon: ImageIcon,
                     label: t("Create image"),
-                    color: "#56cafa",
                     run: () => {
                       setDraft(t("Create an image of "));
                       field.current?.focus();
                     },
                   },
-                  { icon: Globe, label: t("Web search"), color: "#60b4ff", run: signIn },
-                  { icon: Library, label: t("Library"), color: "#ffd875", run: signIn },
-                  { icon: BookOpen, label: t("Skills"), color: "#edaf86", run: signIn },
+                  { icon: Globe, label: t("Web search"), run: signIn },
+                  { icon: Library, label: t("Library"), run: signIn },
+                  { icon: BookOpen, label: t("Skills"), run: signIn },
                   { icon: Brain, label: t("Deep Reasoning"), run: signIn },
                 ]}
               />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Search, Star, X } from "lucide-react";
+import { Zap, Star, X } from "lucide-react";
 
 type Action = { id: string; label: string; run: () => void };
 type Props = { uid: string; t: (key: string) => string; actions: Action[] };
@@ -37,12 +37,12 @@ export function WorkspaceShortcuts({ uid, t, actions }: Props) {
   return (
     <div className="ig-ux-shortcuts">
       <button ref={trigger} type="button" className="ig-ux-shortcut" onClick={() => setOpen(true)} aria-haspopup="dialog">
-        <Search size={16} aria-hidden="true" /><span>{t("Quick actions")}</span><kbd className="hidden md:inline">Ctrl/⌘ K</kbd>
+        <Zap size={16} aria-hidden="true" /><span>{t("Quick actions")}</span><kbd className="hidden md:inline">Ctrl/⌘ K</kbd>
       </button>
-      {pinned && <button type="button" className="ig-ux-shortcut" onClick={() => run(pinned)}><Star size={15} aria-hidden="true" /><span>{pinned.label}</span></button>}
+      {pinned && <button type="button" className="ig-ux-shortcut" onClick={() => run(pinned)}><Star fill="currentColor" size={15} aria-hidden="true" /><span>{pinned.label}</span></button>}
       {guide && <div className="ig-ux-guide"><div className="flex items-start gap-2"><strong className="flex-1">{t("Make IGseek yours")}</strong><button type="button" onClick={dismiss} aria-label={t("Dismiss")}><X size={15}/></button></div><p>{t("Find tools with Quick actions and pin a favorite.")}</p><button type="button" className="underline text-start" onClick={() => { dismiss(); setOpen(true); }}>{t("Explore tools")}</button></div>}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto rounded-xl" onCloseAutoFocus={(event) => { if (trigger.current?.getClientRects().length) { event.preventDefault(); trigger.current.focus(); } }}>
+        <DialogContent className="seek-quick-dialog max-w-md max-h-[90dvh] overflow-y-auto rounded-xl" onCloseAutoFocus={(event) => { if (trigger.current?.getClientRects().length) { event.preventDefault(); trigger.current.focus(); } }}>
           <DialogTitle>{t("Quick actions")}</DialogTitle>
           <DialogDescription>{t("Find tools with Quick actions and pin a favorite.")}</DialogDescription>
           <Command>

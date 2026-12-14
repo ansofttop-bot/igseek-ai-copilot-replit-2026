@@ -6,6 +6,8 @@ import {
   Share2,
   EllipsisVertical,
   FolderClosed,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { Suspense, lazy, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -3671,19 +3673,6 @@ function Index() {
         }
       }}
     >
-      <WorkspaceShortcuts
-        key={user.id}
-        uid={user.id}
-        t={t}
-        actions={[
-          ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => go(id) })),
-          ...(["projects", "skills", "assistant", "video", "settings"] as const).map((id, i) => ({
-            id,
-            label: t(["Projects", "Skills", "Assistant", "Video Studio", "Settings"][i]),
-            run: () => go(id),
-          })),
-        ]}
-      />
       <Drawer
         open={mobileNavOpen}
         close={() => setMobileNavOpen(false)}
@@ -3885,6 +3874,19 @@ function Index() {
         />
       )}
       <main className="seek-shell" data-page={tab}>
+        <WorkspaceShortcuts
+          key={user.id}
+          uid={user.id}
+          t={t}
+          actions={[
+            ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => go(id) })),
+            ...(["projects", "skills", "assistant", "video", "memory", "settings"] as const).map((id, i) => ({
+              id,
+              label: t(["Projects", "Skills", "Assistant", "Video Studio", "Memory", "Settings"][i]),
+              run: () => go(id),
+            })),
+          ]}
+        />
         {tab === "more" ? (
           <More
             go={go}
@@ -3925,6 +3927,7 @@ function Index() {
             {tab === "chat" ? (
               <Header
                 menu={showMenu}
+                chooseModel={showModel}
                 wave={() => go("wave")}
                 actions={messages.length ? chatActions : undefined}
               />
@@ -3970,7 +3973,7 @@ function Index() {
                         key="welcome"
                         show={!apkRuntime || welcomeCards}
                         onPick={(prompt) => {
-                          setInput(prompt);
+                          setInput((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
                           composerRef.current?.focus();
                         }}
                       />
@@ -4328,7 +4331,6 @@ function Index() {
                     {
                       icon: ImageIcon,
                       label: t("Create image"),
-                      color: "#56cafa",
                       run: () => {
                         setInput(t("Create an image of ") + input.replace(/^@/, ""));
                         composerRef.current?.focus();
@@ -4338,11 +4340,10 @@ function Index() {
                       icon: Globe,
                       label: t("Web search"),
                       selected: webSearch,
-                      color: "#60b4ff",
                       run: () => setWebSearch((v) => !v),
                     },
-                    { icon: Library, label: t("Library"), color: "#ffd875", run: chooseFromLibrary },
-                    { icon: BookOpen, label: t("Skills"), color: "#edaf86", run: () => go("skills") },
+                    { icon: Library, label: t("Library"), run: chooseFromLibrary },
+                    { icon: BookOpen, label: t("Skills"), run: () => go("skills") },
                     { icon: Brain, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
                     { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
                     { icon: Film, label: t("Video Studio"), run: () => go("video") },
@@ -7646,6 +7647,21 @@ function LibraryView({
   const [adding, setAdding] = useState(false);
   const [projectFilter, setProjectFilter] = useState("all");
   const [fileQuery, setFileQuery] = useState("");
+  const [listView, setListView] = useState(() => {
+    try {
+      return localStorage.getItem("igseek:library-layout") === "list";
+    } catch {
+      return false;
+    }
+  });
+  const toggleLayout = () => {
+    setListView(!listView);
+    try {
+      localStorage.setItem("igseek:library-layout", listView ? "grid" : "list");
+    } catch {
+      // The selected layout still works if browser storage is disabled.
+    }
+  };
   const [fileCategory, setFileCategory] = useState<"all" | "image" | "doc" | "artifact" | "flow">("all");
   const [refreshKey, setRefreshKey] = useState(0);
   const [previewFile, setPreviewFile] = useState<{ name: string; content: string; source: string } | null>(
@@ -8141,6 +8157,15 @@ function LibraryView({
             : back
         }
       >
+        {files && (
+          <button
+            onClick={toggleLayout}
+            aria-label={t(listView ? "Grid view" : "List view")}
+            title={t(listView ? "Grid view" : "List view")}
+          >
+            {listView ? <LayoutGrid /> : <List />}
+          </button>
+        )}
         <button
           aria-label={t(files || openProject ? "Upload to Library" : "Create project")}
           onClick={files || openProject ? upload : () => setAdding((v) => !v)}
@@ -8236,7 +8261,7 @@ function LibraryView({
                 description={t("Attach files in chat or create documents in Flow.")}
               />
             ) : (
-              <div className="seek-files">
+              <div className="seek-files" data-list={listView}>
                 {filteredLibraryFiles.map((file) => {
                   const typeLabel =
                     file.type === "image"
@@ -8298,10 +8323,11 @@ function LibraryView({
                       <button className="seek-file-thumb" aria-label={file.name} onClick={preview}>
                         {file.type === "image" && file.dataUrl ? (
                           <img alt="" src={file.dataUrl} />
-                        ) : file.type === "artifact" ? (
-                          <Code2 />
                         ) : (
-                          <FileText />
+                          <span className="seek-file-type" aria-hidden="true">
+                            {file.type === "artifact" ? <Code2 /> : <FileText />}
+                            {file.name.match(/\.([a-z0-9]{1,6})$/i)?.[1]}
+                          </span>
                         )}
                       </button>
                       <div>
@@ -9875,7 +9901,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         <div className="ig-engine-start">
           <header className="ig-section-heading">
             <div>
-              <h1>IGseek Engine</h1>
+              <h1>{t("What shall we build?")}</h1>
               <p>{t("Describe a component or an app to build.")}</p>
             </div>
             <div className="ig-page-actions">{renderProjectSelector()}</div>

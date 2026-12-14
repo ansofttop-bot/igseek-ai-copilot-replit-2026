@@ -3,6 +3,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import {
   ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
   ArrowUp,
   AudioLines,
   Bookmark,
@@ -65,15 +67,16 @@ type Action = {
   run: () => void;
   selected?: boolean;
   disabled?: boolean;
-  color?: string;
 };
 type Area = "chat" | "flow" | "more";
 
-export function Brand() {
+function Brand() {
   return (
     <span className="seek-brand">
       <i style={{ maskImage: "url(" + logo + ")" }} />
-      IGseek
+      <span>
+        <b>IG</b>seek
+      </span>
     </span>
   );
 }
@@ -83,6 +86,7 @@ export function Header({
   back,
   menu,
   wave,
+  chooseModel,
   actions,
   children,
 }: {
@@ -90,6 +94,7 @@ export function Header({
   back?: () => void;
   menu?: () => void;
   wave?: () => void;
+  chooseModel?: () => void;
   actions?: Action[];
   children?: ReactNode;
 }) {
@@ -105,10 +110,24 @@ export function Header({
           </svg>
         )}
       </button>
-      {title ? <h1>{title}</h1> : <Brand />}
+      {title ? (
+        <h1>{title}</h1>
+      ) : chooseModel ? (
+        <button
+          className="seek-model-trigger"
+          aria-label={t("AI Model")}
+          onClick={chooseModel}
+          aria-haspopup="dialog"
+        >
+          <Brand />
+          <ChevronDown />
+        </button>
+      ) : (
+        <Brand />
+      )}
       <div className="seek-actions">
         {wave && (
-          <button aria-label="Wave" title="IGseek Wave" onClick={wave}>
+          <button className="seek-wave" aria-label="Wave" title="IGseek Wave" onClick={wave}>
             <AudioLines />
           </button>
         )}
@@ -168,6 +187,7 @@ export function Dock({ active, go }: { active: Area; go: Go }) {
           ) : (
             <GridIcon active={active === id} />
           )}
+          <span>{t(["Home", "Flow", "More"][i])}</span>
         </button>
       ))}
     </nav>
@@ -212,10 +232,13 @@ export function Drawer({
         <Dialog.Overlay className="seek-shade" />
         <Dialog.Content className="seek-drawer" aria-describedby={undefined}>
           <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
-          <div className="seek-drawer-body">
+          <div className="seek-drawer-head">
+            <Brand />
             <Dialog.Close className="seek-dismiss" aria-label={t("Close")}>
               <X size={21} />
             </Dialog.Close>
+          </div>
+          <div className="seek-drawer-body">
             <nav>
               {(["chat", "flow", "more"] as const).map((id, i) => (
                 <button
@@ -305,6 +328,14 @@ export function SearchField({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         aria-label={label}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && (value || onClose)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (value) setValue("");
+            else onClose?.();
+          }
+        }}
         placeholder={label}
       />
       {value || onClose ? (
@@ -328,19 +359,19 @@ export function SearchField({
   );
 }
 
-const features: [Destination, string, LucideIcon, string][] = [
-  ["library", "Library", Library, "#ffd954"],
-  ["projects", "Projects", FolderClosed, "#61cbff"],
-  ["video", "Video Studio", Video, "#48c4ff"],
-  ["saved", "Saved", Bookmark, "#ac77ff"],
-  ["engine", "Engine", CodeXml, "#79a1ff"],
-  ["skills", "Skills", Shapes, "#5bd5bd"],
-  ["memory", "Memory", NotebookText, "#b283ff"],
-  ["assistant", "Assistant", Bot, "#4bb7ff"],
-  ["local", "Local", HardDriveDownload, "#74e3be"],
-  ["docs", "Docs", FileCode, "#ffc365"],
-  ["wave", "Wave", AudioLines, "#71c6ff"],
-  ["settings", "Settings", Settings, "#bda3fa"],
+const features: [Destination, string, LucideIcon][] = [
+  ["library", "Library", Library],
+  ["projects", "Projects", FolderClosed],
+  ["video", "Video Studio", Video],
+  ["saved", "Saved", Bookmark],
+  ["engine", "Engine", CodeXml],
+  ["skills", "Skills", Shapes],
+  ["memory", "Memory", NotebookText],
+  ["assistant", "Assistant", Bot],
+  ["local", "Local", HardDriveDownload],
+  ["docs", "Docs", FileCode],
+  ["wave", "Wave", AudioLines],
+  ["settings", "Settings", Settings],
 ];
 export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: ReactNode }) {
   const t = useT();
@@ -357,14 +388,13 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
       </Header>
       <div className="seek-scroll">
         <div className="seek-grid">
-          {items.map(([id, label, Icon, color]) => (
+          {items.map(([id, label, Icon]) => (
             <button key={id} onClick={() => go(id)}>
-              {t(label)}
-              <Icon
-                color={color}
-                fill={id === "projects" || id === "saved" ? color : "none"}
-                strokeWidth={2.25}
-              />
+              <span className="seek-tile-icon">
+                <Icon />
+              </span>
+              <ArrowUpRight aria-hidden="true" />
+              <span>{t(label)}</span>
             </button>
           ))}
         </div>
@@ -376,52 +406,7 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
   );
 }
 
-export function Welcome({
-  onPick,
-  show = true,
-  example,
-}: {
-  onPick: (s: string) => void;
-  show?: boolean;
-  example?: { title: string; text: string };
-}) {
-  const t = useT(),
-    lang = useLang();
-  const day = new Date().getDay();
-  const greetings = [
-    "Хорошего воскресенья!",
-    "Хорошего понедельника!",
-    "Хорошего вторника!",
-    "Хорошей среды!",
-    "Хорошего четверга!",
-    "Хорошей пятницы!",
-    "Хорошей субботы!",
-  ];
-  return (
-    <section className="seek-welcome">
-      <h1>
-        {lang === "ru"
-          ? greetings[day]
-          : lang === "en"
-            ? "Happy " + new Intl.DateTimeFormat("en", { weekday: "long" }).format(new Date()) + "!"
-            : t("Welcome to IGseek")}
-      </h1>
-      <p>{t("How can I help today?")}</p>
-      {show && (
-        <button
-          className="seek-suggestion"
-          onClick={() => onPick(example?.text || t("Help me plan my week. Ask about my priorities first."))}
-        >
-          <span aria-hidden="true">⏰</span>
-          <span>
-            <strong>{example?.title || t("Plan the week with IGseek")}</strong>
-            <small>{example?.text || t("Organize tasks and make time for what matters")}</small>
-          </span>
-        </button>
-      )}
-    </section>
-  );
-}
+export { Welcome } from "./Welcome";
 
 type ComposerProps = {
   value: string;
@@ -551,7 +536,7 @@ export function Composer({
         >
           {menu === "plugins" && <h2>{t("Plugins")}</h2>}
           {(menu === "attach" ? options : plugins).map(
-            ({ icon: Icon, label, run: action, selected, color, disabled }, i) => (
+            ({ icon: Icon, label, run: action, selected, disabled }, i) => (
               <div className="seek-option" key={label}>
                 {menu === "plugins" && i === 1 && research && (
                   <div
@@ -563,7 +548,7 @@ export function Composer({
                 )}
                 <button type="button" disabled={disabled} aria-pressed={selected} onClick={() => run(action)}>
                   <span>
-                    <Icon color={color} />
+                    <Icon />
                   </span>
                   {label}
                   {selected && <Check size={18} />}
@@ -616,7 +601,8 @@ export function Composer({
       </button>
       {expanded && (
         <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
-          {model}
+          <strong>{model}</strong>
+          <ChevronDown size={14} />
           <span>
             {[deep && t("Deep Research"), ...plugins.filter((p) => p.selected).map((p) => p.label)]
               .filter(Boolean)
