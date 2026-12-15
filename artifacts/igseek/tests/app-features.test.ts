@@ -47,12 +47,14 @@ test("Engine: parses multi-file blocks + artifacts and builds TypeScript React p
   assert.ok(html.includes("ReactDOM.createRoot"));
 });
 
-test("Flow: goal-aware planner and real terminal + library execution", async () => {
+test("Flow: goal-aware planner and real terminal + library execution", async (t) => {
   const urlPlan = buildHeuristicFlowPlan("Check https://nodejs.org status and email ops@nodejs.org", "autopilot");
   assert.ok(urlPlan.steps.some((s) => s.tool === "web_monitor"));
   assert.ok(urlPlan.steps.some((s) => s.tool === "email"));
   assert.ok(urlPlan.steps.some((s) => s.tool === "library"));
 
+  let now = Date.now();
+  const clock = t.mock.method(Date, "now", () => ++now);
   const termRes = await executeFlowStep(
     {
       id: "s1",
@@ -65,6 +67,7 @@ test("Flow: goal-aware planner and real terminal + library execution", async () 
     },
     { goal: "smoke test", autonomy: "autopilot" },
   );
+  clock.mock.restore();
   assert.equal(termRes.error, undefined);
   assert.ok(termRes.output.includes("flow-smoke-ok"));
 
