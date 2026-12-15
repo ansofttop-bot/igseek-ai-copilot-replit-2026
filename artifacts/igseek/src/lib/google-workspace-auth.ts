@@ -1,4 +1,5 @@
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
+import { getApps, initializeApp } from 'firebase/app';
+import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { auth } from './firebase';
 
 /**
@@ -16,6 +17,8 @@ export const GOOGLE_WORKSPACE_SCOPES = [
 // Strictly in-memory OAuth access token cache (never persisted in localStorage/sessionStorage).
 let cachedWorkspaceToken: string | null = null;
 let cachedWorkspaceEmail: string | null = null;
+let tokenOwner: string | null = null;
+let tokenExpiry = 0;
 let authListenerBound = false;
 
 function dispatchWorkspaceAuthEvents(connected: boolean, email?: string | null) {
@@ -32,7 +35,7 @@ function ensureAuthSignOutListener() {
   authListenerBound = true;
   try {
     onAuthStateChanged(auth, (user) => {
-      if (!user && cachedWorkspaceToken) {
+      if (cachedWorkspaceToken && (!user || user.uid !== tokenOwner)) {
         cachedWorkspaceToken = null;
         cachedWorkspaceEmail = null;
         dispatchWorkspaceAuthEvents(false, null);
@@ -47,6 +50,9 @@ ensureAuthSignOutListener();
 
 export function getWorkspaceAccessToken(): string | null {
   ensureAuthSignOutListener();
+  if (cachedWorkspaceToken && (tokenOwner !== auth.currentUser?.uid || Date.now() >= tokenExpiry)) {
+    clearWorkspaceAccessToken();
+  }
   return cachedWorkspaceToken;
 }
 
@@ -57,6 +63,8 @@ export function getWorkspaceUserEmail(): string | null {
 export function setWorkspaceAccessToken(token: string | null, email?: string | null): void {
   ensureAuthSignOutListener();
   cachedWorkspaceToken = token;
+  tokenOwner = token ? auth.currentUser?.uid ?? null : null;
+  tokenExpiry = token ? Date.now() + 55 * 60_000 : 0;
   if (token === null) {
     cachedWorkspaceEmail = null;
   } else if (email !== undefined) {
@@ -69,7 +77,7 @@ export function clearWorkspaceAccessToken(): void {
   setWorkspaceAccessToken(null, null);
 }
 
-export async function connectGoogleWorkspace(): Promise<{ accessToken: string; userEmail?: string }> {
+export async function connectGoogleWorkspace(expectedEmail?: string | null): Promise<{ accessToken: string; userEmail?: string }> {
   ensureAuthSignOutListener();
   try {
     const provider = new GoogleAuthProvider();
@@ -81,13 +89,12 @@ export async function connectGoogleWorkspace(): Promise<{ accessToken: string; u
       include_granted_scopes: 'true',
     });
 
-    const { getApps, initializeApp } = await import('firebase/app');
-    const { getAuth, signOut: fbSignOut } = await import('firebase/auth');
+    const owner = auth.currentUser?.uid;
     const secondaryName = 'igseek-workspace-oauth';
     const secondaryApp = getApps().find((a) => a.name === secondaryName) || initializeApp(auth.app.options, secondaryName);
     const secondaryAuth = getAuth(secondaryApp);
     const result = await signInWithPopup(secondaryAuth, provider);
-    void fbSignOut(secondaryAuth).catch(() => undefined);
+    void signOut(secondaryAuth).catch(() => undefined);
     const credential = GoogleAuthProvider.credentialFromResult(result);
 
     if (!credential?.accessToken) {
@@ -95,6 +102,10 @@ export async function connectGoogleWorkspace(): Promise<{ accessToken: string; u
     }
 
     const userEmail = result.user.email ?? undefined;
+    if (owner !== auth.currentUser?.uid) throw new Error("Аккаунт IGseek изменился. Повторите вход.");
+    if (expectedEmail && userEmail?.toLowerCase() !== expectedEmail.toLowerCase()) {
+      throw new Error("Выберите тот же аккаунт Google, который используется в IGseek.");
+    }
     setWorkspaceAccessToken(credential.accessToken, userEmail ?? null);
     return {
       accessToken: credential.accessToken,

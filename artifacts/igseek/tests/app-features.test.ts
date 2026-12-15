@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
+import { Readable } from "node:stream";
 import dns from "node:dns/promises";
 import os from "node:os";
 import path from "node:path";
@@ -47,12 +49,14 @@ test("Engine: parses multi-file blocks + artifacts and builds TypeScript React p
   assert.ok(html.includes("ReactDOM.createRoot"));
 });
 
-test("Flow: goal-aware planner and real terminal + library execution", async () => {
+test("Flow: goal-aware planner and real terminal + library execution", async (t) => {
   const urlPlan = buildHeuristicFlowPlan("Check https://nodejs.org status and email ops@nodejs.org", "autopilot");
   assert.ok(urlPlan.steps.some((s) => s.tool === "web_monitor"));
   assert.ok(urlPlan.steps.some((s) => s.tool === "email"));
   assert.ok(urlPlan.steps.some((s) => s.tool === "library"));
 
+  let now = Date.now();
+  const clock = t.mock.method(Date, "now", () => ++now);
   const termRes = await executeFlowStep(
     {
       id: "s1",
@@ -65,6 +69,7 @@ test("Flow: goal-aware planner and real terminal + library execution", async () 
     },
     { goal: "smoke test", autonomy: "autopilot" },
   );
+  clock.mock.restore();
   assert.equal(termRes.error, undefined);
   assert.ok(termRes.output.includes("flow-smoke-ok"));
 
@@ -329,4 +334,228 @@ test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 
     server.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test("Memory receipts: failed backup never becomes a local success, Firestore can still acknowledge", async (t) => {
+  const keys = ["DATA_DIR", "SUPABASE_DB_URL", "SUPABASE_POSTGRES_URL", "POSTGRES_URL",
+    "POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING", "DATABASE_URL", "PG_CONNECTION_STRING",
+    "PGHOST", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY", "VERCEL"];
+  const original = keys.map((key) => [key, process.env[key]] as const);
+  t.after(() => {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const key of keys) delete process.env[key];
+  process.env.VERCEL = "1";
+  const { createMemory, listAllMemories, updateMemory } = await import("../src/lib/memory-server");
+  const { listSyncedDocsWithStatus } = await import("../src/lib/sync-server");
+  const { handleSyncRequest } = await import("../src/routes/api/sync");
+  const actor = crypto.randomUUID();
+  const token = "fixture.test.token";
+  const local = () => listAllMemories(null, actor);
+  let status = 503;
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    name: "memories/primary", fields: { user_id: { stringValue: actor }, content: { stringValue: "confirmed" } },
+  }, { status }));
+  const unauthorized = await handleSyncRequest(new Request("https://test.invalid/api/sync"));
+  assert.equal(unauthorized.status, 401);
+  await assert.rejects(createMemory(actor, token, { content: "failed" }), /unavailable/);
+  assert.deepEqual(await local(), []);
+  assert.deepEqual(await listSyncedDocsWithStatus(actor, "memories"), { docs: [], durable: false });
+  status = 403;
+  await assert.rejects(createMemory(actor, token, { content: "forbidden" }), { status: 403 });
+  status = 200;
+  await createMemory(actor, token, { content: "confirmed" });
+  assert.equal((await local())[0]?.content, "confirmed");
+  status = 503;
+  await assert.rejects(updateMemory(actor, token, "primary", { content: "failed edit" }), /unavailable/);
+  assert.equal((await local())[0]?.content, "confirmed");
+});
+
+test("Chat tools: fragmented names, final snapshots, mixed text and calls, interrupted calls", async (t) => {
+  const { handleChatPost } = await import("../src/routes/api/chat");
+  const { SseDecoder } = await import("../src/lib/sse-decoder");
+  const originalKey = process.env.AIKEYS_API_KEY;
+  process.env.AIKEYS_API_KEY = "local-chat-fixture";
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.AIKEYS_API_KEY;
+    else process.env.AIKEYS_API_KEY = originalKey;
+  });
+  const args = JSON.stringify({ title: "notes.md", language: "markdown", content: "# Notes" });
+  const full = { id: "call_1", type: "function", function: { name: "create_artifact", arguments: args } };
+  const responses: Response[] = [];
+  const requests: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return responses.shift() ?? Response.json({ choices: [{ message: { content: "Done" }, finish_reason: "stop" }] });
+  });
+  const turn = async (result: Response, prompt = "Создай файл notes.md") => {
+    requests.length = 0;
+    responses.push(result);
+    const response = await handleChatPost(new Request("https://test.invalid/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ messages: [{ role: "user", content: prompt }] }),
+    }));
+    assert.equal(response.status, 200);
+    return new SseDecoder().push(new Uint8Array(await response.arrayBuffer()), true);
+  };
+  const stream = (choices: unknown[]) => new Response(
+    choices.map((choice) => "data: " + JSON.stringify({ choices: [choice] }) + "\r\n\r\n").join("") + "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } },
+  );
+  const split = [
+    { delta: { tool_calls: [{ index: 0, id: full.id, function: { name: "create_", arguments: args.slice(0, 9) } }] } },
+    { delta: { tool_calls: [{ index: 0, function: { name: "artifact", arguments: args.slice(9) } }] }, finish_reason: "tool_calls" },
+  ];
+  const json = (finish_reason: string) => Response.json({
+    choices: [{ message: { content: "Notes", tool_calls: [full] }, finish_reason }],
+  });
+  for (const result of [stream(split), stream([...split, { message: { tool_calls: [full] } }]), json("stop")]) {
+    const events = await turn(result);
+    assert.equal(events.filter((event) => event.event === "artifact").length, 1);
+    assert.deepEqual(events.filter((frame) => frame.event === "tool_activity").map((frame) => JSON.parse(frame.data)), [
+      { id: 1, tool: "create_artifact", state: "running" },
+      { id: 1, tool: "create_artifact", state: "complete" },
+    ]);
+    assert.ok(events.findIndex((e) => e.event === "tool_activity") < events.findIndex((e) => e.event === "artifact"));
+    assert.equal(events.at(-1)?.event, "done");
+    assert.equal(requests.length, 2);
+    const messages = requests[1].messages;
+    assert.deepEqual(messages.at(-2).tool_calls, [full]);
+    assert.equal(messages.at(-1).tool_call_id, full.id);
+    assert.equal(JSON.parse(messages.at(-1).content).ok, true);
+  }
+  for (const reason of ["length", "content_filter"]) {
+    assert.equal((await turn(json(reason))).some((event) => event.event === "artifact"), false);
+    assert.equal(requests.length, 1);
+  }
+  assert.equal((await turn(json("stop"), "Привет")).some((event) => event.event === "artifact"), false);
+  assert.equal(JSON.parse(requests[1].messages.at(-1).content).ok, false);
+  const missing = { ...full, function: { name: "manage_memory", arguments: '{"action":"create","content":"private fixture"}' } };
+  const denied = await turn(Response.json({
+    choices: [{ message: { tool_calls: [missing] }, finish_reason: "tool_calls" }],
+  }), "Запомни мой любимый цвет");
+  assert.deepEqual(denied.filter((frame) => frame.event === "tool_activity").map((frame) => JSON.parse(frame.data)), [
+    { id: 1, tool: "manage_memory", state: "running" },
+    { id: 1, tool: "manage_memory", state: "failed" },
+  ]);
+  assert.ok(!requests[1].tools?.some((tool: any) => tool.function.name === "manage_memory"));
+});
+
+test("Image tools: atomic REST reservations, replay-safe refund and no local serverless fallback", async t => {
+  const { reserveImageSlot, refundImageSlot } = await import("../src/lib/image-quota-store");
+  const saved = process.env;
+  process.env = { VERCEL: "1" };
+  t.after(() => { process.env = saved; });
+  const actor = "test:" + crypto.randomUUID();
+  await assert.rejects(() => reserveImageSlot(actor,"free"), /лимит/);
+  process.env.KV_REST_API_URL = "https://kv.example.invalid";
+  process.env.KV_REST_API_TOKEN = "test";
+  const values = new Map<string,string>();
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    const cmd = JSON.parse(String(init.body));
+    if (cmd[0] === "GET") return Response.json({result:values.get(cmd[1]) ?? null});
+    assert.equal(cmd[0], "EVAL");
+    const [, , ,key,previous,next] = cmd;
+    if ((values.get(key) ?? "") !== previous) return Response.json({result:0});
+    values.set(key,next);
+    return Response.json({result:1});
+  });
+  const slots = await Promise.all(Array.from({length:10},()=>reserveImageSlot(actor,"free")));
+  const accepted = slots.filter(slot=>slot.allowed);
+  assert.equal(accepted.length,5);
+  for (let i=0;i<2;i++) await refundImageSlot(actor,"free",accepted[0].id!);
+  assert.equal((await reserveImageSlot(actor,"free")).allowed,true);
+  assert.equal((await reserveImageSlot(actor,"free")).allowed,false);
+  assert.equal((await reserveImageSlot("other","free")).used,1);
+});
+
+test("Russian direct image requests do not depend on chat model tool calls", async t => {
+  const { handleChatPost } = await import("../src/routes/api/chat");
+  const saved = process.env;
+  process.env = { VERCEL:"1", SUPABASE_URL:"https://test.invalid", SUPABASE_SECRET_KEY:"fixture",
+    POLLINATIONS_API_KEY:"fixture" };
+  t.after(()=>{process.env=saved;});
+  let state: unknown = null;
+  let providerCalls = 0;
+  let badImage = false;
+  const queries: string[] = [];
+  t.mock.method(globalThis,"fetch",async (input: unknown,init:RequestInit) => {
+    const url = new URL(String(input));
+    if(url.pathname.includes("igseek_image_quota_cas")){
+      const {p_next,p_previous} = JSON.parse(String(init.body));
+      if (!p_next) return Response.json(state);
+      assert.deepEqual(p_previous,state);
+      state = p_next;
+      return Response.json(true);
+    }
+    if(url.hostname==="gen.pollinations.ai"){
+      providerCalls++;
+      assert.equal(new Headers(init.headers).get("authorization"),"Bearer fixture");
+      return badImage ? new Response("html, not image") : new Response(new Uint8Array([0x89,0x50,0x4e,0x47,13,10,26,10]));
+    }
+    queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
+    return Response.json({});
+  });
+  const ask = async (content:string) => (await handleChatPost(new Request("https://test.invalid/api/chat",{
+    method:"POST",body:JSON.stringify({messages:[{role:"user",content}]})
+  }))).text();
+  const photos=await ask("Покажи фото осла");
+  assert.match(photos,/event: web_image/);
+  assert.match(photos,/event: done/);
+  assert.ok(queries.includes("осел"));
+  assert.equal(providerCalls,0);
+  const generated=await ask("Сгенерируй фото осла");
+  assert.match(generated,/event: image\n/);
+  assert.match(generated,/event: photo_usage/);
+  assert.equal(providerCalls,1);
+  badImage = true;
+  const rejected=await ask("Сгенерируй фото кота");
+  assert.match(rejected,/event: image_error/);
+  assert.doesNotMatch(rejected,/event: image\n/);
+  assert.equal((state as {slots:unknown[]}).slots.length,1);
+});
+
+test("Provider URLs follow the configured API key and explicit server override", async t => {
+  const { getAiKeysBaseUrl, AIKEYS_DEFAULT_BASE_URL } = await import("../src/lib/deepseek-models");
+  const saved = process.env;
+  t.after(() => { process.env = saved; });
+  process.env = { KEYVAULT24_API_KEY: "fixture", KEYVAULT24_BASE_URL: "https://legacy.invalid/v1/" };
+  assert.equal(getAiKeysBaseUrl(), "https://legacy.invalid/v1");
+  process.env.AIKEYS_API_KEY = "fixture-primary";
+  assert.equal(getAiKeysBaseUrl(), AIKEYS_DEFAULT_BASE_URL);
+  process.env.AIKEYS_BASE_URL = "https://primary.invalid/v1";
+  assert.equal(getAiKeysBaseUrl(), "https://primary.invalid/v1");
+});
+
+test("Russian photo search returns the verified Wikipedia image when other sources fail", async t => {
+  const { searchWebImages } = await import("../src/lib/photo-search");
+  const original = "https://upload.wikimedia.org/example/Donkey.jpg";
+  const thumbnail = "https://upload.wikimedia.org/example/Donkey-960.jpg";
+  t.mock.method(globalThis, "fetch", async (input: unknown) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "ru.wikipedia.org") return new Response(null, {status:503});
+    return Response.json({query:{pages:{
+      1: {title:"Серый волк", original:{source:"https://upload.wikimedia.org/example/Wolf.jpg"}},
+      2: {title:"Домашний осёл", thumbnail:{source:thumbnail}, original:{source:original}},
+    }}});
+  });
+  const checked: string[] = [];
+  t.mock.method(dns, "lookup", async () => [{address:"93.184.216.34", family:4}]);
+  t.mock.method(https, "request", (url:URL, _opts:unknown, respond:(response:Readable)=>void) => ({
+    setTimeout() {},
+    on() {},
+    end() {
+      checked.push(url.href);
+      respond(Object.assign(Readable.from([]), {
+        statusCode: url.href === thumbnail ? 404 : 200,
+        headers: {"content-type": "image/jpeg"},
+      }));
+    },
+  }));
+  const photos = await searchWebImages("осла");
+  assert.deepEqual(checked,[thumbnail, original]);
+  assert.deepEqual(photos, [{title:"Домашний осёл", url:original, thumbnail:original, source:"ru.wikipedia.org"}]);
 });

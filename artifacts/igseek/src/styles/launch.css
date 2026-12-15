@@ -1,0 +1,116 @@
+/* Critical CSS is linked from the document so the first beats can play while
+   the workspace loads. Only transforms and opacity animate on the large layers. */
+#ig-launch {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  overflow: hidden;
+  isolation: isolate;
+  user-select: none;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: var(--seek-bg, #09090b);
+  color: var(--seek-ink, #fafafa);
+  font: 700 31px/1.2 "Plus Jakarta Sans", system-ui, sans-serif;
+  letter-spacing: -.055em;
+}
+.light #ig-launch { background: var(--seek-bg, #fff); color: var(--seek-ink, #101011); }
+.ig-launch-symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(116vw, 640px);
+  height: clamp(136px, 30vw, 168px);
+  color: var(--seek-accent, #ef4444);
+}
+.ig-launch-symbol::before, .ig-launch-symbol::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.ig-launch-symbol::before {
+  width: 100%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, currentColor, transparent 78%);
+  opacity: .14;
+}
+.ig-launch-symbol::after {
+  width: 8px;
+  height: 8px;
+  background: var(--seek-link, #ff7278);
+  box-shadow: 0 0 16px 3px currentColor;
+  opacity: 0;
+}
+.ig-launch-symbol svg {
+  width: 100%;
+  position: absolute;
+  mask-image: linear-gradient(90deg, transparent, #000 21%, transparent 42% 58%, #000 79%, transparent);
+}
+.ig-launch-symbol path { opacity: calc(.10 + .045 * var(--trace)); }
+.ig-launch-orbit {
+  position: absolute;
+  width: 124px;
+  height: 124px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+}
+.ig-launch-symbol i {
+  width: 96px;
+  height: 96px;
+  background: linear-gradient(135deg, var(--seek-link, #ff767a), var(--seek-accent, #ef4444) 68%);
+  mask: url("../assets/igseek-logo.png") center / contain no-repeat;
+}
+.ig-launch-symbol i::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(110deg, transparent 28%, #fff8, transparent 70%);
+  opacity: 0;
+}
+#ig-launch strong, #ig-launch b { font-weight: inherit; }
+#ig-launch b { color: var(--seek-accent, #ef4444); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ig-launch-symbol::before { animation: ig-bloom 1800ms ease-out both; }
+  .ig-launch-symbol::after { animation: ig-spark 520ms ease-in-out both; }
+  .ig-launch-symbol svg { animation: ig-drift 2100ms ease-out both; }
+  .ig-launch-symbol path {
+    stroke-dasharray: 1;
+    animation: ig-trace 860ms calc(22ms * var(--trace)) cubic-bezier(.24,.62,.22,1) backwards;
+  }
+  .ig-launch-orbit { animation: ig-echo 1000ms 280ms ease-out both; }
+  .ig-launch-symbol i { animation: ig-fox 1800ms cubic-bezier(.2,.7,.21,1) both; }
+  .ig-launch-symbol i::after { animation: ig-glint 660ms 660ms ease-in-out both; }
+  #ig-launch strong { animation: ig-name 780ms 520ms cubic-bezier(.16,.88,.25,1) backwards; }
+}
+@keyframes ig-spark {
+  0% { opacity: 0; transform: scale(.2); }
+  52% { opacity: 1; transform: scale(1.35); }
+  100% { opacity: 0; transform: scale(4); }
+}
+@keyframes ig-bloom {
+  0% { transform: scale(.2); opacity: 0; }
+  34% { opacity: .23; }
+  100% { transform: scale(1.15); opacity: .09; }
+}
+@keyframes ig-echo {
+  0% { transform: scale(.15); opacity: 0; }
+  22% { opacity: .45; }
+  100% { transform: scale(2.15); opacity: 0; }
+}
+@keyframes ig-fox {
+  0%, 15% { opacity: 0; transform: perspective(420px) translateZ(-160px) rotateY(-46deg) rotate(-12deg); }
+  40% { opacity: 1; transform: perspective(420px) translateZ(24px) rotateY(5deg) rotate(2deg); }
+  66% { transform: translateY(1px) scale(.99); }
+  100% { transform: translateY(-2px) scale(1.03); }
+}
+@keyframes ig-name {
+  from { opacity: 0; transform: translateY(15px) scale(.94); }
+}
+@keyframes ig-trace { from { opacity: 0; stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ig-drift { from { transform: scale(.77, .35) rotate(-8deg); } 49% { transform: scale(1.06,1.15); } to { transform: rotate(3deg); } }
+@keyframes ig-glint { 0% { transform: translateX(-105%); } 50% { opacity: .9; } 100% { transform: translateX(105%); } }

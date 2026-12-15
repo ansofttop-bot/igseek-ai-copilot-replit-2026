@@ -1,3 +1,4 @@
+import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { useEffect, useRef, useState } from "react";
 import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
 import { auth } from "@/lib/firebase";
@@ -80,6 +81,7 @@ export function WaveLiveCall({
   const autoListenRef = useRef(true);
   const voiceLangRef = useRef(voiceLang);
   const recognitionRef = useRef<any>(null);
+  const useRecorderRef = useRef(false);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -491,8 +493,16 @@ export function WaveLiveCall({
       return;
     }
     const chunks: BlobPart[] = [];
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
-    const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    const mimeType = MediaRecorder.isTypeSupported?.("audio/webm") ? "audio/webm" : "";
+    let rec: MediaRecorder;
+    try {
+      rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    } catch (error) {
+      endCallCleanup();
+      setErrorBanner(microphoneMessage(error, t));
+      setCallState("error");
+      return;
+    }
     mediaRecorderRef.current = rec;
     setCallState("listening");
 
@@ -532,7 +542,12 @@ export function WaveLiveCall({
       setCallState("error");
       setErrorBanner(t("Voice request failed"));
     };
-    rec.start();
+    try { rec.start(); } catch {
+      endCallCleanup();
+      setErrorBanner(t("Voice transcription failed"));
+      setCallState("error");
+      return;
+    }
     // Auto-flush turn after 6 seconds in fallback recorder mode
     silenceTimerRef.current = setTimeout(() => {
       if (rec.state === "recording") {
@@ -547,13 +562,13 @@ export function WaveLiveCall({
     setErrorBanner(null);
 
     const Recognition = getSpeechRecognitionCtor();
-    if (!Recognition) {
+    if (!Recognition || useRecorderRef.current) {
       startMediaRecorderTurn();
       return;
     }
 
     let rec;
-    try { rec = new Recognition(); } catch { return startMediaRecorderTurn(); }
+    try { rec = new Recognition(); } catch { useRecorderRef.current = true; return startMediaRecorderTurn(); }
     recognitionRef.current = rec;
     rec.lang = voiceLangRef.current;
     rec.interimResults = true;
@@ -583,7 +598,10 @@ export function WaveLiveCall({
       recognitionRef.current = null;
       if (ev?.error === "no-speech") retry();
       else if (ev?.error === "aborted") setCallState("idle");
-      else startMediaRecorderTurn(); // WebView may expose recognition but lack a speech service.
+      else {
+        useRecorderRef.current = true;
+        startMediaRecorderTurn();
+      }
     };
 
     rec.onend = () => {
@@ -597,6 +615,7 @@ export function WaveLiveCall({
       rec.start();
     } catch {
       stopListeningHardware();
+      useRecorderRef.current = true;
       startMediaRecorderTurn();
     }
   };
@@ -608,43 +627,9 @@ export function WaveLiveCall({
     callActiveRef.current = true;
     setCallState("connecting");
 
-    const hasGetUserMedia = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
-
-    if (!hasGetUserMedia) {
-      // This is NOT the same as the user denying permission: the browser never even
-      // showed a permission prompt because navigator.mediaDevices is unavailable,
-      // which almost always means the page is not running in a secure context
-      // (HTTPS or localhost) or the browser is too old to support getUserMedia.
-      setErrorBanner(
-        t("Microphone is unavailable: this site must be opened over HTTPS or localhost (a secure browser context) for microphone access to work. The browser never showed a permission prompt — this is not a denied permission."),
-      );
-      endCallCleanup();
-      setCallState("error");
-      return;
-    }
-
-    // Proactively check the Permissions API (not supported by every browser, hence
-    // the try/catch) so we can give a clear, actionable message BEFORE calling
-    // getUserMedia if the permission is already blocked at the browser level.
     try {
-      const status = await navigator.permissions?.query?.({ name: "microphone" as PermissionName });
-      if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
-      if (status?.state === "denied") {
-        setErrorBanner(
-          t("Microphone access is blocked in your browser settings. Open the site settings (click the icon near the address bar) and allow microphone access manually, then retry the call."),
-        );
-        endCallCleanup();
-        setIsCallActive(false);
-        setCallState("error");
-        return;
-      }
-    } catch {
-      // Permissions API / "microphone" name not supported in this browser — ignore and fall through to getUserMedia.
-    }
-
-    if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      useRecorderRef.current = false;
+      const stream = await requestMicrophone();
       if (!callActiveRef.current || epoch !== sessionEpochRef.current) {
         for (const t of stream.getTracks()) t.stop();
         return;
@@ -659,11 +644,9 @@ export function WaveLiveCall({
       });
       setIsCallActive(true);
       setupAnalyser(stream);
-    } catch {
+    } catch (error) {
       if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
-      setErrorBanner(
-        t("Microphone access was denied by you or is unavailable. You can still test Wave via the text input below."),
-      );
+      setErrorBanner(microphoneMessage(error, t));
       endCallCleanup();
       setCallState("error");
       return;

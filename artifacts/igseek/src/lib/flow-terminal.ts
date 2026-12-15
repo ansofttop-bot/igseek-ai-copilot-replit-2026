@@ -1,4 +1,5 @@
 import { exec } from "child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "util";
 import path from "path";
 import fsSync from "fs";
@@ -174,7 +175,7 @@ export function getSandboxPaths(
   projectId?: string | null,
   userScope?: string | null,
 ): { workspaceDir: string; libraryDir: string } {
-  const safeScope = sanitizeUserScope(userScope) || `ephemeral_${Date.now()}`;
+  const safeScope = sanitizeUserScope(userScope) || `ephemeral_${randomUUID()}`;
   const scopeRoot = path.join(SANDBOX_ROOT, "scopes", safeScope);
   const safeProj = sanitizeProjectId(projectId);
   if (safeProj) {
@@ -456,8 +457,10 @@ export async function executeTerminalCommand(
   const start = Date.now();
   const command = rawCommand.trim();
 
-  const { workspaceDir, libraryDir } = getSandboxPaths(options.projectId, options.userScope);
-  await initLibraryDirectory(options.projectId, options.userScope);
+  // Anonymous executions get a fresh scope. Resolve it once, including when
+  // the clock advances between directory creation and launching the process.
+  const libraryDir = await initLibraryDirectory(options.projectId, options.userScope);
+  const workspaceDir = path.dirname(libraryDir);
 
   const platformEscape = /\/app\b|\/proc\b|\/sys\b|\/etc\/shadow|\.\.\/\.\./i.test(command);
   if (platformEscape) {

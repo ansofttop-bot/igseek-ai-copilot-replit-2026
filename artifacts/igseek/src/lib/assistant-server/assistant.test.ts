@@ -54,6 +54,42 @@ test("auth: missing/forged credentials cannot reach the assistant",async()=>{
   const bad=await handleAssistantRequest(new Request("https://example.invalid/api/assistant",{method:"POST",headers:{authorization:"Bearer local_fake_token"},body:'{"action":"status"}'}));
   assert.equal(bad.status,401);
 });
+test("without storage a verified Pro user can connect and read Google but cannot execute plans",async()=>{
+  const keys = ["SUPABASE_DB_URL","SUPABASE_POSTGRES_URL","POSTGRES_URL","POSTGRES_DATABASE_URL",
+    "NEON_DATABASE_URL","POSTGRES_PRISMA_URL","POSTGRES_URL_NON_POOLING","DATABASE_URL",
+    "DATABASE_URL_UNPOOLED","PG_CONNECTION_STRING","PGHOST"];
+  const old = keys.map(k=>process.env[k]);
+  try {
+    keys.forEach(k=>delete process.env[k]);
+    mock((url,init)=>{
+      assert.equal(init?.method ?? "GET","GET");
+      if(url.endsWith("/userinfo")) return response({verified_email:true,email:"assistant-test@example.invalid"});
+      if(url.includes("/events?")) return response({items:[]});
+      if(url.includes("/lists?")) return response({items:[]});
+      if(url.includes("/messages?")) return response({messages:[{id:"mail"}]});
+      if(url.includes("/messages/mail?")) return response({id:"mail",snippet:"Fixture",payload:{headers:[]}});
+    });
+    const status = (await (await api("status")).json()).data;
+    assert.equal(status.isPro,true);
+    assert.equal(status.storageReady,false);
+    assert.equal(status.googleConnected,false);
+    assert.equal(status.backgroundReady,false);
+    assert.equal((await api("briefing")).status,401);
+    const preview = await api("briefing",{timezone:"UTC"},{google:"fixture"});
+    assert.equal(preview.status,200);
+    assert.equal((await preview.json()).data.sources[0].id,"email:mail");
+    const inbox = await api("inbox",{},{google:"fixture"});
+    assert.equal((await inbox.json()).data.items[0].summary,"Fixture");
+    assert.equal((await api("execute",{confirmed:true,planId:randomUUID()},{google:"fixture"})).status,503);
+    mock(url=>url.endsWith("/userinfo")?response({verified_email:true,email:"someone-else@example.invalid"}):undefined);
+    assert.equal((await api("inbox",{},{google:"fixture"})).status,403);
+  } finally {
+    keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});
+  }
+});
+test("a public request cannot run scheduled briefings",async()=>{
+  assert.equal((await handleAssistantRequest(new Request("https://example.invalid/api/assistant/cron"))).status,401);
+});
 test("status authenticates real signatures; forged Pro proof for another owner fails",async()=>{
   mock();
   const res=await api("status");

@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="stylesheet" href="/src/styles/launch.css" />
     <title>IGseek — AI chat, code and voice in one workspace</title>
     <meta name="description" content="Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek." />
     <meta name="color-scheme" content="dark" />
@@ -166,50 +167,6 @@
     </script>
 
     <!--
-      Chat transport retry (stage 12): a chat POST that fails before any byte
-      reaches the page (offline blip, 408/425/429, 5xx, dropped connection on a
-      mobile WebView) is retried once after 700 ms. The request is stateless on
-      the server (the whole conversation travels in the body), so a retry only
-      regenerates the same turn and can never duplicate a message.
-    -->
-    <script>
-      (function () {
-        try {
-          if (window.__igseekChatRetryInstalled) return;
-          window.__igseekChatRetryInstalled = true;
-          var baseFetch = window.fetch ? window.fetch.bind(window) : null;
-          if (!baseFetch) return;
-          var RETRY = { 408: 1, 425: 1, 429: 1, 500: 1, 502: 1, 503: 1, 504: 1 };
-          window.fetch = function (input, init) {
-            var url = typeof input === 'string' ? input : (input && input.url) || '';
-            var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-            if (url.indexOf('/api/chat') === -1 || method !== 'POST') {
-              return baseFetch(input, init);
-            }
-            var attempt = function (n) {
-              return baseFetch(input, init).then(function (res) {
-                if (RETRY[res.status] && n < 1) {
-                  try { if (res.body && res.body.cancel) res.body.cancel(); } catch (e) {}
-                  return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
-                    return attempt(n + 1);
-                  });
-                }
-                return res;
-              }).catch(function (err) {
-                if (n < 1 && !(err && err.name === 'AbortError')) {
-                  return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
-                    return attempt(n + 1);
-                  });
-                }
-                throw err;
-              });
-            };
-            return attempt(0);
-          };
-        } catch (e) {}
-      })();
-    </script>
-    <!--
       Home-screen widget bridge (stage 12): the APK's IGseekWidgetProvider stores
       a launch action ("new_chat") in the native prefs. The web build polls the
       bridge on load/resume, then finds and presses the app's own New-chat
@@ -265,6 +222,25 @@
   </head>
   <body class="bg-background text-foreground antialiased selection:bg-brand selection:text-white">
     <div id="root"></div>
+    <div id="ig-launch" aria-hidden="true" dir="ltr">
+      <div class="ig-launch-symbol">
+        <svg viewBox="0 0 520 156" fill="none" stroke="currentColor" stroke-linecap="round">
+          <path style="--trace:0" pathLength="1" d="M0 75C84 12 109 157 171 106S223 73 260 78M520 81C436 144 411 -1 349 50S297 83 260 78" />
+          <path style="--trace:1" pathLength="1" d="M0 75C84 24 109 150 171 100S223 73 260 78M520 81C436 132 411 6 349 56S297 83 260 78" />
+          <path style="--trace:2" pathLength="1" d="M0 75C84 36 109 143 171 94S223 73 260 78M520 81C436 120 411 13 349 62S297 83 260 78" />
+          <path style="--trace:3" pathLength="1" d="M0 75C84 48 109 136 171 88S223 73 260 78M520 81C436 108 411 20 349 68S297 83 260 78" />
+          <path style="--trace:4" pathLength="1" d="M0 75C84 60 109 129 171 82S223 73 260 78M520 81C436 96 411 27 349 74S297 83 260 78" />
+          <path style="--trace:5" pathLength="1" d="M0 75C84 72 109 122 171 76S223 73 260 78M520 81C436 84 411 34 349 80S297 83 260 78" />
+          <path style="--trace:6" pathLength="1" d="M0 75C84 84 109 115 171 70S223 73 260 78M520 81C436 72 411 41 349 86S297 83 260 78" />
+          <path style="--trace:7" pathLength="1" d="M0 75C84 96 109 108 171 64S223 73 260 78M520 81C436 60 411 48 349 92S297 83 260 78" />
+          <path style="--trace:8" pathLength="1" d="M0 75C84 108 109 101 171 58S223 73 260 78M520 81C436 48 411 55 349 98S297 83 260 78" />
+          <path style="--trace:9" pathLength="1" d="M0 75C84 120 109 94 171 52S223 73 260 78M520 81C436 36 411 62 349 104S297 83 260 78" />
+        </svg>
+        <span class="ig-launch-orbit"></span>
+        <i></i>
+      </div>
+      <strong><b>IG</b>seek</strong>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

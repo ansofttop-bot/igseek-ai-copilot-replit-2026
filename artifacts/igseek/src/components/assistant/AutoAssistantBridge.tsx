@@ -14,8 +14,9 @@ interface ActiveTaskBanner {
 
 interface PendingAutopilotPlan {
   id: string;
+  owner: string;
   title: string;
-  steps: Array<{ id?: string; kind?: string; summary?: string; title?: string }>;
+  steps: Array<{ to?: string; start?: string; end?: string; body?: string; due?: string; id?: string; kind?: string; summary?: string; title?: string }>;
   executing: boolean;
   doneMessage?: string;
   error?: string;
@@ -32,7 +33,7 @@ function detectAssistantMode(text: string): DetectedMode | null {
   if (q.length < 4 || q.length > 2000) return null;
 
   if (
-    /(утренн\w*\s+брифинг|брифинг(\s+на\s+день|\s+дня)?|сводк\w*\s+(дня|на\s+сегодня)|morning\s+briefing|daily\s+briefing|обзор\s+дня\s+из\s+(календар|почт|задач))/i.test(
+    /(утренн[а-яё]*\s+брифинг|брифинг(\s+на\s+день|\s+дня)?|сводк[а-яё]*\s+(дня|на\s+сегодня)|morning\s+briefing|daily\s+briefing|обзор\s+дня\s+из\s+(календар|почт|задач))/i.test(
       q,
     )
   ) {
@@ -40,7 +41,7 @@ function detectAssistantMode(text: string): DetectedMode | null {
   }
 
   if (
-    /(inbox\s*zero|инбокс\s*зеро|разбер\w*\s+(почт|входящ|письм)|разбор\s+(почт|входящ|писем)|рассортиру\w*\s+письм|какие\s+важные\s+письм|что\s+срочно\s+ответить\s+в\s+почт|triage\s+(my\s+)?inbox|sort\s+my\s+emails)/i.test(
+    /(inbox\s*zero|инбокс\s*зеро|разбер[а-яё]*\s+(почт|входящ|письм)|разбор\s+(почт|входящ|писем)|рассортиру[а-яё]*\s+письм|какие\s+важные\s+письм|что\s+срочно\s+ответить\s+в\s+почт|triage\s+(my\s+)?inbox|sort\s+my\s+emails)/i.test(
       q,
     )
   ) {
@@ -48,7 +49,7 @@ function detectAssistantMode(text: string): DetectedMode | null {
   }
 
   if (
-    /(автопилот|autopilot|состав\w*\s+план\s+действий|выполн\w*\s+поручени|организу\w*\s+встреч\w*\s+и\s+(отправ|напиш)|создай\s+задач\w*\s+и\s+(постав|запланиру|отправ))/i.test(
+    /(автопилот|autopilot|состав[а-яё]*\s+план\s+действий|выполн[а-яё]*\s+поручени|организу[а-яё]*\s+встреч[а-яё]*\s+и\s+(отправ|напиш)|создай\s+задач[а-яё]*\s+и\s+(постав|запланиру|отправ))/i.test(
       q,
     )
   ) {
@@ -106,39 +107,12 @@ async function callAssistantApi(
 export function AutoAssistantBridge() {
   const [banner, setBanner] = useState<ActiveTaskBanner | null>(null);
   const [pendingPlan, setPendingPlan] = useState<PendingAutopilotPlan | null>(null);
-  const [lastAuthHeader, setLastAuthHeader] = useState<string | null>(null);
+  useEffect(() => auth.onAuthStateChanged(user => {
+    setPendingPlan(plan => plan?.owner === user?.uid ? plan : null);
+    setBanner(null);
+  }), []);
 
-  // 1. Hide every standalone Assistant button from the sidebar — it now lives automatically inside Chat
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const hideSidebarAssistantButton = () => {
-      const candidates = document.querySelectorAll<HTMLElement>(
-        "aside button, aside a, nav button, nav a, .ig-nav-item",
-      );
-      for (const el of candidates) {
-        const txt = (el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
-        if (
-          txt === "помощник" ||
-          txt === "помощник pro" ||
-          txt === "assistant" ||
-          txt === "assistant pro" ||
-          txt.includes("помощник pro") ||
-          txt.includes("assistant pro")
-        ) {
-          el.style.display = "none";
-          el.setAttribute("data-igseek-assistant-hidden", "1");
-        }
-      }
-    };
-
-    hideSidebarAssistantButton();
-    const observer = new MutationObserver(() => hideSidebarAssistantButton());
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, []);
-
-  // 2. Intercept POST /api/chat and automatically trigger Assistant mode under the hood when relevant
+  // Intercept POST /api/chat and automatically trigger Assistant mode under the hood when relevant
   useEffect(() => {
     if (typeof window === "undefined") return;
     const originalFetch = window.fetch.bind(window);
@@ -177,7 +151,7 @@ export function AutoAssistantBridge() {
 
       const reqHeaders = new Headers(init?.headers || {});
       const authHeader = reqHeaders.get("authorization");
-      setLastAuthHeader(authHeader);
+      const owner = auth.currentUser?.uid;
 
       setBanner({
         mode,
@@ -190,10 +164,11 @@ export function AutoAssistantBridge() {
       try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const payloadData: Record<string, unknown> =
-          mode === "plan" ? { prompt: promptText, timezone: tz } : {};
+          mode === "plan" ? { prompt: promptText, timezone: tz } : { timezone: tz };
 
         const result = await callAssistantApi(originalFetch, mode, payloadData, authHeader, init?.signal);
 
+        if (owner !== auth.currentUser?.uid) throw new DOMException("Account changed", "AbortError");
         if (result.ok && result.data) {
           const serialized = JSON.stringify(result.data).slice(0, 12000);
           assistantContext =
@@ -201,8 +176,9 @@ export function AutoAssistantBridge() {
             `Live result from user's connected services:\n${serialized}\n\n` +
             `Instructions: Present these real results clearly and concisely in the user's language with structured sections, priorities, and next steps. Do not ask the user to switch modes — the mode was already activated automatically.`;
 
-          if (mode === "plan" && result.data?.id && Array.isArray(result.data?.steps)) {
+          if (owner && mode === "plan" && result.data?.id && Array.isArray(result.data?.steps)) {
             setPendingPlan({
+              owner,
               id: String(result.data.id),
               title: String(result.data.title || "План автопилота"),
               steps: result.data.steps,
@@ -229,8 +205,9 @@ export function AutoAssistantBridge() {
           });
           window.setTimeout(() => setBanner(null), 5000);
         }
-      } catch {
+      } catch (error) {
         setBanner(null);
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
       }
 
       if (!assistantContext) {
@@ -264,13 +241,21 @@ export function AutoAssistantBridge() {
     if (!pendingPlan || pendingPlan.executing) return;
     setPendingPlan((p) => (p ? { ...p, executing: true, error: undefined } : p));
     try {
+      const user = auth.currentUser;
+      if (!user || user.uid !== pendingPlan.owner) {
+        setPendingPlan(null);
+        return;
+      }
+      const authHeader = "Bearer " + await user.getIdToken();
+      if (auth.currentUser?.uid !== user.uid) return;
       const saveRes = await callAssistantApi(
         window.fetch.bind(window),
         "savePlan",
-        { planId: pendingPlan.id },
-        lastAuthHeader,
+        { planId: pendingPlan.id, title: pendingPlan.title, steps: pendingPlan.steps },
+        authHeader,
       );
-      if (!saveRes.ok && saveRes.error && !/already/i.test(saveRes.error)) {
+      if (auth.currentUser?.uid !== user.uid) return;
+      if (!saveRes.ok) {
         setPendingPlan((p) =>
           p ? { ...p, executing: false, error: saveRes.error || "Не удалось подтвердить план" } : p,
         );
@@ -280,16 +265,16 @@ export function AutoAssistantBridge() {
         window.fetch.bind(window),
         "execute",
         { planId: pendingPlan.id, confirmed: true },
-        lastAuthHeader,
+        authHeader,
       );
-      if (res.ok) {
+      if (res.ok && pendingPlan.steps.every(step => step.id && res.data?.results?.[step.id]?.state === "done")) {
         setPendingPlan((p) =>
           p ? { ...p, executing: false, doneMessage: "План успешно выполнен." } : p,
         );
         window.setTimeout(() => setPendingPlan(null), 4000);
       } else {
         setPendingPlan((p) =>
-          p ? { ...p, executing: false, error: res.error || "Не удалось выполнить план" } : p,
+          p ? { ...p, executing: false, error: res.error || "Не все шаги подтверждены. Проверьте результаты в ассистенте." } : p,
         );
       }
     } catch {
@@ -303,7 +288,7 @@ export function AutoAssistantBridge() {
     <>
       {banner && (
         <div
-          className="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border/80 bg-background/90 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur-xl"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 z-50 flex w-max max-w-[94vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-border/80 bg-background/90 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur-xl"
           role="status"
           aria-live="polite"
         >
@@ -318,9 +303,13 @@ export function AutoAssistantBridge() {
           />
           <span className="font-medium text-foreground">{banner.label}</span>
           {banner.error && (
-            <span className="max-w-[220px] truncate text-[11px] text-muted-foreground">
-              · {banner.error}
-            </span>
+            <>
+              <span className="break-words text-[11px] text-muted-foreground">{banner.error}</span>
+              <button type="button" className="rounded-xl border px-3 py-2 font-medium" onClick={() => {
+                setBanner(null);
+                window.dispatchEvent(new Event("igseek:open-assistant"));
+              }}>Открыть ассистента</button>
+            </>
           )}
         </div>
       )}
@@ -350,10 +339,12 @@ export function AutoAssistantBridge() {
             </button>
           </div>
 
-          <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-            {pendingPlan.steps.slice(0, 6).map((s, idx) => (
-              <li key={s.id || idx} className="truncate">
-                {idx + 1}. {s.summary || s.title || s.kind || "Действие"}
+          <ul className="mt-2 max-h-[35dvh] space-y-1 overflow-y-auto text-xs text-muted-foreground">
+            {pendingPlan.steps.map((s, idx) => (
+              <li key={s.id || idx} className="break-words">
+                {idx + 1}. {s.kind} · {s.summary || s.title || "Действие"}
+                <p>{[s.to, s.start, s.end, s.due].filter(Boolean).join(" · ")}</p>
+                {s.body && <p className="whitespace-pre-wrap">{s.body}</p>}
               </li>
             ))}
           </ul>

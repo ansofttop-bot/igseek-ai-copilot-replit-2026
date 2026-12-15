@@ -1,0 +1,461 @@
+.ig-activity-mark {
+  width: 24px;
+  height: 24px;
+  color: var(--seek-link);
+  flex: none;
+  overflow: visible;
+}
+.ig-tide:nth-child(2) {
+  transform: scaleY(-0.74);
+  opacity: 0.55;
+}
+.ig-tide:last-child {
+  transform: scaleY(0.38);
+  opacity: 0.38;
+}
+.ig-activity-mark :is(path, ellipse, circle, g) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ig-activity-mark :is(.ig-orbit, .ig-radar) {
+  transform-box: view-box;
+  transform-origin: 13px 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ig-activity-mark[data-active="true"] :is(path, ellipse, circle, g) {
+    animation-name: var(--ig-cycle, none);
+    animation-duration: var(--ig-rate, 1.55s);
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+  .ig-activity-mark .ig-tide {
+    --ig-cycle: ig-tide;
+  }
+  .ig-activity-mark .ig-tide:nth-child(2) {
+    animation-delay: -0.6s;
+  }
+  .ig-activity-mark .ig-tide:last-child {
+    animation-delay: -1s;
+  }
+  .ig-orbit {
+    --ig-cycle: ig-orbit;
+    --ig-rate: 2s;
+  }
+  .ig-write,
+  .ig-check {
+    stroke-dasharray: 1;
+    --ig-cycle: ig-sign;
+  }
+  .ig-film {
+    --ig-cycle: ig-film;
+  }
+  .ig-brush {
+    --ig-cycle: ig-brush;
+  }
+  .ig-meridian {
+    --ig-cycle: ig-longitude;
+  }
+  .ig-focus {
+    --ig-cycle: ig-focus;
+  }
+  .ig-date {
+    --ig-cycle: ig-date;
+  }
+  .ig-check {
+    --ig-rate: 1.25s;
+  }
+  .ig-envelope {
+    --ig-cycle: ig-letter;
+    transform-origin: center top;
+  }
+  .ig-bell {
+    --ig-cycle: ig-bell;
+    transform-origin: center top;
+  }
+  .ig-book {
+    --ig-cycle: ig-book;
+    transform-origin: bottom;
+  }
+  .ig-language-a,
+  .ig-language-b {
+    --ig-cycle: ig-swap;
+  }
+  .ig-language-b {
+    animation-delay: -0.775s;
+  }
+  .ig-recall {
+    --ig-cycle: ig-recall;
+  }
+  .ig-save {
+    --ig-cycle: ig-save;
+  }
+  .ig-limit {
+    --ig-cycle: ig-limit;
+  }
+  .ig-arrow {
+    --ig-cycle: ig-arrow;
+  }
+  .ig-council {
+    --ig-cycle: ig-orbit;
+    --ig-rate: 2.8s;
+  }
+  .ig-stack {
+    --ig-cycle: ig-stack;
+  }
+  .ig-radar {
+    --ig-cycle: ig-orbit;
+    --ig-rate: 2.3s;
+  }
+  .ig-voice-bar {
+    --ig-cycle: ig-bar;
+    --ig-rate: 0.88s;
+  }
+  .ig-spark {
+    --ig-cycle: ig-spark;
+  }
+  .ig-play {
+    --ig-cycle: ig-play;
+  }
+  .ig-pipeline {
+    --ig-cycle: ig-pipeline;
+    stroke-dasharray: 0.7 0.3;
+  }
+  .ig-slash {
+    --ig-cycle: ig-slash;
+  }
+  .ig-download {
+    --ig-cycle: ig-download;
+  }
+  .ig-eyes {
+    --ig-cycle: ig-blink;
+  }
+  .ig-read {
+    --ig-cycle: ig-read;
+  }
+  /* A group's children move with it, never twice. */
+  .ig-activity-mark g > * {
+    --ig-cycle: none;
+  }
+}
+@keyframes ig-tide {
+  0%,
+  100% {
+    transform: scaleY(0.9);
+  }
+  50% {
+    transform: scaleY(-0.9);
+  }
+}
+@keyframes ig-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ig-sign {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  60%,
+  85% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes ig-film {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(16px);
+    opacity: 1;
+  }
+}
+@keyframes ig-brush {
+  0%,
+  100% {
+    transform: translateX(-3px) rotate(-8deg);
+  }
+  50% {
+    transform: translateX(2px) rotate(6deg);
+  }
+}
+@keyframes ig-longitude {
+  50% {
+    transform: scaleX(0.2);
+  }
+}
+@keyframes ig-focus {
+  50% {
+    transform: scale(1.35);
+  }
+}
+@keyframes ig-date {
+  50% {
+    transform: translateY(2px) scaleY(0.15);
+  }
+}
+@keyframes ig-letter {
+  50% {
+    transform: scaleY(-0.52) translateY(3px);
+  }
+}
+@keyframes ig-bell {
+  15%,
+  45% {
+    transform: rotate(-12deg);
+  }
+  30%,
+  60% {
+    transform: rotate(12deg);
+  }
+}
+@keyframes ig-book {
+  50% {
+    transform: rotate(-16deg) translateX(1px);
+  }
+}
+@keyframes ig-swap {
+  50% {
+    transform: translateY(-1.6px);
+    opacity: 0.4;
+  }
+}
+@keyframes ig-recall {
+  50% {
+    transform: rotate(90deg) scale(1.4);
+  }
+}
+@keyframes ig-save {
+  50% {
+    transform: translateY(2px) scale(0.8);
+  }
+}
+@keyframes ig-limit {
+  30%,
+  60% {
+    transform: translateX(-1.5px);
+  }
+  45%,
+  75% {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes ig-arrow {
+  50% {
+    transform: translateX(3px);
+  }
+}
+@keyframes ig-stack {
+  50% {
+    transform: scaleY(0.68);
+  }
+}
+@keyframes ig-bar {
+  50% {
+    transform: scaleY(0.35);
+  }
+}
+@keyframes ig-spark {
+  50% {
+    transform: rotate(90deg) scale(0.76);
+  }
+}
+@keyframes ig-play {
+  50% {
+    transform: scale(1.22) translateX(0.6px);
+  }
+}
+@keyframes ig-pipeline {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes ig-slash {
+  50% {
+    transform: skewX(-11deg) scaleY(0.72);
+  }
+}
+@keyframes ig-download {
+  50% {
+    transform: translateY(3px);
+  }
+}
+@keyframes ig-blink {
+  42%,
+  55% {
+    transform: scaleY(0.15);
+  }
+}
+@keyframes ig-read {
+  50% {
+    transform: translateY(7px);
+  }
+}
+.ig-activity-live,
+.ig-activity-history summary,
+.ig-activity-history li,
+.ig-activity-stopped {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--seek-muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.ig-activity-live {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--seek-ink);
+}
+.ig-activity-live .ig-activity-mark[data-motion="thinking"] {
+  width: 32px;
+  height: 32px;
+}
+.ig-activity-history {
+  margin-bottom: 4px;
+}
+.ig-activity-history summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 7px 12px;
+  gap: 7px;
+  background: var(--seek-secondary);
+  border-radius: 18px;
+  font-size: 13px;
+}
+.ig-activity-history summary::-webkit-details-marker {
+  display: none;
+}
+.ig-activity-history summary svg {
+  flex: none;
+}
+.ig-activity-history[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.ig-activity-history .ig-activity-mark {
+  width: 18px;
+  height: 18px;
+}
+.ig-activity-history ol {
+  max-height: min(320px, 42dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 6px 0;
+  padding: 6px 12px;
+  background: var(--seek-secondary);
+  border-radius: 16px;
+}
+.ig-activity-history li {
+  width: 100%;
+  font-size: 13px;
+}
+.ig-activity-history li small {
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 12px;
+}
+.ig-activity-history span,
+.ig-activity-history small {
+  overflow-wrap: anywhere;
+}
+.ig-activity-history span {
+  color: var(--seek-ink);
+}
+.ig-analysis,
+.ig-studio-progress {
+  background: var(--seek-secondary);
+  color: var(--seek-muted);
+  padding: 12px 15px;
+  margin: 8px 0;
+  border-radius: 18px;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ig-analysis button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--seek-ink);
+}
+.ig-analysis button svg:first-child {
+  color: var(--seek-link);
+}
+.ig-analysis button svg:last-child {
+  margin-inline-start: auto;
+}
+.ig-analysis button[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.ig-analysis > div {
+  white-space: pre-wrap;
+  margin-top: 10px;
+}
+.ig-studio-progress {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  overflow: hidden;
+  min-height: 138px;
+  align-content: space-between;
+}
+.ig-studio-progress strong {
+  font-weight: 500;
+  color: var(--seek-ink);
+}
+.ig-studio-progress::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -60%;
+  background: radial-gradient(ellipse at center, var(--seek-tint), transparent 58%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ig-activity-live,
+  .ig-activity-history summary {
+    animation: ig-tool-appear 0.2s ease-out both;
+  }
+  .ig-activity-live span {
+    background: linear-gradient(110deg, var(--seek-muted) 30%, var(--seek-ink) 49%, var(--seek-muted) 68%)
+      120% 0 / 300% 100%;
+    color: transparent;
+    background-clip: text;
+    animation: ig-tool-sheen 2.8s linear infinite;
+  }
+  .ig-studio-progress::before {
+    animation: ig-studio-light 4s ease-in-out infinite alternate;
+  }
+}
+@media (forced-colors: active) {
+  .ig-activity-live span {
+    color: CanvasText;
+    background: none;
+  }
+}
+@keyframes ig-tool-appear {
+  from {
+    opacity: 0.25;
+    transform: translateY(2px);
+  }
+}
+@keyframes ig-tool-sheen {
+  to {
+    background-position: -25% 0;
+  }
+}
+@keyframes ig-studio-light {
+  from {
+    transform: translateX(-22%);
+  }
+  to {
+    transform: translateX(22%);
+  }
+}

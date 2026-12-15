@@ -1,4 +1,8 @@
 import { Switch } from "@/components/ui/switch";
+import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture";
+import { TrailerDialog } from "@/components/Trailer";
+import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
+import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
@@ -186,6 +190,9 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
+import { recentTurns } from "@/lib/chat-window";
+import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
+import { ToolProgress } from "@/components/workspace/ToolProgress";
 import { cleanAssistantMarkdown } from "@/lib/assistant-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -431,6 +438,8 @@ async function compressImageDataUrlIfNeeded(dataUrl: string, maxChars = 200_000)
 
 type ChatMessage = {
   id: string;
+  activities?: ToolActivity[];
+  stopped?: boolean;
   role: "user" | "assistant";
   content: string;
   timestamp?: string;
@@ -570,6 +579,14 @@ function Index() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [videoStudioOpen, setVideoStudioOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(() => new URLSearchParams(window.location.search).get("assistant") === "1");
+  useEffect(() => {
+    const openAssistant = () => {
+      if (!user || isGuest) setAuthOpen(true);
+      else setAssistantOpen(true);
+    };
+    window.addEventListener("igseek:open-assistant", openAssistant);
+    return () => window.removeEventListener("igseek:open-assistant", openAssistant);
+  }, [user, isGuest]);
   const [profileInitialTab, setProfileInitialTab] = useState<"settings" | "personalization" | "subscription" | "account">("settings");
   const openProfileTab = (nextTab: "settings" | "personalization" | "subscription" | "account" = "settings") => {
     setProfileInitialTab(nextTab);
@@ -688,6 +705,7 @@ function Index() {
   >(new Map());
   const activeChatReceiptRef = useRef<PromptReceipt | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [camera, setCamera] = useState<Promise<MediaStream> | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -703,8 +721,6 @@ function Index() {
     if (messages.length === 0) setShowScrollToBottom(false);
   }, [messages.length]);
   const isSending = Boolean(
-    streamingMsgIds.size > 0 ||
-    generatingChatIds.has("__pending__") ||
     (activeChatId && generatingChatIds.has(activeChatId)) ||
     messages.some((m) => streamingMsgIds.has(m.id)),
   );
@@ -1104,8 +1120,7 @@ function Index() {
       if (
         savingChatIdRef.current === chatId ||
         backgroundJobsRef.current.has(chatId) ||
-        generatingChatIdsRef.current.has(chatId) ||
-        streamingMsgIdsRef.current.size > 0
+        generatingChatIdsRef.current.has(chatId)
       ) {
         return;
       }
@@ -1161,6 +1176,8 @@ function Index() {
             refusals: (r.refusals as ChatMessage["refusals"] | null) ?? prevMsg?.refusals ?? undefined,
             tabTransitions: (r.tab_transitions as ChatMessage["tabTransitions"] | null) ?? prevMsg?.tabTransitions ?? undefined,
             memorySaved: Boolean(r.memory_saved) || prevMsg?.memorySaved || undefined,
+            activities: prevMsg?.activities,
+            stopped: prevMsg?.stopped,
             variants: mergedVariants,
             activeVariantIndex:
               typeof r.active_variant_index === "number"
@@ -1944,57 +1961,30 @@ function Index() {
   }, [messages]);
 
   const stopStreaming = () => {
-    const activeMessageIds = new Set(messages.map((m) => m.id));
-    const matchedKeys: string[] = [];
-
-    for (const [key, job] of backgroundJobsRef.current.entries()) {
-      if (
-        (activeChatId && key === activeChatId) ||
-        key === "__pending__" ||
-        streamingMsgIds.has(job.assistantMsg.id) ||
-        activeMessageIds.has(job.assistantMsg.id)
-      ) {
-        matchedKeys.push(key);
+    // A background chat keeps its own stream, cancellation token and receipt.
+    const key = activeChatId ?? "__pending__";
+    const job = backgroundJobsRef.current.get(key);
+    if (job) {
+      if (isWithinCancelRefundWindow(job.receipt) && refundPrompt(job.receipt)) {
+        toast.info(t("Request cancelled within 5s — prompt refunded."));
       }
-    }
-
-    if (matchedKeys.length > 0) {
-      let refundedOnce = false;
-      const stoppedAssistantIds = new Set<string>();
-
-      for (const key of matchedKeys) {
-        const job = backgroundJobsRef.current.get(key);
-        if (!job) continue;
-        const receipt = job.receipt ?? activeChatReceiptRef.current;
-        if (!refundedOnce && isWithinCancelRefundWindow(receipt) && refundPrompt(receipt)) {
-          refundedOnce = true;
-          toast.info(t("Request cancelled within 5s — prompt refunded."));
-        }
-        if (activeChatReceiptRef.current === receipt) {
-          activeChatReceiptRef.current = null;
-        }
-        job.assistantMsg.pendingImage = undefined;
-        stoppedAssistantIds.add(job.assistantMsg.id);
-        job.controller.abort();
-        backgroundJobsRef.current.delete(key);
-      }
-
+      if (activeChatReceiptRef.current === job.receipt) activeChatReceiptRef.current = null;
+      const id = job.assistantMsg.id;
+      job.controller.abort();
+      backgroundJobsRef.current.delete(key);
       setMessages((prev) =>
-        prev.map((m) =>
-          stoppedAssistantIds.has(m.id) ? { ...m, pendingImage: undefined } : m,
-        ),
+        prev.map((m) => m.id === id
+          ? { ...m, pendingImage: undefined, stopped: true, activities: settleActivities(m.activities, true) }
+          : m),
       );
       setStreamingMsgIds((prev) => {
         const next = new Set(prev);
-        for (const id of stoppedAssistantIds) next.delete(id);
+        next.delete(id);
         return next;
       });
       setGeneratingChatIds((prev) => {
         const next = new Set(prev);
-        if (activeChatId) next.delete(activeChatId);
-        for (const key of matchedKeys) {
-          if (key !== "__pending__") next.delete(key);
-        }
+        next.delete(key);
         return next;
       });
     } else if (activeChatReceiptRef.current) {
@@ -2069,6 +2059,7 @@ function Index() {
       .eq("user_id", user.id)
       .eq("chat_id", chatId)
       .order("position", { ascending: true });
+    if (activeChatIdRef.current !== chatId || backgroundJobsRef.current.has(chatId)) return;
     if (loadErr) {
       console.error("Failed to load chat messages from cloud:", loadErr);
     }
@@ -2203,6 +2194,7 @@ function Index() {
         rafFlushId = null;
       }
       const job = backgroundJobsRef.current.get(jobKey);
+      if (job && job.controller !== controller) return;
       if (job) job.assistantMsg = { ...currentAssistantMsg };
       if (activeChatIdRef.current === chatId) {
         setMessages((prev) => {
@@ -2221,6 +2213,7 @@ function Index() {
     };
     const updateLiveUi = (immediate = false) => {
       const job = backgroundJobsRef.current.get(jobKey);
+      if (job && job.controller !== controller) return;
       if (job) job.assistantMsg = { ...currentAssistantMsg };
       if (immediate || !flushedFirstToken || typeof requestAnimationFrame !== "function") {
         flushedFirstToken = true;
@@ -2273,7 +2266,7 @@ function Index() {
       ]);
       const accessToken = resolvedToken || undefined;
       const imageSnap = readPromptSnapshot(usageUid);
-      const filteredHistory = baseMessages.filter(
+      const filteredHistory = recentTurns(baseMessages.filter(
         (m) =>
           !m.limitCooldown &&
           !(
@@ -2286,7 +2279,7 @@ function Index() {
               m.content.includes("Something went wrong") ||
               m.content.includes("Failed to get a response"))
           ),
-      );
+      ));
       let previousGeneratedImage: { dataUrl: string; messageIndex: number } | undefined;
       for (let i = filteredHistory.length - 1; i >= 0; i -= 1) {
         const imgs = filteredHistory[i].images;
@@ -2461,6 +2454,11 @@ function Index() {
             {
               if(currentEvent==="done"){receivedDone=true;continue;}
               if(currentEvent==="stream_warning"){partialWarning=true;continue;}
+              if (currentEvent === "tool_activity") {
+                currentAssistantMsg.activities = applyActivityFrame(currentAssistantMsg.activities, raw);
+                updateLiveUi(true);
+                continue;
+              }
               if (currentEvent === "delta") {
                 try {
                   contentBuf += readTextDelta(raw);
@@ -2741,6 +2739,11 @@ function Index() {
         rafFlushId = null;
       }
       currentAssistantMsg.pendingImage = undefined;
+      const settled = settleActivities(currentAssistantMsg.activities, controller.signal.aborted);
+      if (settled !== currentAssistantMsg.activities) {
+        currentAssistantMsg.activities = settled;
+        if (!controller.signal.aborted) updateLiveUi(true);
+      }
       if (activeChatReceiptRef.current === receipt) {
         activeChatReceiptRef.current = null;
       }
@@ -3624,7 +3627,14 @@ function Index() {
       setIsEnhancingPrompt(false);
     }
   };
-  const pickFiles = (source: "camera" | "photo" | "files") => {
+  const pickFiles = (source: "camera" | "photo" | "files", system = false) => {
+    if (source === "camera" && !system && typeof navigator.mediaDevices?.getUserMedia === "function") {
+      const stream = openCamera();
+      // The dialog subscribes in an effect, which may run after an immediate denial.
+      void stream.catch(() => {});
+      setCamera(stream);
+      return;
+    }
     const field = fileInputRef.current;
     if (!field) return;
     field.accept = source === "files" ? "*/*" : "image/*";
@@ -3893,6 +3903,7 @@ function Index() {
             menu={showMenu}
             extra={
               <div className="seek-links">
+                <TrailerDialog />
                 <PWAInstallButton />
               </div>
             }
@@ -3979,14 +3990,11 @@ function Index() {
                       />
                     ) : (
                       <div key="chat" className="seek-feed">
-                        {messages.map((m, i) => (
+                        {messages.map((m) => (
                           <MessageBubble
                             key={m.id}
                             message={m}
-                            isStreamingLast={
-                              streamingMsgIds.has(m.id) ||
-                              (isSending && i === messages.length - 1 && m.role === "assistant")
-                            }
+                            isStreamingLast={streamingMsgIds.has(m.id)}
                             isPro={subscriptionState.isPro}
                             onOpenSubscription={() => openProfileTab("subscription")}
                             onEdit={editMessage}
@@ -4381,9 +4389,12 @@ function Index() {
         onOpenPro={() => openProfileTab("subscription")}
       />
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
+      {camera && <CameraCapture initial={camera} close={() => setCamera(null)}
+        nativeCapture={() => pickFiles("camera", true)} attach={file => void attachFiles([file])} />}
+      {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !profileOpen && !authOpen && <NotificationPermissionPrompt />}
       {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">{t("Loading assistant")}</div>}>
-          <AssistantPanel key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
+          <AssistantPanel onSignIn={() => { setAssistantOpen(false); setAuthOpen(true); }} key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
         </Suspense>
       )}
       <AnimatePresence>
@@ -5920,9 +5931,11 @@ function NotificationEventCard({ notification }: { notification: PushNotificatio
     if (perm !== "granted" && isPushNotificationSupported()) {
       const next = await requestPushNotificationPermission();
       setPerm(next);
+      if (next !== "granted") return;
     }
     await triggerOrSchedulePushNotification({
       ...notification,
+      id: notification.id + "-retry-" + Date.now(),
       delaySeconds: 0,
       scheduledAt: undefined,
     });
@@ -6117,176 +6130,18 @@ function TabTransitionCard({
 }
 
 function ImageGenerationPlaceholder({ title, prompt }: { title: string; prompt?: string }) {
-  const t = useT();
-  const [elapsedSec, setElapsedSec] = useState(0);
-
+  // The provider exposes a result, not percentages or rendering stages.
+  const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsedSec((Date.now() - startedAt) / 1000);
-    }, 100);
+    const start = performance.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
     return () => window.clearInterval(timer);
   }, []);
-
-  const stageIndex = elapsedSec < 2.6 ? 0 : elapsedSec < 6.2 ? 1 : elapsedSec < 11.5 ? 2 : 3;
-  const stageLabels = [
-    t("Composing scene"),
-    t("Shaping light & color"),
-    t("Refining fine details"),
-    t("Finalizing photo"),
-  ];
-  const activeStage = stageLabels[stageIndex];
-  const progress = Math.min(0.94, 0.1 + 0.84 * (1 - Math.exp(-elapsedSec / 7.5)));
-  const cleanPrompt = prompt?.trim() || "";
-
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="w-full max-w-full min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/85 dark:border-white/[0.09] bg-white/95 dark:bg-[#141418]"
-    >
-      {/* Clean studio header */}
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-200/70 dark:border-white/[0.07] px-3.5 py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04]">
-            <ImageIcon className="h-4 w-4 text-brand" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100" title={title}>
-              {title}
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-              <span>IGseek Studio</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{elapsedSec.toFixed(1)}s</span>
-            </div>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-          <span className="whitespace-nowrap">{t("Generating image")}…</span>
-        </div>
-      </div>
-
-      {/* Latent Diffusion / Optical Darkroom Canvas */}
-      <div className="p-2">
-        <div className="relative flex h-64 sm:h-72 w-full flex-col items-center justify-center overflow-hidden rounded-[12px] bg-zinc-100 dark:bg-[#0c0c10] border border-zinc-200/60 dark:border-white/[0.06]">
-          {/* Living pigment wash layers (GPU transform + opacity only) */}
-          <div
-            className="pointer-events-none absolute -top-12 -left-10 h-56 w-56 rounded-full blur-3xl bg-amber-400/20 dark:bg-rose-500/22"
-            style={{ animation: "igseek-photo-drift-a 7.2s ease-in-out infinite" }}
-          />
-          <div
-            className="pointer-events-none absolute -bottom-14 -right-10 h-60 w-60 rounded-full blur-3xl bg-sky-400/20 dark:bg-amber-500/18"
-            style={{ animation: "igseek-photo-drift-b 8.4s ease-in-out infinite" }}
-          />
-          <div
-            className="pointer-events-none absolute top-1/3 left-1/3 h-48 w-48 rounded-full blur-3xl bg-zinc-400/20 dark:bg-red-500/18"
-            style={{ animation: "igseek-photo-drift-c 6.4s ease-in-out infinite" }}
-          />
-
-          {/* Subtle architectural composition grid */}
-          <div className="pointer-events-none absolute inset-0 igseek-photo-grid opacity-80" />
-
-          {/* Sweeping optical developing light band */}
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-28"
-            style={{ animation: "igseek-photo-scan 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite" }}
-          >
-            <div className="h-[1.5px] w-full bg-gradient-to-r from-transparent via-zinc-900/35 dark:via-white/45 to-transparent" />
-            <div className="h-full w-full bg-gradient-to-b from-zinc-900/[0.06] dark:from-white/[0.09] via-zinc-900/[0.02] dark:via-white/[0.03] to-transparent" />
-          </div>
-
-          {/* Optical viewfinder corner registration marks */}
-          <span aria-hidden="true" className="pointer-events-none absolute top-3.5 left-3.5 h-3.5 w-3.5 border-t-[1.5px] border-l-[1.5px] border-zinc-400/70 dark:border-white/30 rounded-tl-[2px]" />
-          <span aria-hidden="true" className="pointer-events-none absolute top-3.5 right-3.5 h-3.5 w-3.5 border-t-[1.5px] border-r-[1.5px] border-zinc-400/70 dark:border-white/30 rounded-tr-[2px]" />
-          <span aria-hidden="true" className="pointer-events-none absolute bottom-12 left-3.5 h-3.5 w-3.5 border-b-[1.5px] border-l-[1.5px] border-zinc-400/70 dark:border-white/30 rounded-bl-[2px]" />
-          <span aria-hidden="true" className="pointer-events-none absolute bottom-12 right-3.5 h-3.5 w-3.5 border-b-[1.5px] border-r-[1.5px] border-zinc-400/70 dark:border-white/30 rounded-br-[2px]" />
-
-          {/* Central optical aperture focus reticle */}
-          <div className="relative z-10 flex flex-col items-center justify-center -mt-4">
-            <div className="relative flex h-20 w-20 items-center justify-center">
-              <svg
-                viewBox="0 0 80 80"
-                className="absolute inset-0 h-full w-full text-zinc-900/25 dark:text-white/25"
-                style={{ animation: "igseek-photo-aperture 9s linear infinite" }}
-                aria-hidden="true"
-              >
-                <circle
-                  cx="40"
-                  cy="40"
-                  r="35"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.25"
-                  strokeDasharray="10 7"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <svg
-                viewBox="0 0 80 80"
-                className="absolute inset-0 h-full w-full text-brand/60"
-                style={{ animation: "igseek-photo-aperture 14s linear infinite reverse" }}
-                aria-hidden="true"
-              >
-                <circle
-                  cx="40"
-                  cy="40"
-                  r="27"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeDasharray="24 58"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <motion.div
-                animate={{ scale: [0.96, 1.03, 0.96] }}
-                transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
-                className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-zinc-200/90 dark:border-white/15 bg-white/85 dark:bg-[#18181e]/90 backdrop-blur-md shadow-sm"
-              >
-                <ImageIcon className="h-5 w-5 text-brand" />
-              </motion.div>
-            </div>
-          </div>
-
-          {/* Bottom stage caption + prompt preview + hairline progress ribbon */}
-          <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-white/90 via-white/65 to-transparent dark:from-[#0c0c10]/95 dark:via-[#0c0c10]/70 dark:to-transparent px-3.5 pt-5 pb-3">
-            <div className="flex items-center justify-between gap-2 text-[11.5px]">
-              <AnimatePresence mode="wait">
-                <motion.span
-                  key={stageIndex}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.22 }}
-                  className="font-medium text-zinc-800 dark:text-zinc-200"
-                >
-                  {activeStage}…
-                </motion.span>
-              </AnimatePresence>
-              <span className="font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
-                {Math.round(progress * 100)}%
-              </span>
-            </div>
-            {cleanPrompt && cleanPrompt.toLowerCase() !== title.trim().toLowerCase() && (
-              <p className="mt-0.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                {cleanPrompt}
-              </p>
-            )}
-          </div>
-
-          {/* Bottom-edge compositor-only asymptotic progress ribbon */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2.5px] bg-zinc-200/80 dark:bg-white/[0.08]">
-            <div
-              className="h-full w-full origin-left bg-brand transition-transform duration-300 ease-out"
-              style={{ transform: `scaleX(${progress})` }}
-            />
-          </div>
-        </div>
-      </div>
-    </motion.div>
+    <div className="ig-studio-progress">
+      <small>IGseek Studio · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</small>
+      <strong className="line-clamp-3" title={prompt}>{prompt || title}</strong>
+    </div>
   );
 }
 
@@ -7217,28 +7072,30 @@ const MessageBubble = memo(function MessageBubble({
         ) : (
           <div className="flex flex-col items-start min-w-0 w-full">
             <div className="min-w-0 w-full">
+              <ToolProgress
+                items={message.activities}
+                waiting={!message.content && !hasAnyCards}
+                reasoning={message.reasoning !== undefined}
+                streaming={isStreamingLast}
+                stopped={message.stopped}
+              />
               {shouldRenderBubble && (
                 <div
                   className="seek-answer"
                 >
-                  {message.reasoning !== undefined && (
-                    <div className="mb-2.5 overflow-hidden rounded-[12px] border border-zinc-200/70 dark:border-white/[0.07] bg-white/75 dark:bg-white/[0.03]">
+                  {message.reasoning && (
+                    <div className="ig-analysis">
                       <button
                         type="button"
+                        aria-expanded={showReasoning}
                         onClick={() => setShowReasoning((v) => !v)}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-[12px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
                       >
                         <Brain className="h-3.5 w-3.5 text-brand shrink-0" />
                         <span>{t("Thinking")}</span>
-                        {isStreamingLast && !message.content && (
-                          <Loader2 className="h-3 w-3 animate-spin text-zinc-400" />
-                        )}
-                        <ChevronDown
-                          className={`ml-auto h-3.5 w-3.5 text-zinc-400 transition-transform ${showReasoning ? "" : "-rotate-90"}`}
-                        />
+                        <ChevronDown size={16} />
                       </button>
                       {showReasoning && message.reasoning && (
-                        <div className="border-t border-zinc-200/60 dark:border-white/[0.06] px-3 py-2.5 text-[12px] leading-relaxed text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        <div>
                           {message.reasoning}
                         </div>
                       )}
@@ -7248,21 +7105,17 @@ const MessageBubble = memo(function MessageBubble({
                     <div className="min-w-0 max-w-full">
                       <div className="prose prose-sm dark:prose-invert max-w-none min-w-0 text-[15px] leading-[1.6] break-words [overflow-wrap:anywhere] [word-break:break-word] prose-p:my-2 prose-p:leading-[1.6] prose-headings:mt-3 prose-headings:mb-1.5 prose-headings:font-semibold prose-headings:tracking-tight prose-headings:break-words prose-h1:text-lg prose-h2:text-base prose-h3:text-[15px] prose-a:text-brand">
                         <MemoMarkdown content={message.content} />
-                        {isStreamingLast && (
+                        {isStreamingLast && !message.activities?.some(item => item.state === "running") && (
                           <span className="inline-block h-3.5 w-1.5 -mb-0.5 ml-0.5 animate-pulse rounded-[1px] bg-brand" />
                         )}
                       </div>
                     </div>
                   ) : (
-                    !message.reasoning && !hasAnyCards && (
-                      isStreamingLast ? (
-                        <div className="seek-thinking" role="status">{isRu?"Обдумывание":t("Thinking")}</div>
-                      ) : (
+                    !message.reasoning && !hasAnyCards && !message.stopped && !isStreamingLast && (
                         <div className="flex items-center gap-2 text-[13px] text-amber-600 dark:text-amber-400">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           <span>{t("No response received. Please try sending your request again.")}</span>
                         </div>
-                      )
                     )
                   )}
                 </div>
@@ -9532,7 +9385,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
         body: JSON.stringify({
           messages: [
             { role: "system", content: systemInstruction },
-            ...newChatMsgs.filter((m) => !m.limitCooldown).map((m) => ({ role: m.role, content: m.content })),
+            ...recentTurns(newChatMsgs.filter((m) => !m.limitCooldown), true)
+              .map((m) => ({ role: m.role, content: m.content })),
           ],
           reasoning,
           model,
@@ -11866,6 +11720,20 @@ function PushNotificationSettingsSection() {
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() => getNotificationPermission());
   const [enabled, setEnabled] = useState<boolean>(() => isPushNotificationsEnabled());
   const [testing, setTesting] = useState(false);
+  const [checkingMic, setCheckingMic] = useState(false);
+  const [micStatus, setMicStatus] = useState("");
+  const testMicrophone = async () => {
+    setCheckingMic(true);
+    try {
+      const stream = await requestMicrophone();
+      stream.getTracks().forEach(track => track.stop());
+      setMicStatus(t("Microphone available. Test finished."));
+    } catch (error) {
+      setMicStatus(microphoneMessage(error, t));
+    } finally {
+      setCheckingMic(false);
+    }
+  };
 
   useEffect(() => {
     const sync = () => {
@@ -11873,16 +11741,22 @@ function PushNotificationSettingsSection() {
       setEnabled(isPushNotificationsEnabled());
     };
     window.addEventListener("igseek:notifications-pref-changed", sync);
-    return () => window.removeEventListener("igseek:notifications-pref-changed", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("igseek:notifications-pref-changed", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   const handleToggle = async () => {
-    if (!enabled) {
+    if (!enabled || permission !== "granted") {
       if (supported && permission !== "granted") {
         const result = await requestPushNotificationPermission();
         setPermission(result);
-        if (result === "denied") {
-          toast.error(t("Notifications are blocked in browser settings."));
+        if (result !== "granted") {
+          toast.info(t(result === "denied" ? "Notifications are blocked in browser settings." : "Permission needed"));
           return;
         }
       }
@@ -11902,13 +11776,15 @@ function PushNotificationSettingsSection() {
       if (supported && permission === "default") {
         const res = await requestPushNotificationPermission();
         setPermission(res);
+        if (res !== "granted") return;
       }
-      await triggerOrSchedulePushNotification({
+      const { delivered } = await triggerOrSchedulePushNotification({
         id: `test_${Date.now()}`,
         title: t("IGseek AI Push Ready"),
         body: t("AI can now notify you about Google Tasks, Calendar events, Gmail, and reminders."),
         source: "general",
       });
+      if (!delivered) toast.error(t("Notification delivery failed."));
     } finally {
       setTesting(false);
     }
@@ -11938,7 +11814,8 @@ function PushNotificationSettingsSection() {
         </div>
         <Switch
           aria-label={t("AI Push Notifications")}
-          checked={enabled && permission !== "denied"}
+          disabled={!supported}
+          checked={enabled && permission === "granted"}
           onCheckedChange={() => void handleToggle()}
         />
       </div>
@@ -11964,13 +11841,22 @@ function PushNotificationSettingsSection() {
           )}
           <button
             type="button"
-            disabled={testing}
+            disabled={testing || !supported || permission === "denied" || (permission === "granted" && !enabled)}
             onClick={() => void handleTest()}
             className="rounded-lg border border-border bg-background/70 px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-surface-elevated transition-colors disabled:opacity-50 cursor-pointer"
           >
             {testing ? t("Sending…") : t("Test push")}
           </button>
         </div>
+      </div>
+      {permission === "denied" && <p className="text-xs">{t("Notifications are blocked in browser settings.")}</p>}
+      {!supported && <p className="text-xs">{t("Open IGseek in your browser or install the web app to enable notifications.")}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+        <span className="text-sm">{t("Microphone access")}</span>
+        <button type="button" className="rounded-lg border px-3 py-2 text-xs" disabled={checkingMic} onClick={testMicrophone}>
+          {checkingMic ? t("Waiting for microphone access…") : t("Check microphone")}
+        </button>
+        {micStatus && <p role="status" className="w-full text-xs">{micStatus}</p>}
       </div>
     </div>
   );

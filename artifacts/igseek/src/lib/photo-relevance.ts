@@ -19,10 +19,33 @@ export function photoQuery(value: string) {
   const subject = tokens.filter(
     (w) => !/^(?:cute|beautiful|милый|милого|красивый|красивого)$/u.test(w),
   );
-  return (subject.length ? subject : tokens).join(" ");
+  return photoSearchTerm((subject.length ? subject : tokens).join(" "));
 }
 
+// Short nouns and common fleeting vowels are lost by suffix-only stemming.
+const shortForms = new Map([
+  ["осла", "осел"],
+  ["ослы", "осел"],
+  ["ослов", "осел"],
+  ["ослу", "осел"],
+  ["орла", "орел"],
+  ["орлов", "орел"],
+  ["козла", "козел"],
+  ["льва", "лев"],
+  ["пса", "пес"],
+  ["псов", "пес"],
+  ["слона", "слон"],
+  ["тигра", "тигр"],
+]);
+export function photoSearchTerm(query: string) {
+  return query
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[а-я]+/g, (word) => shortForms.get(word) ?? word);
+}
 function stem(w: string) {
+  if (shortForms.has(w)) return shortForms.get(w)!;
+
   if (
     /^(?:кот|кота|котика|котик|коту|коты|котов|кошка|кошки|кошку|кошек|cats?)$/u.test(
       w,
@@ -64,7 +87,13 @@ export function explicitPhotoSubject(text: string): string | null {
     text.match(
       /(?:^|[.!?\n]\s*)what\s+(?:does|do)\s+(.{2,120}?)\s+look\s+like/i,
     );
-  const subject = m?.[1]?.replace(/[.,;:]+$/, "").trim();
+  const subject = m?.[1]
+    ?.split(
+      /(?:[,;]?\s+(?:и|and)\s+(?:объясни|расскажи|напиши|опиши|explain|tell|describe)|[.!?]\s+\S)/i,
+      1,
+    )[0]
+    ?.replace(/[.,;:]+$/, "")
+    .trim();
   return subject && words(subject).length ? subject : null;
 }
 export function photoMatches(query: string, title: string): boolean {

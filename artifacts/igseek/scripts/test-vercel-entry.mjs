@@ -9,6 +9,8 @@ for(const name of ["handleChatPost","handleChatWithVideoOrTextPost","handleVideo
 }
 for(const api of [rootApi,appApi]){
   assert.equal((await api.GET(new Request("https://example.invalid/api/health"))).status,200);
+  assert.equal((await api.GET(new Request("https://example.invalid/api/index?__path=assistant/cron"))).status,401);
+  assert.equal((await api.POST(new Request("https://example.invalid/api/index?__path=assistant",{method:"POST",body:JSON.stringify({action:"status"})}))).status,401);
   assert.deepEqual(await (await api.GET(new Request("https://example.invalid/api/health"))).json(),{ok:true});
   const catalog=await api.GET(new Request("https://example.invalid/api/skills"));
   assert.equal(catalog.status,200);

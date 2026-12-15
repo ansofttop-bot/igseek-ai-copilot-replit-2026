@@ -26,6 +26,7 @@ import {
   handleFirestoreError,
   type User,
 } from './firebase';
+import { createSyncOutbox } from './sync-outbox';
 import { getDeviceFingerprint } from './device-fingerprint';
 import { resolveRegistrationPromptUsage } from './prompt-limits';
 
@@ -716,165 +717,47 @@ export function tripClientFirestoreQuota(): void {
   clientFirestore429Until = Date.now() + CLIENT_FIRESTORE_429_COOLDOWN_MS;
 }
 
+function syncOwner(): string | undefined {
+  return auth.currentUser?.uid || getLocalFallbackUser()?.uid;
+}
+
 async function getActiveAuthToken(): Promise<string | null> {
   try {
-    if (auth.currentUser && typeof auth.currentUser.getIdToken === 'function') {
-      return await withTimeout(auth.currentUser.getIdToken(), 3000, 'auth/token-timeout');
-    }
-    const localU = getLocalFallbackUser();
-    if (localU?.accessToken) return String(localU.accessToken);
+    // The sync endpoint only accepts signed Firebase IDs. Device-local
+    // sessions stay in their own local collection and never hit the server.
+    const user = auth.currentUser;
+    if (user) return await withTimeout(user.getIdToken(), 3000, 'auth/token-timeout');
   } catch {
+    // Keep the write for the next authenticated retry.
   }
   return null;
 }
 
-// ─── Durable write-behind outbox for /api/sync ──────────────────────────────
-// Every cloud write is mirrored to /api/sync. A failed request (offline, cold
-// start, 5xx) used to be dropped silently, so the doc existed only in this
-// browser and "disappeared" on other devices. Failed writes now wait in a
-// localStorage outbox and are retried until the server confirms them.
-const SYNC_OUTBOX_KEY = 'igseek:sync_outbox_v1';
-const SYNC_OUTBOX_MAX = 400;
-type SyncOutboxItem = { collection: string; docId: string; data: Record<string, any>; at: number };
-
-function syncOwner() {
-  return auth.currentUser?.uid || getLocalFallbackUser()?.uid || "";
-}
-
-function readSyncOutbox(owner: string): Record<string, SyncOutboxItem> {
-  try {
-    if (!owner) return {};
-    const raw = window.localStorage.getItem(SYNC_OUTBOX_KEY + ":" + owner);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const box: Record<string, SyncOutboxItem> = parsed && typeof parsed === 'object' ? parsed : {};
-    // Older versions shared a queue across accounts. Only recover writes
-    // that identify their owner, leaving ambiguous entries untouched.
-    const old = window.localStorage.getItem(SYNC_OUTBOX_KEY);
-    if (!old) return box;
-    const legacy = JSON.parse(old);
-    let migrated = false;
-    for (const [k,v] of Object.entries(legacy as Record<string,SyncOutboxItem>)) {
-      if ((v?.data?.user_id ?? v?.data?.userId ?? (v?.collection === "profiles" ? v.docId : null)) === owner) {
-        if (!box[k] || box[k].at < v.at) box[k] = v;
-        delete legacy[k];
-        migrated = true;
-      }
-    }
-    if (migrated) {
-      window.localStorage.setItem(SYNC_OUTBOX_KEY + ":" + owner, JSON.stringify(box));
-      if (Object.keys(legacy).length) window.localStorage.setItem(SYNC_OUTBOX_KEY, JSON.stringify(legacy));
-      else window.localStorage.removeItem(SYNC_OUTBOX_KEY);
-    }
-    return box;
-  } catch {
-    return {};
-  }
-}
-
-function writeSyncOutbox(owner: string, box: Record<string, SyncOutboxItem>): void {
-  try {
-    const entries = Object.entries(box).sort((a, b) => b[1].at - a[1].at).slice(0, SYNC_OUTBOX_MAX);
-    window.localStorage.setItem(SYNC_OUTBOX_KEY + ":" + owner, JSON.stringify(Object.fromEntries(entries)));
-  } catch {
-    // Storage full: the doc itself is still in the local collection cache.
-  }
-}
+const syncBackup = createSyncOutbox({
+  owner: syncOwner,
+  token: getActiveAuthToken,
+  storage: () => window.localStorage,
+  retry: scheduleSyncOutboxFlush,
+});
 
 export function getPendingSyncDocIds(collectionName: string): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  const ids = new Set<string>();
-  for (const item of Object.values(readSyncOutbox(syncOwner()))) {
-    if (item.collection === collectionName) ids.add(item.docId);
-  }
-  return ids;
-}
-
-let syncRetryAt = 0;
-async function postSyncDoc(collectionName: string, docId: string, data: Record<string, any>, token: string): Promise<boolean> {
-  try {
-    if (Date.now() < syncRetryAt) return false;
-    const res = await fetch('/api/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        action: 'upsert',
-        collection: collectionName,
-        docId,
-        data,
-      }),
-    });
-    const wait = Number(res.headers.get("Retry-After"));
-    if ((res.status === 503 || res.status === 429) && wait > 0) {
-      syncRetryAt = Date.now() + Math.min(wait, 900) * 1000;
-    }
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return typeof window === 'undefined' ? new Set() : syncBackup.pending(collectionName);
 }
 
 export async function syncDocToServerApi(
-  collectionName: string,
+  collection: string,
   docId: string,
   data: Record<string, any>,
 ): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  const owner = syncOwner();
-  if (!owner || (data.user_id && data.user_id !== owner) || (data.userId && data.userId !== owner)) return false;
-  const key = `${collectionName}/${docId}`;
-  const box = readSyncOutbox(owner);
-  const at = Math.max(Date.now(), (box[key]?.at || 0) + 1);
-  box[key] = { collection: collectionName, docId, data, at };
-  writeSyncOutbox(owner, box);
-  const token = await getActiveAuthToken();
-  const ok = token && owner === syncOwner() ? await postSyncDoc(collectionName, docId, data, token) : false;
-  const latest = readSyncOutbox(owner);
-  if (ok && latest[key]?.at === at) {
-    delete latest[key];
-    writeSyncOutbox(owner, latest);
-  } else if (!ok) {
-    scheduleSyncOutboxFlush(15_000);
-  }
-  return ok;
+  if (typeof window === 'undefined' || !auth.currentUser) return false;
+  return syncBackup.enqueue({ action: 'upsert', collection, docId, data });
 }
 
 let outboxFlushTimer: ReturnType<typeof setTimeout> | null = null;
-let outboxFlushing = false;
 
 export async function flushSyncOutbox(): Promise<void> {
-  if (typeof window === 'undefined' || outboxFlushing) return;
-  const owner = syncOwner();
-  const box = readSyncOutbox(owner);
-  const items = Object.entries(box);
-  if (items.length === 0) return;
-  const token = await getActiveAuthToken();
-  if (!token || owner !== syncOwner() || outboxFlushing) return;
-  outboxFlushing = true;
-  try {
-    let failed = 0;
-    for (const [key, item] of items) {
-      if (owner !== syncOwner() || Date.now() < syncRetryAt) break;
-      if (readSyncOutbox(owner)[key]?.at !== item.at) continue;
-      const ok = await postSyncDoc(item.collection, item.docId, item.data, token);
-      const latest = readSyncOutbox(owner);
-      if (ok) {
-        // Only clear if no newer write replaced this entry meanwhile.
-        if (latest[key] && latest[key].at === item.at) {
-          delete latest[key];
-          writeSyncOutbox(owner, latest);
-        }
-      } else {
-        failed += 1;
-        if (failed >= 3) break;
-      }
-    }
-    if (Object.keys(readSyncOutbox(owner)).length > 0) scheduleSyncOutboxFlush(60_000);
-  } finally {
-    outboxFlushing = false;
-  }
+  if (typeof window === 'undefined' || !auth.currentUser) return;
+  await syncBackup.flush();
 }
 
 function scheduleSyncOutboxFlush(delayMs: number): void {
@@ -882,7 +765,7 @@ function scheduleSyncOutboxFlush(delayMs: number): void {
   outboxFlushTimer = setTimeout(() => {
     outboxFlushTimer = null;
     void flushSyncOutbox();
-  }, Math.max(delayMs, syncRetryAt - Date.now()));
+  }, delayMs);
 }
 
 if (typeof window !== 'undefined') {
@@ -910,8 +793,10 @@ export async function fetchDocsFromServerApiWithStatus(
   opts?: { chatId?: string; docId?: string },
 ): Promise<{ docs: Array<Record<string, any>>; durable: boolean }> {
   if (typeof window === 'undefined') return { docs: [], durable: false };
+  const owner = syncOwner();
+  if (!owner || syncBackup.remaining()) return { docs: [], durable: false };
   const token = await getActiveAuthToken();
-  if (!token) return { docs: [], durable: false };
+  if (!token || owner !== syncOwner() || syncBackup.remaining()) return { docs: [], durable: false };
   try {
     const params = new URLSearchParams({ collection: collectionName });
     if (opts?.chatId) params.set('chatId', opts.chatId);
@@ -922,9 +807,10 @@ export async function fetchDocsFromServerApiWithStatus(
         Authorization: `Bearer ${token}`,
       },
     });
-    if (!res.ok) return { docs: [], durable: false };
+    syncBackup.observe(res);
+    if (!res.ok || owner !== syncOwner()) return { docs: [], durable: false };
     const json = (await res.json()) as { docs?: Array<Record<string, any>>; durable?: boolean };
-    if (!Array.isArray(json?.docs)) return { docs: [], durable: false };
+    if (owner !== syncOwner() || !Array.isArray(json?.docs)) return { docs: [], durable: false };
     const store = readLocalCollection(collectionName);
     const deletedIds = getDeletedDocIds(collectionName);
     const pendingIds = getPendingSyncDocIds(collectionName);
@@ -957,26 +843,8 @@ export async function deleteDocsFromServerApi(
   collectionName: string,
   opts: { docId?: string; chatId?: string; field?: string; value?: any },
 ): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  const token = await getActiveAuthToken();
-  if (!token) return false;
-  try {
-    const res = await fetch('/api/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        action: 'delete',
-        collection: collectionName,
-        ...opts,
-      }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  if (typeof window === 'undefined' || !auth.currentUser) return false;
+  return syncBackup.enqueue({ action: 'delete', collection: collectionName, ...opts });
 }
 
 function isUsingLocalDb(): boolean {
@@ -2106,6 +1974,7 @@ export const firebaseClient = {
       }
 
       const unsubscribeFirebase = onAuthStateChanged(auth, async (u) => {
+        if (u) void flushSyncOutbox();
         if (typeof window !== 'undefined' && (window as any).__igseekCleanSlateAuthReset) {
           await ensureCleanSlateAuthReset();
           if (u && !auth.currentUser) {

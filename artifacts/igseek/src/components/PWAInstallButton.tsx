@@ -11,7 +11,7 @@ interface PWAInstallButtonProps {
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = "inline" }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [lang] = useLang();
+  const lang = useLang();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -183,7 +183,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = "i
 
 export const OfflineIndicator: React.FC = () => {
   const isOnline = useOnlineStatus();
-  const [lang] = useLang();
+  const lang = useLang();
   if (isOnline) return null;
 
   return (

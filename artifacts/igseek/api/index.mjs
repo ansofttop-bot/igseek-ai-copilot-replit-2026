@@ -1072,6 +1072,7 @@ const routes = {
     ? {
         '/api/assistant': handlers.handleAssistantRequest,
         '/api/assistant/oauth/callback': handlers.handleAssistantRequest,
+        '/api/assistant/cron': handlers.handleAssistantRequest,
       }
     : {}),
 };

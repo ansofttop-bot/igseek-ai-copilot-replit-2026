@@ -10,7 +10,8 @@ import { AssistantError, decrypt, encrypt, initStore, localClock, locked, read, 
 
 type PushKeys={publicKey:string;privateKey:string};
 export const pushConfigured=()=>Boolean(process.env.SESSION_SECRET && /^(mailto:|https:\/\/)/.test(process.env.ASSISTANT_VAPID_SUBJECT||""));
-export const backgroundEnabled=()=>process.env.ASSISTANT_BACKGROUND_ENABLED==="true";
+export const backgroundEnabled = () => process.env.ASSISTANT_BACKGROUND_ENABLED === "true" &&
+  (process.env.VERCEL !== "1" || Boolean(process.env.CRON_SECRET));
 async function keys():Promise<PushKeys> {
   if(!pushConfigured()) throw new AssistantError(503,"Задайте ASSISTANT_VAPID_SUBJECT (контакт администратора) для Web Push.");
   const stored=await read<{value:string}>("system","vapid");

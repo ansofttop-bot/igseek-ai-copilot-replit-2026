@@ -7,9 +7,12 @@ function resolvePostgresConnectionString(): string | null {
     (process.env.SUPABASE_DB_URL ||
       process.env.SUPABASE_POSTGRES_URL ||
       process.env.POSTGRES_URL ||
+      process.env.POSTGRES_DATABASE_URL ||
+      process.env.NEON_DATABASE_URL ||
       process.env.POSTGRES_PRISMA_URL ||
       process.env.POSTGRES_URL_NON_POOLING ||
       process.env.DATABASE_URL ||
+      process.env.DATABASE_URL_UNPOOLED ||
       process.env.PG_CONNECTION_STRING ||
       "").trim();
   if (direct) return direct;

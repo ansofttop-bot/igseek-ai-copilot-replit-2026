@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { explicitPhotoSubject } from "../../lib/photo-relevance";
+import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
+import { createToolReporter, isToolName } from "../../lib/tool-activity";
+import { requestedSkillId } from "../../lib/skill-request";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { searchWebImages } from "../../lib/photo-search";
 import { chatSkillContext } from "../../lib/skills-service";
@@ -76,7 +79,7 @@ const MessageSchema = z.object({
 });
 
 const BodySchema = z.object({
-  messages: z.array(MessageSchema).min(1).max(50),
+  messages: z.array(MessageSchema).min(1).max(MAX_CHAT_MESSAGES),
   reasoning: z.boolean().optional().default(false),
   reasoningEffort: z.enum(["low", "medium", "high"]).optional().default("medium"),
   councilMode: z.boolean().optional().default(false),
@@ -827,16 +830,6 @@ function salvageTruncatedArtifactArgs(rawArgs: string): {
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
-  if (!keyvault24Key) {
-    return new Response(
-      JSON.stringify({ error: "AI provider API key is not configured on the server." }),
-      {
-        status: 503,
-        headers: { "content-type": "application/json" },
-      },
-    );
-  }
-
         let parsed: z.infer<typeof BodySchema>;
         try {
           parsed = BodySchema.parse(await request.json());
@@ -858,12 +851,21 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
         const authHeader = request.headers.get("authorization") ?? "";
         const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7) : "";
-        // No visible photo quota cap — Free uses Pollinations; Pro uses silent >8/hr Pollinations fallback
+
 
         const lastUserMessage = stripImageDataUrls(
           [...cleanMessages].reverse().find((m) => m.role === "user")?.content ?? "",
         );
 
+        const directPhoto = !isEngineRequest && !parsed.imageMode && !parsed.enhancePrompt
+          ? explicitPhotoSubject(lastUserMessage.trim()) : null;
+        const directImage = !isEngineRequest && !parsed.enhancePrompt && (parsed.imageMode ||
+          /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
+          /^(?:сгенерируй|создай|нарисуй)\s+(?:мне\s+)?(?:фото|картинк[уи]|изображение|иллюстрацию)\s+/i.test(lastUserMessage.trim()) ||
+          /^(?:generate|create|draw)\s+(?:an?\s+)?(?:image|picture|photo)\s+/i.test(lastUserMessage.trim()));
+        if (!keyvault24Key && !directPhoto && !directImage) {
+          return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
+        }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
           if (message.role === "user" && isChinaSensitive(stripImageDataUrls(message.content))) return false;
           if (message.role !== "assistant") return true;
@@ -1005,6 +1007,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               }
             };
 
+            const startTool = createToolReporter(send, streamAbort.signal);
             sendComment("connected");
             keepAliveTimer = setInterval(() => {
               sendComment("ping");
@@ -1037,7 +1040,22 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 ].join("\n")
               : lastUserMessage;
 
-            const requestedPhoto = explicitPhotoSubject(lastUserMessage);
+            const requestedPhoto = directPhoto;
+            const simplePhoto = /^(?:покажи|найди|скинь|пришли|show|find|send)\s/i.test(lastUserMessage.trim())
+              && !parsed.userAttachments?.length && !/(?:\s(?:и|and)\s+(?:объясни|расскажи|напиши|опиши|explain|tell|describe)|[.!?]\s+\S)/i.test(lastUserMessage);
+            if (requestedPhoto && (!keyvault24Key || simplePhoto)) {
+              const finish = startTool("find_web_image");
+              const result = await searchWebImages(requestedPhoto).catch(() => null);
+              const photos = result ?? [];
+              finish(photos.length > 0);
+              send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos,unavailable:result === null}));
+              const ru = /[а-яё]/i.test(lastUserMessage);
+              send("delta", JSON.stringify(result === null ? (ru ? "Поиск изображений временно недоступен." : "Image search is temporarily unavailable.") : photos.length ? (ru ? "Вот что нашлось." : "Here are the matching photos.")
+                : (ru ? "Не удалось подтвердить подходящие фотографии. Попробуйте уточнить запрос." : "No matching photos could be verified. Try a more specific search.")));
+              send("done", "1");
+              safeClose();
+              return;
+            }
             const wantsImageGen = !requestedPhoto &&
               /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
@@ -1199,15 +1217,21 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
               proReservation=slot.id;
               if(slot.allowed)return false;
+              if (!process.env.POLLINATIONS_API_KEY?.trim()) throw new Error("Исчерпан часовой лимит студии. Повторите позже.");
               if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
               return true;
             };
             const completeImageQuota=()=>{completeImageSlot(freeReservation);completeImageSlot(proReservation);freeReservation=null;proReservation=null;sendFreePhotoUsage();};
-            const explicitImgCmd =
-              parsed.imageMode ||
-              /^\/(img|imagine)\s+/i.test(lastUserMessage.trim());
-            if (!isEngineRequest && explicitImgCmd) {
-              let reserved=false;try{reserved=await beginFreeImageGeneration();}catch(e){send("error",JSON.stringify("Image quota storage unavailable. Try again later."));safeClose();return;}
+            if (directImage) {
+              let reserved;
+              try {
+                reserved = await beginFreeImageGeneration();
+              } catch {
+                send("error",JSON.stringify("Не удалось проверить лимит изображений. Проверьте хранилище квот на сервере."));
+                send("done","1");
+                safeClose();
+                return;
+              }
               if (!reserved) {
                 send(
                   "image_limit",
@@ -1224,6 +1248,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               }
               const reservedFreeSlot = !isProUser;
               let imageDelivered = false;
+              let finishImage: ((ok: boolean) => void) | undefined;
               try {
                 const rawImgPrompt = lastUserMessage
                   .replace(/^\/(img|imagine)\s+/i, "")
@@ -1231,11 +1256,14 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const refImages = (parsed.userAttachments ?? [])
                   .filter((a) => a.dataUrl?.startsWith("data:image/"))
                   .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
-                if (refImages.length === 0 && parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) {
+                const reuseLastImage = parsed.imageMode || /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
+                  /(?:по (?:этому|прошлому|предыдущему)|по (?:фото|референсу)|на основе|в (?:том же|его) стиле|using (?:this|the previous)|based on|same style)/i.test(lastUserMessage);
+                if (reuseLastImage && refImages.length === 0 && parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) {
                   refImages.push({ dataUrl: parsed.previousGeneratedImage.dataUrl, mimeType: undefined });
                 }
 
                 const imageTitle = rawImgPrompt.slice(0, 64);
+                finishImage = startTool(isProUser && refImages.length > 0 ? "edit_image" : "generate_image");
                 send("image_start", JSON.stringify({ title: imageTitle, prompt: rawImgPrompt }));
 
                 const useFallbackModel = await shouldUseProImageFallback();
@@ -1255,20 +1283,20 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   dataUrl: imgResult.dataUrl,
                 };
                 send("image", JSON.stringify(imageObj));
+                finishImage(true);
                 imageDelivered = true;
                 completeImageQuota();
-                const refNote =
-                  !isProUser && refImages.length > 0
-                    ? "\n\n*(Reference-image conditioning is available on IGseek Pro — generated from text prompt on Free plan.)*"
-                    : "";
-                send(
-                  "delta",
-                  JSON.stringify(`Generated image for **${imageTitle}**.${refNote}`),
-                );
+                const ru = /[а-яё]/i.test(rawImgPrompt);
+                const refNote = !isProUser && refImages.length > 0
+                  ? (ru ? "\n\nВ тарифе Free использовано только текстовое описание. Работа с образцами доступна в Pro."
+                    : "\n\nFree uses the text prompt only. Reference images require Pro.")
+                  : "";
+                send("delta", JSON.stringify((ru ? "Изображение готово." : "Your image is ready.") + refNote));
                 send("done", "1");
                 safeClose();
                 return;
               } catch (imgErr: any) {
+                finishImage?.(false);
                 if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                 if (streamAbort.signal.aborted || imgErr?.name === "AbortError") {
                   safeClose();
@@ -1536,10 +1564,13 @@ ${capabilityRules.join("\n")}\n`
                 ? `\nStyle preference: ${sanitizeTextForApi(parsed.aiStyle).slice(0, 240)}`
                 : "";
             // Always connect the model to the project's full system prompt.
+            const finishSkill = requestedSkillId(lastUserMessage) ? startTool("skill") : undefined;
+            const skillContext = chatSkillContext(lastUserMessage);
+            finishSkill?.(Boolean(skillContext));
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            ) + chatSkillContext(lastUserMessage) + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
+            ) + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             if (fastTextOnlyRequest) {
               const fastBaseChars = [
                 "You are IGseek, a helpful AI assistant.",
@@ -1573,6 +1604,7 @@ ${capabilityRules.join("\n")}\n`
                 : "";
             let councilSynthesisBlock = "";
             if (parsed.councilMode && isProUser && !isEngineRequest && lastUserMessage.trim().length > 0) {
+              const finishCouncil = startTool("council");
               const isRuPrompt = /[а-яА-ЯёЁ]/.test(lastUserMessage);
               send(
                 "reasoning",
@@ -1619,6 +1651,7 @@ ${capabilityRules.join("\n")}\n`
                 }).catch(() => null),
               ]);
 
+              finishCouncil(Boolean(analystView || criticView));
               if (analystView || criticView) {
                 const analystSection = analystView
                   ? `${isRuPrompt ? "📐 Эксперт 1 (Аналитик)" : "📐 Expert 1 (Analyst)"}:\n${analystView.trim()}\n\n`
@@ -1887,11 +1920,17 @@ ${capabilityRules.join("\n")}\n`
                         const idx = typeof tc.index === "number" ? tc.index : tcPos;
                         const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
                         if (tc.id) existing.id = tc.id;
-                        if (tc.function?.name) existing.name = tc.function.name;
+                        const name = tc.function?.name;
+                        // Providers may stream the name in pieces or resend the full field.
+                        // A final message is a snapshot, not another delta.
+                        const snapshot = !choice?.delta?.tool_calls;
+                        if (name) {
+                          existing.name = snapshot || name.startsWith(existing.name) ? name : existing.name + name;
+                        }
                         if (typeof tc.function?.arguments === "string") {
-                          existing.args += tc.function.arguments;
+                          existing.args = snapshot ? tc.function.arguments : existing.args + tc.function.arguments;
                         } else if (tc.function?.arguments && typeof tc.function.arguments === "object") {
-                          existing.args += JSON.stringify(tc.function.arguments);
+                          existing.args = JSON.stringify(tc.function.arguments);
                         }
                         toolAcc.set(idx, existing);
                       }
@@ -2237,10 +2276,12 @@ ${capabilityRules.join("\n")}\n`
               let photoUnavailable = false;
               const photoQueries = new Set<string>();
               if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
+                const finishPhotos = startTool("find_web_image");
                 photoQueries.add(requestedPhoto.toLowerCase());
                 const photos = await searchWebImages(requestedPhoto).catch(() => null);
                 photoUnavailable = photos === null;
                 displayedPhoto = Boolean(photos?.length);
+                finishPhotos(displayedPhoto);
                 if (displayedPhoto) {
                   send("web_image", JSON.stringify({ id: "photo_" + Date.now(), query: requestedPhoto, images: photos }));
                 } else if (supportsTools) {
@@ -2262,7 +2303,11 @@ ${capabilityRules.join("\n")}\n`
               let artifactCreatedInTurn = false;
               const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
               const failedToolCounts = new Map<string, number>();
-              while ((currentOutcome.finishReason === "tool_calls" || (!currentOutcome.assistantText && currentOutcome.toolCalls.length > 0)) && currentOutcome.toolCalls.length > 0 && toolRound < 6) {
+              let offered = activeToolNames;
+              // Some compatible endpoints use "stop" even for a complete function call
+              // preceded by text. Never execute truncated, filtered or interrupted calls.
+              while (currentOutcome.toolCalls.length > 0 && toolRound < 6 &&
+                (!currentOutcome.finishReason || ["stop", "tool_calls", "function_call"].includes(currentOutcome.finishReason))) {
                 toolRound += 1;
                 const followupMessages: ChatMessage[] = [
                   ...conversationMessages,
@@ -2274,7 +2319,7 @@ ${capabilityRules.join("\n")}\n`
                   },
                 ];
 
-                for (const tc of currentOutcome.toolCalls) {
+                const executeTool = async (tc: ToolCall) => {
                   if (tc.function.name === "create_artifact") {
                     try {
                       let parsedArgs: {
@@ -2313,7 +2358,6 @@ ${capabilityRules.join("\n")}\n`
                         }),
                       });
                     } catch (e) {
-                      failedToolCounts.set("create_artifact", (failedToolCounts.get("create_artifact") ?? 0) + 1);
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -2342,7 +2386,7 @@ ${capabilityRules.join("\n")}\n`
                             error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Free includes ${FREE_IMAGE_DAILY_LIMIT} photos/24h (while Chat stays unlimited) and IGseek Pro unlocks unlimited photos and reference editing.`,
                           }),
                         });
-                        continue;
+                        return;
                       }
                       reservedFreeSlot = !isProUser;
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
@@ -2431,7 +2475,7 @@ ${capabilityRules.join("\n")}\n`
                             error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Pro unlocks unlimited studio image generation and native reference photo editing.`,
                           }),
                         });
-                        continue;
+                        return;
                       }
                       reservedFreeSlot = !isProUser;
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
@@ -2989,7 +3033,7 @@ ${capabilityRules.join("\n")}\n`
                             message: "Пользователь не авторизован в облачном аккаунте, поэтому сохранить запись в облачную память нельзя.",
                           }),
                         });
-                        continue;
+                        return;
                       }
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
                         action?: "save" | "update" | "delete" | "list";
@@ -3286,6 +3330,33 @@ ${capabilityRules.join("\n")}\n`
                     });
                   }
 
+                };
+                for (const tc of currentOutcome.toolCalls) {
+                  if (streamClosed || streamAbort.signal.aborted) {
+                    safeClose();
+                    return;
+                  }
+                  const name = tc.function.name;
+                  if (!isToolName(name) || !offered.has(name)) {
+                    followupMessages.push({
+                      role: "tool",
+                      tool_call_id: tc.id,
+                      content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
+                    });
+                    continue;
+                  }
+                  const finish = startTool(name);
+                  let ok = false;
+                  try {
+                    await executeTool(tc);
+                    const result = followupMessages.at(-1);
+                    if (result?.role === "tool" && result.tool_call_id === tc.id) {
+                      ok = JSON.parse(result.content).ok === true;
+                    }
+                    if (!ok) failedToolCounts.set(name, 1);
+                  } finally {
+                    finish(ok);
+                  }
                 }
 
                 conversationMessages = followupMessages;
@@ -3305,6 +3376,7 @@ ${capabilityRules.join("\n")}\n`
                     }
                     return true;
                   });
+                  offered = new Set(nextTools.map((tool) => tool.function.name));
                   currentOutcome = await runStream(conversationMessages, nextTools, true);
                   if (currentOutcome.assistantText) {
                     finalAssistantText = currentOutcome.assistantText;
@@ -3364,6 +3436,7 @@ ${capabilityRules.join("\n")}\n`
                     }),
                   );
                 } else {
+                  let finishFallback: ((ok: boolean) => void) | undefined;
                   try {
                     const fallbackPrompt =
                       lastUserMessage
@@ -3373,6 +3446,7 @@ ${capabilityRules.join("\n")}\n`
                         )
                         .trim() || lastUserMessage.trim();
                     const imageTitle = fallbackPrompt.slice(0, 64) || "Generated image";
+                    finishFallback = startTool(isProUser && wantsImageEdit ? "edit_image" : "generate_image");
                     send("image_start", JSON.stringify({ title: imageTitle, prompt: fallbackPrompt }));
 
                     const sourceImages = collectLatestSourceImages(
@@ -3397,6 +3471,7 @@ ${capabilityRules.join("\n")}\n`
                       dataUrl: generated.dataUrl,
                     };
                     send("image", JSON.stringify(imageObj));
+                    finishFallback(true);
                     completeImageQuota();
                     if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                       const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
@@ -3404,6 +3479,7 @@ ${capabilityRules.join("\n")}\n`
                       send("delta", JSON.stringify(correction));
                     }
                   } catch (autoImgErr) {
+                    finishFallback?.(false);
                     await rollbackFreeImageQuota();
                     if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
                       send(
@@ -3464,6 +3540,7 @@ ${capabilityRules.join("\n")}\n`
                       .trim() ||
                     "Тестовое push-уведомление от IGseek";
 
+                  const finishReminder = startTool("send_push_notification");
                   const autoPayload = {
                     id: `notif_auto_${Date.now().toString(36)}`,
                     title: parsedDelaySec ? "IGseek Напоминание" : "IGseek AI",
@@ -3473,6 +3550,7 @@ ${capabilityRules.join("\n")}\n`
                     createdAt: new Date().toISOString(),
                   };
                   send("notification_event", JSON.stringify(autoPayload));
+                  finishReminder(true);
                   notificationDispatchedInTool = true;
                   if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                     const correction = parsedDelaySec

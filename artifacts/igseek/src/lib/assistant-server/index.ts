@@ -7,9 +7,9 @@ import { getAiKeysApiKey } from "../deepseek-models";
 import type { AssistantPlan, AssistantSettings, AssistantSource, AssistantStatus, Briefing } from "../assistant-contract";
 import { AssistantError, defaultSettings, encrypt, initStore, list, localClock, read, write } from "./store";
 import { accessToken, assertGoogleIdentity, beginGoogle, disconnectGoogle, finishGoogle, oauthConfigured } from "./google";
-import { briefing, buildPlan, draft, inbox } from "./intelligence";
+import { briefing, buildPlan, draft, inbox, workspacePreview } from "./intelligence";
 import { executePlan, savePlan } from "./execution";
-import { backgroundEnabled, pushConfigured, pushKey, savePush } from "./background";
+import { backgroundTick, backgroundEnabled, pushConfigured, pushKey, savePush } from "./background";
 
 const Input=z.object({action:z.enum(["status","briefing","inbox","draft","plan","savePlan","execute","settings","connect","disconnect","push"]),data:z.record(z.string(),z.unknown()).default({})});
 const Settings=z.object({
@@ -29,6 +29,17 @@ const json=(status:number,data:unknown)=>new Response(JSON.stringify(data),{stat
 export async function handleAssistantRequest(request:Request):Promise<Response> {
   try {
     const url=new URL(request.url);
+    // Serverless instances cannot rely on the persistent Express timer.
+    if (url.pathname === "/api/assistant/cron") {
+      if (request.method !== "GET") return json(405,{error:"Method not allowed"});
+      const secret = process.env.CRON_SECRET;
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return json(401,{error:"Unauthorized"});
+      if (!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) {
+        return json(503,{error:"Background delivery is not configured"});
+      }
+      await backgroundTick();
+      return json(200,{ok:true});
+    }
     if (url.pathname.endsWith("/oauth/callback")) {
       if(request.method!=="GET") return json(405,{error:"Method not allowed"});
       await finishGoogle(url);
@@ -62,6 +73,9 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
       }
     }
     const settings = storedSettings ? Settings.parse(storedSettings) : defaultSettings();
+    if (!storedSettings && typeof data.timezone === "string" && data.timezone.length <= 80) {
+      try { localClock(data.timezone); settings.timezone = data.timezone; } catch { /* use default */ }
+    }
     async function status():Promise<AssistantStatus> {
       const [google, push, delivery, latestBriefing, plans] = storageReady ? await Promise.all([
         read(owner,"google"), read(owner,"push"),
@@ -86,7 +100,7 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
       };
     }
     if(input.action==="status") return json(200,{ok:true,data:await status()});
-    if(!storageReady) throw new AssistantError(503,storageError);
+    if (!storageReady && !["briefing","inbox"].includes(input.action)) throw new AssistantError(503,storageError);
     if(input.action==="disconnect") {
       await disconnectGoogle(owner);
       await write(owner,"settings","schedule",{...settings,enabled:false});
@@ -100,7 +114,11 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
         if(!identity?.email || !identity.emailVerified) throw new AssistantError(403,"Подтвердите email аккаунта.");
         await assertGoogleIdentity(online,identity.email);
       }
+      if (!storageReady && !online) throw new AssistantError(401,"Подключите Google для текущего сеанса.");
       return accessToken(owner,online);
+    }
+    if ((!storageReady || !getAiKeysApiKey()) && (input.action === "briefing" || input.action === "inbox")) {
+      return json(200, {ok:true, data:await workspacePreview(await googleToken(), settings.timezone, input.action)});
     }
     switch(input.action) {
       case "settings": {

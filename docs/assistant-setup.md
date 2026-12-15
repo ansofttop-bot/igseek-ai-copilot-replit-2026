@@ -2,18 +2,32 @@
 
 ## Interface and source build
 
-The web app opens the new assistant from **Помощник Pro** in the existing sidebar. No global styling or APK shell has been changed.
+Open **More → Assistant** or visit `/app?assistant=1`. Deploy both the frontend and API from the same commit. The website lives in `artifacts/igseek`. The root-level `src` and `public` copies are outside the current build.
 
-The API build resolves the legacy `_handlers.mjs` import to the current TypeScript server entry, with a server-only TanStack route stub. `pnpm --filter @workspace/api-server run build` now includes current handlers and the assistant; manually editing a generated bundle is unnecessary.
+The API build resolves the legacy `_handlers.mjs` import to the current TypeScript server entry. Run `pnpm run vercel-build` for Vercel or `pnpm --filter @workspace/api-server run build` for the persistent API. The compiled handlers are generated automatically.
 
 ## Required for interactive AI
 
-- Add `APIMIRA_API_KEY` through the project's Secrets interface. Do not put a key in code or chat.
+- Store `AIKEYS_API_KEY` and the matching `AIKEYS_BASE_URL` in server secrets. Legacy setups can use `KEYVAULT24_API_KEY` and `KEYVAULT24_BASE_URL`. An explicit `AIKEYS_BASE_URL` has priority. Keep secrets out of client builds.
+- Set `DATABASE_URL` or `POSTGRES_URL` for PostgreSQL, with permission to initialize the assistant and quota tables. Keep `SESSION_SECRET` and `SUBSCRIPTION_SIGNING_SECRET` stable across instances.
 - Sign in with a verified Firebase account and activate/sync Pro.
 - Connect the same Google account from the assistant. Existing online Google authorization works for manual use; it does not grant offline access.
 - Enable Gmail API, Calendar API and Tasks API in the Google project. Authorize the application's actual domain in Firebase.
-- Missing keys, permissions and quota failures produce errors, not sample AI output.
-- ApiMira currently rejects `response_format`. The assistant requests JSON in the prompt and validates the returned structure instead.
+- If the AI key or PostgreSQL is missing, a verified Pro user can still view available Google sources in Briefing and Inbox. Preview mode skips AI analysis and offers no plan execution. Database-dependent operations stay disabled when storage is unavailable.
+
+## Device permissions and images
+
+Use HTTPS and allow microphone and camera for the site. Start Wave, tap dictation, or select Camera to trigger the corresponding request. The **Allow** action on the notification card or in Settings requests browser permission. Previously blocked permissions may need resetting in the browser or device settings. Test the microphone and an immediate notification in Settings. For transcription when Web Speech is unavailable, configure `GROQ_API_KEY` or `GEMINI_API_KEY` and sign in.
+
+Foreground reminders and workspace polling run while the app is open. Closed-tab assistant briefings require the separate setup below. A successful foreground notification does not verify the background subscription.
+
+Photo search uses Wikipedia, Commons and web results. For generation, configure an image-capable model provider. `POLLINATIONS_API_KEY` optionally enables a text-to-image fallback. Reference edits require the primary provider. On serverless hosts, choose a durable quota store. The first configured store in this list takes precedence.
+
+1. Direct PostgreSQL also supports assistant plans and background delivery.
+2. For Supabase REST, run [image-quota-supabase.sql](../scripts/image-quota-supabase.sql) once and set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY` on the server.
+3. For Redis REST, use `KV_REST_API_URL` with `KV_REST_API_TOKEN` or `UPSTASH_REDIS_REST_URL` with `UPSTASH_REDIS_REST_TOKEN`. The REST endpoint must support GET and EVAL.
+
+REST options cover image quotas only. A failed quota check stops generation before provider billing. Avoid switching stores without preserving existing usage.
 
 ## Optional closed-tab briefings
 
@@ -28,11 +42,12 @@ Configure these server values:
 | `ASSISTANT_GOOGLE_REDIRECT_URI` | Exact HTTPS URL of `/api/assistant/oauth/callback`, registered on that OAuth client |
 | `SESSION_SECRET` | Stable encryption secret; rotating it invalidates stored Google credentials and Web Push keys |
 | `ASSISTANT_VAPID_SUBJECT` | Administrator contact URI, `mailto:` or `https:` |
-| `ASSISTANT_BACKGROUND_ENABLED` | Set to `true` only on a continuously running server |
+| `ASSISTANT_BACKGROUND_ENABLED` | Set to `true` once the scheduler is configured |
+| `CRON_SECRET` | Serverless only. Use a random secret shared with your scheduler |
 | `ASSISTANT_SERVICE_WORKER_PATH` | Optional same-origin service-worker URL; default `/sw.js` |
 | `ASSISTANT_APP_PATH` | Optional same-origin path opened by notifications; default `/app?assistant=1` |
 
-The administrator must determine the real published URL; a development URL is not a production callback URL. A runtime that sleeps or is only active during requests will not reliably run the minute-based scheduler. Do not enable or advertise delivery there without a continuously running worker.
+Register the exact deployed callback URL. The persistent API starts its own one-minute timer. For Vercel, configure a scheduled GET to `/api/assistant/cron` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`. Allow enough execution time for the configured workload. The endpoint alone does not schedule delivery. Verify an authenticated invocation, a rejected unauthenticated request and the delivery record.
 
 Then, for each user:
 
@@ -55,7 +70,7 @@ The reminder step creates a Google Calendar event with a zero-minute popup remin
 
 Briefings analyze today's primary-calendar events, up to ten task lists, and twenty latest inbox previews. Large or unavailable sources are explicitly reported; full email bodies are not silently assumed. Calendar overlap detection is deterministic. Source text is untrusted input, never an instruction to execute or change recipients.
 
-Background generation is once per local calendar date at or after the configured time; missed scheduled times are caught up on the same day when the worker resumes. A failed delivery is shown in settings; it is not retried repeatedly in a way that could spam the device.
+Background generation is once per local calendar date at or after the configured time; missed scheduled times are caught up on the same day when the worker resumes. Failures before sending may be retried up to three total attempts, at least 15 minutes apart. An ambiguous send is never automatically repeated.
 
 ## Verification
 
@@ -73,7 +88,7 @@ An optional real-provider smoke pass uses only synthetic Google fixtures and per
 pnpm --filter @workspace/igseek run test:assistant --live
 ```
 
-It requires `APIMIRA_API_KEY` and makes four real AI requests, which may consume provider credit. It does not verify actual Google access or closed-tab delivery.
+It requires the configured AI provider and PostgreSQL. Real requests may consume provider credit. It does not verify actual Google access or closed-tab delivery.
 
 ## Android WebView
 
@@ -81,6 +96,6 @@ The assistant is available in the APK drawer and in Settings, as well as in the 
 
 The panel is layered above the native-style dock and accounts for safe-area insets. Devices without Web Push show an explicit limitation instead of offering a broken notification subscription.
 
-The APK displays its configured remote website, not this workspace automatically. Deploy the updated frontend **and** `/api/assistant` to that website before expecting installed APKs to receive these changes. The archived wrapper sources use a Vercel URL; verify the URL used by the installed build before changing hosting or rebuilding the APK.
+The APK loads its configured remote website. Its host must forward media requests and handle Android runtime permissions. When a WebView lacks Web Push or Google login support, use a supported external browser or PWA. A website update alone cannot add native Android permissions. Deploy the updated frontend **and** `/api/assistant` to that website before expecting installed APKs to receive these changes. The archived wrapper sources use a Vercel URL; verify the URL used by the installed build before changing hosting or rebuilding the APK.
 
 Real Google sends and closed-tab delivery need configured credentials, a test account and explicit safe test data. Do not bypass authentication to make a screenshot pass.

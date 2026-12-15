@@ -227,7 +227,7 @@ html:is(.dark,.light) .igseek-visual-shell .igseek-app-layer .ig-new-chat {
 .ig-wave-page .ig-wave-primary { width: 100%; min-height: 48px; }
 .ig-wave-page .ig-ux-waveform {
   display: flex; align-items: center; justify-content: center; overflow: hidden;
-  gap: clamp(2px,1vw,6px); height: 6rem; padding: 12px; margin: 14px 0; border-radius: 16px;
+  gap: clamp(2px,1vw,6px); height: clamp(3rem, 10dvh, 6rem); padding: 12px; margin: 14px 0; border-radius: 16px;
   background: var(--seek-tint); color: var(--seek-icon);
 }
 .ig-ux-waveform span {

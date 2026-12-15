@@ -429,6 +429,23 @@ export async function listAllMemories(
   return fetchMemoriesFromFirestore(userId, token);
 }
 
+// A Firestore receipt is sufficient when the backup is down. Without a
+// receipt the backup must acknowledge the change before any local reader sees it.
+async function commitMemory(userId: string, row: MemoryRow, firestoreConfirmed: boolean) {
+  const backup = upsertSyncedDoc(userId, "memories", row.id, {
+    ...row,
+    attachment: row.attachment ?? null,
+  });
+  if (firestoreConfirmed) await backup.catch(() => {});
+  else await backup;
+  const store = readLocalStore();
+  const list = Array.isArray(store[userId]) ? store[userId] : [];
+  store[userId] = [row, ...list.filter((m) => m.id !== row.id)];
+  writeLocalStore(store);
+  invalidateMemoryCache(userId);
+  return row;
+}
+
 export async function createMemory(
   userId: string,
   token: string,
@@ -439,21 +456,15 @@ export async function createMemory(
   },
 ): Promise<MemoryRow> {
   const now = new Date().toISOString();
-  const saveLocally = async (customId?: string,cloudConfirmed=false): Promise<MemoryRow> => {
-    const store = readLocalStore();
-    const list = Array.isArray(store[userId]) ? store[userId] : [];
+  const saveLocally = async (): Promise<MemoryRow> => {
     const row: MemoryRow = {
-      id: customId || `loc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id: `loc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       content: input.content.trim().slice(0, 4000),
       kind: (input.kind || "other").slice(0, 30),
       created_at: now,
       ...(input.attachment ? { attachment: input.attachment } : {}),
     };
-    store[userId] = [row, ...list.filter((m) => m.id !== row.id)];
-    writeLocalStore(store);
-    if(cloudConfirmed)await upsertSyncedDoc(userId,"memories",row.id,row).catch(()=>{});else await upsertSyncedDoc(userId,"memories",row.id,row);
-    invalidateMemoryCache(userId);
-    return row;
+    return commitMemory(userId, row, false);
   };
 
   if (isLocalFallbackToken(token) || Date.now() < memoryFirestore429Until) {
@@ -480,8 +491,7 @@ export async function createMemory(
       body: JSON.stringify({ fields: encodeFields(payload) }),
     });
     const row = docToMemoryRow(created);
-    await saveLocally(row.id,true);
-    return row;
+    return commitMemory(userId, row, true);
   } catch (error) {
     if([401,403].includes((error as {status?:number})?.status||0))throw error;
     return saveLocally();
@@ -499,30 +509,17 @@ export async function updateMemory(
   },
 ): Promise<MemoryRow> {
   const now = new Date().toISOString();
-  const updateLocally = async (cloudConfirmed=false): Promise<MemoryRow | null> => {
-    const store = readLocalStore();
-    const list = Array.isArray(store[userId]) ? store[userId] : [];
-    let updatedRow: MemoryRow | null = null;
-    store[userId] = list.map((m) => {
-      if (m.id !== id) return m;
-      updatedRow = {
-        ...m,
-        content: input.content.trim().slice(0, 4000),
-        ...(input.kind ? { kind: input.kind.slice(0, 30) } : {}),
-        ...(input.attachment === null
-          ? { attachment: undefined }
-          : input.attachment
-            ? { attachment: input.attachment }
-            : {}),
-      };
-      return updatedRow;
-    });
-    if (updatedRow) {
-      writeLocalStore(store);
-      if(cloudConfirmed)await upsertSyncedDoc(userId,"memories",id,updatedRow).catch(()=>{});else await upsertSyncedDoc(userId,"memories",id,updatedRow);
-      invalidateMemoryCache(userId);
-    }
-    return updatedRow;
+  const updateLocally = async (): Promise<MemoryRow | null> => {
+    const [backup] = await listSyncedDocs(userId, "memories", { docId: id });
+    const previous = backup || readLocalMemoriesForUser(userId).find((row) => row.id === id);
+    if (!previous) return null;
+    return commitMemory(userId, {
+      id,
+      content: input.content.trim().slice(0, 4000),
+      kind: (input.kind || previous.kind || "other").slice(0, 30),
+      created_at: previous.created_at || now,
+      attachment: input.attachment === null ? undefined : input.attachment ?? previous.attachment,
+    }, false);
   };
 
   if (isLocalFallbackToken(token) || Date.now() < memoryFirestore429Until) {
@@ -561,9 +558,7 @@ export async function updateMemory(
       method: "PATCH",
       body: JSON.stringify({ fields: encodeFields(fieldsObj) }),
     });
-    await updateLocally(true);
-    invalidateMemoryCache(userId);
-    return docToMemoryRow(updated);
+    return commitMemory(userId, docToMemoryRow(updated), true);
   } catch (err) {
     if([401,403].includes((err as {status?:number})?.status||0)||String((err as Error)?.message).startsWith("Forbidden"))throw err;
     const localUpdated = await updateLocally();

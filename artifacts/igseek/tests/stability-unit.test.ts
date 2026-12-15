@@ -1,8 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SseDecoder, readTextDelta } from "../src/lib/sse-decoder.ts";
+import { createToolReporter, toolNames } from "../src/lib/tool-activity.ts";
+
+test("each tool emits one start and one terminal event, never after abort", () => {
+  const controller = new AbortController();
+  const frames: unknown[] = [];
+  const start = createToolReporter((kind, data) => {
+    assert.equal(kind, "tool_activity");
+    frames.push(JSON.parse(data));
+  }, controller.signal);
+  for (const [index, tool] of toolNames.entries()) {
+    const finish = start(tool);
+    finish(true);
+    finish(false);
+    assert.deepEqual(frames.slice(-2), [
+      { id: index + 1, tool, state: "running" },
+      { id: index + 1, tool, state: "complete" },
+    ]);
+  }
+  const finish = start("web_search");
+  controller.abort();
+  finish(true);
+  assert.equal(frames.length, toolNames.length * 2 + 1);
+});
 import { cleanAssistantMarkdown } from "../src/lib/assistant-markdown.ts";
-import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../src/lib/photo-relevance.ts";
+import { explicitPhotoSubject, photoMatches, safePhotoUrl, photoSearchTerm } from "../src/lib/photo-relevance.ts";
 import { createVideoProof, verifyVideoProof } from "../src/lib/video-access.ts";
 test("SSE: arbitrary UTF8 chunks, CRLF split, comments, multiple data lines and EOF",()=>{
  const text=': ping\r\nevent: delta\r\ndata: "Привет 🌍"\r\n\r\nevent: done\ndata: 1\n\n';
@@ -24,6 +47,13 @@ test("photos distinguish retrieval from generation, reject unrelated titles and 
  assert.equal(photoMatches("cute domestic cat photo","Cat"),true);
  assert.equal(photoMatches("кот домашний фото","Кошка"),true);
  assert.equal(photoMatches("лысой обезьяны","обезьяна"),false);
+ assert.equal(explicitPhotoSubject("Покажи мне реальное фото осла!"),"осла");
+ assert.equal(explicitPhotoSubject("Сгенерируй фото осла"),null);
+ assert.equal(explicitPhotoSubject("Покажи фото осла и расскажи о нём"),"осла");
+ assert.equal(photoSearchTerm("осла"),"осел");
+ assert.equal(photoMatches("осла","Домашний осёл"),true);
+ assert.equal(photoMatches("осла","Серый волк"),false);
+ assert.equal(photoMatches("кота","Чёрный кот"),true);
  assert.equal(photoMatches("красной панды","Красная панда"),true);
  assert.equal(photoMatches("красная панда","Красная поляна Панда Парк Фото 12"),false);
  assert.equal(photoMatches("red panda","Giant panda"),false);
@@ -38,4 +68,18 @@ test("video capability is scoped to job, signed and expires",()=>{
  assert.equal(verifyVideoProof(token,"job-2",1001),null);
  assert.equal(verifyVideoProof(token+"x","job-1",1001),null);
  assert.equal(verifyVideoProof(token,"job-1",1000+8*86400000),null);
+});
+
+test("tool display ignores unknown and stale events, and closes on cancellation or EOF", async () => {
+  const { applyActivityFrame, settleActivities } = await import("../src/lib/tool-activity.ts");
+  const frame = (state: string, id = 1, tool = "web_search") => JSON.stringify({ state, id, tool });
+  const first = applyActivityFrame(undefined, frame("running"));
+  for (const bad of ["", "null", frame("complete", 2), frame("running", 2, "other"), frame("failed", 1, "skill")]) {
+    assert.equal(applyActivityFrame(first, bad), first);
+  }
+  assert.equal(settleActivities(first, true)?.[0].state, "cancelled");
+  assert.equal(settleActivities(first, false)?.[0].state, "failed");
+  const completed = applyActivityFrame(first, frame("complete"));
+  assert.equal(applyActivityFrame(completed, frame("running")), completed);
+  assert.equal(settleActivities(completed, false), completed);
 });
