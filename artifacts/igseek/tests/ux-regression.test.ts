@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiResponseError, readApiError, readApiJson, apiErrorMessage } from "../src/lib/api-response.ts";
 import { skillRequestLine, requestedSkillId } from "../src/lib/skill-request.ts";
+import { MAX_CHAT_MESSAGES, recentTurns } from "../src/lib/chat-window.ts";
+
+test("long chats fit the API window and keep the latest request and Engine instructions", () => {
+  const turns = Array.from({ length: 101 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", id: i }));
+  for (const withSystem of [true, false]) {
+    const sent = recentTurns(turns, withSystem);
+    assert.ok(sent.length + Number(withSystem) <= MAX_CHAT_MESSAGES);
+    assert.equal(sent[0].role, "user");
+    assert.equal(sent.at(-1), turns.at(-1));
+    assert.deepEqual(sent, turns.slice(-49));
+  }
+  assert.equal(turns.length, 101);
+  assert.deepEqual(recentTurns(turns.slice(0, 3)), turns.slice(0, 3));
+});
 
 test("JSON responses are decoded without changing payload", async () => {
   assert.deepEqual(await readApiJson(Response.json({items:[1,2]})), {items:[1,2]});

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../../lib/photo-relevance";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { safeFetchPublicUrl } from "../../lib/ssrf-guard";
@@ -76,7 +77,7 @@ const MessageSchema = z.object({
 });
 
 const BodySchema = z.object({
-  messages: z.array(MessageSchema).min(1).max(50),
+  messages: z.array(MessageSchema).min(1).max(MAX_CHAT_MESSAGES),
   reasoning: z.boolean().optional().default(false),
   reasoningEffort: z.enum(["low", "medium", "high"]).optional().default("medium"),
   councilMode: z.boolean().optional().default(false),

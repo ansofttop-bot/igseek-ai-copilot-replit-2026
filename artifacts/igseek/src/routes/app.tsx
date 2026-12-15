@@ -185,6 +185,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
+import { recentTurns } from "@/lib/chat-window";
 import { cleanAssistantMarkdown } from "@/lib/assistant-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -2272,7 +2273,7 @@ function Index() {
       ]);
       const accessToken = resolvedToken || undefined;
       const imageSnap = readPromptSnapshot(usageUid);
-      const filteredHistory = baseMessages.filter(
+      const filteredHistory = recentTurns(baseMessages.filter(
         (m) =>
           !m.limitCooldown &&
           !(
@@ -2285,7 +2286,7 @@ function Index() {
               m.content.includes("Something went wrong") ||
               m.content.includes("Failed to get a response"))
           ),
-      );
+      ));
       let previousGeneratedImage: { dataUrl: string; messageIndex: number } | undefined;
       for (let i = filteredHistory.length - 1; i >= 0; i -= 1) {
         const imgs = filteredHistory[i].images;
@@ -9531,7 +9532,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
         body: JSON.stringify({
           messages: [
             { role: "system", content: systemInstruction },
-            ...newChatMsgs.filter((m) => !m.limitCooldown).map((m) => ({ role: m.role, content: m.content })),
+            ...recentTurns(newChatMsgs.filter((m) => !m.limitCooldown), true)
+              .map((m) => ({ role: m.role, content: m.content })),
           ],
           reasoning,
           model,
