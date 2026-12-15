@@ -5,6 +5,7 @@ import { clearWorkspaceAccessToken, getWorkspaceAccessToken } from "./google-wor
 import type { AssistantInput } from "@workspace/api-client-react";
 
 export async function assistantRequest<T>(action: AssistantInput["action"], data: Record<string, unknown> = {}): Promise<T> {
+  await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) throw new Error("Войдите в аккаунт IGseek.");
   const headers: Record<string, string> = { Authorization: `Bearer ${await user.getIdToken()}` };

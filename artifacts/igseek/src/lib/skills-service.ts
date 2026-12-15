@@ -45,6 +45,7 @@ export function loadSkillsCatalog() {
     const items: SkillEntry[] = [];
     const byId = new Map<string, SkillEntry>();
     for (const entry of parsed?.skills || []) {
+      if (entry.id.toLowerCase() === "project-map") continue;
       const skillFile = path.join(dir, entry.id, "SKILL.md");
       let content = "";
       try {
@@ -107,14 +108,30 @@ const MAP_POINTER =
   'При сомнении в путях и файлах опирайся на скилл project-map и не выдумывай: лучше скажи, что нужно проверить код.';
 
 export function getProjectMapPointer() {
-  return getSkillById('project-map') ? MAP_POINTER : '';
+  return getProjectMapDigest() ? MAP_POINTER : '';
 }
 
-export function getProjectMapDigest() {
-  const skill = getSkillById('project-map');
-  if (!skill) return '';
-  const m = skill.content.match(/<!-- DIGEST -->([\s\S]*?)<!-- \/DIGEST -->/);
-  return m ? `[IGSEEK PROJECT MAP]\n${m[1].trim()}` : MAP_POINTER;
+let mapDigest: string | undefined;
+export function getProjectMapDigest(): string {
+  if (mapDigest) return mapDigest;
+  const dir = loadSkillsCatalog().dir;
+  if (!dir) return "";
+  try {
+    const source = fs.readFileSync(path.join(dir, "project-map", "SKILL.md"), "utf8");
+    const digest = source.match(/<!-- DIGEST -->([\s\S]*?)<!-- \/DIGEST -->/)?.[1].trim();
+    return mapDigest = digest ? "[IGSEEK PROJECT MAP]\n" + digest : MAP_POINTER;
+  } catch {
+    return "";
+  }
+}
+
+// The map is internal context, never a selectable skill or part of the user's style.
+export function chatSkillContext(text: string): string {
+  const relevant = /igseek|репозитор|код проекта|структур[ауы] проекта|codebase|repository|artifacts\/|vercel|src\/|api\//i.test(text);
+  const map = relevant ? getProjectMapDigest() : "";
+  const requested = buildExplicitSkillContext(text);
+  const skills = requested || buildSkillsPromptBlock(text, { mapMode: "none", maxSkills: 1, maxChars: 1100 });
+  return [map, skills].filter(Boolean).map(block => "\n\n" + block).join("");
 }
 
 export function selectSkillsForText(text: string, maxSkills = 2) {
@@ -151,8 +168,7 @@ export function buildSkillsPromptBlock(userText: string, { maxSkills = 2, maxCha
   const head =
     mapMode === 'digest' ? getProjectMapDigest() : mapMode === 'pointer' ? getProjectMapPointer() : '';
 
-  let selected = selectSkillsForText(userText, maxSkills);
-  if (mapMode === 'digest') selected = selected.filter((s) => s.id !== 'project-map');
+  const selected = selectSkillsForText(userText, maxSkills);
 
   const parts = [];
   let used = 0;

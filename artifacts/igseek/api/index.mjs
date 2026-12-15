@@ -7,7 +7,7 @@ import {
   handleWaveTtsPost as handleWaveTtsPostLive,
   handleLocalModelsRequest as handleLocalModelsRequestLive,
 } from '../server/_handlers.mjs';
-import { buildSkillsPromptBlock, getSkillById, listSkillsSummary } from './_skills.mjs';
+import { buildSkillsPromptBlock } from './_skills.mjs';
 
 const EXPECTED_HANDLER_BUILD_ID = 'igseek-global-stability-v2';
 if (handlers.IGSEEK_HANDLER_BUILD_ID !== EXPECTED_HANDLER_BUILD_ID) {
@@ -1182,38 +1182,6 @@ function extractExplicitVisualSubject(body) {
   return null;
 }
 
-function injectDirectivesIntoBody(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
-  normalizeChatPayload(body);
-
-  const userText = getLastUserText(body) || String(body.prompt || body.message || body.input || '');
-  const currentStyle = typeof body.aiStyle === 'string' ? body.aiStyle.trim().slice(0, 900) : '';
-  const remaining = Math.max(0, 1940 - currentStyle.length - 4);
-  if (remaining < 180) {
-    body.aiStyle = currentStyle.slice(0, 1950);
-    return body;
-  }
-
-  const additions = [];
-  let used = 0;
-  // Photo selection is handled by the shared chat route, not injected markup.
-
-  const skillBudget = Math.max(0, remaining - used - 4);
-  if (skillBudget >= 260 && !currentStyle.includes('[IGSEEK')) {
-    const skillsBlock = buildSkillsPromptBlock(userText, {
-      maxSkills: 1,
-      maxChars: Math.min(900, skillBudget),
-      mapMode: 'pointer',
-    });
-    if (skillsBlock) additions.push(skillsBlock.slice(0, skillBudget));
-  }
-
-  if (additions.length === 0) return body;
-  const extra = additions.join('\n\n');
-  body.aiStyle = (currentStyle ? `${currentStyle}\n\n${extra}` : extra).slice(0, 1950);
-  return body;
-}
-
 async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
   if (request.method.toUpperCase() !== 'POST') return request;
   const ct = request.headers.get('content-type') || '';
@@ -1735,13 +1703,7 @@ async function dispatch(request) {
     if (path === '/api/skills' && request.method.toUpperCase() === 'GET') return await handlers.handleSkillsRequest(request);
 
 
-    if (path === '/api/photo-search' && request.method.toUpperCase() === 'GET') {
-      const q = (url.searchParams.get('q') || '').trim();
-      const limit = Math.min(4, Math.max(1, Number(url.searchParams.get('limit') || 2)));
-      if (!q) return Response.json({ error: 'Missing query parameter q' }, { status: 400 });
-      const photos = (await handlers.searchWebImages(q.slice(0,160))).slice(0,limit);
-      return Response.json({ query: q, photos });
-    }
+    if (path === '/api/photo-search' && request.method === 'GET') return handlers.handlePhotoSearch(request);
 
     const buildForwarded = () =>
       rewrittenPath
@@ -1787,7 +1749,7 @@ async function dispatch(request) {
         // KeyVault24 model allowlist, fallback chain, SSE parsing, and error
         // normalization are applied consistently.
 
-        const enriched = injectDirectivesIntoBody(structuredClone(parsedBody));
+        const enriched = normalizeChatPayload(parsedBody);
         chatReq = new Request(url, {
           method: request.method,
           headers: request.headers,
@@ -1813,7 +1775,7 @@ async function dispatch(request) {
 
     let forwarded = buildForwarded();
 
-    if (path === '/api/flow' || path === '/api/assistant') {
+    if (path === '/api/flow') {
       forwarded = await injectSkillsIntoGenericTabRequest(forwarded, url);
     }
 

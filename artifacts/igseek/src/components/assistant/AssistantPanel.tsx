@@ -72,17 +72,20 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
     settingsTouched.current = false; styleTouched.current = false;
     setStatus(null); setBriefing(null); setInbox(null); setPlan(null); setDirty(false); setConfirming(false); setSettings(null); setNotice(""); setActionErr("");
     setPrompt(uid ? sessionStorage.getItem(key("prompt")) || "" : ""); setStyle(uid ? sessionStorage.getItem(key("style")) || "" : "");
-    if (uid) void loadStatusRef.current();
+    void loadStatusRef.current();
   }), []);
+  const statusRequest = useRef(0);
   const loadStatus = useCallback(async () => {
+    const current = ++statusRequest.current;
     try {
       const s = await assistantRequest<AssistantStatus>("status");
+      if (current !== statusRequest.current) return;
       setStatus(s); setStatusErr("");
       if (!settingsTouched.current) setSettings(s.settings);
       if (!styleTouched.current && s.settings.style) setStyle(s.settings.style);
       setBriefing(b => b ?? s.latestBriefing);
       setPlan(p => { if (!p) return p; const fresh = s.plans.find(x => x.id === p.id) as RPlan | undefined; return fresh ? { ...p, results: fresh.results, reviewed: fresh.reviewed ?? p.reviewed } : p; });
-    } catch (e) { setStatusErr(msg(e)); }
+    } catch (e) { if (current === statusRequest.current) { setStatus(null); setStatusErr(msg(e)); } }
   }, []);
   const loadStatusRef = useRef(loadStatus); loadStatusRef.current = loadStatus;
   useEffect(() => { void loadStatus(); const f = () => void loadStatus(); window.addEventListener("focus", f); return () => window.removeEventListener("focus", f); }, [loadStatus]);
@@ -135,6 +138,7 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   const gate = (body: React.ReactNode) => {
     if (!status) return statusErr ? <Err text={statusErr} onRetry={loadStatus} /> : <Rows />;
     if (!status.isPro) return <div className="rounded-xl border p-5 text-sm"><p className="font-medium">Ассистент доступен в IGseek Pro</p><p className="mt-1 text-muted-foreground">Брифинг, разбор почты и автопилот работают с вашим Google-аккаунтом и требуют подписки.</p><Button className="mt-3" onClick={openSub} data-testid="button-open-subscription">Оформить Pro</Button></div>;
+    if (!status.storageReady) return <Err text={status.backgroundReason} onRetry={loadStatus} />;
     if (!status.googleConnected) return <div className="rounded-xl border p-5 text-sm"><p className="font-medium">Подключите Google</p><p className="mt-1 text-muted-foreground">Нужен доступ к Календарю, Задачам и Gmail. Изменения выполняются только после вашего подтверждения.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button disabled={!!busy} onClick={connectOnline} data-testid="button-connect-google-online">{busy === "online" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Подключить Google</Button>
@@ -228,8 +232,8 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   const flag = (ok: boolean, label: string) => <li className="flex items-center gap-2">{ok ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> : <CircleDashed className="h-3.5 w-3.5 text-muted-foreground" />}{label}</li>;
   const settingsView = !status ? (statusErr ? <Err text={statusErr} onRetry={loadStatus} /> : <Rows />) : <div className="space-y-4">
     {!status.isPro && <div className="rounded-xl border p-3 text-sm">Утренний брифинг доступен в Pro. <Button size="sm" variant="link" onClick={openSub}>Оформить</Button></div>}
-    {settings && <div className="space-y-3 rounded-xl border p-3">
-      <label className="flex items-center justify-between text-sm">Ежедневный брифинг<Switch checked={settings.enabled} onCheckedChange={v => { settingsTouched.current = true; setSettings({ ...settings, enabled: v }); }} data-testid="switch-enabled" /></label>
+    {settings && status.isPro && status.storageReady && <div className="space-y-3 rounded-xl border p-3">
+      <label className="flex items-center justify-between text-sm">Ежедневный брифинг<Switch disabled={!settings.enabled && !status.backgroundReady} checked={settings.enabled} onCheckedChange={v => { settingsTouched.current = true; setSettings({ ...settings, enabled: v }); }} data-testid="switch-enabled" /></label>
       <div className="grid grid-cols-2 gap-2">
         <label className="text-xs">Время<Input type="time" value={settings.time} onChange={e => { settingsTouched.current = true; setSettings({ ...settings, time: e.target.value }); }} className="mt-1 h-8" data-testid="input-time" /></label>
         <label className="text-xs">Часовой пояс<Input value={settings.timezone} onChange={e => { settingsTouched.current = true; setSettings({ ...settings, timezone: e.target.value }); }} className="mt-1 h-8" data-testid="input-timezone" /></label></div>
@@ -239,25 +243,25 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
     </div>}
     <div className="space-y-2 rounded-xl border p-3 text-sm">
       <p className="font-medium">Доставка</p>
-      <ul className="space-y-1 text-xs">{flag(status.aiConfigured, "ИИ настроен")}{flag(status.oauthConfigured, "Google OAuth настроен")}{flag(status.googleConnected, "Google подключён")}{flag(status.offlineConnected, "Офлайн-доступ Google")}{flag(status.pushConfigured, "Web Push настроен на сервере")}{flag(status.pushSubscribed, "Это устройство подписано")}</ul>
-      <p className="text-xs" data-testid="status-background">{status.backgroundReady ? (settings?.enabled ? "Серверная доставка включена. Браузер и ОС управляют показом уведомлений." : "Серверная доставка настроена. Включите расписание, чтобы получать брифинг.") : `Фоновая доставка недоступна: ${status.backgroundReason || "не все условия выполнены"}. Пока брифинг можно сформировать вручную при открытом приложении.`}</p>
+      <ul className="space-y-1 text-xs">{flag(status.storageReady, "База данных доступна")}{flag(status.aiConfigured, "ИИ настроен")}{flag(status.oauthConfigured, "Google OAuth настроен")}{flag(status.googleConnected, "Google подключён")}{flag(status.offlineConnected, "Офлайн-доступ Google")}{flag(status.pushConfigured, "Web Push настроен на сервере")}{flag(status.pushSubscribed, "Это устройство подписано")}</ul>
+      <p className="text-xs" data-testid="status-background">{status.backgroundReady ? (settings?.enabled ? "Серверная доставка включена. Браузер и ОС управляют показом уведомлений." : "Серверная доставка настроена. Включите расписание, чтобы получать брифинг.") : `Фоновая доставка недоступна: ${status.backgroundReason || "не все условия выполнены"}`}</p>
       {status.lastDelivery && <p className="text-xs text-muted-foreground">Последняя доставка: {fmt(status.lastDelivery)}</p>}
       {status.deliveryError && <p className="text-xs text-destructive">Ошибка доставки: {status.deliveryError}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={push} disabled={!!busy || !status.pushConfigured || !status.isPro || !pushSupported} data-testid="button-enable-push">{busy === "push" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Bell className="mr-1 h-4 w-4" />}{status.pushSubscribed ? "Переподписать устройство" : "Включить уведомления"}</Button>
+        <Button size="sm" variant="outline" onClick={push} disabled={!!busy || !status.storageReady || !status.pushConfigured || !status.isPro || !pushSupported} data-testid="button-enable-push">{busy === "push" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Bell className="mr-1 h-4 w-4" />}{status.pushSubscribed ? "Переподписать устройство" : "Включить уведомления"}</Button>
         {!pushSupported && <p className="w-full text-xs text-muted-foreground">Этот WebView или браузер не поддерживает Web Push. Ручные режимы помощника остаются доступны.</p>}
-        {status.isPro && (status.googleConnected
+        {status.isPro && status.storageReady && (status.googleConnected
           ? <Button size="sm" variant="ghost" onClick={disconnect} disabled={!!busy} data-testid="button-disconnect-google">Отключить Google</Button>
           : <Button size="sm" variant="outline" onClick={connectOnline} disabled={!!busy} data-testid="button-connect-google-settings">Подключить Google</Button>)}
-        {status.isPro && !status.offlineConnected && (status.oauthConfigured ? <Button size="sm" variant="outline" onClick={connect} disabled={!!busy}>Разрешить офлайн-доступ</Button> : <span className="text-xs text-muted-foreground">Офлайн-доступ недоступен: OAuth не настроен на сервере.</span>)}
+        {status.isPro && status.storageReady && !status.offlineConnected && (status.oauthConfigured ? <Button size="sm" variant="outline" onClick={connect} disabled={!!busy}>Разрешить офлайн-доступ</Button> : <span className="text-xs text-muted-foreground">Офлайн-доступ недоступен: OAuth не настроен на сервере.</span>)}
       </div>
     </div>
   </div>;
 
   return <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
     <DialogContent overlayClassName={nativeLayout ? "z-[119]" : undefined} className={`ig-assistant-panel flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 ${nativeLayout ? "z-[120] max-h-[calc(100dvh-var(--apk-safe-top,0px)-var(--apk-safe-bottom,0px)-1rem)]" : ""}`} data-testid="dialog-assistant">
-      <div className="border-b px-4 pb-2 pt-4"><DialogTitle>Ассистент</DialogTitle>
-        <DialogDescription className="text-xs">Действия в Google выполняются только после вашего подтверждения.</DialogDescription>
+      <div className="border-b px-4 pb-2 pt-4"><DialogTitle className="pe-10 leading-snug">Ассистент</DialogTitle>
+        <DialogDescription className="mt-1 pe-8 text-xs leading-relaxed">Действия в Google выполняются только после вашего подтверждения.</DialogDescription>
         <div role="group" aria-label="Разделы ассистента" className="ig-profile-modes mt-3">
           {TABS.map(t => (
             <button key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}
@@ -265,7 +269,7 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
           ))}
         </div>
       </div>
-      <div className="flex-1 space-y-3 overflow-y-auto p-4" role="region" aria-label={TABS.find(t => t.id === tab)?.label}>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4" role="region" aria-label={TABS.find(t => t.id === tab)?.label}>
         {actionErr && <Err text={actionErr} />}
         {notice && <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary" data-testid="status-notice">{notice}</p>}
         {tab === "briefing" && gate(briefingView)}

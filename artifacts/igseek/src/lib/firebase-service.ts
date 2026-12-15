@@ -737,20 +737,44 @@ const SYNC_OUTBOX_KEY = 'igseek:sync_outbox_v1';
 const SYNC_OUTBOX_MAX = 400;
 type SyncOutboxItem = { collection: string; docId: string; data: Record<string, any>; at: number };
 
-function readSyncOutbox(): Record<string, SyncOutboxItem> {
+function syncOwner() {
+  return auth.currentUser?.uid || getLocalFallbackUser()?.uid || "";
+}
+
+function readSyncOutbox(owner: string): Record<string, SyncOutboxItem> {
   try {
-    const raw = window.localStorage.getItem(SYNC_OUTBOX_KEY);
+    if (!owner) return {};
+    const raw = window.localStorage.getItem(SYNC_OUTBOX_KEY + ":" + owner);
     const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const box: Record<string, SyncOutboxItem> = parsed && typeof parsed === 'object' ? parsed : {};
+    // Older versions shared a queue across accounts. Only recover writes
+    // that identify their owner, leaving ambiguous entries untouched.
+    const old = window.localStorage.getItem(SYNC_OUTBOX_KEY);
+    if (!old) return box;
+    const legacy = JSON.parse(old);
+    let migrated = false;
+    for (const [k,v] of Object.entries(legacy as Record<string,SyncOutboxItem>)) {
+      if ((v?.data?.user_id ?? v?.data?.userId ?? (v?.collection === "profiles" ? v.docId : null)) === owner) {
+        if (!box[k] || box[k].at < v.at) box[k] = v;
+        delete legacy[k];
+        migrated = true;
+      }
+    }
+    if (migrated) {
+      window.localStorage.setItem(SYNC_OUTBOX_KEY + ":" + owner, JSON.stringify(box));
+      if (Object.keys(legacy).length) window.localStorage.setItem(SYNC_OUTBOX_KEY, JSON.stringify(legacy));
+      else window.localStorage.removeItem(SYNC_OUTBOX_KEY);
+    }
+    return box;
   } catch {
     return {};
   }
 }
 
-function writeSyncOutbox(box: Record<string, SyncOutboxItem>): void {
+function writeSyncOutbox(owner: string, box: Record<string, SyncOutboxItem>): void {
   try {
     const entries = Object.entries(box).sort((a, b) => b[1].at - a[1].at).slice(0, SYNC_OUTBOX_MAX);
-    window.localStorage.setItem(SYNC_OUTBOX_KEY, JSON.stringify(Object.fromEntries(entries)));
+    window.localStorage.setItem(SYNC_OUTBOX_KEY + ":" + owner, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // Storage full: the doc itself is still in the local collection cache.
   }
@@ -759,14 +783,16 @@ function writeSyncOutbox(box: Record<string, SyncOutboxItem>): void {
 export function getPendingSyncDocIds(collectionName: string): Set<string> {
   if (typeof window === 'undefined') return new Set();
   const ids = new Set<string>();
-  for (const item of Object.values(readSyncOutbox())) {
+  for (const item of Object.values(readSyncOutbox(syncOwner()))) {
     if (item.collection === collectionName) ids.add(item.docId);
   }
   return ids;
 }
 
+let syncRetryAt = 0;
 async function postSyncDoc(collectionName: string, docId: string, data: Record<string, any>, token: string): Promise<boolean> {
   try {
+    if (Date.now() < syncRetryAt) return false;
     const res = await fetch('/api/sync', {
       method: 'POST',
       headers: {
@@ -780,6 +806,10 @@ async function postSyncDoc(collectionName: string, docId: string, data: Record<s
         data,
       }),
     });
+    const wait = Number(res.headers.get("Retry-After"));
+    if ((res.status === 503 || res.status === 429) && wait > 0) {
+      syncRetryAt = Date.now() + Math.min(wait, 900) * 1000;
+    }
     return res.ok;
   } catch {
     return false;
@@ -792,18 +822,20 @@ export async function syncDocToServerApi(
   data: Record<string, any>,
 ): Promise<boolean> {
   if (typeof window === 'undefined') return false;
+  const owner = syncOwner();
+  if (!owner || (data.user_id && data.user_id !== owner) || (data.userId && data.userId !== owner)) return false;
   const key = `${collectionName}/${docId}`;
+  const box = readSyncOutbox(owner);
+  const at = Math.max(Date.now(), (box[key]?.at || 0) + 1);
+  box[key] = { collection: collectionName, docId, data, at };
+  writeSyncOutbox(owner, box);
   const token = await getActiveAuthToken();
-  const ok = token ? await postSyncDoc(collectionName, docId, data, token) : false;
-  const box = readSyncOutbox();
-  if (ok) {
-    if (key in box) {
-      delete box[key];
-      writeSyncOutbox(box);
-    }
-  } else {
-    box[key] = { collection: collectionName, docId, data, at: Date.now() };
-    writeSyncOutbox(box);
+  const ok = token && owner === syncOwner() ? await postSyncDoc(collectionName, docId, data, token) : false;
+  const latest = readSyncOutbox(owner);
+  if (ok && latest[key]?.at === at) {
+    delete latest[key];
+    writeSyncOutbox(owner, latest);
+  } else if (!ok) {
     scheduleSyncOutboxFlush(15_000);
   }
   return ok;
@@ -814,29 +846,32 @@ let outboxFlushing = false;
 
 export async function flushSyncOutbox(): Promise<void> {
   if (typeof window === 'undefined' || outboxFlushing) return;
-  const box = readSyncOutbox();
+  const owner = syncOwner();
+  const box = readSyncOutbox(owner);
   const items = Object.entries(box);
   if (items.length === 0) return;
   const token = await getActiveAuthToken();
-  if (!token) return;
+  if (!token || owner !== syncOwner() || outboxFlushing) return;
   outboxFlushing = true;
   try {
     let failed = 0;
     for (const [key, item] of items) {
+      if (owner !== syncOwner() || Date.now() < syncRetryAt) break;
+      if (readSyncOutbox(owner)[key]?.at !== item.at) continue;
       const ok = await postSyncDoc(item.collection, item.docId, item.data, token);
-      const latest = readSyncOutbox();
+      const latest = readSyncOutbox(owner);
       if (ok) {
         // Only clear if no newer write replaced this entry meanwhile.
         if (latest[key] && latest[key].at === item.at) {
           delete latest[key];
-          writeSyncOutbox(latest);
+          writeSyncOutbox(owner, latest);
         }
       } else {
         failed += 1;
         if (failed >= 3) break;
       }
     }
-    if (Object.keys(readSyncOutbox()).length > 0) scheduleSyncOutboxFlush(60_000);
+    if (Object.keys(readSyncOutbox(owner)).length > 0) scheduleSyncOutboxFlush(60_000);
   } finally {
     outboxFlushing = false;
   }
@@ -847,7 +882,7 @@ function scheduleSyncOutboxFlush(delayMs: number): void {
   outboxFlushTimer = setTimeout(() => {
     outboxFlushTimer = null;
     void flushSyncOutbox();
-  }, delayMs);
+  }, Math.max(delayMs, syncRetryAt - Date.now()));
 }
 
 if (typeof window !== 'undefined') {

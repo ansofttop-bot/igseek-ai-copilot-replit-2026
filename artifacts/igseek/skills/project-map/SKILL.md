@@ -11,8 +11,8 @@ license: MIT
 Репозиторий ansofttop-bot/igseek-ai-copilot-replit-2026 (ветка main): pnpm-монорепо, TypeScript, деплой на Vercel (проект igseekai, корень artifacts/igseek).
 - Веб-приложение: artifacts/igseek/src. Роутер TanStack: routes/app.tsx, login.tsx, reset-password.tsx, index.tsx. API-роуты: routes/api/ (chat, flow, library, memory, subscription, sync, transcribe, legal, auth-github, create-donation).
 - Серверная логика: artifacts/igseek/src/lib (ai-router, deepseek-models, apimira-image, openrouter-deepseek, openrouter-image, memory-server, library-server, subscription-server, license-keys, web-search, flow-engine, gmail, google-calendar, google-tasks, system-prompts).
-- Прод-API на Vercel: api/[...path].mjs → artifacts/igseek/api/index.mjs (диспетчер) → artifacts/api-server/src/imported/_handlers.mjs (бандл ~2,4 МБ: не читай целиком, ищи по имени функции).
-- Скиллы: artifacts/igseek/skills/ (registry.json и <id>/SKILL.md), загрузчики artifacts/igseek/api/_skills.mjs и src/lib/skills-service.ts; UI: src/components/workspace/SkillsCatalog.tsx. API GET /api/skills (каталог) и /api/skills?id=... (контекст).
+- Прод-API на Vercel: api/[...path].mjs → artifacts/igseek/api/index.mjs (диспетчер) → artifacts/igseek/server/_handlers.mjs (сборка src/vercel-entry.ts).
+- Скиллы: artifacts/igseek/skills/ (registry.json и <id>/SKILL.md), загрузчики artifacts/igseek/api/_skills.mjs и src/lib/skills-service.ts; UI: src/components/workspace/SkillsCatalog.tsx. API GET /api/skills (только публичный каталог) и /api/skills?id=... (контекст).
 - Лимиты /api/chat (Zod): messages ≤ 50, aiStyle ≤ 2000, libraryFiles ≤ 60, clientMemories ≤ 50. Превышение даёт «Invalid request».
 - Не выдумывай пути, функции и переменные. Если не уверен — прямо скажи об этом и предложи проверить файл.
 <!-- /DIGEST -->

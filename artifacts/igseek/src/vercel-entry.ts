@@ -23,4 +23,4 @@ export { handleCreateDonation } from "./routes/api/create-donation";
 
 export { handleSkillsRequest, loadSkillsCatalog, getSkillById, listSkillsSummary, selectSkillsForText, buildSkillsPromptBlock, getProjectMapDigest, getProjectMapPointer } from "./lib/skills-service";
 
-export { searchWebImages } from "./routes/api/chat";
+export { searchWebImages, handlePhotoSearch } from "./lib/photo-search";

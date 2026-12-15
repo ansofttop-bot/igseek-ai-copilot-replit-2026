@@ -1,3 +1,4 @@
+import { isPostgresConfigured } from "../../db/postgres";
 import { z } from "zod";
 import { getUserFromToken } from "../memory-server";
 import { verifyFirebaseIdToken } from "../auth-server";
@@ -39,25 +40,58 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
     if(!user?.isJwt) throw new AssistantError(401,"Войдите в аккаунт IGseek.");
     rateLimit(user.id);
     const input=Input.parse(await request.json()), data=input.data, owner=user.id;
-    await initStore();
     const tier=await resolveEffectiveUserTier(user,request.headers.get("x-igseek-sub-proof"));
-    const storedSettings=await read<AssistantSettings & {proofEncrypted?:string}>(owner,"settings");
-    const settings:AssistantSettings=storedSettings?Settings.parse(storedSettings):defaultSettings();
     const online=request.headers.get("x-google-access-token")||undefined;
+    const hasAiKey=Boolean(getAiKeysApiKey());
+    const storageError="Нет подключения к базе данных ассистента. Сохранение и выполнение планов приостановлены.";
+    if(input.action!=="status" && input.action!=="disconnect" && !tier.isPro) {
+      throw new AssistantError(403,"Эта функция доступна в IGseek Pro. Синхронизируйте подписку в профиле.");
+    }
+
+    // Status remains readable during an outage. Never run a plan or charge
+    // an AI operation without the durable quota and execution ledger.
+    let storageReady = false;
+    let storedSettings: (AssistantSettings & {proofEncrypted?:string}) | null = null;
+    if (isPostgresConfigured()) {
+      try {
+        await initStore();
+        storedSettings = await read(owner, "settings");
+        storageReady = true;
+      } catch {
+        console.warn("[assistant] Cannot open the durable store");
+      }
+    }
+    const settings = storedSettings ? Settings.parse(storedSettings) : defaultSettings();
     async function status():Promise<AssistantStatus> {
-      const offline=Boolean(await read(owner,"google")), subscribed=Boolean(await read(owner,"push"));
-      const hasAiKey=Boolean(getAiKeysApiKey()||process.env.APIMIRA_API_KEY);
-      const reason=!tier.isPro?"Для помощника нужна подписка Pro.":!hasAiKey?"Не добавлен API-ключ ИИ (AIKEYS_API_KEY / KEYVAULT24_API_KEY).":!oauthConfigured()?"Не настроен серверный Google OAuth для фонового доступа.":!offline?"Подключите Google с фоновым доступом.":!pushConfigured()?"Не настроен контакт Web Push.":!subscribed?"Разрешите и подключите уведомления на устройстве.":!backgroundEnabled()?"Серверная доставка не включена администратором.":"Серверная доставка настроена; браузер и ОС управляют показом уведомлений.";
-      const delivery=await read<{lastDelivery:string|null;error:string|null}>(owner,"delivery");
-      return {isPro:tier.isPro,aiConfigured:hasAiKey,googleConnected:Boolean(online||offline),offlineConnected:offline,oauthConfigured:oauthConfigured(),pushConfigured:pushConfigured(),pushSubscribed:subscribed,backgroundReady:tier.isPro&&hasAiKey&&oauthConfigured()&&offline&&pushConfigured()&&subscribed&&backgroundEnabled(),backgroundReason:reason,settings,latestBriefing:await read<Briefing>(owner,"briefing"),plans:await list<AssistantPlan>(owner,"plan"),lastDelivery:delivery?.lastDelivery||null,deliveryError:delivery?.error||null};
+      const [google, push, delivery, latestBriefing, plans] = storageReady ? await Promise.all([
+        read(owner,"google"), read(owner,"push"),
+        read<{lastDelivery:string|null;error:string|null}>(owner,"delivery"),
+        read<Briefing>(owner,"briefing"), list<AssistantPlan>(owner,"plan")
+      ]) : [null, null, null, null, []] as const;
+      const offline=Boolean(google), subscribed=Boolean(push);
+      const reason = !tier.isPro ? "Для помощника нужна подписка Pro."
+        : !storageReady ? storageError
+        : !hasAiKey ? "Сервис ИИ не настроен."
+        : !oauthConfigured() ? "Не настроен серверный Google OAuth для фонового доступа."
+        : !offline ? "Подключите Google с фоновым доступом."
+        : !pushConfigured() ? "Не настроен контакт Web Push."
+        : !subscribed ? "Разрешите и подключите уведомления на устройстве."
+        : !backgroundEnabled() ? "Серверная доставка не включена администратором." : "";
+      return {
+        storageReady, isPro:tier.isPro, aiConfigured:hasAiKey,
+        googleConnected:Boolean(online||offline), offlineConnected:offline,
+        oauthConfigured:oauthConfigured(), pushConfigured:pushConfigured(), pushSubscribed:subscribed,
+        backgroundReady:!reason, backgroundReason:reason, settings, latestBriefing, plans:[...plans],
+        lastDelivery:delivery?.lastDelivery || null, deliveryError:delivery?.error || null,
+      };
     }
     if(input.action==="status") return json(200,{ok:true,data:await status()});
+    if(!storageReady) throw new AssistantError(503,storageError);
     if(input.action==="disconnect") {
       await disconnectGoogle(owner);
       await write(owner,"settings","schedule",{...settings,enabled:false});
       return json(200,{ok:true,data:{...await status(),googleConnected:false,offlineConnected:false,backgroundReady:false,settings:{...settings,enabled:false}}});
     }
-    if(!tier.isPro) throw new AssistantError(403,"Эта функция доступна в IGseek Pro. Синхронизируйте подписку в профиле.");
     let result:unknown;
     const text=(key:string,max=10000)=>z.string().min(1).max(max).parse(data[key]);
     async function googleToken() {
@@ -71,9 +105,9 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
     switch(input.action) {
       case "settings": {
         const next=Settings.parse(data);
-        // Enabling delivery is explicit. Keep the submitted preference while exposing missing prerequisites.
+        // A foreground preference does not require offline token encryption.
         const proof=request.headers.get("x-igseek-sub-proof");
-        await write(owner,"settings","schedule",{...next,proofEncrypted:proof?encrypt(owner,proof):storedSettings?.proofEncrypted});
+        await write(owner,"settings","schedule",{...next,proofEncrypted:next.enabled && proof ? encrypt(owner,proof) : next.enabled ? storedSettings?.proofEncrypted : undefined});
         result={...await status(),settings:next}; break;
       }
       case "connect": result=await beginGoogle(owner,token); break;
@@ -99,6 +133,7 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
   } catch(err) {
     if(err instanceof AssistantError) return json(err.status,{error:err.message});
     if(err instanceof z.ZodError || err instanceof SyntaxError) return json(400,{error:"Проверьте поля запроса, даты и часовой пояс."});
-    return json(503,{error:"Помощник временно недоступен. Никакое действие не следует считать выполненным без результата шага."});
+    console.error("[assistant] Request failed", err instanceof Error ? err.name : "UnknownError");
+    return json(503,{error:"Не удалось получить ответ ассистента. Перед повтором действия проверьте историю плана."});
   }
 }

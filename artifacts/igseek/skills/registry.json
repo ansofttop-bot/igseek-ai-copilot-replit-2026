@@ -2,14 +2,6 @@
   "version": "1.1.0",
   "skills": [
     {
-      "id": "project-map",
-      "title": "IGseek Project Map",
-      "category": "project",
-      "source": "IGseek internal",
-      "license": "MIT",
-      "keywords": ["файл", "где находится", "структур", "архитектур", "репозитор", "проект", "папк", "роут", "endpoint", "карта", "project", "repo", "path", "where", "route", "vercel", "деплой", "api/", "lib/", "компонент", "скилл", "skills", "под капотом", "handlers", "index.mjs", "chat.ts"]
-    },
-    {
       "id": "frontend-design",
       "title": "Frontend Design",
       "category": "design",

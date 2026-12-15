@@ -192,3 +192,33 @@ test("OAuth state is expiring and consumed exactly once",async()=>{
   await assert.rejects(()=>finishGoogle(new URL(`https://example.invalid/api/assistant/oauth/callback?state=${state}&code=test`)),e=>e instanceof AssistantError&&e.status===400);
   assert.equal(await read("oauth",hash),null);
 });
+
+test("status and tier remain readable without Postgres, writes fail closed",async()=>{
+  mock();
+  const url=process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  try {
+    const free=await api("status",{}, {uid:other,proof:""});
+    assert.equal(free.status,200);
+    const freeData=(await free.json()).data;
+    assert.equal(freeData.isPro,false);
+    assert.equal(freeData.storageReady,false);
+    const pro=await api("status");
+    const status=(await pro.json()).data;
+    assert.equal(status.isPro,true);
+    assert.equal(status.storageReady,false);
+    assert.equal(status.backgroundReady,false);
+    assert.equal((await api("execute",{confirmed:true})).status,503);
+    assert.equal((await api("briefing",{},{uid:other,proof:""})).status,403);
+  } finally { if(url)process.env.DATABASE_URL=url; }
+});
+
+test("a new signed proof overrides a previously cached free tier",async()=>{
+  mock();
+  const uid=prefix+"-upgraded";
+  const first=await api("status",{}, {uid,proof:""});
+  assert.equal((await first.json()).data.isPro,false);
+  const proof=signSubscriptionProof({uid,plan:"pro",txnId:"test-upgrade",startedAt:Date.now()-1000,expiresAt:Date.now()+3600000,durationDays:1});
+  const upgraded=await api("status",{}, {uid,proof});
+  assert.equal((await upgraded.json()).data.isPro,true);
+});

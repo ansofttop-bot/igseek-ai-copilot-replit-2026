@@ -72,6 +72,12 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
       return jsonResponse({ ok: true, docs, durable });
     }
 
+    if (!isSyncStorageDurable() && ["POST","PUT","PATCH","DELETE"].includes(req.method)) {
+      // A serverless temporary file can neither confirm a write nor a deletion.
+      return Response.json({ error:"Cloud sync storage is not configured", code:"SYNC_STORE_UNAVAILABLE", durable:false },
+        { status:503, headers:{ ...CORS_HEADERS, "Retry-After":"300" } });
+    }
+
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       const raw=await req.json().catch(()=>null);
       const parsed=SyncMutationSchema.safeParse(raw);
