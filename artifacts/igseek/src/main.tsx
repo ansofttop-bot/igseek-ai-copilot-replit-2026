@@ -11,9 +11,42 @@ import './redesign-2026.css';
 import './styles/tokens-polish.css';
 import './styles/pages.css';
 import './styles/workspace.css';
+import './styles/launch.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();
+
+// Run once per document. Route transitions and starting a new chat never replay this.
+const launch = document.getElementById('ig-launch');
+if (launch) {
+  const root = document.getElementById('root')!;
+  const ready = new MutationObserver(() => {
+    if (!root.querySelector('main, [role="alert"]')) return;
+    ready.disconnect();
+    const remaining = Math.max(0, 620 - (performance.now() - started));
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || !launch.animate) return remove();
+    const fade = launch.animate([{ opacity: 1 }, { opacity: 0 }], {
+      delay: remaining,
+      duration: 160,
+      fill: 'forwards',
+    });
+    fade.onfinish = remove;
+  });
+  const intro = launch.querySelector('i')?.getAnimations?.()[0];
+  const started = performance.now() - Number(intro?.currentTime ?? 0);
+  const fallback = window.setTimeout(remove, 4000);
+  function remove() {
+    ready.disconnect();
+    window.clearTimeout(fallback);
+    window.removeEventListener('pointerdown', remove);
+    window.removeEventListener('keydown', remove);
+    launch?.remove();
+  }
+  ready.observe(root, { childList: true, subtree: true });
+  window.addEventListener('pointerdown', remove, { passive: true });
+  window.addEventListener('keydown', remove);
+}
 
 createRoot(document.getElementById('root')!).render(
   <div className="igseek-visual-shell">
