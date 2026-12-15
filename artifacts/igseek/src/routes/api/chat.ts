@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
+import { createToolReporter, isToolName } from "../../lib/tool-activity";
+import { requestedSkillId } from "../../lib/skill-request";
 import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../../lib/photo-relevance";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { safeFetchPublicUrl } from "../../lib/ssrf-guard";
@@ -1136,6 +1138,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               }
             };
 
+            const startTool = createToolReporter(send, streamAbort.signal);
             sendComment("connected");
             keepAliveTimer = setInterval(() => {
               sendComment("ping");
@@ -1355,6 +1358,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               }
               const reservedFreeSlot = !isProUser;
               let imageDelivered = false;
+              let finishImage: ((ok: boolean) => void) | undefined;
               try {
                 const rawImgPrompt = lastUserMessage
                   .replace(/^\/(img|imagine)\s+/i, "")
@@ -1367,6 +1371,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 }
 
                 const imageTitle = rawImgPrompt.slice(0, 64);
+                finishImage = startTool(isProUser && refImages.length > 0 ? "edit_image" : "generate_image");
                 send("image_start", JSON.stringify({ title: imageTitle, prompt: rawImgPrompt }));
 
                 const useFallbackModel = await shouldUseProImageFallback();
@@ -1386,6 +1391,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   dataUrl: imgResult.dataUrl,
                 };
                 send("image", JSON.stringify(imageObj));
+                finishImage(true);
                 imageDelivered = true;
                 completeImageQuota();
                 const refNote =
@@ -1400,6 +1406,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 safeClose();
                 return;
               } catch (imgErr: any) {
+                finishImage?.(false);
                 if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
                 if (streamAbort.signal.aborted || imgErr?.name === "AbortError") {
                   safeClose();
@@ -1667,10 +1674,13 @@ ${capabilityRules.join("\n")}\n`
                 ? `\nStyle preference: ${sanitizeTextForApi(parsed.aiStyle).slice(0, 240)}`
                 : "";
             // Always connect the model to the project's full system prompt.
+            const finishSkill = requestedSkillId(lastUserMessage) ? startTool("skill") : undefined;
+            const skillContext = buildExplicitSkillContext(lastUserMessage);
+            finishSkill?.(Boolean(skillContext));
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            ) + buildExplicitSkillContext(lastUserMessage) + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
+            ) + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             if (fastTextOnlyRequest) {
               const fastBaseChars = [
                 "You are IGseek, a helpful AI assistant.",
@@ -1704,6 +1714,7 @@ ${capabilityRules.join("\n")}\n`
                 : "";
             let councilSynthesisBlock = "";
             if (parsed.councilMode && isProUser && !isEngineRequest && lastUserMessage.trim().length > 0) {
+              const finishCouncil = startTool("council");
               const isRuPrompt = /[а-яА-ЯёЁ]/.test(lastUserMessage);
               send(
                 "reasoning",
@@ -1750,6 +1761,7 @@ ${capabilityRules.join("\n")}\n`
                 }).catch(() => null),
               ]);
 
+              finishCouncil(Boolean(analystView || criticView));
               if (analystView || criticView) {
                 const analystSection = analystView
                   ? `${isRuPrompt ? "📐 Эксперт 1 (Аналитик)" : "📐 Expert 1 (Analyst)"}:\n${analystView.trim()}\n\n`
@@ -2371,7 +2383,9 @@ ${capabilityRules.join("\n")}\n`
 
               let conversationMessages: ChatMessage[] = [...baseMessages];
               if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
+                const finishPhotos = startTool("find_web_image");
                 const photos = await searchWebImages(requestedPhoto);
+                finishPhotos(photos.length > 0);
                 send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos}));
                 conversationMessages.push({role:"system",content:photos.length ? "The server displayed matching photo cards. Do not repeat image URLs or claim visual details you cannot verify." : "No confidently matching photos were found. Say this plainly; never invent or substitute unrelated photos."});
               }
@@ -2398,19 +2412,7 @@ ${capabilityRules.join("\n")}\n`
                   },
                 ];
 
-                for (const tc of currentOutcome.toolCalls) {
-                  if (streamClosed || streamAbort.signal.aborted) {
-                    safeClose();
-                    return;
-                  }
-                  if (!offered.has(tc.function.name)) {
-                    followupMessages.push({
-                      role: "tool",
-                      tool_call_id: tc.id,
-                      content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
-                    });
-                    continue;
-                  }
+                const executeTool = async (tc: ToolCall) => {
                   if (tc.function.name === "create_artifact") {
                     try {
                       let parsedArgs: {
@@ -2449,7 +2451,6 @@ ${capabilityRules.join("\n")}\n`
                         }),
                       });
                     } catch (e) {
-                      failedToolCounts.set("create_artifact", (failedToolCounts.get("create_artifact") ?? 0) + 1);
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -2478,7 +2479,7 @@ ${capabilityRules.join("\n")}\n`
                             error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Free includes ${FREE_IMAGE_DAILY_LIMIT} photos/24h (while Chat stays unlimited) and IGseek Pro unlocks unlimited photos and reference editing.`,
                           }),
                         });
-                        continue;
+                        return;
                       }
                       reservedFreeSlot = !isProUser;
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
@@ -2567,7 +2568,7 @@ ${capabilityRules.join("\n")}\n`
                             error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Pro unlocks unlimited studio image generation and native reference photo editing.`,
                           }),
                         });
-                        continue;
+                        return;
                       }
                       reservedFreeSlot = !isProUser;
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
@@ -3116,7 +3117,7 @@ ${capabilityRules.join("\n")}\n`
                             message: "Пользователь не авторизован в облачном аккаунте, поэтому сохранить запись в облачную память нельзя.",
                           }),
                         });
-                        continue;
+                        return;
                       }
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
                         action?: "save" | "update" | "delete" | "list";
@@ -3413,6 +3414,33 @@ ${capabilityRules.join("\n")}\n`
                     });
                   }
 
+                };
+                for (const tc of currentOutcome.toolCalls) {
+                  if (streamClosed || streamAbort.signal.aborted) {
+                    safeClose();
+                    return;
+                  }
+                  const name = tc.function.name;
+                  if (!isToolName(name) || !offered.has(name)) {
+                    followupMessages.push({
+                      role: "tool",
+                      tool_call_id: tc.id,
+                      content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
+                    });
+                    continue;
+                  }
+                  const finish = startTool(name);
+                  let ok = false;
+                  try {
+                    await executeTool(tc);
+                    const result = followupMessages.at(-1);
+                    if (result?.role === "tool" && result.tool_call_id === tc.id) {
+                      ok = JSON.parse(result.content).ok === true;
+                    }
+                    if (!ok) failedToolCounts.set(name, 1);
+                  } finally {
+                    finish(ok);
+                  }
                 }
 
                 conversationMessages = followupMessages;
@@ -3491,6 +3519,7 @@ ${capabilityRules.join("\n")}\n`
                     }),
                   );
                 } else {
+                  let finishFallback: ((ok: boolean) => void) | undefined;
                   try {
                     const fallbackPrompt =
                       lastUserMessage
@@ -3500,6 +3529,7 @@ ${capabilityRules.join("\n")}\n`
                         )
                         .trim() || lastUserMessage.trim();
                     const imageTitle = fallbackPrompt.slice(0, 64) || "Generated image";
+                    finishFallback = startTool(isProUser && wantsImageEdit ? "edit_image" : "generate_image");
                     send("image_start", JSON.stringify({ title: imageTitle, prompt: fallbackPrompt }));
 
                     const sourceImages = collectLatestSourceImages(
@@ -3524,6 +3554,7 @@ ${capabilityRules.join("\n")}\n`
                       dataUrl: generated.dataUrl,
                     };
                     send("image", JSON.stringify(imageObj));
+                    finishFallback(true);
                     completeImageQuota();
                     if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                       const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
@@ -3531,6 +3562,7 @@ ${capabilityRules.join("\n")}\n`
                       send("delta", JSON.stringify(correction));
                     }
                   } catch (autoImgErr) {
+                    finishFallback?.(false);
                     await rollbackFreeImageQuota();
                     if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
                       send(
@@ -3591,6 +3623,7 @@ ${capabilityRules.join("\n")}\n`
                       .trim() ||
                     "Тестовое push-уведомление от IGseek";
 
+                  const finishReminder = startTool("send_push_notification");
                   const autoPayload = {
                     id: `notif_auto_${Date.now().toString(36)}`,
                     title: parsedDelaySec ? "IGseek Напоминание" : "IGseek AI",
@@ -3600,6 +3633,7 @@ ${capabilityRules.join("\n")}\n`
                     createdAt: new Date().toISOString(),
                   };
                   send("notification_event", JSON.stringify(autoPayload));
+                  finishReminder(true);
                   notificationDispatchedInTool = true;
                   if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                     const correction = parsedDelaySec

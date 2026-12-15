@@ -1,6 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SseDecoder, readTextDelta } from "../src/lib/sse-decoder.ts";
+import { createToolReporter, toolNames } from "../src/lib/tool-activity.ts";
+
+test("each tool emits one start and one terminal event, never after abort", () => {
+  const controller = new AbortController();
+  const frames: unknown[] = [];
+  const start = createToolReporter((kind, data) => {
+    assert.equal(kind, "tool_activity");
+    frames.push(JSON.parse(data));
+  }, controller.signal);
+  for (const [index, tool] of toolNames.entries()) {
+    const finish = start(tool);
+    finish(true);
+    finish(false);
+    assert.deepEqual(frames.slice(-2), [
+      { id: index + 1, tool, state: "running" },
+      { id: index + 1, tool, state: "complete" },
+    ]);
+  }
+  const finish = start("web_search");
+  controller.abort();
+  finish(true);
+  assert.equal(frames.length, toolNames.length * 2 + 1);
+});
 import { cleanAssistantMarkdown } from "../src/lib/assistant-markdown.ts";
 import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../src/lib/photo-relevance.ts";
 import { createVideoProof, verifyVideoProof } from "../src/lib/video-access.ts";

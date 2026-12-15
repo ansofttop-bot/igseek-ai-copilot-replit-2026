@@ -372,6 +372,11 @@ test("Chat tools: fragmented names, final snapshots, mixed text and calls, inter
   for (const result of [stream(split), stream([...split, { message: { tool_calls: [full] } }]), json("stop")]) {
     const events = await turn(result);
     assert.equal(events.filter((event) => event.event === "artifact").length, 1);
+    assert.deepEqual(events.filter((frame) => frame.event === "tool_activity").map((frame) => JSON.parse(frame.data)), [
+      { id: 1, tool: "create_artifact", state: "running" },
+      { id: 1, tool: "create_artifact", state: "complete" },
+    ]);
+    assert.ok(events.findIndex((e) => e.event === "tool_activity") < events.findIndex((e) => e.event === "artifact"));
     assert.equal(events.at(-1)?.event, "done");
     assert.equal(requests.length, 2);
     const messages = requests[1].messages;
@@ -385,4 +390,13 @@ test("Chat tools: fragmented names, final snapshots, mixed text and calls, inter
   }
   assert.equal((await turn(json("stop"), "Привет")).some((event) => event.event === "artifact"), false);
   assert.equal(JSON.parse(requests[1].messages.at(-1).content).ok, false);
+  const missing = { ...full, function: { name: "manage_memory", arguments: '{"action":"create","content":"private fixture"}' } };
+  const denied = await turn(Response.json({
+    choices: [{ message: { tool_calls: [missing] }, finish_reason: "tool_calls" }],
+  }), "Запомни мой любимый цвет");
+  assert.deepEqual(denied.filter((frame) => frame.event === "tool_activity").map((frame) => JSON.parse(frame.data)), [
+    { id: 1, tool: "manage_memory", state: "running" },
+    { id: 1, tool: "manage_memory", state: "failed" },
+  ]);
+  assert.ok(!requests[1].tools?.some((tool: any) => tool.function.name === "manage_memory"));
 });
