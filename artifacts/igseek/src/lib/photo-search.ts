@@ -112,6 +112,36 @@ async function articleImage(term: string): Promise<Photo[]> {
   ];
 }
 
+// A second catalogue is useful when Commons returns a 200 response carrying
+// cirrussearch-too-busy-error. Keep the creator and license with each image.
+async function openverse(term: string): Promise<Photo[]> {
+  const params = new URLSearchParams({ q: term, page_size: "10" });
+  const result = await fetch("https://api.openverse.org/v1/images/?" + params, {
+    headers,
+    signal: AbortSignal.timeout(6500),
+  });
+  if (!result.ok) throw new Error("Openverse unavailable");
+  const { results } = (await result.json()) as {
+    results: Array<{
+      title?: string;
+      url?: string;
+      thumbnail?: string;
+      creator?: string;
+      license?: string;
+      mature?: boolean;
+    }>;
+  };
+  return results.flatMap((item) => {
+    if (item.mature || !item.title || !photoMatches(term, item.title) || !safePhotoUrl(item.url)) return [];
+    return [{
+      title: item.title.slice(0, 150),
+      url: item.url,
+      thumbnail: safePhotoUrl(item.thumbnail) ? item.thumbnail : item.url,
+      source: [item.creator, item.license?.toUpperCase(), "Openverse"].filter(Boolean).join(" · ").slice(0, 140),
+    }];
+  });
+}
+
 async function duck(term: string): Promise<Photo[]> {
   const signal = AbortSignal.timeout(4500);
   const page = await fetch(
@@ -163,13 +193,13 @@ async function available(url: string) {
       headers: { ...headers, range: "bytes=0-511", accept: "image/*" },
       signal: AbortSignal.timeout(8000),
     };
-    // Only the exact Wikimedia CDN origins can use the fixed-origin transport.
+    // Only fixed catalogue thumbnail and Wikimedia CDN origins use this transport.
     // Never follow its redirects. All other hosts require the pinned address guard.
     const parsed = new URL(url);
     const res =
-      ["https://upload.wikimedia.org", "https://thumb.wikimedia.org"].includes(
-        parsed.origin,
-      ) && parsed.pathname.startsWith("/wikipedia/")
+      (["https://upload.wikimedia.org", "https://thumb.wikimedia.org"].includes(parsed.origin)
+        && parsed.pathname.startsWith("/wikipedia/")) ||
+      (parsed.origin === "https://api.openverse.org" && /^\/v1\/images\/[a-f0-9-]{36}\/thumb\/$/.test(parsed.pathname))
         ? await fetch(parsed, { ...options, redirect: "error" })
         : await safeFetchPublicUrl(url, options, { maxRedirects: 3 });
     const ok =
@@ -232,14 +262,14 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   });
   const found = await check(candidates);
   if (found.length) return found;
-  try {
-    const more = await duck(term);
+  const alternatives = await Promise.allSettled([openverse(term), duck(term)]);
+  const more = alternatives.flatMap((source) => {
+    if (source.status === "rejected") return [];
     answered = true;
-    const verified = await check(more);
-    if (verified.length) return verified;
-  } catch {
-    /* An empty successful index is distinct from a provider outage. */
-  }
+    return source.value;
+  });
+  const verified = await check(more);
+  if (verified.length) return verified;
   if (!answered || seen.size || article.length)
     throw new Error("Photo providers unavailable");
   return [];

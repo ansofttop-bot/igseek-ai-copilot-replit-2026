@@ -39,47 +39,52 @@ class ChromeTest {
                 }
                 fail("Timed out waiting for $js " + evaluate("[document.documentElement.className,navigator.userAgent,location.pathname,document.body?.innerText.slice(0,200),window.testError]"))
             }
-            for (mode in listOf("light", "dark")) {
-                val bootstrap = """
-                    <script>
-                    window.testMode = '$mode';
-                    window.addEventListener('error', e => window.testError = e.message);
-                    for (const [k,v] of Object.entries({
-                        clean_slate_v6:'1', lang:'en', theme:'$mode', accent:'default', has_logged_in:'1',
-                        local_user:JSON.stringify({uid:'local_test',displayName:'Test',email:'test@example.invalid',token:'local_token_test'})
-                    })) localStorage.setItem('igseek:'+k, v);
-                    </script>
-                """.trimIndent()
-                val html = index.replace("<head>", "<head>$bootstrap")
-                scenario.onActivity { activity ->
-                    val view = requireNotNull(findWebView(activity.window.decorView))
-                    view.stopLoading()
-                    view.webViewClient = object : android.webkit.WebViewClient() {
-                        override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
-                            val path = r.url.path.orEmpty().removePrefix("/")
-                            val mime = when (path.substringAfterLast('.')) {
-                                "js", "mjs" -> "text/javascript"
-                                "css" -> "text/css"
-                                "svg" -> "image/svg+xml"
-                                "png" -> "image/png"
-                                "woff2" -> "font/woff2"
-                                else -> "application/octet-stream"
-                            }
-                            if (r.url.host == "igseekai.vercel.app" && !path.contains("..")) {
-                                if (path == "app") return android.webkit.WebResourceResponse("text/html", "utf-8", html.byteInputStream())
-                                try {
-                                    return android.webkit.WebResourceResponse(mime, "utf-8", assets.open("site/$path"))
-                                } catch (_: java.io.IOException) { }
-                            }
-                            return android.webkit.WebResourceResponse("application/json", "utf-8", 404, "Not Found",
-                                emptyMap(), "{}".byteInputStream())
+            val bootstrap = """
+                <script>
+                window.testWorkspace = true;
+                window.addEventListener('error', e => window.testError = e.message);
+                for (const [k,v] of Object.entries({
+                    clean_slate_v6:'1', lang:'en', theme:'dark', accent:'default', has_logged_in:'1',
+                    local_user:JSON.stringify({uid:'local_test',displayName:'Test',email:'test@example.invalid',token:'local_token_test'})
+                })) localStorage.setItem('igseek:'+k, v);
+                </script>
+            """.trimIndent()
+            val html = index.replace("<head>", "<head>$bootstrap")
+            scenario.onActivity { activity ->
+                val view = requireNotNull(findWebView(activity.window.decorView))
+                view.stopLoading()
+                view.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                        val path = r.url.path.orEmpty().removePrefix("/")
+                        val mime = when (path.substringAfterLast('.')) {
+                            "js", "mjs" -> "text/javascript"
+                            "css" -> "text/css"
+                            "svg" -> "image/svg+xml"
+                            "png" -> "image/png"
+                            "woff2" -> "font/woff2"
+                            else -> "application/octet-stream"
                         }
+                        if (r.url.host == "igseekai.vercel.app" && !path.contains("..")) {
+                            if (path == "app") return android.webkit.WebResourceResponse("text/html", "utf-8", html.byteInputStream())
+                            try {
+                                return android.webkit.WebResourceResponse(mime, "utf-8", assets.open("site/$path"))
+                            } catch (_: java.io.IOException) { }
+                        }
+                        return android.webkit.WebResourceResponse("application/json", "utf-8", 404, "Not Found",
+                            emptyMap(), "{}".byteInputStream())
                     }
-                    view.loadUrl("https://igseekai.vercel.app/app?testTheme=$mode")
                 }
-                // The profile can override the initial localStorage preference. Select
-                // the theme in the mounted app, exactly as a returning user does.
-                waitFor("window.testMode === '$mode' && document.querySelector('[aria-label=Menu]')")
+                view.loadUrl("https://igseekai.vercel.app/app?workspaceTest=1")
+            }
+            // Keep the installed frontend running for the whole test. A second
+            // navigation might be served by a service worker outside this test client.
+            for (mode in listOf("light", "dark")) {
+                if (mode == "dark") {
+                    waitFor("document.querySelector('.ig-wave-page > .ig-wave-buttons > button:last-child')")
+                    evaluate("document.querySelector('.ig-wave-page > .ig-wave-buttons > button:last-child').click()")
+                    waitFor("!document.querySelector('.ig-wave-page')")
+                }
+                waitFor("window.testWorkspace && document.querySelector('[aria-label=Menu]')")
                 evaluate("document.querySelector('[aria-label=Menu]').click()")
                 waitFor("document.querySelector('.seek-drawer [aria-label=Settings]')")
                 evaluate("document.querySelector('.seek-drawer [aria-label=Settings]').click()")

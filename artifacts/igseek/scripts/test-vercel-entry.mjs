@@ -26,7 +26,6 @@ for(const file of ["../api/index.mjs","../api/_skills.mjs","../../../api/[...pat
   const source=await readFile(new URL(file,import.meta.url),"utf8");
   assert.doesNotMatch(source,/from\s+['"][^'"]+\.tsx?['"]/,"Raw TypeScript import in "+file);
 }
-console.log("Vercel JS entry, both root layouts, health and skills checks passed");
 
 // Test both layouts without relying on third-party network availability.
 const originalFetch=globalThis.fetch;
@@ -39,7 +38,7 @@ try {
         assert.equal(init.redirect,"error");
         return new Response(new Uint8Array([255,216,255]),{status:206,headers:{"content-type":"image/jpeg"}});
       }
-      if(url.pathname.includes("/summary/")) return Response.json({title:"Cat",thumbnail:{source:"https://thumb.wikimedia.org/wikipedia/commons/thumb/cat.jpg"}});
+      if(url.pathname.includes("/summary/")) return Response.json({type:"standard",title:"Cat",thumbnail:{source:"https://thumb.wikimedia.org/wikipedia/commons/thumb/cat.jpg"}});
       return Response.json({error:{code:"busy"}});
     };
     const result=await api.GET(request());
@@ -50,3 +49,53 @@ try {
     assert.equal((await api.GET(new Request("https://example.invalid/api/photo-search?q=cat&limit=oops"))).status,400);
   }
 } finally { globalThis.fetch=originalFetch; }
+
+// Exercise the real chat router and event stream without spending any provider quota.
+const priorKey = process.env.AIKEYS_API_KEY;
+const priorUrl = process.env.AIKEYS_BASE_URL;
+process.env.AIKEYS_API_KEY = "local-contract-fixture";
+process.env.AIKEYS_BASE_URL = "https://provider.invalid/v1";
+try {
+  let systemPrompt = "";
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input);
+    if (url.hostname === "provider.invalid") {
+      const body = JSON.parse(init.body);
+      systemPrompt = body.messages[0].content;
+      const frame = JSON.stringify({ choices: [{ delta: { content: "OK" }, finish_reason: "stop" }] });
+      return new Response("data: " + frame + "\n\ndata: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    }
+    if (url.hostname === "thumb.wikimedia.org") {
+      return new Response(new Uint8Array([255, 216, 255]), { status: 206, headers: { "content-type": "image/jpeg" } });
+    }
+    if (url.pathname.includes("/summary/")) return Response.json({
+      type: "standard", title: "Кошка", thumbnail: { source: "https://thumb.wikimedia.org/wikipedia/commons/thumb/cat.jpg" },
+    });
+    return new Response(null, {status:503});
+  };
+  const chat = async content => {
+    const response = await rootApi.POST(new Request("https://example.invalid/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "chat", messages: [{ role: "user", content }] }),
+    }));
+    assert.equal(response.status, 200);
+    const events = await response.text();
+    assert.match(events, /event: done/);
+    assert.doesNotMatch(events, /event: error|IGSEEK PROJECT MAP/);
+    return events;
+  };
+  const events = await chat("Ладно просто покажи кота");
+  assert.equal(events.match(/event: web_image/g)?.length, 1);
+  assert.match(events, /"title":"Кошка"/);
+  assert.doesNotMatch(systemPrompt, /IGSEEK PROJECT MAP/);
+  await chat("Как устроен IGseek");
+  assert.match(systemPrompt, /IGSEEK PROJECT MAP/);
+} finally {
+  globalThis.fetch = originalFetch;
+  if (priorKey === undefined) delete process.env.AIKEYS_API_KEY;
+  else process.env.AIKEYS_API_KEY = priorKey;
+  if (priorUrl === undefined) delete process.env.AIKEYS_BASE_URL;
+  else process.env.AIKEYS_BASE_URL = priorUrl;
+}
+console.log("Vercel JS entry, both root layouts, health, skills, streamed chat and photo checks passed");
