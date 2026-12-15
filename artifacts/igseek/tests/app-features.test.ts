@@ -330,3 +330,59 @@ test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test("Chat tools: fragmented names, final snapshots, mixed text and calls, interrupted calls", async (t) => {
+  const { handleChatPost } = await import("../src/routes/api/chat");
+  const { SseDecoder } = await import("../src/lib/sse-decoder");
+  const originalKey = process.env.AIKEYS_API_KEY;
+  process.env.AIKEYS_API_KEY = "local-chat-fixture";
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.AIKEYS_API_KEY;
+    else process.env.AIKEYS_API_KEY = originalKey;
+  });
+  const args = JSON.stringify({ title: "notes.md", language: "markdown", content: "# Notes" });
+  const full = { id: "call_1", type: "function", function: { name: "create_artifact", arguments: args } };
+  const responses: Response[] = [];
+  const requests: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return responses.shift() ?? Response.json({ choices: [{ message: { content: "Done" }, finish_reason: "stop" }] });
+  });
+  const turn = async (result: Response, prompt = "Создай файл notes.md") => {
+    requests.length = 0;
+    responses.push(result);
+    const response = await handleChatPost(new Request("https://test.invalid/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ messages: [{ role: "user", content: prompt }] }),
+    }));
+    assert.equal(response.status, 200);
+    return new SseDecoder().push(new Uint8Array(await response.arrayBuffer()), true);
+  };
+  const stream = (choices: unknown[]) => new Response(
+    choices.map((choice) => "data: " + JSON.stringify({ choices: [choice] }) + "\r\n\r\n").join("") + "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } },
+  );
+  const split = [
+    { delta: { tool_calls: [{ index: 0, id: full.id, function: { name: "create_", arguments: args.slice(0, 9) } }] } },
+    { delta: { tool_calls: [{ index: 0, function: { name: "artifact", arguments: args.slice(9) } }] }, finish_reason: "tool_calls" },
+  ];
+  const json = (finish_reason: string) => Response.json({
+    choices: [{ message: { content: "Notes", tool_calls: [full] }, finish_reason }],
+  });
+  for (const result of [stream(split), stream([...split, { message: { tool_calls: [full] } }]), json("stop")]) {
+    const events = await turn(result);
+    assert.equal(events.filter((event) => event.event === "artifact").length, 1);
+    assert.equal(events.at(-1)?.event, "done");
+    assert.equal(requests.length, 2);
+    const messages = requests[1].messages;
+    assert.deepEqual(messages.at(-2).tool_calls, [full]);
+    assert.equal(messages.at(-1).tool_call_id, full.id);
+    assert.equal(JSON.parse(messages.at(-1).content).ok, true);
+  }
+  for (const reason of ["length", "content_filter"]) {
+    assert.equal((await turn(json(reason))).some((event) => event.event === "artifact"), false);
+    assert.equal(requests.length, 1);
+  }
+  assert.equal((await turn(json("stop"), "Привет")).some((event) => event.event === "artifact"), false);
+  assert.equal(JSON.parse(requests[1].messages.at(-1).content).ok, false);
+});

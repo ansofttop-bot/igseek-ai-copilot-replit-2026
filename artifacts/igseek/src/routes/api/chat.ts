@@ -2017,11 +2017,17 @@ ${capabilityRules.join("\n")}\n`
                         const idx = typeof tc.index === "number" ? tc.index : tcPos;
                         const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
                         if (tc.id) existing.id = tc.id;
-                        if (tc.function?.name) existing.name = tc.function.name;
+                        const name = tc.function?.name;
+                        // Providers may stream the name in pieces or resend the full field.
+                        // A final message is a snapshot, not another delta.
+                        const snapshot = !choice?.delta?.tool_calls;
+                        if (name) {
+                          existing.name = snapshot || name.startsWith(existing.name) ? name : existing.name + name;
+                        }
                         if (typeof tc.function?.arguments === "string") {
-                          existing.args += tc.function.arguments;
+                          existing.args = snapshot ? tc.function.arguments : existing.args + tc.function.arguments;
                         } else if (tc.function?.arguments && typeof tc.function.arguments === "object") {
-                          existing.args += JSON.stringify(tc.function.arguments);
+                          existing.args = JSON.stringify(tc.function.arguments);
                         }
                         toolAcc.set(idx, existing);
                       }
@@ -2375,7 +2381,11 @@ ${capabilityRules.join("\n")}\n`
               let artifactCreatedInTurn = false;
               const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
               const failedToolCounts = new Map<string, number>();
-              while ((currentOutcome.finishReason === "tool_calls" || (!currentOutcome.assistantText && currentOutcome.toolCalls.length > 0)) && currentOutcome.toolCalls.length > 0 && toolRound < 6) {
+              let offered = activeToolNames;
+              // Some compatible endpoints use "stop" even for a complete function call
+              // preceded by text. Never execute truncated, filtered or interrupted calls.
+              while (currentOutcome.toolCalls.length > 0 && toolRound < 6 &&
+                (!currentOutcome.finishReason || ["stop", "tool_calls", "function_call"].includes(currentOutcome.finishReason))) {
                 toolRound += 1;
                 const followupMessages: ChatMessage[] = [
                   ...conversationMessages,
@@ -2388,6 +2398,18 @@ ${capabilityRules.join("\n")}\n`
                 ];
 
                 for (const tc of currentOutcome.toolCalls) {
+                  if (streamClosed || streamAbort.signal.aborted) {
+                    safeClose();
+                    return;
+                  }
+                  if (!offered.has(tc.function.name)) {
+                    followupMessages.push({
+                      role: "tool",
+                      tool_call_id: tc.id,
+                      content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
+                    });
+                    continue;
+                  }
                   if (tc.function.name === "create_artifact") {
                     try {
                       let parsedArgs: {
@@ -3408,6 +3430,7 @@ ${capabilityRules.join("\n")}\n`
                     }
                     return true;
                   });
+                  offered = new Set(nextTools.map((tool) => tool.function.name));
                   currentOutcome = await runStream(conversationMessages, nextTools, true);
                   if (currentOutcome.assistantText) {
                     finalAssistantText = currentOutcome.assistantText;
