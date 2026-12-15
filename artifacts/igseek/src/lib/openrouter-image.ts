@@ -214,7 +214,8 @@ async function extractDataUrlFromKeyVault24ImageResponse(
     const cleanB64 = first.b64_json.replace(/\s+/g, "");
     const rawBytes = Buffer.from(cleanB64, "base64");
     const detected = detectImageFormat(rawBytes);
-    const mimeType = detected?.mimeType || "image/png";
+    if (!detected || rawBytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid generated image");
+    const mimeType = detected.mimeType;
     const optimizedBytes = mimeType === "image/jpeg" ? stripJpegBloatSegments(rawBytes) : rawBytes;
     return { dataUrl: `data:${mimeType};base64,${optimizedBytes.toString("base64")}`, mimeType };
   }
@@ -223,7 +224,8 @@ async function extractDataUrlFromKeyVault24ImageResponse(
     if (imgRes.ok) {
       const rawBytes = Buffer.from(await imgRes.arrayBuffer());
       const detected = detectImageFormat(rawBytes);
-      const mimeType = detected?.mimeType || "image/png";
+      if (!detected || rawBytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid generated image");
+      const mimeType = detected.mimeType;
       const optimizedBytes = mimeType === "image/jpeg" ? stripJpegBloatSegments(rawBytes) : rawBytes;
       return {
         dataUrl: `data:${mimeType};base64,${optimizedBytes.toString("base64")}`,
@@ -239,15 +241,22 @@ async function generateImageWithPollinationsBackup(
   tier: "free" | "pro",
   signal?: AbortSignal,
 ): Promise<OpenRouterImageResult> {
-  const seed = Math.floor(Math.random() * 1_000_000);
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
-  const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(40_000) });
+  const key = process.env.POLLINATIONS_API_KEY?.trim();
+  if (!key) throw new Error("Резервная модель изображений не настроена.");
+  const url = new URL("https://gen.pollinations.ai/image/" + encodeURIComponent(prompt));
+  url.search = new URLSearchParams({width: "1024", height: "1024", model: "black-forest-labs/flux.1-schnell"}).toString();
+  const timeout = AbortSignal.timeout(40_000);
+  const res = await fetch(url, {
+    headers: {Authorization: "Bearer " + key},
+    signal: signal ? AbortSignal.any([signal,timeout]) : timeout,
+  });
   if (!res.ok) {
     throw new Error(`Image backup HTTP ${res.status}`);
   }
   const bytes = Buffer.from(await res.arrayBuffer());
   const detected = detectImageFormat(bytes);
-  const mimeType = detected?.mimeType || "image/jpeg";
+  if (!detected || bytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid backup image");
+  const mimeType = detected.mimeType;
   return {
     dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}`,
     mimeType,
@@ -263,7 +272,7 @@ export async function generateImageWithOpenRouter(params: {
   mode?: "generate" | "edit";
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** Skip paid/studio models and use the free Pollinations backup (anti-abuse fallback). */
+  /** Skip studio models when the hourly allowance is exhausted. */
   forcePollinations?: boolean;
 }): Promise<OpenRouterImageResult> {
   const cleanPrompt = normalizePrompt(params.prompt);
@@ -272,6 +281,7 @@ export async function generateImageWithOpenRouter(params: {
   }
 
   if (params.forcePollinations) {
+    if (params.mode === "edit") throw new Error("Лимит редактирования исчерпан. Повторите позже.");
     return await generateImageWithPollinationsBackup(
       cleanPrompt,
       params.tier,
@@ -405,7 +415,10 @@ export async function generateImageWithOpenRouter(params: {
     }
   }
 
-  // Fallback to Pollinations text-to-image if KeyVault24 fails or is temporarily unavailable
+  // A text-only fallback cannot perform a reference edit.
+  if (useReferences || !process.env.POLLINATIONS_API_KEY?.trim()) {
+    throw new Error(sanitizeErrorForUser(lastError?.message, "Модель изображений недоступна. Проверьте настройки сервера."));
+  }
   try {
     return await generateImageWithPollinationsBackup(cleanPrompt, params.tier, params.signal);
   } catch {

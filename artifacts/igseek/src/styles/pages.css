@@ -203,7 +203,20 @@ html:is(.dark,.light) .igseek-visual-shell .igseek-app-layer .ig-new-chat {
 .ig-model-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 21rem), 1fr)); }
 .ig-model-grid > *, .ig-task-grid > * { min-width: 0; }
 .ig-wave-page .ig-ux-wave { padding: var(--page-gap); }
-.ig-wave-page .ig-ux-waveform { height: 6rem; }
+.ig-wave-page .ig-ux-waveform { height: clamp(3rem, 10dvh, 6rem); }
+@media (prefers-reduced-motion: no-preference) {
+  .ig-ux-wave:is([data-wave-state="idle"], [data-wave-state="connecting"]) .ig-ux-waveform span {
+    animation: wave-standby 2.4s ease-in-out infinite;
+  }
+  .ig-ux-wave[data-wave-state="connecting"] .ig-ux-waveform span {
+    background: var(--seek-link);
+    animation-duration: 1.2s;
+  }
+}
+@keyframes wave-standby {
+  0%, 65%, 100% { transform: scaleY(.65); opacity: .7; }
+  32% { transform: scaleY(1.7); opacity: 1; }
+}
 .ig-wave-page .ig-ux-wave > div > div { max-width: 100%; min-width: 0; }
 .ig-ux-wave .ig-ux-waveform { overflow: hidden; }
 .ig-call-actions { flex-wrap: wrap; }

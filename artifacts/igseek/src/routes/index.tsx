@@ -12,11 +12,9 @@ import { CircleUserRound, Languages, Image as ImageIcon, Globe, Library, BookOpe
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { TrailerShowcase, TrailerDialog } from "@/components/Trailer";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import {
-  Play,
-  Pause,
   X,
   Sparkles,
   Code2,
@@ -30,8 +28,6 @@ import {
   FileCode2,
   Wand2,
   Volume2,
-  VolumeX,
-  Maximize2,
   Sun,
   Moon,
   AudioLines,
@@ -40,13 +36,11 @@ import {
   Radio,
 } from "lucide-react";
 
-import trailerAsset from "@/assets/welcome-trailer.mp4.asset.json";
 import { syncDocumentLang, useLang, useT, type LangCode } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
-import { isApkRuntime } from "@/lib/app-runtime";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -375,177 +369,6 @@ function ModelsPanel() {
   );
 }
 
-function TrailerShowcase() {
-  const t = useT();
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const reduceMotion = useReducedMotion() || isApkRuntime();
-  const [muted, setMuted] = useState(true);
-  const [hovered, setHovered] = useState(false);
-
-  const playingRef = useRef(false);
-  playingRef.current = playing;
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    // Do not autoplay the heavy trailer on initial load.
-    let inView = false;
-    const sync = () => {
-      if (inView && !document.hidden && playingRef.current) v.play().catch(() => {});
-      else v.pause();
-    };
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        inView = entry.isIntersecting;
-        sync();
-      },
-      { threshold: 0.15 },
-    );
-    io.observe(v);
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      io.disconnect();
-      document.removeEventListener("visibilitychange", sync);
-    };
-  }, []);
-
-  const toggle = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) {
-      void v
-        .play()
-        .then(() => setPlaying(true))
-        .catch(() => setPlaying(false));
-    } else {
-      v.pause();
-      setPlaying(false);
-    }
-  };
-
-  const toggleMute = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.muted = !v.muted;
-    setMuted(v.muted);
-  };
-
-  const goFullscreen = () => {
-    const v = videoRef.current as any;
-    if (!v) return;
-    (v.requestFullscreen || v.webkitEnterFullscreen || v.webkitRequestFullscreen)?.call(v);
-  };
-
-  return (
-    <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: reduceMotion ? 0 : 0.24 }}
-      className="relative w-full max-w-5xl"
-    >
-      <div className="mb-4 flex items-center justify-center gap-3 sm:mb-6">
-        <span className="h-px w-8 bg-border" />
-        <span className="font-pixel text-[10px] uppercase tracking-[0.35em] text-foreground font-semibold">
-          {t("Welcome · trailer")}
-        </span>
-        <span className="h-px w-8 bg-border" />
-      </div>
-
-      <div
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocus={() => setHovered(true)}
-        onBlur={() => setHovered(false)}
-        className="group relative z-10 mx-auto"
-      >
-        <div className="relative overflow-hidden rounded-2xl border border-border bg-black shadow-xl">
-          <div className="relative z-10 flex items-center justify-between border-b border-white/10 bg-black/80 px-4 py-2.5 backdrop-blur">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
-            </div>
-            <div className="flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] uppercase tracking-[0.25em] text-white/60">
-              <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
-              igseek.ai / trailer
-            </div>
-            <div className="hidden items-center gap-2 sm:flex">
-              <button
-                onClick={toggleMute}
-                className="grid h-7 w-7 place-items-center rounded-md text-white/60 transition-colors hover:bg-white/10 hover:text-white"
-                aria-label={muted ? t("Unmute") : t("Mute")}
-              >
-                {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-              </button>
-              <button
-                onClick={goFullscreen}
-                className="grid h-7 w-7 place-items-center rounded-md text-white/60 transition-colors hover:bg-white/10 hover:text-white"
-                aria-label={t("Fullscreen")}
-              >
-                <Maximize2 size={14} />
-              </button>
-            </div>
-          </div>
-
-          <div className="relative aspect-video w-full bg-black">
-            <video
-              ref={videoRef}
-              src={trailerAsset.url}
-              preload="none"
-              muted
-              loop
-              playsInline
-              className="absolute inset-0 h-full w-full object-cover"
-              onClick={toggle}
-            />
-
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background: "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%)",
-              }}
-            />
-
-            <button
-              onClick={toggle}
-              className="absolute inset-0 grid place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
-              aria-label={playing ? t("Pause") : t("Play")}
-            >
-              <motion.span
-                initial={false}
-                animate={{
-                  opacity: hovered || !playing ? 1 : 0,
-                  scale: hovered || !playing ? 1 : 0.85,
-                }}
-                transition={{ duration: reduceMotion ? 0 : 0.15 }}
-                className="grid h-16 w-16 place-items-center rounded-full bg-foreground text-background shadow-lg sm:h-20 sm:w-20"
-              >
-                {playing ? (
-                  <Pause size={22} fill="currentColor" />
-                ) : (
-                  <Play size={24} fill="currentColor" className="translate-x-0.5" />
-                )}
-              </motion.span>
-            </button>
-
-            <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md border border-white/15 bg-black/60 px-2.5 py-1 text-[10px] uppercase tracking-[0.25em] text-white/80 backdrop-blur sm:bottom-4 sm:left-4">
-              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              {t("Live demo")}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <p className="mt-6 text-center text-xs text-muted-foreground sm:text-sm">
-        {t("90 seconds to feel IGseek — agents, reasoning and artifacts in action.")}
-      </p>
-    </motion.div>
-  );
-}
-
 const PANELS: Record<TabKey, () => React.ReactElement> = {
   agents: AgentsPanel,
   engine: EnginePanel,
@@ -602,6 +425,7 @@ function Landing() {
             extra={
               <div className="seek-links">
                 <button onClick={about}>{t("About IGseek")}</button>
+                <TrailerDialog />
                 <button onClick={signIn}>{t("Sign in")}</button>
               </div>
             }

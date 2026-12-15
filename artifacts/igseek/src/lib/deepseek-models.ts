@@ -22,7 +22,9 @@ export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
 export const AIKEYS_MODEL_ID = "deepseek-v4-flash";
 
 export function getAiKeysBaseUrl(): string {
-  return (process.env.AIKEYS_BASE_URL || AIKEYS_DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+  const legacyUrl = !normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) &&
+    normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY) && process.env.KEYVAULT24_BASE_URL?.trim();
+  return (process.env.AIKEYS_BASE_URL?.trim() || legacyUrl || AIKEYS_DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
 
 export function getAiKeysApiKey(): string {

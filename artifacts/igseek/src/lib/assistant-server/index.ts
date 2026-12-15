@@ -6,9 +6,9 @@ import { getAiKeysApiKey } from "../deepseek-models";
 import type { AssistantPlan, AssistantSettings, AssistantSource, AssistantStatus, Briefing } from "../assistant-contract";
 import { AssistantError, defaultSettings, encrypt, initStore, list, localClock, read, write } from "./store";
 import { accessToken, assertGoogleIdentity, beginGoogle, disconnectGoogle, finishGoogle, oauthConfigured } from "./google";
-import { briefing, buildPlan, draft, inbox } from "./intelligence";
+import { briefing, buildPlan, draft, inbox, workspacePreview } from "./intelligence";
 import { executePlan, savePlan } from "./execution";
-import { backgroundEnabled, pushConfigured, pushKey, savePush } from "./background";
+import { backgroundTick, backgroundEnabled, pushConfigured, pushKey, savePush } from "./background";
 
 const Input=z.object({action:z.enum(["status","briefing","inbox","draft","plan","savePlan","execute","settings","connect","disconnect","push"]),data:z.record(z.string(),z.unknown()).default({})});
 const Settings=z.object({
@@ -28,6 +28,17 @@ const json=(status:number,data:unknown)=>new Response(JSON.stringify(data),{stat
 export async function handleAssistantRequest(request:Request):Promise<Response> {
   try {
     const url=new URL(request.url);
+    // Serverless instances cannot rely on the persistent Express timer.
+    if (url.pathname === "/api/assistant/cron") {
+      if (request.method !== "GET") return json(405,{error:"Method not allowed"});
+      const secret = process.env.CRON_SECRET;
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return json(401,{error:"Unauthorized"});
+      if (!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) {
+        return json(503,{error:"Background delivery is not configured"});
+      }
+      await backgroundTick();
+      return json(200,{ok:true});
+    }
     if (url.pathname.endsWith("/oauth/callback")) {
       if(request.method!=="GET") return json(405,{error:"Method not allowed"});
       await finishGoogle(url);
@@ -39,19 +50,39 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
     if(!user?.isJwt) throw new AssistantError(401,"Войдите в аккаунт IGseek.");
     rateLimit(user.id);
     const input=Input.parse(await request.json()), data=input.data, owner=user.id;
-    await initStore();
     const tier=await resolveEffectiveUserTier(user,request.headers.get("x-igseek-sub-proof"));
-    const storedSettings=await read<AssistantSettings & {proofEncrypted?:string}>(owner,"settings");
-    const settings:AssistantSettings=storedSettings?Settings.parse(storedSettings):defaultSettings();
+    let storedSettings: (AssistantSettings & {proofEncrypted?:string}) | null = null;
+    let storageReady = true;
+    try {
+      await initStore();
+      storedSettings = await read(owner, "settings");
+    } catch {
+      storageReady = false;
+    }
+    const settings = storedSettings ? Settings.parse(storedSettings) : defaultSettings();
+    if (!storedSettings && typeof data.timezone === "string" && data.timezone.length <= 80) {
+      try { localClock(data.timezone); settings.timezone = data.timezone; } catch { /* use default */ }
+    }
     const online=request.headers.get("x-google-access-token")||undefined;
     async function status():Promise<AssistantStatus> {
+      const hasAiKey=Boolean(getAiKeysApiKey());
+      if (!storageReady) {
+        return {
+          storageReady, isPro: tier.isPro, aiConfigured: false, googleConnected: Boolean(online),
+          offlineConnected: false, oauthConfigured: false, pushConfigured: false, pushSubscribed: false,
+          backgroundReady: false, backgroundReason: "Хранилище ассистента недоступно",
+          settings, latestBriefing: null, plans: [], lastDelivery: null, deliveryError: null,
+        };
+      }
       const offline=Boolean(await read(owner,"google")), subscribed=Boolean(await read(owner,"push"));
-      const hasAiKey=Boolean(getAiKeysApiKey()||process.env.APIMIRA_API_KEY);
       const reason=!tier.isPro?"Для помощника нужна подписка Pro.":!hasAiKey?"Не добавлен API-ключ ИИ (AIKEYS_API_KEY / KEYVAULT24_API_KEY).":!oauthConfigured()?"Не настроен серверный Google OAuth для фонового доступа.":!offline?"Подключите Google с фоновым доступом.":!pushConfigured()?"Не настроен контакт Web Push.":!subscribed?"Разрешите и подключите уведомления на устройстве.":!backgroundEnabled()?"Серверная доставка не включена администратором.":"Серверная доставка настроена; браузер и ОС управляют показом уведомлений.";
       const delivery=await read<{lastDelivery:string|null;error:string|null}>(owner,"delivery");
-      return {isPro:tier.isPro,aiConfigured:hasAiKey,googleConnected:Boolean(online||offline),offlineConnected:offline,oauthConfigured:oauthConfigured(),pushConfigured:pushConfigured(),pushSubscribed:subscribed,backgroundReady:tier.isPro&&hasAiKey&&oauthConfigured()&&offline&&pushConfigured()&&subscribed&&backgroundEnabled(),backgroundReason:reason,settings,latestBriefing:await read<Briefing>(owner,"briefing"),plans:await list<AssistantPlan>(owner,"plan"),lastDelivery:delivery?.lastDelivery||null,deliveryError:delivery?.error||null};
+      return {storageReady,isPro:tier.isPro,aiConfigured:hasAiKey,googleConnected:Boolean(online||offline),offlineConnected:offline,oauthConfigured:oauthConfigured(),pushConfigured:pushConfigured(),pushSubscribed:subscribed,backgroundReady:tier.isPro&&hasAiKey&&oauthConfigured()&&offline&&pushConfigured()&&subscribed&&backgroundEnabled(),backgroundReason:reason,settings,latestBriefing:await read<Briefing>(owner,"briefing"),plans:await list<AssistantPlan>(owner,"plan"),lastDelivery:delivery?.lastDelivery||null,deliveryError:delivery?.error||null};
     }
     if(input.action==="status") return json(200,{ok:true,data:await status()});
+    if (!storageReady && !["briefing","inbox"].includes(input.action)) {
+      throw new AssistantError(503,"Хранилище ассистента недоступно. Фоновые настройки и сохранённые действия не изменены.");
+    }
     if(input.action==="disconnect") {
       await disconnectGoogle(owner);
       await write(owner,"settings","schedule",{...settings,enabled:false});
@@ -66,7 +97,11 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
         if(!identity?.email || !identity.emailVerified) throw new AssistantError(403,"Подтвердите email аккаунта.");
         await assertGoogleIdentity(online,identity.email);
       }
+      if (!storageReady && !online) throw new AssistantError(401,"Подключите Google для текущего сеанса.");
       return accessToken(owner,online);
+    }
+    if ((!storageReady || !getAiKeysApiKey()) && (input.action === "briefing" || input.action === "inbox")) {
+      return json(200, {ok:true, data:await workspacePreview(await googleToken(), settings.timezone, input.action)});
     }
     switch(input.action) {
       case "settings": {

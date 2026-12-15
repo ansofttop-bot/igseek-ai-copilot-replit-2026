@@ -11,7 +11,6 @@ import './redesign-2026.css';
 import './styles/tokens-polish.css';
 import './styles/pages.css';
 import './styles/workspace.css';
-import './styles/launch.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();
@@ -23,12 +22,13 @@ if (launch) {
   const ready = new MutationObserver(() => {
     if (!root.querySelector('main, [role="alert"]')) return;
     ready.disconnect();
-    const remaining = Math.max(0, 620 - (performance.now() - started));
+    const remaining = Math.max(0, 1500 - (performance.now() - started));
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced || !launch.animate) return remove();
     const fade = launch.animate([{ opacity: 1 }, { opacity: 0 }], {
       delay: remaining,
-      duration: 160,
+      easing: 'cubic-bezier(.45,0,.2,1)',
+      duration: 300,
       fill: 'forwards',
     });
     fade.onfinish = remove;
@@ -60,6 +60,8 @@ createRoot(document.getElementById('root')!).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
+      // Foreground features still work. Retry registration when enabling push.
+    });
   });
 }

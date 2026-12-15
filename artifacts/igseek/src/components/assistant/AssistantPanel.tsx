@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { assistantRequest, subscribeAssistantPush } from "@/lib/assistant-client";
 import { auth } from "@/lib/firebase";
-import { connectGoogleWorkspace } from "@/lib/google-workspace-auth";
+import { clearWorkspaceAccessToken, connectGoogleWorkspace, getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 import type { AssistantPlan, AssistantSource, AssistantStatus, AssistantStep, Briefing, InboxItem, StepResult } from "@/lib/assistant-contract";
 
 type Tab = "briefing" | "inbox" | "autopilot" | "settings";
@@ -27,8 +27,8 @@ const fmt = (v?: string | null) => { if (!v) return ""; const d = new Date(v); r
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Неизвестная ошибка");
 
 function Err({ text, onRetry }: { text: string; onRetry?: () => void }) {
-  return <div role="alert" data-testid="status-error" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span className="flex-1">{text}</span>
+  return <div role="alert" data-testid="status-error" className="flex flex-wrap items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span className="min-w-[9rem] flex-1 break-words">{text}</span>
     {onRetry && <Button size="sm" variant="outline" onClick={onRetry} data-testid="button-retry">Повторить</Button>}
   </div>;
 }
@@ -44,12 +44,13 @@ function ResultBadge({ r }: { r?: StepResult }) {
     {safeUrl(r.url) && <a href={safeUrl(r.url)} target="_blank" rel="noreferrer" className="underline">открыть</a>}</span>;
 }
 
-export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () => void; nativeLayout?: boolean }) {
+export function AssistantPanel({ onClose, onSignIn, nativeLayout = false }: { onClose: () => void; onSignIn?: () => void; nativeLayout?: boolean }) {
   const pushSupported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [tab, setTab] = useState<Tab>("briefing");
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [statusErr, setStatusErr] = useState("");
   const [busy, setBusy] = useState<string>("");
+  const [oauthLink, setOauthLink] = useState("");
   const [notice, setNotice] = useState("");
   const [actionErr, setActionErr] = useState("");
   const [briefing, setBriefing] = useState<Briefing | null>(null);
@@ -69,20 +70,26 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   const uidRef = useRef(auth.currentUser?.uid ?? null);
   useEffect(() => auth.onAuthStateChanged(u => {
     const uid = u?.uid ?? null; if (uid === uidRef.current) return; uidRef.current = uid;
+    ++requestId.current;
+    setOauthLink("");
     settingsTouched.current = false; styleTouched.current = false;
     setStatus(null); setBriefing(null); setInbox(null); setPlan(null); setDirty(false); setConfirming(false); setSettings(null); setNotice(""); setActionErr("");
     setPrompt(uid ? sessionStorage.getItem(key("prompt")) || "" : ""); setStyle(uid ? sessionStorage.getItem(key("style")) || "" : "");
-    if (uid) void loadStatusRef.current();
+    if (uid) void loadStatusRef.current(); else setStatusErr("Войдите в аккаунт IGseek.");
   }), []);
+  const requestId = useRef(0);
   const loadStatus = useCallback(async () => {
+    const id = ++requestId.current;
     try {
-      const s = await assistantRequest<AssistantStatus>("status");
+      const s = await assistantRequest<AssistantStatus>("status", { timezone: tz() });
+      if (id !== requestId.current) return;
       setStatus(s); setStatusErr("");
+      if (s.offlineConnected) setOauthLink("");
       if (!settingsTouched.current) setSettings(s.settings);
       if (!styleTouched.current && s.settings.style) setStyle(s.settings.style);
       setBriefing(b => b ?? s.latestBriefing);
       setPlan(p => { if (!p) return p; const fresh = s.plans.find(x => x.id === p.id) as RPlan | undefined; return fresh ? { ...p, results: fresh.results, reviewed: fresh.reviewed ?? p.reviewed } : p; });
-    } catch (e) { setStatusErr(msg(e)); }
+    } catch (e) { if (id === requestId.current) setStatusErr(msg(e)); }
   }, []);
   const loadStatusRef = useRef(loadStatus); loadStatusRef.current = loadStatus;
   useEffect(() => { void loadStatus(); const f = () => void loadStatus(); window.addEventListener("focus", f); return () => window.removeEventListener("focus", f); }, [loadStatus]);
@@ -94,8 +101,8 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   const openSub = () => { onClose(); window.dispatchEvent(new Event("igseek:open-subscription")); };
   const openPlan = (p: RPlan) => { setPlan(p); setDirty(!p.reviewed); setConfirming(false); setTab("autopilot"); };
 
-  const genBriefing = () => run("briefing", async () => { setBriefing(await assistantRequest<Briefing>("briefing")); });
-  const loadInbox = () => run("inbox", async () => { setInbox(await assistantRequest<InboxData>("inbox")); });
+  const genBriefing = () => run("briefing", async () => { setBriefing(await assistantRequest<Briefing>("briefing", { timezone: tz() })); });
+  const loadInbox = () => run("inbox", async () => { setInbox(await assistantRequest<InboxData>("inbox", { timezone: tz() })); });
   const draft = (sourceId: string) => run("draft:" + sourceId, async () => openPlan(await assistantRequest<RPlan>("draft", { sourceId, style })));
   const makePlan = () => run("plan", async () => openPlan(await assistantRequest<RPlan>("plan", { prompt, timezone: tz() })));
   const quick = (src: AssistantSource, kind: "move_event" | "complete_task") => run(kind + src.id, async () => openPlan(await assistantRequest<RPlan>("plan", {
@@ -111,8 +118,35 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
     } finally { window.dispatchEvent(new Event("igseek:assistant-workspace-updated")); }
   });
   const saveSettings = () => settings && run("settings", async () => { const s = await assistantRequest<AssistantStatus>("settings", { ...settings, style }); setStatus(s); settingsTouched.current = false; setNotice("Настройки сохранены."); });
-  const connect = () => run("connect", async () => { const { url } = await assistantRequest<{ url: string }>("connect"); window.open(url, "_blank", "noopener"); setNotice("Завершите вход в открывшейся вкладке, затем вернитесь сюда."); });
-  const disconnect = () => run("disconnect", async () => { setStatus(await assistantRequest<AssistantStatus>("disconnect")); setNotice("Google отключён."); });
+  const connect = () => run("connect", async () => {
+    // Open synchronously while the button still has browser user activation.
+    const popup = window.open("about:blank", "_blank");
+    setOauthLink("");
+    try {
+      if (popup) popup.opener = null;
+      const { url } = await assistantRequest<{ url: string }>("connect");
+      if (new URL(url).origin !== "https://accounts.google.com") throw new Error("Повторите вход в Google.");
+      if (!popup || popup.closed) {
+        setOauthLink(url);
+        return;
+      }
+      popup.location.replace(url);
+      setNotice("Завершите вход в Google и вернитесь к ассистенту.");
+    } catch (error) {
+      popup?.close();
+      throw error;
+    }
+  });
+  const disconnect = () => run("disconnect", async () => {
+    if (status?.storageReady === false) {
+      clearWorkspaceAccessToken();
+      setNotice("Google отключён в этом сеансе. Фоновый доступ на сервере не изменён.");
+    } else {
+      setStatus(await assistantRequest<AssistantStatus>("disconnect"));
+      setNotice("Google отключён.");
+    }
+    setBriefing(null); setInbox(null); setPlan(null);
+  });
   const push = () => run("push", async () => { await subscribeAssistantPush(); await loadStatus(); setNotice("Уведомления включены на этом устройстве."); });
 
   const updStep = (id: string, patch: Partial<AssistantStep>) => { setPlan(p => p && { ...p, steps: p.steps.map(s => s.id === id ? { ...s, ...patch } : s) }); setDirty(true); setConfirming(false); };
@@ -122,24 +156,31 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   const allDone = !!plan && plan.steps.every(s => plan.results[s.id]?.state === "done");
   const blocked = states.some(x => x === "uncertain" || x === "running") || allDone;
   const locked = hasResults;
-  const connectOnline = () => run("online", async () => { await connectGoogleWorkspace(); setNotice("Google подключён для текущей сессии."); });
+  const connectOnline = () => run("online", async () => { await connectGoogleWorkspace(auth.currentUser?.email); setNotice("Google подключён для текущей сессии."); });
 
+  const previewOnly = status?.storageReady === false || !status?.aiConfigured;
+  const recovery = !statusErr ? null : <div className="space-y-3">
+    <Err text={statusErr} onRetry={loadStatus} />
+    {!auth.currentUser ? onSignIn && <Button onClick={onSignIn}>Войти в IGseek</Button> :
+      !getWorkspaceAccessToken() && <Button disabled={!!busy} onClick={connectOnline}>Подключить Google</Button>}
+  </div>;
   const SourceActions = ({ s }: { s: AssistantSource }) => <div className="mt-2 flex flex-wrap gap-1.5">
     {safeUrl(s.url) && <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs"><a href={safeUrl(s.url)} target="_blank" rel="noreferrer" data-testid={`link-source-${s.id}`}><ExternalLink className="mr-1 h-3 w-3" />Открыть</a></Button>}
-    {s.kind === "task" && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => quick(s, "complete_task")} data-testid={`button-complete-${s.id}`}>{busy === "complete_task" + s.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}Завершить</Button>}
-    {s.kind === "event" && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => quick(s, "move_event")} data-testid={`button-move-${s.id}`}>{busy === "move_event" + s.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Calendar className="mr-1 h-3 w-3" />}Перенести</Button>}
-    {s.kind === "email" && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => draft(s.id)} data-testid={`button-draft-${s.id}`}>{busy === "draft:" + s.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Mail className="mr-1 h-3 w-3" />}Черновик ответа</Button>}
+    {!previewOnly && s.kind === "task" && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => quick(s, "complete_task")} data-testid={`button-complete-${s.id}`}>{busy === "complete_task" + s.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}Завершить</Button>}
+    {!previewOnly && s.kind === "event" && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => quick(s, "move_event")} data-testid={`button-move-${s.id}`}>{busy === "move_event" + s.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Calendar className="mr-1 h-3 w-3" />}Перенести</Button>}
+    {!previewOnly && s.kind === "email" && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => draft(s.id)} data-testid={`button-draft-${s.id}`}>{busy === "draft:" + s.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Mail className="mr-1 h-3 w-3" />}Черновик ответа</Button>}
   </div>;
   const icon = (k: AssistantSource["kind"]) => k === "event" ? <Calendar className="h-4 w-4" /> : k === "task" ? <ListTodo className="h-4 w-4" /> : <Mail className="h-4 w-4" />;
 
   const gate = (body: React.ReactNode) => {
-    if (!status) return statusErr ? <Err text={statusErr} onRetry={loadStatus} /> : <Rows />;
+    if (!status) return statusErr ? recovery : <Rows />;
     if (!status.isPro) return <div className="rounded-xl border p-5 text-sm"><p className="font-medium">Ассистент доступен в IGseek Pro</p><p className="mt-1 text-muted-foreground">Брифинг, разбор почты и автопилот работают с вашим Google-аккаунтом и требуют подписки.</p><Button className="mt-3" onClick={openSub} data-testid="button-open-subscription">Оформить Pro</Button></div>;
     if (!status.googleConnected) return <div className="rounded-xl border p-5 text-sm"><p className="font-medium">Подключите Google</p><p className="mt-1 text-muted-foreground">Нужен доступ к Календарю, Задачам и Gmail. Изменения выполняются только после вашего подтверждения.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button disabled={!!busy} onClick={connectOnline} data-testid="button-connect-google-online">{busy === "online" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Подключить Google</Button>
         {status.oauthConfigured && <Button variant="outline" disabled={!!busy} onClick={connect} data-testid="button-connect-google">{busy === "connect" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}С фоновым доступом</Button>}</div>
-      {!status.oauthConfigured && <p className="mt-2 text-xs text-muted-foreground">Фоновый (офлайн) доступ недоступен: OAuth не настроен на сервере. Работает только пока открыто приложение.</p>}</div>;
+      {!status.oauthConfigured && <p className="mt-2 text-xs text-muted-foreground">{status.storageReady ? "Фоновый вход Google не настроен." : "Хранилище недоступно. Можно просматривать брифинг и почту в этом сеансе."}</p>}</div>;
+    if (previewOnly && tab === "autopilot") return <Empty title="Автопилот временно недоступен" hint="Для выполнения планов нужны хранилище и доступ к ИИ. Брифинг и почта доступны для просмотра." />;
     return body;
   };
 
@@ -165,16 +206,16 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   </div>;
 
   const inboxView = <div className="space-y-3">
-    <label className="block text-xs font-medium">Стиль писем
-      <Textarea value={style} onChange={e => { styleTouched.current = true; setStyle(e.target.value); }} rows={2} placeholder="Например: коротко, на «вы», без канцелярита" className="mt-1" data-testid="input-style" /></label>
+    {!previewOnly && <label className="block text-xs font-medium">Стиль писем
+      <Textarea value={style} onChange={e => { styleTouched.current = true; setStyle(e.target.value); }} rows={2} placeholder="Например: коротко, на «вы», без канцелярита" className="mt-1" data-testid="input-style" /></label>}
     <Button size="sm" onClick={loadInbox} disabled={!!busy} data-testid="button-load-inbox">{busy === "inbox" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-1 h-4 w-4" />}{inbox ? "Обновить" : "Разобрать входящие"}</Button>
     {busy === "inbox" && <Rows />}
-    {!inbox && busy !== "inbox" && <Empty title="Входящие ещё не разобраны" hint="Ассистент сгруппирует письма по срочности и объяснит почему." />}
+    {!inbox && busy !== "inbox" && <Empty title="Входящие ещё не разобраны" hint={previewOnly ? "Откройте последние письма из Gmail." : "Ассистент сгруппирует письма по срочности и объяснит почему."} />}
     {inbox && inbox.warnings.map((w, i) => <p key={i} className="text-xs text-amber-600">{w}</p>)}
-    {inbox && inbox.items.length === 0 && <Empty title="Inbox Zero" hint="Нет писем, требующих внимания." />}
+    {inbox && inbox.items.length === 0 && <Empty title="Inbox Zero" hint={inbox.warnings.some(w=>w.startsWith("Gmail")) ? "Входящие не удалось загрузить." : "В подборке нет писем."} />}
     {inbox && (["reply", "important", "later"] as const).map(p => {
       const items = inbox.items.filter(i => i.priority === p); if (!items.length) return null;
-      return <section key={p}><h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{PRIO[p]} · {items.length}</h3><div className="space-y-2">
+      return <section key={p}><h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{previewOnly ? "Входящие" : PRIO[p]} · {items.length}</h3><div className="space-y-2">
         {items.map(it => { const s = inbox.sources.find(x => x.id === it.sourceId); return <div key={it.sourceId} className="rounded-xl border p-3" data-testid={`card-inbox-${it.sourceId}`}>
           <p className="text-sm font-medium">{s?.title ?? "Письмо"}</p>{s?.from && <p className="text-xs text-muted-foreground">{s.from}</p>}
           <p className="mt-1 text-sm">{it.summary}</p><p className="mt-1 text-xs text-muted-foreground">Почему: {it.reason}</p>
@@ -226,9 +267,9 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   </div>;
 
   const flag = (ok: boolean, label: string) => <li className="flex items-center gap-2">{ok ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> : <CircleDashed className="h-3.5 w-3.5 text-muted-foreground" />}{label}</li>;
-  const settingsView = !status ? (statusErr ? <Err text={statusErr} onRetry={loadStatus} /> : <Rows />) : <div className="space-y-4">
+  const settingsView = !status ? (statusErr ? recovery : <Rows />) : <div className="space-y-4">
     {!status.isPro && <div className="rounded-xl border p-3 text-sm">Утренний брифинг доступен в Pro. <Button size="sm" variant="link" onClick={openSub}>Оформить</Button></div>}
-    {settings && <div className="space-y-3 rounded-xl border p-3">
+    {settings && status.storageReady && <div className="space-y-3 rounded-xl border p-3">
       <label className="flex items-center justify-between text-sm">Ежедневный брифинг<Switch checked={settings.enabled} onCheckedChange={v => { settingsTouched.current = true; setSettings({ ...settings, enabled: v }); }} data-testid="switch-enabled" /></label>
       <div className="grid grid-cols-2 gap-2">
         <label className="text-xs">Время<Input type="time" value={settings.time} onChange={e => { settingsTouched.current = true; setSettings({ ...settings, time: e.target.value }); }} className="mt-1 h-8" data-testid="input-time" /></label>
@@ -239,7 +280,7 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
     </div>}
     <div className="space-y-2 rounded-xl border p-3 text-sm">
       <p className="font-medium">Доставка</p>
-      <ul className="space-y-1 text-xs">{flag(status.aiConfigured, "ИИ настроен")}{flag(status.oauthConfigured, "Google OAuth настроен")}{flag(status.googleConnected, "Google подключён")}{flag(status.offlineConnected, "Офлайн-доступ Google")}{flag(status.pushConfigured, "Web Push настроен на сервере")}{flag(status.pushSubscribed, "Это устройство подписано")}</ul>
+      <ul className="space-y-1 text-xs">{flag(status.aiConfigured, "ИИ настроен")}{flag(status.oauthConfigured, "Google OAuth настроен")}{flag(status.googleConnected, "Google подключён")}{flag(status.offlineConnected, "Офлайн-доступ Google")}{flag(status.pushConfigured, "Web Push настроен на сервере")}{flag(status.pushSubscribed, "Есть подписка на уведомления")}</ul>
       <p className="text-xs" data-testid="status-background">{status.backgroundReady ? (settings?.enabled ? "Серверная доставка включена. Браузер и ОС управляют показом уведомлений." : "Серверная доставка настроена. Включите расписание, чтобы получать брифинг.") : `Фоновая доставка недоступна: ${status.backgroundReason || "не все условия выполнены"}. Пока брифинг можно сформировать вручную при открытом приложении.`}</p>
       {status.lastDelivery && <p className="text-xs text-muted-foreground">Последняя доставка: {fmt(status.lastDelivery)}</p>}
       {status.deliveryError && <p className="text-xs text-destructive">Ошибка доставки: {status.deliveryError}</p>}
@@ -257,7 +298,7 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
   return <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
     <DialogContent overlayClassName={nativeLayout ? "z-[119]" : undefined} className={`ig-assistant-panel flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 ${nativeLayout ? "z-[120] max-h-[calc(100dvh-var(--apk-safe-top,0px)-var(--apk-safe-bottom,0px)-1rem)]" : ""}`} data-testid="dialog-assistant">
       <div className="border-b px-4 pb-2 pt-4"><DialogTitle>Ассистент</DialogTitle>
-        <DialogDescription className="text-xs">Действия в Google выполняются только после вашего подтверждения.</DialogDescription>
+        <DialogDescription className="pe-8 text-xs">Действия в Google выполняются только после вашего подтверждения.</DialogDescription>
         <div role="group" aria-label="Разделы ассистента" className="ig-profile-modes mt-3">
           {TABS.map(t => (
             <button key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}
@@ -265,8 +306,14 @@ export function AssistantPanel({ onClose, nativeLayout = false }: { onClose: () 
           ))}
         </div>
       </div>
-      <div className="flex-1 space-y-3 overflow-y-auto p-4" role="region" aria-label={TABS.find(t => t.id === tab)?.label}>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" role="region" aria-label={TABS.find(t => t.id === tab)?.label}>
         {actionErr && <Err text={actionErr} />}
+        {status && statusErr && <Err text={statusErr} onRetry={loadStatus} />}
+        {status?.isPro && status.googleConnected && previewOnly && <p className="text-xs text-muted-foreground">
+          Доступен просмотр Google без {status.storageReady ? "анализа ИИ" : "сохранения и фоновых действий"}.
+          <Button size="sm" variant="link" onClick={loadStatus}>Обновить статус</Button>
+        </p>}
+        {oauthLink && <a className="block rounded-xl border p-3 text-sm underline" target="_blank" rel="noopener noreferrer" href={oauthLink}>Продолжить вход в Google в браузере</a>}
         {notice && <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary" data-testid="status-notice">{notice}</p>}
         {tab === "briefing" && gate(briefingView)}
         {tab === "inbox" && gate(inboxView)}

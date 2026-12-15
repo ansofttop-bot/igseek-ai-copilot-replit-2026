@@ -31,7 +31,11 @@ export function WebImageCard({ payload, t }: Props) {
   const [previewSrc,setPreviewSrc]=useState("");
   const trigger = useRef<HTMLButtonElement | null>(null);
   const images = Array.isArray(payload.images) ? payload.images.filter(img=>img && safePhotoUrl(img.url)) : [];
-  if (!images.length) return <WorkspaceState kind="empty" title={t("No images found")} />;
+  if (!images.length) return <section className="rounded-xl border border-border p-3 text-sm">
+    <p>{t("No images found")} · {payload.query}</p>
+    <a className="mt-2 inline-block text-brand underline" target="_blank" rel="noopener noreferrer"
+      href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(payload.query)}`}>{t("Open image search")}</a>
+  </section>;
   return <section className="ig-ux-image-card w-full min-w-0 rounded-xl border border-border bg-surface p-3">
     <h3 className="flex items-center gap-2 text-xs font-medium mb-3"><ImageIcon size={15} className="shrink-0 text-brand" aria-hidden="true"/><span className="min-w-0 break-words">{payload.caption || t("Images for:") + " " + payload.query}</span></h3>
     <div className={images.length === 1 ? "grid gap-2" : "grid grid-cols-2 gap-2"}>
