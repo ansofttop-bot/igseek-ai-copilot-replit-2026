@@ -16,11 +16,19 @@ const CORS_HEADERS: Record<string, string> = {
   "Cache-Control": "no-store",
 };
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, retryAfter?: number): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    headers: {
+      ...CORS_HEADERS,
+      "Content-Type": "application/json",
+      ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}),
+    },
   });
+}
+
+function storageUnavailable(): Response {
+  return jsonResponse({ error: "Cloud backup unavailable", code: "sync_unavailable", durable: false }, 503, 300);
 }
 
 function extractBearerToken(req: Request): string {
@@ -62,20 +70,21 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
             if (!res.durable) durable = false;
           }),
         );
-        return jsonResponse({ ok: true, collections, durable });
+        return jsonResponse({ ok: true, collections, durable }, 200, isSyncStorageDurable() ? undefined : 300);
       }
 
       if (!ALLOWED_SYNC_COLLECTIONS.has(singleCollection)) {
         return jsonResponse({ error: "Invalid collection parameter" }, 400);
       }
       const { docs, durable } = await listSyncedDocsWithStatus(authed.id, singleCollection, { chatId, docId });
-      return jsonResponse({ ok: true, docs, durable });
+      return jsonResponse({ ok: true, docs, durable }, 200, isSyncStorageDurable() ? undefined : 300);
     }
 
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       const raw=await req.json().catch(()=>null);
       const parsed=SyncMutationSchema.safeParse(raw);
       if(!parsed.success)return jsonResponse({error:"Invalid sync mutation"},400);
+      if (!isSyncStorageDurable()) return storageUnavailable();
       const body=parsed.data;
 
       const action = body.action || "upsert";
@@ -122,6 +131,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
         return jsonResponse({ error: "Invalid collection" }, 400);
       }
       if(Boolean(docId)===Boolean(chatId))return jsonResponse({error:"Exactly one delete selector required"},400);
+      if (!isSyncStorageDurable()) return storageUnavailable();
       const removed = await deleteSyncedDocs(authed.id, collection, { docId, chatId });
       return jsonResponse({ ok: true, removed });
     }
@@ -129,6 +139,6 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
     return jsonResponse({ error: "Method not allowed" }, 405);
   } catch (err: any) {
     console.error("[api/sync] error:", err);
-    return jsonResponse({ error: sanitizeErrorForUser(err?.message,"Sync request failed") }, 503);
+    return jsonResponse({ error: sanitizeErrorForUser(err?.message,"Sync request failed") }, 503, 30);
   }
 }

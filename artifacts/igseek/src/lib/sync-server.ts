@@ -188,6 +188,7 @@ export async function listSyncedDocsWithStatus(
 ): Promise<{ docs: Array<Record<string, any>>; durable: boolean }> {
   if (!userId || !ALLOWED_SYNC_COLLECTIONS.has(collection)) return { docs: [], durable: false };
   let durable = isSyncStorageDurable();
+  if (!durable) return { docs: [], durable: false };
   let remoteReadOk = false;
 
   const byId = new Map<string, Record<string, any>>();
@@ -283,6 +284,7 @@ export async function upsertSyncedDoc(
   if (!userId || !ALLOWED_SYNC_COLLECTIONS.has(collection)) {
     throw new Error("Invalid sync collection");
   }
+  if (!isSyncStorageDurable()) throw new Error("Durable cloud storage unavailable");
   const cleanId = String(docId || `${collection}_${crypto.randomUUID()}`);
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)||["__proto__","constructor","prototype"].includes(cleanId))throw new Error("Invalid sync document ID");
   const nowIso = new Date().toISOString();
@@ -305,9 +307,6 @@ export async function upsertSyncedDoc(
   };
   if (merged.chat_id && !merged.chatId) merged.chatId = merged.chat_id;
   if (merged.chatId && !merged.chat_id) merged.chat_id = merged.chatId;
-
-  store[userId][collection][cleanId] = merged;
-  const localPersisted=persistLocalSyncStore(store);
 
   const chatId = merged.chat_id || merged.chatId || null;
   let persistedRemotely = false;
@@ -357,7 +356,16 @@ export async function upsertSyncedDoc(
     throw new Error("Cloud storage write failed");
   }
 
-  if(!persistedRemotely&&(!localPersisted||!isSyncStorageDurable()))throw new Error("Durable cloud storage unavailable");
+  // Never publish an unacknowledged write in the instance cache. On disk-only
+  // installs restore the previous version if the atomic file write failed.
+  const bucket = store[userId][collection];
+  const previous = bucket[cleanId];
+  bucket[cleanId] = merged;
+  if (!persistLocalSyncStore(store) && !persistedRemotely) {
+    if (previous) bucket[cleanId] = previous;
+    else delete bucket[cleanId];
+    throw new Error("Durable cloud storage unavailable");
+  }
   return merged;
 }
 

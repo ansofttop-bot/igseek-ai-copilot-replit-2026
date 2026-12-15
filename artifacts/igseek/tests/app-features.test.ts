@@ -331,6 +331,44 @@ test("LocalModels: streaming download, cancel/pause, HTTP Range resume, SHA-256 
   }
 });
 
+test("Memory receipts: failed backup never becomes a local success, Firestore can still acknowledge", async (t) => {
+  const keys = ["DATA_DIR", "SUPABASE_DB_URL", "SUPABASE_POSTGRES_URL", "POSTGRES_URL",
+    "POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING", "DATABASE_URL", "PG_CONNECTION_STRING",
+    "PGHOST", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY", "VERCEL"];
+  const original = keys.map((key) => [key, process.env[key]] as const);
+  t.after(() => {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const key of keys) delete process.env[key];
+  process.env.VERCEL = "1";
+  const { createMemory, listAllMemories, updateMemory } = await import("../src/lib/memory-server");
+  const { listSyncedDocsWithStatus } = await import("../src/lib/sync-server");
+  const { handleSyncRequest } = await import("../src/routes/api/sync");
+  const actor = crypto.randomUUID();
+  const token = "fixture.test.token";
+  const local = () => listAllMemories(null, actor);
+  let status = 503;
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    name: "memories/primary", fields: { user_id: { stringValue: actor }, content: { stringValue: "confirmed" } },
+  }, { status }));
+  const unauthorized = await handleSyncRequest(new Request("https://test.invalid/api/sync"));
+  assert.equal(unauthorized.status, 401);
+  await assert.rejects(createMemory(actor, token, { content: "failed" }), /unavailable/);
+  assert.deepEqual(await local(), []);
+  assert.deepEqual(await listSyncedDocsWithStatus(actor, "memories"), { docs: [], durable: false });
+  status = 403;
+  await assert.rejects(createMemory(actor, token, { content: "forbidden" }), { status: 403 });
+  status = 200;
+  await createMemory(actor, token, { content: "confirmed" });
+  assert.equal((await local())[0]?.content, "confirmed");
+  status = 503;
+  await assert.rejects(updateMemory(actor, token, "primary", { content: "failed edit" }), /unavailable/);
+  assert.equal((await local())[0]?.content, "confirmed");
+});
+
 test("Chat tools: fragmented names, final snapshots, mixed text and calls, interrupted calls", async (t) => {
   const { handleChatPost } = await import("../src/routes/api/chat");
   const { SseDecoder } = await import("../src/lib/sse-decoder");
