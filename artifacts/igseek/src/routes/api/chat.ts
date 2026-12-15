@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { explicitPhotoSubject } from "../../lib/photo-relevance";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { createToolReporter, isToolName } from "../../lib/tool-activity";
 import { requestedSkillId } from "../../lib/skill-request";
-import { explicitPhotoSubject, photoMatches, photoSearchTerm, safePhotoUrl } from "../../lib/photo-relevance";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
-import { safeFetchPublicUrl } from "../../lib/ssrf-guard";
-import { buildExplicitSkillContext } from "../../lib/skills-service";
+import { searchWebImages } from "../../lib/photo-search";
+import { chatSkillContext } from "../../lib/skills-service";
 import {
   buildEffectiveWorkspacePrompt,
   getCustomGlobalPromptForWorkspace,
@@ -457,21 +457,6 @@ const TAB_TRANSITION_TOOL = {
 
 type WebResult = { title: string; url: string; snippet: string };
 
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/g, "'")
-    .replace(/&nbsp;/g, " ");
-}
-
-function stripTags(s: string): string {
-  return decodeEntities(s.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
-}
-
 async function webSearch(query: string): Promise<{ results: WebResult[]; groundedSummary?: string }> {
   const rich = await searchWebRich(query, 6);
   return {
@@ -482,189 +467,6 @@ async function webSearch(query: string): Promise<{ results: WebResult[]; grounde
     })),
     ...(rich.groundedSummary ? { groundedSummary: rich.groundedSummary } : {}),
   };
-}
-
-type WebImageResult = {
-  title: string;
-  url: string;
-  thumbnail?: string;
-  source?: string;
-};
-
-export async function searchWebImages(query: string): Promise<WebImageResult[]> {
-  query = query.trim().slice(0, 160);
-  if (!query) return [];
-  const searchTerm = /[а-яё]/i.test(query) ? photoSearchTerm(query) : query;
-  const headers = { "User-Agent": "IGseek/1.0 (https://igseek.ai; photo search)" };
-
-  async function web() {
-    const results: WebImageResult[] = [];
-    const htmlRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(searchTerm)}`, {
-      headers: {
-        "user-agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "accept-language": "en-US,en;q=0.9,ru;q=0.8",
-      },
-      signal: AbortSignal.timeout(4000),
-    });
-    const html = htmlRes.ok ? await htmlRes.text() : "";
-    const vqdMatch = html.match(/vqd=['"]?([\d-]+)/);
-    if (vqdMatch) {
-      const vqd = vqdMatch[1];
-      const imgRes = await fetch(
-        `https://duckduckgo.com/i.js?q=${encodeURIComponent(searchTerm)}&o=json&vqd=${encodeURIComponent(vqd)}`,
-        {
-          headers: {
-            "user-agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            referer: "https://duckduckgo.com/",
-          },
-          signal: AbortSignal.timeout(4000),
-        },
-      );
-      if (imgRes.ok) {
-        const data = (await imgRes.json()) as {
-          results?: Array<{ title?: string; image?: string; thumbnail?: string; url?: string }>;
-        };
-        if (data.results && data.results.length > 0) {
-          for (const item of data.results.slice(0, 30)) {
-            if (results.length >= 4) break;
-            if (
-              safePhotoUrl(item.image) &&
-              typeof item.title === "string" &&
-              photoMatches(query, item.title) &&
-              !results.some((r) => r.url === item.image)
-            ) {
-              let sourceHost = "duckduckgo.com";
-              if (item.url) {
-                try {
-                  sourceHost = new URL(item.url).hostname || "duckduckgo.com";
-                } catch {
-                  sourceHost = "duckduckgo.com";
-                }
-              }
-              results.push({
-                title: stripTags(item.title).slice(0, 150),
-                url: item.image,
-                thumbnail: safePhotoUrl(item.thumbnail) ? item.thumbnail : item.image,
-                source: sourceHost,
-              });
-            }
-          }
-        }
-      }
-    }
-    return results;
-  }
-
-  async function commons() {
-    const results: WebImageResult[] = [];
-    const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&gsrsearch=${encodeURIComponent(searchTerm)}&gsrnamespace=6&gsrlimit=20&format=json&origin=*`;
-    const wikiRes = await fetch(wikiUrl, { headers, signal: AbortSignal.timeout(4000) });
-    if (wikiRes.ok) {
-      const json = (await wikiRes.json()) as any;
-      const pages = json.query?.pages || {};
-      for (const key of Object.keys(pages)) {
-        const page = pages[key];
-        const info = page.imageinfo?.[0];
-        if (results.length >= 4) break;
-        if (
-          safePhotoUrl(info?.url) &&
-          ["image/jpeg", "image/png", "image/webp"].includes(info.mime) &&
-          info.width >= 280 &&
-          typeof page.title === "string" &&
-          photoMatches(query, page.title.replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""))
-        ) {
-          results.push({
-            title: (page.title || query).replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""),
-            url: info.url,
-            thumbnail: safePhotoUrl(info.thumburl) ? info.thumburl : info.url,
-            source: "wikimedia.org",
-          });
-        }
-      }
-    }
-    return results;
-  }
-
-  async function localized() {
-    const results: WebImageResult[] = [];
-    // Localized page titles are useful when the original Commons filename is English.
-    const lang = /[а-яё]/i.test(query) ? "ru" : "en";
-    const params = new URLSearchParams({
-      action: "query",
-      generator: "search",
-      gsrsearch: searchTerm,
-      gsrnamespace: "0",
-      gsrlimit: "6",
-      prop: "pageimages",
-      piprop: "thumbnail|original",
-      pithumbsize: "960",
-      format: "json",
-      origin: "*",
-    });
-    const res = await fetch("https://" + lang + ".wikipedia.org/w/api.php?" + params, {
-      headers,
-      signal: AbortSignal.timeout(4000),
-    });
-    if (res.ok) {
-      const body = (await res.json()) as {
-        query?: {
-          pages?: Record<
-            string,
-            { title?: string; thumbnail?: { source?: string }; original?: { source?: string } }
-          >;
-        };
-      };
-      for (const page of Object.values(body.query?.pages || {})) {
-        const url = page.original?.source || page.thumbnail?.source;
-        if (page.title && photoMatches(query, page.title) && safePhotoUrl(url))
-          results.push({
-            title: page.title,
-            url,
-            thumbnail: safePhotoUrl(page.thumbnail?.source) ? page.thumbnail?.source : url,
-            source: lang + ".wikipedia.org",
-          });
-        if (results.length >= 4) break;
-      }
-    }
-    return results;
-  }
-  // An unviewable first hit must not suppress all other sources. Interleave
-  // providers before validating, and put the localized title first.
-  const groups = await Promise.all([localized(), web(), commons()].map((p) => p.catch(() => [])));
-  const results = new Map<string, WebImageResult>();
-  for (let index = 0; index < 4; index++) {
-    for (const group of groups) {
-      const item = group[index];
-      if (item && !results.has(item.url)) results.set(item.url, item);
-    }
-  }
-  const checked = await Promise.all(
-    [...results.values()].slice(0, 6).map(async (item) => {
-      async function available(url: string): Promise<boolean> {
-        try {
-          const res = await safeFetchPublicUrl(
-            url,
-            { headers: { ...headers, accept: "image/*" }, signal: AbortSignal.timeout(3500) },
-            { maxRedirects: 3 },
-          );
-          const ok =
-            res.ok &&
-            /^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i.test(res.headers.get("content-type") || "");
-          await res.body?.cancel().catch(() => {});
-          return ok;
-        } catch {
-          return false;
-        }
-      }
-      const thumb = item.thumbnail || item.url;
-      if (await available(thumb)) return item;
-      if (thumb !== item.url && (await available(item.url))) return { ...item, thumbnail: item.url };
-      return null;
-    }),
-  );
-  return checked.filter((item): item is WebImageResult => item !== null).slice(0, 4);
 }
 
 type GeneratedImage = {
@@ -1243,11 +1045,12 @@ export async function handleChatPost(request: Request): Promise<Response> {
               && !parsed.userAttachments?.length && !/(?:\s(?:и|and)\s+(?:объясни|расскажи|напиши|опиши|explain|tell|describe)|[.!?]\s+\S)/i.test(lastUserMessage);
             if (requestedPhoto && (!keyvault24Key || simplePhoto)) {
               const finish = startTool("find_web_image");
-              const photos = await searchWebImages(requestedPhoto).catch(() => []);
+              const result = await searchWebImages(requestedPhoto).catch(() => null);
+              const photos = result ?? [];
               finish(photos.length > 0);
-              send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos}));
+              send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos,unavailable:result === null}));
               const ru = /[а-яё]/i.test(lastUserMessage);
-              send("delta", JSON.stringify(photos.length ? (ru ? "Вот что нашлось." : "Here are the matching photos.")
+              send("delta", JSON.stringify(result === null ? (ru ? "Поиск изображений временно недоступен." : "Image search is temporarily unavailable.") : photos.length ? (ru ? "Вот что нашлось." : "Here are the matching photos.")
                 : (ru ? "Не удалось подтвердить подходящие фотографии. Попробуйте уточнить запрос." : "No matching photos could be verified. Try a more specific search.")));
               send("done", "1");
               safeClose();
@@ -1762,7 +1565,7 @@ ${capabilityRules.join("\n")}\n`
                 : "";
             // Always connect the model to the project's full system prompt.
             const finishSkill = requestedSkillId(lastUserMessage) ? startTool("skill") : undefined;
-            const skillContext = buildExplicitSkillContext(lastUserMessage);
+            const skillContext = chatSkillContext(lastUserMessage);
             finishSkill?.(Boolean(skillContext));
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
@@ -2469,12 +2272,29 @@ ${capabilityRules.join("\n")}\n`
               }
 
               let conversationMessages: ChatMessage[] = [...baseMessages];
+              let displayedPhoto = false;
+              let photoUnavailable = false;
+              const photoQueries = new Set<string>();
               if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
                 const finishPhotos = startTool("find_web_image");
-                const photos = await searchWebImages(requestedPhoto);
-                finishPhotos(photos.length > 0);
-                send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos}));
-                conversationMessages.push({role:"system",content:photos.length ? "The server displayed matching photo cards. Do not repeat image URLs or claim visual details you cannot verify." : "No confidently matching photos were found. Say this plainly; never invent or substitute unrelated photos."});
+                photoQueries.add(requestedPhoto.toLowerCase());
+                const photos = await searchWebImages(requestedPhoto).catch(() => null);
+                photoUnavailable = photos === null;
+                displayedPhoto = Boolean(photos?.length);
+                finishPhotos(displayedPhoto);
+                if (displayedPhoto) {
+                  send("web_image", JSON.stringify({ id: "photo_" + Date.now(), query: requestedPhoto, images: photos }));
+                } else if (supportsTools) {
+                  // Give the model one alternate lookup (e.g. the canonical English name).
+                  activeTools.push(WEB_IMAGE_TOOL);
+                }
+                const guidance = displayedPhoto
+                  ? "Matching photo cards are already displayed. Do not repeat image URLs or claim visual details you cannot verify."
+                  : supportsTools
+                    ? "The initial photo lookup did not return a verified match. Call find_web_image once using an alternate translation or canonical subject name. Keep all identifying attributes. Never invent URLs."
+                    : photoUnavailable ? "Image search is temporarily unavailable. Do not invent URLs."
+                      : "No confidently matching photos were found. Never substitute unrelated photos.";
+                conversationMessages.push({ role: "system", content: guidance });
               }
               let currentOutcome = await runStream(conversationMessages, activeTools, true);
               finalAssistantText = currentOutcome.assistantText;
@@ -2810,14 +2630,23 @@ ${capabilityRules.join("\n")}\n`
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string; caption?: string };
                       const query = String(parsedArgs.query ?? "").trim();
                       if (!query) throw new Error("missing query");
-                      const imgResults = await searchWebImages(requestedPhoto || query);
+                      if (displayedPhoto || photoQueries.size >= 2 || photoQueries.has(query.toLowerCase())) {
+                        throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
+                      }
+                      photoQueries.add(query.toLowerCase());
+                      const imgResults = await searchWebImages(query).catch((err) => {
+                        photoUnavailable = true;
+                        throw err;
+                      });
+                      photoUnavailable = false;
+                      displayedPhoto = imgResults.length > 0;
                       const webImagePayload = {
                         id: tc.id,
                         query,
                         caption: parsedArgs.caption,
                         images: imgResults,
                       };
-                      send("web_image", JSON.stringify(webImagePayload));
+                      if (imgResults.length) send("web_image", JSON.stringify(webImagePayload));
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -3535,6 +3364,7 @@ ${capabilityRules.join("\n")}\n`
                   const baseNextTools = toolRound < 6 ? activeTools : [];
                   const nextTools = baseNextTools.filter((t) => {
                     const name = t.function.name;
+                    if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
                     if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
                       return false;
                     }
@@ -3732,6 +3562,12 @@ ${capabilityRules.join("\n")}\n`
                 }
               }
 
+              if (!displayedPhoto && photoQueries.size) {
+                send("web_image", JSON.stringify({
+                  id: "photo_" + Date.now(), query: requestedPhoto ?? [...photoQueries][0],
+                  images: [], unavailable: photoUnavailable,
+                }));
+              }
               send("done", "1");
               safeClose();
               if (authed && lastUserMessage && !memoryMutatedInTool) {

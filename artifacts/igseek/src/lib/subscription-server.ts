@@ -1337,7 +1337,7 @@ export async function resolveEffectiveUserTier(
 
   const now = Date.now();
   const cached = TIER_CACHE.get(authed.id);
-  if (cached && now - cached.checkedAt < TIER_CACHE_TTL_MS) {
+  if (cached && now - cached.checkedAt < TIER_CACHE_TTL_MS && (cached.isPro || !fallbackProofHeader)) {
     const active = cached.isPro && cached.expiresAtMs > now;
     return {
       tier: active ? "pro" : "free",

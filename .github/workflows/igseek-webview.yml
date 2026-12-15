@@ -1,0 +1,54 @@
+name: IGseek Android WebView
+on:
+  push:
+    paths: ['android-wrapper/**', '.github/workflows/igseek-webview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Package this commit's frontend as test-only WebView assets
+        env:
+          PORT: '5173'
+          BASE_PATH: '/'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @workspace/igseek run build
+          mkdir -p android-wrapper/app/src/androidTest/assets/site
+          cp -R artifacts/igseek/dist/public/. android-wrapper/app/src/androidTest/assets/site/
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+      - run: gradle -p android-wrapper assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IGseek-WebView-debug
+          path: android-wrapper/app/build/outputs/apk/debug/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: gradle -p android-wrapper connectedDebugAndroidTest
+      - if: failure()
+        run: cat android-wrapper/app/build/outputs/androidTest-results/connected/debug/*xml | head -c 9000

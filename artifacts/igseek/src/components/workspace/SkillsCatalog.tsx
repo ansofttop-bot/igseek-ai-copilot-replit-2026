@@ -30,7 +30,7 @@ export function SkillsCatalog({ open, onClose, draft, onChange, t }: Props) {
     fetch("/api/skills", { signal: controller.signal }).then((response) => readApiJson<{ skills: typeof registry.skills }>(response)).then((data) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data.skills)) throw new Error("Invalid skills catalog");
-      setCatalog(data.skills.filter((s) => s && typeof s.id === "string" && /^[a-z0-9-]{1,64}$/.test(s.id) && typeof s.title === "string" && typeof s.source === "string" && typeof s.license === "string" && typeof s.category === "string" && Array.isArray(s.keywords)));
+      setCatalog(data.skills.filter((s) => s && s.id !== "project-map" && typeof s.id === "string" && /^[a-z0-9-]{1,64}$/.test(s.id) && typeof s.title === "string" && typeof s.source === "string" && typeof s.license === "string" && typeof s.category === "string" && Array.isArray(s.keywords)));
       setCatalogStatus("live");
     }).catch(() => { if (!controller.signal.aborted) { setCatalog(registry.skills); setCatalogStatus("offline"); } });
     return () => controller.abort();
@@ -43,13 +43,13 @@ export function SkillsCatalog({ open, onClose, draft, onChange, t }: Props) {
     onClose();
   }
   return <Dialog open={open} onOpenChange={(value) => { if (!value) onClose(); }}>
-    <DialogContent className="max-w-xl max-h-[85dvh] overflow-y-auto rounded-xl">
+    <DialogContent className="ig-skills-dialog flex flex-col w-[calc(100vw-1rem)] max-w-xl max-h-[85dvh] gap-3 overflow-hidden rounded-2xl p-4">
       <DialogTitle className="pe-8">{t("Skills")}</DialogTitle>
       <DialogDescription>{t("Choose a skill to request in your next message. Selection does not confirm server execution.")}</DialogDescription>
-      <label className="flex items-center gap-2 rounded-xl border border-border p-3"><Search size={16} aria-hidden="true"/><input className="min-w-0 flex-1 bg-transparent outline-none text-sm" aria-label={t("Search skills")} placeholder={t("Search skills")} value={query} onChange={(e) => setQuery(e.target.value)}/></label>
+      <label className="ig-skills-search flex shrink-0 items-center gap-2 rounded-xl border border-border px-3 py-2"><Search size={16} aria-hidden="true"/><input className="min-w-0 flex-1 bg-transparent outline-none text-sm" aria-label={t("Search skills")} placeholder={t("Search skills")} value={query} onChange={(e) => setQuery(e.target.value)}/></label>
       {catalogStatus === "loading" && <p role="status" className="text-xs text-muted-foreground">{t("Loading skills")}</p>}
       {catalogStatus === "offline" && <div role="status" className="text-xs text-muted-foreground">{t("Showing bundled catalog; server availability is unknown.")} <button type="button" className="underline" onClick={() => setReload((n) => n + 1)}>{t("Try again")}</button></div>}
-      <div className="grid gap-2">
+      <div className="grid min-h-0 gap-2 overflow-y-auto overscroll-contain">
         {items.length === 0 && <p role="status" className="text-sm text-muted-foreground">{t("No tools found")}</p>}
         {items.map((s) => <div key={s.id} className="rounded-xl border border-border"><button type="button" className="ig-ux-skill flex w-full items-start gap-3 text-start rounded-xl border border-transparent p-3" aria-pressed={selected === s.id} onClick={() => choose(s.id)}>
           <Layers size={18} className="shrink-0 mt-1 text-brand" aria-hidden="true"/>

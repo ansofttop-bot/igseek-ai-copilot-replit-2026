@@ -42,6 +42,11 @@ test("strip provider control syntax while preserving code and Markdown",()=>{
 test("photos distinguish retrieval from generation, reject unrelated titles and insecure URLs",()=>{
  assert.equal(explicitPhotoSubject("Покажи фото красной панды"),"красной панды");
  assert.equal(explicitPhotoSubject("Нарисуй фото панды"),null);
+ assert.equal(explicitPhotoSubject("Ладно просто покажи кота"),"кота");
+ assert.equal(explicitPhotoSubject("Покажи мне фотку лысой обезьяны"),"лысой обезьяны");
+ assert.equal(photoMatches("cute domestic cat photo","Cat"),true);
+ assert.equal(photoMatches("кот домашний фото","Кошка"),true);
+ assert.equal(photoMatches("лысой обезьяны","обезьяна"),false);
  assert.equal(explicitPhotoSubject("Покажи мне реальное фото осла!"),"осла");
  assert.equal(explicitPhotoSubject("Сгенерируй фото осла"),null);
  assert.equal(explicitPhotoSubject("Покажи фото осла и расскажи о нём"),"осла");
@@ -50,7 +55,9 @@ test("photos distinguish retrieval from generation, reject unrelated titles and 
  assert.equal(photoMatches("осла","Серый волк"),false);
  assert.equal(photoMatches("кота","Чёрный кот"),true);
  assert.equal(photoMatches("красной панды","Красная панда"),true);
+ assert.equal(photoMatches("красная панда","Красная поляна Панда Парк Фото 12"),false);
  assert.equal(photoMatches("red panda","Giant panda"),false);
+ assert.equal(photoMatches("red panda","Himalayan red panda 2024"),true);
  assert.equal(photoMatches("Mars rover","Mars chocolate bar"),false);
  assert.equal(safePhotoUrl("http://example.org/a.jpg"),false);assert.equal(safePhotoUrl("https://example.org/icon.svg"),false);
 });

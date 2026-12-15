@@ -168,7 +168,7 @@ html:is(.dark,.light) .igseek-visual-shell .igseek-app-layer .ig-new-chat {
 .ig-library-switch { grid-template-columns: auto auto; }
 .ig-library-switch button { min-width: 0; justify-content: center; }
 .ig-library-switch button[aria-pressed=true], .ig-profile-modes button[aria-pressed=true] {
-  background: var(--foreground); color: var(--background); box-shadow: var(--ig-shadow-sm);
+  background: var(--seek-accent); color: var(--seek-on-accent); box-shadow: var(--ig-shadow-sm);
 }
 .ig-file-filters > div:first-child { flex-basis: 14rem; }
 .ig-file-filters > div:last-child { flex-wrap: wrap; max-width: 100%; }
@@ -202,25 +202,50 @@ html:is(.dark,.light) .igseek-visual-shell .igseek-app-layer .ig-new-chat {
 }
 .ig-model-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 21rem), 1fr)); }
 .ig-model-grid > *, .ig-task-grid > * { min-width: 0; }
-.ig-wave-page .ig-ux-wave { padding: var(--page-gap); }
-.ig-wave-page .ig-ux-waveform { height: clamp(3rem, 10dvh, 6rem); }
-@media (prefers-reduced-motion: no-preference) {
-  .ig-ux-wave:is([data-wave-state="idle"], [data-wave-state="connecting"]) .ig-ux-waveform span {
-    animation: wave-standby 2.4s ease-in-out infinite;
-  }
-  .ig-ux-wave[data-wave-state="connecting"] .ig-ux-waveform span {
-    background: var(--seek-link);
-    animation-duration: 1.2s;
-  }
+.ig-wave-page .ig-section-heading { padding-bottom: 0; border: 0; margin-bottom: 1rem; }
+.ig-wave-page .ig-ux-wave { padding: var(--page-gap); overflow-wrap: anywhere; }
+.ig-wave-page :is(button,input,select) { min-width: 0; min-height: 44px; }
+.ig-wave-page .ig-wave-buttons { display: grid; width: 100%; gap: 8px; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+.ig-wave-buttons > *, .ig-wave-clock, .ig-wave-symbol, .ig-wave-primary, .ig-wave-submit {
+  display: inline-flex; gap: .45rem; align-items: center; justify-content: center;
+  font-size: .875rem; line-height: 1.3; font-weight: 550; padding: 8px 10px;
+  color: var(--seek-ink); background: var(--seek-panel); border-radius: 14px;
 }
-@keyframes wave-standby {
-  0%, 65%, 100% { transform: scaleY(.65); opacity: .7; }
-  32% { transform: scaleY(1.7); opacity: 1; }
+.ig-wave-buttons > select { font-family: inherit; text-align: center; }
+.ig-wave-buttons > button svg { flex: none; color: var(--seek-icon); }
+.ig-wave-page button:disabled { opacity: .48; }
+.ig-wave-page button:not(:disabled) { cursor: pointer; }
+.ig-wave-buttons > [aria-pressed=true], .ig-wave-clock, .ig-wave-symbol {
+  background: var(--seek-tint); color: var(--seek-link);
 }
-.ig-wave-page .ig-ux-wave > div > div { max-width: 100%; min-width: 0; }
-.ig-ux-wave .ig-ux-waveform { overflow: hidden; }
-.ig-call-actions { flex-wrap: wrap; }
-.ig-call-actions > div { max-width: 100%; }
+.ig-wave-buttons > [aria-pressed=true] { box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--seek-icon) 35%,transparent); }
+.ig-wave-page .ig-section-heading .ig-wave-clock { order: 0; border-radius: 99px; padding: 5px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ig-wave-page .ig-wave-symbol, .ig-wave-submit { width: 44px; height: 44px; flex: none; }
+.ig-wave-page .ig-wave-primary, .ig-wave-submit:enabled {
+  background: var(--seek-accent); color: var(--seek-on-accent); font-weight: 640;
+}
+.ig-wave-page .ig-wave-primary { width: 100%; min-height: 48px; }
+.ig-wave-page .ig-ux-waveform {
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  gap: clamp(2px,1vw,6px); height: clamp(3rem, 10dvh, 6rem); padding: 12px; margin: 14px 0; border-radius: 16px;
+  background: var(--seek-tint); color: var(--seek-icon);
+}
+.ig-ux-waveform span {
+  flex: 0 1 6px; border-radius: 99px; height: 100%; background: currentColor;
+  transform: scaleY(var(--shape));
+}
+.ig-ux-waveform[data-mode=listening] span { transform: scaleY(var(--level,.1)); transition: transform 75ms linear; }
+.ig-ux-waveform:is([data-mode=muted],[data-mode=error]) span { transform: scaleY(.1); color: var(--seek-muted); opacity: .6; }
+@keyframes ig-wave-breathe {
+  0%,100% { transform: scaleY(calc(var(--shape) * .35)); }
+  50% { transform: scaleY(var(--shape)); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ig-ux-waveform[data-mode=idle] span { animation: ig-wave-breathe 3s ease-in-out infinite; opacity: .7; }
+  .ig-ux-waveform:is([data-mode=thinking],[data-mode=connecting],[data-mode=transcribing]) span { animation: ig-wave-breathe 1.25s ease-in-out infinite; }
+  .ig-ux-waveform[data-mode=speaking] span { animation: ig-wave-breathe .64s ease-in-out infinite; }
+}
+
 .ig-engine-start, .ig-flow-start {
   width: 100%;
   max-width: 45rem;
@@ -261,9 +286,6 @@ html:is(.dark,.light) .igseek-visual-shell .igseek-app-layer .ig-new-chat {
   .ig-flow-actions { display: contents; }
   .ig-autonomy { width: 100%; order: 2; border-radius: var(--ig-radius-md); }
   .ig-autonomy button { flex: auto; justify-content: center; padding-inline: .375rem; }
-  .ig-call-actions > div:last-child { width: 100%; }
-  .ig-call-actions button { flex: 1 1 auto; }
-  .ig-call-actions button:first-child { flex-basis: 100%; }
 
   .ig-file-filters > div:first-child { flex-basis: 100%; }
   .ig-doc-list .ig-page-card > span { font-size: 0; gap: 0; border: 0; }
@@ -308,7 +330,7 @@ html:is(.dark,.light) .igseek-visual-shell .igseek-app-layer .ig-new-chat {
 }
 html.apk-shell .apk-settings-section { border-radius: var(--ig-radius-lg); }
 html.apk-shell .apk-settings-section-heading h2 { font-size: 1rem; line-height: 1.4; }
-html.apk-shell :is(.apk-settings-header, .apk-settings-section, .apk-model-sheet-header) button { min-height: 44px; }
+html.apk-shell :is(.apk-settings-header, .apk-settings-section, .apk-model-sheet-header) button:not([aria-pressed][title]) { min-height: 44px; }
 html.apk-shell .apk-model-sheet { max-height: 94dvh; display: flex; flex-direction: column; }
 html.apk-shell .apk-model-sheet-scroll { min-height: 0; overscroll-behavior: contain; }
 html.apk-shell .ig-mobile-dock__btn span:last-child { font-size: .6875rem; }

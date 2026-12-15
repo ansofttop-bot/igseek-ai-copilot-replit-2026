@@ -208,6 +208,7 @@ const DICT: Record<string, Dict> = {
   "None": {"ru":"Нет","es":"Ninguno","fr":"Aucun","ar":"لا شيء"},
   "Dismiss": {"ru":"Закрыть","es":"Descartar","fr":"Ignorer","ar":"إغلاق"},
   "Video Studio": {"ru":"Видеостудия","es":"Estudio de vídeo","fr":"Studio vidéo","ar":"استوديو الفيديو"},
+  "Image search unavailable": {"ru":"Поиск изображений временно недоступен"},
   "No images found": {"ru":"Изображения не найдены","es":"No se encontraron imágenes","fr":"Aucune image trouvée","ar":"لم يتم العثور على صور"},
   "View image": {"ru":"Просмотреть изображение","es":"Ver imagen","fr":"Voir l’image","ar":"عرض الصورة"},
   "Image unavailable": {"ru":"Изображение недоступно","es":"Imagen no disponible","fr":"Image indisponible","ar":"الصورة غير متاحة"},

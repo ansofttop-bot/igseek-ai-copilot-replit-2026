@@ -1,5 +1,6 @@
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { useEffect, useRef, useState } from "react";
+import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
 import { auth } from "@/lib/firebase";
 import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useT } from "@/lib/i18n";
@@ -28,7 +29,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-type WaveCallState = "connecting" | "idle" | "listening" | "transcribing" | "thinking" | "speaking" | "error";
+type WaveCallState = "idle" | "connecting" | "listening" | "transcribing" | "thinking" | "speaking" | "error";
 
 interface WaveTranscriptEntry {
   id: string;
@@ -72,20 +73,19 @@ export function WaveLiveCall({
   const [typedTurn, setTypedTurn] = useState("");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<WaveTranscriptEntry[]>([]);
-  const [bars, setBars] = useState<number[]>(() => new Array(16).fill(18));
+  const meterRef = useRef<HTMLDivElement>(null);
+  const transcribeRef = useRef<AbortController | null>(null);
 
   const callActiveRef = useRef(false);
   const mutedRef = useRef(false);
   const autoListenRef = useRef(true);
   const voiceLangRef = useRef(voiceLang);
   const recognitionRef = useRef<any>(null);
+  const useRecorderRef = useRef(false);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRafRef = useRef<number | null>(null);
-  const sttAbortRef = useRef<AbortController | null>(null);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const useRecorderRef = useRef(false);
   const chatAbortRef = useRef<AbortController | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const transcriptRef = useRef<WaveTranscriptEntry[]>([]);
@@ -149,10 +149,8 @@ export function WaveLiveCall({
   };
 
   const stopListeningHardware = () => {
-    sttAbortRef.current?.abort();
-    sttAbortRef.current = null;
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-    retryTimerRef.current = null;
+    transcribeRef.current?.abort();
+    transcribeRef.current = null;
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
@@ -166,10 +164,10 @@ export function WaveLiveCall({
       } catch {}
       recognitionRef.current = null;
     }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+    if (mediaRecorderRef.current) {
       try {
         mediaRecorderRef.current.onstop = null;
-        mediaRecorderRef.current.stop();
+        if (mediaRecorderRef.current.state !== "inactive") mediaRecorderRef.current.stop();
       } catch {}
     }
     mediaRecorderRef.current = null;
@@ -202,7 +200,10 @@ export function WaveLiveCall({
       } catch {}
       audioCtxRef.current = null;
     }
-    setBars(new Array(16).fill(18));
+    mutedRef.current = false;
+    setIsMuted(false);
+    setIsCallActive(false);
+    meterRef.current?.querySelectorAll("span").forEach(bar => bar.style.removeProperty("--level"));
   };
 
   const setupAnalyser = (stream: MediaStream) => {
@@ -210,31 +211,45 @@ export function WaveLiveCall({
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = .72;
       source.connect(analyser);
       audioCtxRef.current = ctx;
+      void ctx.resume().catch(() => {});
 
       const freq = new Uint8Array(analyser.frequencyBinCount);
-      let last = 0;
+      const meter = meterRef.current;
+      if (!meter) return;
+      const bars = meter.querySelectorAll("span");
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+      // Distribute the visible bands over speech frequencies, not the full Nyquist range.
+      const bins = Array.from(bars, (_, i) =>
+        Math.max(1, Math.round(100 * 64 ** (i / (bars.length - 1)) * analyser.fftSize / ctx.sampleRate)));
+      let lastFrame = 0;
       const loop = (now: number) => {
-        if (!callActiveRef.current) return;
+        if (mediaStreamRef.current !== stream) return;
+        if (meter.dataset.mode === "listening" && !reduced.matches && now - lastFrame >= 32) {
+          analyser.getByteFrequencyData(freq);
+          bars.forEach((bar, i) => {
+            const peak = Math.max(...freq.subarray(bins[i], Math.max(bins[i] + 1, bins[i + 1] ?? bins[i] + 1)));
+            bar.style.setProperty("--level", String(.09 + .91 * (peak / 255)));
+          });
+          lastFrame = now;
+        }
         analyserRafRef.current = requestAnimationFrame(loop);
-        if (now - last < 40) return;
-        last = now;
-        analyser.getByteFrequencyData(freq);
-        const nextBars = Array.from({ length: 16 }, (_, idx) => {
-          const val = freq[idx] || 0;
-          return mutedRef.current ? 12 : Math.max(12, Math.min(100, Math.round((val / 255) * 100) + 12));
-        });
-        setBars(nextBars);
       };
       analyserRafRef.current = requestAnimationFrame(loop);
     } catch {
-      // Fallback animated level bars if AudioContext is restricted
+      // Speech recognition can continue without an AudioContext.
     }
+  };
+
+  const resumeAfterTurn = () => {
+    if (!callActiveRef.current) return;
+    if (mediaStreamRef.current && autoListenRef.current && !mutedRef.current) startListeningTurn();
+    else setCallState("idle");
   };
 
   const speakResponse = async (replyText: string, signal: AbortSignal) => {
@@ -244,14 +259,7 @@ export function WaveLiveCall({
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 750);
-    if (!clean || !callActiveRef.current) {
-      if (callActiveRef.current && autoListenRef.current && !mutedRef.current) {
-        startListeningTurn();
-      } else if (callActiveRef.current) {
-        setCallState("idle");
-      }
-      return;
-    }
+    if (!clean || signal.aborted || !callActiveRef.current) return;
 
     setCallState("speaking");
     playbackInterruptedRef.current = false;
@@ -300,16 +308,7 @@ export function WaveLiveCall({
     // browser voice right after the user hit Interrupt would talk over them.
     if (signal.aborted || playbackInterruptedRef.current || !callActiveRef.current) return;
 
-    if (serverAudioPlayed) {
-      if (callActiveRef.current) {
-        if (autoListenRef.current && !mutedRef.current) {
-          startListeningTurn();
-        } else {
-          setCallState("idle");
-        }
-      }
-      return;
-    }
+    if (serverAudioPlayed) return;
 
     // 2. Fallback to browser SpeechSynthesis API
     if (typeof window !== "undefined" && "speechSynthesis" in window && callActiveRef.current) {
@@ -338,14 +337,15 @@ export function WaveLiveCall({
         }
       }
 
-      if (signal.aborted || playbackInterruptedRef.current) return;
+      if (signal.aborted) return;
       await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => resolve(), { once: true });
         try {
           const wasSpeaking = window.speechSynthesis.speaking || window.speechSynthesis.pending;
           window.speechSynthesis.cancel();
 
           const doSpeak = () => {
-            if (signal.aborted || playbackInterruptedRef.current) return resolve();
+            if (signal.aborted) return resolve();
             const utter = new SpeechSynthesisUtterance(clean);
             utter.lang = voiceLangRef.current;
             utter.rate = 1.03;
@@ -368,13 +368,6 @@ export function WaveLiveCall({
       });
     }
 
-    if (!signal.aborted && !playbackInterruptedRef.current && callActiveRef.current) {
-      if (autoListenRef.current && !mutedRef.current) {
-        startListeningTurn();
-      } else {
-        setCallState("idle");
-      }
-    }
   };
 
   const submitVoiceTurn = async (userUtterance: string) => {
@@ -429,38 +422,24 @@ export function WaveLiveCall({
       if (!res.body || !res.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Unexpected voice response");
 
       const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      let evt = "delta";
+      const decoder = new SseDecoder();
       let fullReply = "";
-
-      while (true) {
+      while (!controller.signal.aborted && epoch === sessionEpochRef.current) {
         const { done, value } = await reader.read();
-        if (done || controller.signal.aborted || epoch !== sessionEpochRef.current) break;
-        buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-        const chunks = buf.split("\n\n");
-        buf = chunks.pop() ?? "";
-        for (const chunk of chunks) {
-          for (const line of chunk.split("\n")) {
-            if (line.startsWith("event:")) evt = line.slice(6).trim();
-            else if (line.startsWith("data:")) {
-              const raw = line.slice(5).trim();
-              if (evt === "delta") {
-                try {
-                  fullReply += JSON.parse(raw) as string;
-                  setLiveCaption(fullReply.slice(-180));
-                } catch {}
-              } else if (evt === "error") {
-                let errMsg = t("Voice request failed");
-                try {
-                  const p = JSON.parse(raw);
-                  if (typeof p === "string" && p.trim()) errMsg = p.trim();
-                } catch {}
-                throw new Error(errMsg);
-              }
-            }
+        for (const { event, data } of decoder.push(value, done)) {
+          if (event === "delta") {
+            fullReply += readTextDelta(data);
+            setLiveCaption(fullReply.slice(-180));
+          } else if (event === "error") {
+            let message = t("Voice request failed");
+            try {
+              const parsed = JSON.parse(data);
+              if (typeof parsed === "string" && parsed.trim()) message = parsed.trim();
+            } catch {}
+            throw new Error(message);
           }
         }
+        if (done) break;
       }
 
       if (controller.signal.aborted || epoch !== sessionEpochRef.current || !callActiveRef.current) return;
@@ -478,6 +457,7 @@ export function WaveLiveCall({
       setLiveCaption("");
       onAppendToChat?.(clean, fullReply.trim());
       await speakResponse(fullReply.trim(), controller.signal);
+      if (!controller.signal.aborted && epoch === sessionEpochRef.current) resumeAfterTurn();
     } catch (err: any) {
       if (err?.name === "AbortError" || epoch !== sessionEpochRef.current || controller.signal.aborted) return;
       const msg = apiErrorMessage(err, t);
@@ -493,8 +473,19 @@ export function WaveLiveCall({
   };
 
   const startMediaRecorderTurn = () => {
+    try {
+      recordTurn();
+    } catch {
+      endCallCleanup();
+      setErrorBanner(t("Voice input is not supported in this browser"));
+      setCallState("error");
+    }
+  };
+
+  const recordTurn = () => {
     const stream = mediaStreamRef.current;
     if (!stream || typeof MediaRecorder === "undefined") {
+      endCallCleanup();
       setErrorBanner(
         t("Browser speech recognition is unavailable and MediaRecorder is not supported. Type a message below during the call."),
       );
@@ -506,8 +497,8 @@ export function WaveLiveCall({
     let rec: MediaRecorder;
     try {
       rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      rec.start();
     } catch (error) {
+      endCallCleanup();
       setErrorBanner(microphoneMessage(error, t));
       setCallState("error");
       return;
@@ -515,48 +506,48 @@ export function WaveLiveCall({
     mediaRecorderRef.current = rec;
     setCallState("listening");
 
-    rec.onerror = () => {
-      if (mediaRecorderRef.current !== rec) return;
-      rec.onstop = null;
-      setErrorBanner(t("Voice transcription failed"));
-      setCallState("error");
-    };
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
     const epoch = sessionEpochRef.current;
     rec.onstop = async () => {
-      if (!callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
-      if (!chunks.length) {
-        setErrorBanner(t("No speech detected"));
-        setCallState("error");
-        return;
-      }
+      if (mediaRecorderRef.current !== rec || !callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
+      mediaRecorderRef.current = null;
+      if (!chunks.length) return resumeAfterTurn();
       const controller = new AbortController();
-      sttAbortRef.current = controller;
+      transcribeRef.current = controller;
       setCallState("transcribing");
       try {
         const blob = new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" });
         const form = new FormData();
-        form.append("audio", blob, "wave-turn.webm");
-        form.append("lang", voiceLangRef.current);
-        const trRes = await fetch("/api/transcribe", { signal: controller.signal, method: "POST", headers: await getWaveAuthHeaders(), body: form });
+        form.append("lang", voiceLangRef.current.split("-")[0]);
+        form.append("audio", blob, blob.type.includes("mp4") ? "wave-turn.mp4" : "wave-turn.webm");
+        const trRes = await fetch("/api/transcribe", { method: "POST", headers: await getWaveAuthHeaders(), signal: controller.signal, body: form });
         const trData = await readApiJson<{ text?: string }>(trRes);
         if (controller.signal.aborted || !callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
+        transcribeRef.current = null;
         const spoken = String(trData?.text || "").trim();
         if (spoken) {
           await submitVoiceTurn(spoken);
-        } else if (autoListenRef.current) {
-          startListeningTurn();
-        } else {
-          setCallState("idle");
-        }
+        } else resumeAfterTurn();
       } catch (e: any) {
         if (controller.signal.aborted || !callActiveRef.current || mutedRef.current || epoch !== sessionEpochRef.current) return;
         setErrorBanner(apiErrorMessage(e, t));
         setCallState("error");
       }
     };
+    rec.onerror = () => {
+      if (mediaRecorderRef.current !== rec) return;
+      endCallCleanup();
+      setCallState("error");
+      setErrorBanner(t("Voice request failed"));
+    };
+    try { rec.start(); } catch {
+      endCallCleanup();
+      setErrorBanner(t("Voice transcription failed"));
+      setCallState("error");
+      return;
+    }
     // Auto-flush turn after 6 seconds in fallback recorder mode
     silenceTimerRef.current = setTimeout(() => {
       if (rec.state === "recording") {
@@ -566,10 +557,7 @@ export function WaveLiveCall({
   };
 
   const startListeningTurn = () => {
-    if (!callActiveRef.current || mutedRef.current || !mediaStreamRef.current) {
-      setCallState("idle");
-      return;
-    }
+    if (!callActiveRef.current || mutedRef.current) return;
     stopListeningHardware();
     setErrorBanner(null);
 
@@ -580,7 +568,7 @@ export function WaveLiveCall({
     }
 
     let rec;
-    try { rec = new Recognition(); } catch { startMediaRecorderTurn(); return; }
+    try { rec = new Recognition(); } catch { useRecorderRef.current = true; return startMediaRecorderTurn(); }
     recognitionRef.current = rec;
     rec.lang = voiceLangRef.current;
     rec.interimResults = true;
@@ -601,78 +589,76 @@ export function WaveLiveCall({
       setLiveCaption((finalText + " " + interim).trim());
     };
 
-    const fallback = () => {
-      if (recognitionRef.current !== rec) return;
-      stopListeningHardware();
-      useRecorderRef.current = true;
-      startMediaRecorderTurn();
+    const retry = () => {
+      silenceTimerRef.current = setTimeout(resumeAfterTurn, 300);
     };
     rec.onerror = (ev: any) => {
-      // Web Speech permission and device permission are independent.
-      // Let onend handle silence once, and detach it before recorder fallback.
-      if (ev?.error !== "no-speech" && ev?.error !== "aborted") fallback();
+      if (recognitionRef.current !== rec) return;
+      rec.onend = rec.onresult = null;
+      recognitionRef.current = null;
+      if (ev?.error === "no-speech") retry();
+      else if (ev?.error === "aborted") setCallState("idle");
+      else {
+        useRecorderRef.current = true;
+        startMediaRecorderTurn();
+      }
     };
 
     rec.onend = () => {
       if (recognitionRef.current !== rec) return;
       recognitionRef.current = null;
-      const text = finalText.trim();
-      if (text && callActiveRef.current) {
-        void submitVoiceTurn(text);
-      } else if (callActiveRef.current && autoListenRef.current && !mutedRef.current) {
-        retryTimerRef.current = setTimeout(startListeningTurn, 300);
-      } else {
-        setCallState("idle");
-      }
+      if (finalText.trim()) void submitVoiceTurn(finalText);
+      else retry();
     };
 
-    try { rec.start(); } catch { fallback(); }
+    try {
+      rec.start();
+    } catch {
+      stopListeningHardware();
+      useRecorderRef.current = true;
+      startMediaRecorderTurn();
+    }
   };
 
   const handleStartCall = async () => {
-    if (mediaStreamRef.current || callState === "connecting") return;
-    endCallCleanup();
+    if (callActiveRef.current) return;
     setErrorBanner(null);
-    setLiveCaption("");
+    const epoch = ++sessionEpochRef.current;
+    callActiveRef.current = true;
     setCallState("connecting");
-    const epoch = sessionEpochRef.current;
+
     try {
+      useRecorderRef.current = false;
       const stream = await requestMicrophone();
-      if (epoch !== sessionEpochRef.current) {
-        stream.getTracks().forEach(track => track.stop());
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) {
+        for (const t of stream.getTracks()) t.stop();
         return;
       }
       mediaStreamRef.current = stream;
-      useRecorderRef.current = false;
-      mutedRef.current = false;
-      setIsMuted(false);
-      for (const track of stream.getAudioTracks()) {
-        track.onended = () => {
-          if (epoch !== sessionEpochRef.current) return;
-          endCallCleanup();
-          setIsCallActive(false);
-          setCallState("error");
-          setErrorBanner(t("Microphone not found"));
-        };
-      }
-      callActiveRef.current = true;
+      for (const track of stream.getAudioTracks()) track.enabled = !mutedRef.current;
+      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+        if (mediaStreamRef.current !== stream) return;
+        endCallCleanup();
+        setErrorBanner(t("Microphone permission denied."));
+        setCallState("error");
+      });
       setIsCallActive(true);
       setupAnalyser(stream);
-      startListeningTurn();
     } catch (error) {
-      if (epoch !== sessionEpochRef.current) return;
-      endCallCleanup();
-      setIsCallActive(false);
-      setCallState("error");
+      if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
       setErrorBanner(microphoneMessage(error, t));
+      endCallCleanup();
+      setCallState("error");
+      return;
     }
+
+    startListeningTurn();
   };
 
   const handleEndCall = () => {
     endCallCleanup();
-    setIsCallActive(false);
-    setCallState("idle");
     setErrorBanner(null);
+    setCallState("idle");
     setLiveCaption("");
   };
 
@@ -682,9 +668,9 @@ export function WaveLiveCall({
     setIsMuted(next);
     for (const track of mediaStreamRef.current?.getAudioTracks() || []) track.enabled = !next;
     if (next) {
-      if (callState === "transcribing") setCallState("idle");
       stopListeningHardware();
       setLiveCaption("");
+      if (callState === "transcribing" || callState === "listening") setCallState("idle");
     } else if (callActiveRef.current && (callState === "listening" || callState === "idle" || callState === "error")) {
       startListeningTurn();
     }
@@ -696,34 +682,34 @@ export function WaveLiveCall({
       chatAbortRef.current.abort();
       chatAbortRef.current = null;
     }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-      mediaRecorderRef.current.stop();
-      return;
+    setLiveCaption("");
+    if (isCallActive && !isMuted) startListeningTurn();
+    else {
+      callActiveRef.current = isCallActive;
+      setCallState("idle");
     }
-    if (isCallActive && !isMuted) {
-      startListeningTurn();
-    }
+  };
+
+  const finishInput = () => {
+    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+    else recognitionRef.current?.stop();
   };
 
   const formattedTime = `${String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
-  const statusText =
-    callState === "connecting" ? t("Waiting for microphone access…") :
-    isMuted && isCallActive && callState === "idle" ? t("Microphone muted") :
-    callState === "idle" && isCallActive ? t("Tap to speak") :
-    callState === "listening"
-      ? isMuted
-        ? (t("Microphone muted"))
-        : (t("Listening to you..."))
-      : callState === "transcribing"
-        ? (t("Transcribing audio..."))
-        : callState === "thinking"
-          ? (t("IGseek is thinking..."))
-          : callState === "speaking"
-            ? (t("IGseek is speaking (tap Interrupt to chime in)"))
-            : callState === "error"
-              ? (t("Attention required"))
-              : (t("Ready for a live voice call"));
+  const busy = callState === "thinking" || callState === "speaking";
+  const connecting = callState === "connecting";
+  const mode = isMuted && !busy ? "muted" : callState;
+  const statusText = {
+    connecting: t("Connecting…"),
+    listening: t("Listening to you..."),
+    transcribing: t("Transcribing audio..."),
+    thinking: t("IGseek is thinking..."),
+    speaking: t("IGseek is speaking (tap Interrupt to chime in)"),
+    error: t("Attention required"),
+    muted: t("Microphone muted"),
+    idle: isCallActive ? t("Ready") : t("Ready for a live voice call"),
+  }[mode];
 
   const capabilities = [
     {
@@ -755,179 +741,108 @@ export function WaveLiveCall({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">IGseek Wave</h1>
-            <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${isCallActive ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border text-muted-foreground"}`}>
-              {isCallActive && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />}
-              {isCallActive ? `${formattedTime} · LIVE` : t("Voice")}
-            </span>
+            {isCallActive && (
+              <span className="ig-wave-clock">
+                {isMuted ? <MicOff size={14} /> : <AudioLines size={14} />}
+                {formattedTime}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
             {t("Live two-way voice conversation mode with IGseek — just like a regular phone call.")}
           </p>
         </div>
 
-        <div className="ig-page-actions">
+        <div className="ig-wave-buttons">
           <select
             value={voiceLang}
             onChange={(e) => setVoiceLang(e.target.value as "ru-RU" | "en-US")}
-            className="rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-foreground"
             aria-label={t("Voice recognition language")}
           >
-            <option value="ru-RU">Русский (ru-RU)</option>
-            <option value="en-US">English (en-US)</option>
+            <option value="ru-RU">Русский</option>
+            <option value="en-US">English</option>
           </select>
-          <button
-            type="button"
-            aria-pressed={autoListen}
-            onClick={() => setAutoListen((v) => !v)}
-            className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              autoListen
-                ? "border-brand/40 bg-brand/10 text-foreground"
-                : "border-border bg-surface text-muted-foreground"
-            }`}
-          >
-            {autoListen ? (t("Auto-listen: ON")) : (t("Auto-listen: OFF"))}
+          <button type="button" aria-pressed={autoListen} onClick={() => setAutoListen(v => !v)}>
+            {autoListen ? t("Auto-listen: ON") : t("Auto-listen: OFF")}
           </button>
         </div>
       </header>
 
       {/* Live Waveform Card */}
       <div className="ig-page-card ig-ux-wave rounded-2xl border border-border bg-surface p-5" data-wave-state={callState}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className={`flex h-11 w-11 items-center justify-center rounded-xl border ${
-                isCallActive
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
-                  : "border-brand/30 bg-brand/10 text-brand"
-              }`}
-            >
-              {callState === "thinking" || callState === "transcribing" ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <PhoneCall className="h-5 w-5" />
-              )}
-            </div>
-            <div>
-              <div role="status" aria-live="polite" className="text-sm font-semibold text-foreground">{statusText}</div>
-              <div className="text-xs text-muted-foreground">
-                {liveCaption
-                  ? liveCaption
-                  : callState === "connecting" || errorBanner ? null : isCallActive
-                    ? `${t("Session active")} · ${formattedTime}`
-                    : (t("Press the Start Wave button below to connect."))}
-              </div>
-            </div>
+        <div className="flex items-center gap-3">
+          <span className="ig-wave-symbol">
+            {busy || connecting || callState === "transcribing" ? <Loader2 className="animate-spin" size={20} />
+              : isMuted ? <MicOff size={20} /> : <PhoneCall size={20} />}
+          </span>
+          <div className="min-w-0">
+            <div role="status" aria-live="polite" className="text-sm font-semibold text-foreground">{statusText}</div>
+            {liveCaption && <div className="text-sm text-muted-foreground break-words max-h-24 overflow-y-auto">{liveCaption}</div>}
           </div>
-
-          {isCallActive && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-pressed={isMuted}
-                onClick={toggleMicrophone}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                  isMuted
-                    ? "border-red-500/40 bg-red-500/10 text-red-500"
-                    : "border-border bg-surface-elevated text-foreground"
-                }`}
-              >
-                {isMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                <span>{isMuted ? (t("Unmute")) : (t("Mute"))}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isMuted && (callState === "idle" || callState === "listening")}
-                onClick={handleInterrupt}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 cursor-pointer"
-              >
-                <VolumeX className="h-3.5 w-3.5" />
-                <span>{callState === "idle" || callState === "error" ? t("Tap to speak") : t("Interrupt / Send")}</span>
-              </button>
-            </div>
-          )}
         </div>
-
-        {/* Dynamic equalizer bars */}
-        <div aria-hidden="true" className="ig-ux-waveform mt-5 flex h-16 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-surface-elevated/40 px-4">
-          {bars.map((val, idx) => (
-            <span
-              key={idx}
-              className={`w-1.5 rounded-full transition-all duration-100 ${
-                callState === "speaking"
-                  ? "bg-emerald-500"
-                  : isCallActive && !isMuted
-                    ? "bg-brand"
-                    : "bg-muted-foreground/30"
-              }`}
-              style={{
-                animationDelay: `${idx * -95}ms`,
-                height: `${
-                  callState === "speaking"
-                    ? Math.max(16, Math.round(20 + Math.abs(Math.sin(Date.now() / 180 + idx)) * 38))
-                    : Math.round((val / 100) * 52)
-                }px`,
-              }}
-            />
+        <div aria-hidden="true" ref={meterRef} className="ig-ux-waveform" data-mode={mode}>
+          {Array.from({ length: 28 }, (_, i) => (
+            <span key={i} style={{
+              animationDelay: `${-i * .104}s`,
+              "--shape": .23 + .66 * Math.sin(Math.PI * i / 27) * (.6 + .4 * Math.cos(i * 1.33)),
+            } as React.CSSProperties} />
           ))}
         </div>
 
         {errorBanner && (
-          <div role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div role="alert" className="mb-3 flex items-start gap-2 rounded-xl bg-destructive/10 p-3 text-sm text-foreground">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorBanner}</span>
           </div>
         )}
 
-          {!isCallActive && callState !== "connecting" ? (
-            <button
-              type="button"
-              onClick={() => void handleStartCall()}
-              className="inline-flex mt-3 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2.5 text-xs font-bold text-white shadow-md transition-all cursor-pointer"
-            >
-              <PhoneCall className="h-4 w-4" />
-              <span>{t("Start Wave Call")}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleEndCall}
-              className="inline-flex mt-3 w-full items-center justify-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white shadow-md transition-all cursor-pointer"
-            >
-              <PhoneOff className="h-4 w-4" />
-              <span>{callState === "connecting" ? t("Cancel") : t("End Call")}</span>
-            </button>
-          )}
-        {/* Quick text fallback input during or outside voice call */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!typedTurn.trim() || chatAbortRef.current || callState === "connecting") return;
-            callActiveRef.current = true;
-            const msg = typedTurn;
-            setTypedTurn("");
-            void submitVoiceTurn(msg);
-          }}
-          className="mt-4 flex items-center gap-2"
-        >
-          <input
-            type="text"
-            aria-label={t("Message text")}
-            value={typedTurn}
-            onChange={(e) => setTypedTurn(e.target.value)}
-            placeholder={
-              t("Message text")
-            }
-            className="flex-1 rounded-xl border border-border bg-background px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-brand/50"
-          />
-          <button
-            type="submit"
-            disabled={!typedTurn.trim() || ["connecting", "thinking", "speaking"].includes(callState)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-medium text-foreground hover:border-brand/40 disabled:opacity-40 cursor-pointer"
-          >
-            <Send className="h-3.5 w-3.5" />
-            <span>{t("Send")}</span>
+        {(isCallActive || busy) && (
+          <div className="ig-wave-buttons mb-2">
+            {isCallActive && (
+              <button type="button" aria-pressed={isMuted} onClick={toggleMicrophone}>
+                {isMuted ? <MicOff size={16} /> : <Mic size={16} />}
+                {isMuted ? t("Unmute") : t("Mute")}
+              </button>
+            )}
+            {busy ? (
+              <button type="button" onClick={handleInterrupt}><VolumeX size={16} />{t("Interrupt / Send")}</button>
+            ) : !isMuted && callState !== "transcribing" && (
+              callState === "listening"
+                ? <button type="button" onClick={finishInput}><Send size={16} />{t("Send")}</button>
+                : <button type="button" onClick={startListeningTurn}><Mic size={16} />{t("Voice input")}</button>
+            )}
+          </div>
+        )}
+        {(isCallActive || connecting) ? (
+          <button type="button" className="ig-wave-primary" onClick={handleEndCall}>
+            <PhoneOff size={18} />{connecting ? t("Cancel") : t("End Call")}
+          </button>
+        ) : !busy && (
+          <button type="button" className="ig-wave-primary" onClick={() => void handleStartCall()}>
+            <PhoneCall size={18} />{t("Start Wave Call")}
+          </button>
+        )}
+
+        <form className="mt-3 flex items-center gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          if (!typedTurn.trim() || busy || connecting || callState === "transcribing") return;
+          // A typed turn may speak its reply, but must never start the microphone.
+          callActiveRef.current = true;
+          void submitVoiceTurn(typedTurn);
+          setTypedTurn("");
+        }}>
+          <input type="text" aria-label={t("Message text")} value={typedTurn}
+            onChange={e => setTypedTurn(e.target.value)} placeholder={t("Message text")}
+            className="flex-1 rounded-xl border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground" />
+          <button type="submit" className="ig-wave-submit" aria-label={t("Send")}
+            disabled={!typedTurn.trim() || busy || connecting || callState === "transcribing"}>
+            <Send size={18} />
           </button>
         </form>
+      </div>
+      <div className="ig-wave-buttons">
+        {onOpenLibrary && <button type="button" onClick={onOpenLibrary}><BookOpen size={16} />{t("Library")}</button>}
+        <button type="button" onClick={onGoToChat}><MessageSquare size={16} />{t("Open Chat")}</button>
       </div>
 
       {/* Live Transcript */}
@@ -961,27 +876,6 @@ export function WaveLiveCall({
           ))}
         </div>
       )}
-
-      <div className="flex flex-wrap gap-2">
-          {onOpenLibrary && (
-            <button
-              type="button"
-              onClick={onOpenLibrary}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-brand/50 cursor-pointer"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-brand" />
-              <span>{t("Library")}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onGoToChat}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2.5 text-xs font-semibold text-background transition-opacity hover:opacity-90 cursor-pointer"
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>{t("Open Chat")}</span>
-          </button>
-      </div>
 
       {/* Feature cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -531,7 +531,7 @@ test("Provider URLs follow the configured API key and explicit server override",
 });
 
 test("Russian photo search returns the verified Wikipedia image when other sources fail", async t => {
-  const { searchWebImages } = await import("../src/routes/api/chat");
+  const { searchWebImages } = await import("../src/lib/photo-search");
   const original = "https://upload.wikimedia.org/example/Donkey.jpg";
   const thumbnail = "https://upload.wikimedia.org/example/Donkey-960.jpg";
   t.mock.method(globalThis, "fetch", async (input: unknown) => {

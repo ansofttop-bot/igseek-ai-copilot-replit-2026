@@ -101,7 +101,7 @@ html.dark {
 }
 
 /* Sidebar, header, cards and the dock panel: opaque surfaces over the gradient. */
-html.apk-shell .igseek-visual-shell :is(aside, main:where(:not(.seek-shell)) > header, .glass-card, .apk-dock-panel) {
+html.apk-shell .igseek-visual-shell :is(aside, main:where(:not(.seek-shell,.apk-settings-screen)) > header, .glass-card, .apk-dock-panel) {
   background: var(--igseek-chrome-surface) !important;
   border: 1px solid var(--igseek-chrome-border) !important;
   -webkit-backdrop-filter: none !important;
@@ -110,7 +110,7 @@ html.apk-shell .igseek-visual-shell :is(aside, main:where(:not(.seek-shell)) > h
 }
 
 /* Header: bottom hairline only — no double lines against the sidebar. */
-html.apk-shell .igseek-visual-shell main:where(:not(.seek-shell)) > header {
+html.apk-shell .igseek-visual-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header {
   border-top: 0 !important;
   border-left: 0 !important;
   border-right: 0 !important;
@@ -418,7 +418,7 @@ html.apk-shell .igseek-visual-shell .glass-button-brand {
     .glass-chip,
     .apk-native-prompt,
     aside,
-    main:where(:not(.seek-shell)) > header
+    main:where(:not(.seek-shell,.apk-settings-screen)) > header
   )  {
     background: var(--background) !important;
     border-color: var(--foreground) !important;
@@ -741,38 +741,38 @@ html.apk-shell .igseek-visual-shell :is(.glass-button, .glass-sidebar-btn, .apk-
 
 /* The browser welcome screen shares the same DOM structure but intentionally
    does not carry APK-only class names. Apply the same spacing repair to it. */
-.igseek-app-layer main div:has(> h1 + p) {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) {
   min-width: 0;
   box-sizing: border-box;
 }
-.igseek-app-layer main div:has(> h1 + p) > div.mt-8 {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > div.mt-8 {
   width: 100%;
   min-width: 0;
   margin-top: clamp(14px, 2.2vh, 22px) !important;
 }
-.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions {
   width: 100%;
   max-width: 100%;
   min-width: 0;
   margin: 16px 0 0 !important;
   gap: 10px;
 }
-.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt {
   min-width: 0;
   height: auto;
   min-height: 88px;
   overflow: visible;
 }
 @media (max-width: 420px) {
-  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions {
     gap: 8px;
   }
 }
 @media (max-height: 760px) {
-  .igseek-app-layer main div:has(> h1 + p) > div.mt-8 {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > div.mt-8 {
     margin-top: 12px !important;
   }
-  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions {
     margin-top: 12px !important;
   }
 }
@@ -841,7 +841,7 @@ html.apk-shell .igseek-app-layer main > .apk-native-canvas {
 
 /* Welcome surfaces share exactly one fill, border and shadow state. */
 html.apk-shell .igseek-app-layer .apk-chat-welcome :is(.igseek-chat-composer, .apk-native-prompt),
-html.apk-shell .igseek-app-layer main div:has(> h1 + p) :is(.igseek-chat-composer, .apk-native-prompt) {
+html.apk-shell .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) :is(.igseek-chat-composer, .apk-native-prompt) {
   background: var(--igseek-flat-surface) !important;
   background-image: none !important;
   border-color: var(--igseek-flat-border) !important;
@@ -865,7 +865,7 @@ html.apk-shell .igseek-app-layer main div:has(> h1 + p) :is(.igseek-chat-compose
 /* Browser welcome keeps each chip's own pastel tint; add the same gloss. The
    tone variables let the native APK chips keep their gradient even when this
    more-specific rule also matches them. */
-.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
   border: 1px solid var(--chip-tile-border, var(--igseek-flat-border));
   background-image: var(--chip-tile-gradient, linear-gradient(155deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 62%));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 1px 2px rgba(24, 24, 27, 0.05);
@@ -873,14 +873,14 @@ html.apk-shell .igseek-app-layer main div:has(> h1 + p) :is(.igseek-chat-compose
 }
 
 html.dark .igseek-app-layer .apk-chat-welcome .apk-native-prompt > span:first-child,
-html.dark .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
+html.dark .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
   background-image: var(--chip-tile-gradient, linear-gradient(155deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 62%));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* The card surface stays flat; only the little icon tile lifts on hover. */
 .igseek-app-layer .apk-chat-welcome .apk-native-prompt:hover > span:first-child,
-.igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt:hover > span:first-child {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt:hover > span:first-child {
   transform: translateY(-1px) scale(1.03);
 }
 
@@ -938,7 +938,7 @@ html.dark .apk-chip-icon--ideas {
 
 /* "+" launcher matches the composer surface in both shells. */
 .igseek-app-layer .apk-chat-welcome .apk-tools-details > summary,
-.igseek-app-layer main div:has(> h1 + p) .apk-tools-details > summary {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) .apk-tools-details > summary {
   background: var(--igseek-flat-surface) !important;
   background-image: none !important;
   border-color: var(--igseek-flat-border) !important;
@@ -948,7 +948,7 @@ html.dark .apk-chip-icon--ideas {
 
 /* Disabled send is the same neutral circle as "+" — not a dark, shadowed dot. */
 .igseek-app-layer .apk-chat-welcome form.igseek-chat-composer button[type="submit"]:disabled,
-.igseek-app-layer main div:has(> h1 + p) form.igseek-chat-composer button[type="submit"]:disabled {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) form.igseek-chat-composer button[type="submit"]:disabled {
   background: var(--igseek-flat-surface) !important;
   background-image: none !important;
   border: 1px solid var(--igseek-flat-border) !important;
@@ -1002,14 +1002,14 @@ html.apk-shell .apk-model-selector > span[class*="rounded-full"] {
   text-wrap: balance;
 }
 
-.igseek-app-layer main div:has(> h1 + p) > h1 {
+.igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > h1 {
   line-height: 1.2 !important;
   padding-block: 0.1em !important;
   overflow: visible !important;
 }
 
 @media (max-width: 639px) {
-  .igseek-app-layer main div:has(> h1 + p) > h1 {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > h1 {
     font-size: clamp(28px, 8.4vw, 34px) !important;
   }
 }
@@ -1031,23 +1031,23 @@ html.apk-shell .igseek-app-layer .apk-chat-welcome .apk-native-suggestions {
 
 /* Browser starter columns now follow the available width in tokens-polish.css. */
 @media (max-width: 639px) {
-  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions {
     gap: 8px !important;
   }
 
-  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt {
     min-height: 72px !important;
     height: auto !important;
     padding: 10px !important;
     gap: 8px !important;
   }
 
-  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:first-child {
     width: 30px !important;
     height: 30px !important;
   }
 
-  .igseek-app-layer main div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:last-child > span:first-child {
+  .igseek-app-layer main:where(:not(.apk-settings-screen)) div:has(> h1 + p) > .apk-native-suggestions .apk-native-prompt > span:last-child > span:first-child {
     display: -webkit-box !important;
     overflow: hidden !important;
     white-space: normal !important;

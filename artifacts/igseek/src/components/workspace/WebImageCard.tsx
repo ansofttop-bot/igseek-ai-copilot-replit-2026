@@ -8,6 +8,7 @@ export type WebImagePayload = {
   id: string;
   query: string;
   caption?: string;
+  unavailable?: boolean;
   images: Array<{
     title: string;
     url: string;
@@ -32,7 +33,7 @@ export function WebImageCard({ payload, t }: Props) {
   const trigger = useRef<HTMLButtonElement | null>(null);
   const images = Array.isArray(payload.images) ? payload.images.filter(img=>img && safePhotoUrl(img.url)) : [];
   if (!images.length) return <section className="rounded-xl border border-border p-3 text-sm">
-    <p>{t("No images found")} · {payload.query}</p>
+    <p>{payload.unavailable ? t("Image search unavailable") : t("No images found")} · {payload.query}</p>
     <a className="mt-2 inline-block text-brand underline" target="_blank" rel="noopener noreferrer"
       href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(payload.query)}`}>{t("Open image search")}</a>
   </section>;

@@ -1,5 +1,6 @@
 /* The default accent follows IGseek Signature. Explicit user palettes take precedence. */
 :root {
+  --seek-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   --seek-bg: #fff;
   --seek-ink: #101011;
   --seek-muted: #66666b;
@@ -32,8 +33,8 @@
   --seek-secondary: #171719;
   --seek-raised: #2a2a2e;
   --seek-accent: var(--brand, #e52430);
-  --seek-link: #ff626b;
-  --seek-bubble: #35161b;
+  --seek-link: color-mix(in srgb, var(--seek-accent) 72%, white);
+  --seek-bubble: color-mix(in srgb, var(--seek-accent) 20%, var(--seek-bg));
   --seek-wash: 12%;
   --seek-wave: 0.9;
   --seek-halo: 10%;
@@ -43,6 +44,7 @@
   --seek-on-accent: var(--primary-foreground);
   --seek-bubble: color-mix(in srgb, var(--brand) 20%, var(--seek-bg));
   --seek-link: color-mix(in srgb, var(--brand) 60%, var(--seek-ink));
+  --seek-icon: var(--seek-link);
 }
 :root {
   --seek-tint: color-mix(in srgb, var(--seek-accent) var(--seek-wash), transparent);
@@ -54,12 +56,7 @@
 .seek-drawer {
   background: var(--seek-bg);
   color: var(--seek-ink);
-  font:
-    400 17px/1.45 -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Arial,
-    sans-serif;
+  font: 400 17px/1.45 var(--seek-font);
   letter-spacing: -0.012em;
   font-kerning: normal;
   -webkit-font-smoothing: antialiased;
@@ -266,7 +263,7 @@ html body .igseek-dialog-content.seek-quick-dialog {
   mask-size: contain;
   mask-repeat: no-repeat;
   mask-position: center;
-  background: var(--seek-ink);
+  background: var(--seek-icon);
 }
 @media (max-width: 425px) {
   .seek-head .seek-brand i {
@@ -1776,3 +1773,89 @@ html .seek-suggestions::-webkit-scrollbar-track {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* The native window, React host and portals share the same canvas. */
+html.apk-shell :is(body, #root, .igseek-visual-shell, .igseek-app-layer) {
+  background-color: var(--ig-window-bg, var(--seek-bg));
+  overscroll-behavior: none;
+}
+html.apk-shell :is(.apk-settings-screen, .igseek-dialog-content),
+.ig-skills-dialog, .ig-assistant-panel {
+  font-family: var(--seek-font);
+  color: var(--seek-ink);
+  --muted-foreground: var(--seek-muted);
+  --surface: var(--seek-secondary);
+  --surface-elevated: var(--seek-panel);
+}
+html.apk-shell .apk-settings-screen { --background: var(--seek-bg); }
+html.apk-shell .apk-settings-header { border: 0; }
+html.apk-shell .apk-settings-preferences [data-push-settings] > div {
+  padding: 10px 0;
+  background: transparent;
+  border: 0;
+}
+html.apk-shell .apk-settings-preferences [data-push-settings] > div > div:first-child {
+  align-items: center;
+}
+html.apk-shell .apk-settings-pref-row, .ig-skills-dialog { overflow-wrap: anywhere; }
+
+/* Keep the hit area independent of the visible track and its thumb. */
+button.ig-switch {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 44px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.ig-switch::before {
+  content: "";
+  position: absolute;
+  inset: 9px 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--seek-ink) 24%, var(--seek-panel));
+  transition: background-color 160ms;
+}
+.ig-switch-thumb {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: 3px;
+  border-radius: 50%;
+  background: var(--seek-bg);
+  transition: transform 160ms, background-color 160ms;
+}
+.ig-switch[aria-checked=true]::before { background: var(--seek-accent); }
+.ig-switch[aria-checked=true] .ig-switch-thumb {
+  transform: translateX(20px);
+  background: var(--seek-on-accent);
+}
+[dir=rtl] .ig-switch[aria-checked=true] .ig-switch-thumb { transform: translateX(-20px); }
+.ig-switch:disabled { opacity: .48; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  .ig-switch::before, .ig-switch-thumb { transition: none; }
+}
+.ig-skills-dialog .ig-skills-search:focus-within {
+  border-color: var(--seek-icon);
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+html body .ig-skills-search input:focus-visible { outline: none; }
+.ig-skills-dialog .ig-ux-skill > svg { color: var(--seek-icon); }
+.ig-skills-dialog .ig-ux-skill[aria-pressed=true] { background: var(--brand-soft); }
+.ig-skills-dialog > button:last-child, .ig-assistant-panel > button:last-child {
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.ig-assistant-panel [role=alert] { flex-wrap: wrap; }
+.ig-assistant-panel [role=alert] > span { flex-basis: 10rem; overflow-wrap: anywhere; }
