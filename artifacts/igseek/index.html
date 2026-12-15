@@ -194,50 +194,6 @@
     </script>
 
     <!--
-      Chat transport retry (stage 12): a chat POST that fails before any byte
-      reaches the page (offline blip, 408/425/429, 5xx, dropped connection on a
-      mobile WebView) is retried once after 700 ms. The request is stateless on
-      the server (the whole conversation travels in the body), so a retry only
-      regenerates the same turn and can never duplicate a message.
-    -->
-    <script>
-      (function () {
-        try {
-          if (window.__igseekChatRetryInstalled) return;
-          window.__igseekChatRetryInstalled = true;
-          var baseFetch = window.fetch ? window.fetch.bind(window) : null;
-          if (!baseFetch) return;
-          var RETRY = { 408: 1, 425: 1, 429: 1, 500: 1, 502: 1, 503: 1, 504: 1 };
-          window.fetch = function (input, init) {
-            var url = typeof input === 'string' ? input : (input && input.url) || '';
-            var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-            if (url.indexOf('/api/chat') === -1 || method !== 'POST') {
-              return baseFetch(input, init);
-            }
-            var attempt = function (n) {
-              return baseFetch(input, init).then(function (res) {
-                if (RETRY[res.status] && n < 1) {
-                  try { if (res.body && res.body.cancel) res.body.cancel(); } catch (e) {}
-                  return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
-                    return attempt(n + 1);
-                  });
-                }
-                return res;
-              }).catch(function (err) {
-                if (n < 1 && !(err && err.name === 'AbortError')) {
-                  return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
-                    return attempt(n + 1);
-                  });
-                }
-                throw err;
-              });
-            };
-            return attempt(0);
-          };
-        } catch (e) {}
-      })();
-    </script>
-    <!--
       Home-screen widget bridge (stage 12): the APK's IGseekWidgetProvider stores
       a launch action ("new_chat") in the native prefs. The web build polls the
       bridge on load/resume, then finds and presses the app's own New-chat
