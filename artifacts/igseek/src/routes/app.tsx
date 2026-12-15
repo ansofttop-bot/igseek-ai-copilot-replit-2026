@@ -703,8 +703,6 @@ function Index() {
     if (messages.length === 0) setShowScrollToBottom(false);
   }, [messages.length]);
   const isSending = Boolean(
-    streamingMsgIds.size > 0 ||
-    generatingChatIds.has("__pending__") ||
     (activeChatId && generatingChatIds.has(activeChatId)) ||
     messages.some((m) => streamingMsgIds.has(m.id)),
   );
@@ -1104,8 +1102,7 @@ function Index() {
       if (
         savingChatIdRef.current === chatId ||
         backgroundJobsRef.current.has(chatId) ||
-        generatingChatIdsRef.current.has(chatId) ||
-        streamingMsgIdsRef.current.size > 0
+        generatingChatIdsRef.current.has(chatId)
       ) {
         return;
       }
@@ -1944,57 +1941,28 @@ function Index() {
   }, [messages]);
 
   const stopStreaming = () => {
-    const activeMessageIds = new Set(messages.map((m) => m.id));
-    const matchedKeys: string[] = [];
-
-    for (const [key, job] of backgroundJobsRef.current.entries()) {
-      if (
-        (activeChatId && key === activeChatId) ||
-        key === "__pending__" ||
-        streamingMsgIds.has(job.assistantMsg.id) ||
-        activeMessageIds.has(job.assistantMsg.id)
-      ) {
-        matchedKeys.push(key);
+    // A background chat keeps its own stream, cancellation token and receipt.
+    const key = activeChatId ?? "__pending__";
+    const job = backgroundJobsRef.current.get(key);
+    if (job) {
+      if (isWithinCancelRefundWindow(job.receipt) && refundPrompt(job.receipt)) {
+        toast.info(t("Request cancelled within 5s — prompt refunded."));
       }
-    }
-
-    if (matchedKeys.length > 0) {
-      let refundedOnce = false;
-      const stoppedAssistantIds = new Set<string>();
-
-      for (const key of matchedKeys) {
-        const job = backgroundJobsRef.current.get(key);
-        if (!job) continue;
-        const receipt = job.receipt ?? activeChatReceiptRef.current;
-        if (!refundedOnce && isWithinCancelRefundWindow(receipt) && refundPrompt(receipt)) {
-          refundedOnce = true;
-          toast.info(t("Request cancelled within 5s — prompt refunded."));
-        }
-        if (activeChatReceiptRef.current === receipt) {
-          activeChatReceiptRef.current = null;
-        }
-        job.assistantMsg.pendingImage = undefined;
-        stoppedAssistantIds.add(job.assistantMsg.id);
-        job.controller.abort();
-        backgroundJobsRef.current.delete(key);
-      }
-
+      if (activeChatReceiptRef.current === job.receipt) activeChatReceiptRef.current = null;
+      const id = job.assistantMsg.id;
+      job.controller.abort();
+      backgroundJobsRef.current.delete(key);
       setMessages((prev) =>
-        prev.map((m) =>
-          stoppedAssistantIds.has(m.id) ? { ...m, pendingImage: undefined } : m,
-        ),
+        prev.map((m) => m.id === id ? { ...m, pendingImage: undefined } : m),
       );
       setStreamingMsgIds((prev) => {
         const next = new Set(prev);
-        for (const id of stoppedAssistantIds) next.delete(id);
+        next.delete(id);
         return next;
       });
       setGeneratingChatIds((prev) => {
         const next = new Set(prev);
-        if (activeChatId) next.delete(activeChatId);
-        for (const key of matchedKeys) {
-          if (key !== "__pending__") next.delete(key);
-        }
+        next.delete(key);
         return next;
       });
     } else if (activeChatReceiptRef.current) {
@@ -2069,6 +2037,7 @@ function Index() {
       .eq("user_id", user.id)
       .eq("chat_id", chatId)
       .order("position", { ascending: true });
+    if (activeChatIdRef.current !== chatId || backgroundJobsRef.current.has(chatId)) return;
     if (loadErr) {
       console.error("Failed to load chat messages from cloud:", loadErr);
     }
@@ -2203,6 +2172,7 @@ function Index() {
         rafFlushId = null;
       }
       const job = backgroundJobsRef.current.get(jobKey);
+      if (job && job.controller !== controller) return;
       if (job) job.assistantMsg = { ...currentAssistantMsg };
       if (activeChatIdRef.current === chatId) {
         setMessages((prev) => {
@@ -2221,6 +2191,7 @@ function Index() {
     };
     const updateLiveUi = (immediate = false) => {
       const job = backgroundJobsRef.current.get(jobKey);
+      if (job && job.controller !== controller) return;
       if (job) job.assistantMsg = { ...currentAssistantMsg };
       if (immediate || !flushedFirstToken || typeof requestAnimationFrame !== "function") {
         flushedFirstToken = true;
@@ -3979,14 +3950,11 @@ function Index() {
                       />
                     ) : (
                       <div key="chat" className="seek-feed">
-                        {messages.map((m, i) => (
+                        {messages.map((m) => (
                           <MessageBubble
                             key={m.id}
                             message={m}
-                            isStreamingLast={
-                              streamingMsgIds.has(m.id) ||
-                              (isSending && i === messages.length - 1 && m.role === "assistant")
-                            }
+                            isStreamingLast={streamingMsgIds.has(m.id)}
                             isPro={subscriptionState.isPro}
                             onOpenSubscription={() => openProfileTab("subscription")}
                             onEdit={editMessage}
