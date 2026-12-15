@@ -52,7 +52,7 @@ export async function collectSources(token:string,timezone:string):Promise<{sour
   ["Calendar","Tasks","Gmail"].forEach((name,i)=>{if(results[i].status==="rejected") warnings.push(`${name}: ${(results[i] as PromiseRejectedResult).reason instanceof AssistantError?(results[i] as PromiseRejectedResult).reason.message:"не удалось загрузить данные"}`);});
   if (results.every(r=>r.status==="rejected")) throw new AssistantError(502,warnings.join(" "));
   // Strip markup; never execute or render untrusted message/calendar HTML.
-  const limited=sources.slice(0,150).map(s=>({...s,text:s.text.replace(/<[^>]*>/g," ").slice(0,2000)}));
+  const limited=sources.sort((a,b)=>Number(a.kind==="task")-Number(b.kind==="task")).slice(0,150).map(s=>({...s,text:s.text.replace(/<[^>]*>/g," ").slice(0,2000)}));
   if (sources.length>150) warnings.push("Показаны первые 150 исходных объектов.");
   return {sources:limited,warnings};
 }
@@ -88,6 +88,26 @@ export function calendarConflicts(sources:AssistantSource[]) {
   events.forEach((a,i)=>events.slice(i+1).forEach(b=>{if(Date.parse(a.start!)<Date.parse(b.end!)&&Date.parse(b.start!)<Date.parse(a.end!)) conflicts.push({first:a.id,second:b.id});}));
   return conflicts;
 }
+// With no durable store, never attempt a paid request or a Workspace write.
+// Use only verified Google reads, without caching private data between calls.
+export async function workspacePreview(token: string, timezone: string, mode: "inbox" | "briefing") {
+  const { sources, warnings } = await collectSources(token, timezone);
+  warnings.push("Режим просмотра. Сводка составлена из данных Google без анализа ИИ.");
+  if (mode === "inbox") {
+    const emails = sources.filter(source => source.kind === "email");
+    const items: InboxItem[] = emails.map(source => ({
+      sourceId: source.id, priority: "later", reason: "Без оценки приоритета", summary: source.text,
+    }));
+    return { sources: emails, items, warnings };
+  }
+  const counts = (kind: AssistantSource["kind"]) => sources.filter(item => item.kind === kind).length;
+  return {
+    date: localClock(timezone).date,
+    summary: `События сегодня — ${counts("event")}. Открытые задачи — ${counts("task")}. Входящие в подборке — ${counts("email")}.`,
+    priorities: [], conflicts: calendarConflicts(sources), generatedAt: new Date().toISOString(), sources, warnings,
+  } satisfies Briefing;
+}
+
 export async function briefing(owner:string,token:string,settings:AssistantSettings):Promise<Briefing> {
   const {sources,warnings}=await collectSources(token,settings.timezone);
   await write(owner,"sources","sources",sources);

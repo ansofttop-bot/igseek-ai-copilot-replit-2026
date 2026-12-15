@@ -1,4 +1,4 @@
-const CACHE_NAME = 'igseek-shell-v1';
+const CACHE_NAME = 'igseek-shell-v2';
 // The payload never contains email bodies or OAuth data.
 self.addEventListener('push', (event) => {
   let payload = {};
@@ -54,7 +54,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.includes('/api/')) {
+  if (request.headers.has('range') || request.destination === 'video' || request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.includes('/api/')) {
     return;
   }
 
@@ -62,7 +62,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.status === 200) {
             const copy = response.clone();
             void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
@@ -78,7 +78,7 @@ self.addEventListener('fetch', (event) => {
       (cached) =>
         cached ||
         fetch(request).then((response) => {
-          if (response.ok) {
+          if (response.status === 200) {
             const copy = response.clone();
             void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }

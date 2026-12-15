@@ -1,3 +1,7 @@
+import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture";
+import { TrailerDialog } from "@/components/Trailer";
+import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
+import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
@@ -574,6 +578,14 @@ function Index() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [videoStudioOpen, setVideoStudioOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(() => new URLSearchParams(window.location.search).get("assistant") === "1");
+  useEffect(() => {
+    const openAssistant = () => {
+      if (!user || isGuest) setAuthOpen(true);
+      else setAssistantOpen(true);
+    };
+    window.addEventListener("igseek:open-assistant", openAssistant);
+    return () => window.removeEventListener("igseek:open-assistant", openAssistant);
+  }, [user, isGuest]);
   const [profileInitialTab, setProfileInitialTab] = useState<"settings" | "personalization" | "subscription" | "account">("settings");
   const openProfileTab = (nextTab: "settings" | "personalization" | "subscription" | "account" = "settings") => {
     setProfileInitialTab(nextTab);
@@ -692,6 +704,7 @@ function Index() {
   >(new Map());
   const activeChatReceiptRef = useRef<PromptReceipt | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [camera, setCamera] = useState<Promise<MediaStream> | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -3613,7 +3626,14 @@ function Index() {
       setIsEnhancingPrompt(false);
     }
   };
-  const pickFiles = (source: "camera" | "photo" | "files") => {
+  const pickFiles = (source: "camera" | "photo" | "files", system = false) => {
+    if (source === "camera" && !system && typeof navigator.mediaDevices?.getUserMedia === "function") {
+      const stream = openCamera();
+      // The dialog subscribes in an effect, which may run after an immediate denial.
+      void stream.catch(() => {});
+      setCamera(stream);
+      return;
+    }
     const field = fileInputRef.current;
     if (!field) return;
     field.accept = source === "files" ? "*/*" : "image/*";
@@ -3882,6 +3902,7 @@ function Index() {
             menu={showMenu}
             extra={
               <div className="seek-links">
+                <TrailerDialog />
                 <PWAInstallButton />
               </div>
             }
@@ -4367,9 +4388,12 @@ function Index() {
         onOpenPro={() => openProfileTab("subscription")}
       />
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
+      {camera && <CameraCapture initial={camera} close={() => setCamera(null)}
+        nativeCapture={() => pickFiles("camera", true)} attach={file => void attachFiles([file])} />}
+      {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !profileOpen && !authOpen && <NotificationPermissionPrompt />}
       {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">{t("Loading assistant")}</div>}>
-          <AssistantPanel key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
+          <AssistantPanel onSignIn={() => { setAssistantOpen(false); setAuthOpen(true); }} key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
         </Suspense>
       )}
       <AnimatePresence>
@@ -5906,9 +5930,11 @@ function NotificationEventCard({ notification }: { notification: PushNotificatio
     if (perm !== "granted" && isPushNotificationSupported()) {
       const next = await requestPushNotificationPermission();
       setPerm(next);
+      if (next !== "granted") return;
     }
     await triggerOrSchedulePushNotification({
       ...notification,
+      id: notification.id + "-retry-" + Date.now(),
       delaySeconds: 0,
       scheduledAt: undefined,
     });
@@ -11693,6 +11719,20 @@ function PushNotificationSettingsSection() {
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() => getNotificationPermission());
   const [enabled, setEnabled] = useState<boolean>(() => isPushNotificationsEnabled());
   const [testing, setTesting] = useState(false);
+  const [checkingMic, setCheckingMic] = useState(false);
+  const [micStatus, setMicStatus] = useState("");
+  const testMicrophone = async () => {
+    setCheckingMic(true);
+    try {
+      const stream = await requestMicrophone();
+      stream.getTracks().forEach(track => track.stop());
+      setMicStatus(t("Microphone available. Test finished."));
+    } catch (error) {
+      setMicStatus(microphoneMessage(error, t));
+    } finally {
+      setCheckingMic(false);
+    }
+  };
 
   useEffect(() => {
     const sync = () => {
@@ -11700,16 +11740,22 @@ function PushNotificationSettingsSection() {
       setEnabled(isPushNotificationsEnabled());
     };
     window.addEventListener("igseek:notifications-pref-changed", sync);
-    return () => window.removeEventListener("igseek:notifications-pref-changed", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("igseek:notifications-pref-changed", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   const handleToggle = async () => {
-    if (!enabled) {
+    if (!enabled || permission !== "granted") {
       if (supported && permission !== "granted") {
         const result = await requestPushNotificationPermission();
         setPermission(result);
-        if (result === "denied") {
-          toast.error(t("Notifications are blocked in browser settings."));
+        if (result !== "granted") {
+          toast.info(t(result === "denied" ? "Notifications are blocked in browser settings." : "Permission needed"));
           return;
         }
       }
@@ -11729,13 +11775,15 @@ function PushNotificationSettingsSection() {
       if (supported && permission === "default") {
         const res = await requestPushNotificationPermission();
         setPermission(res);
+        if (res !== "granted") return;
       }
-      await triggerOrSchedulePushNotification({
+      const { delivered } = await triggerOrSchedulePushNotification({
         id: `test_${Date.now()}`,
         title: t("IGseek AI Push Ready"),
         body: t("AI can now notify you about Google Tasks, Calendar events, Gmail, and reminders."),
         source: "general",
       });
+      if (!delivered) toast.error(t("Notification delivery failed."));
     } finally {
       setTesting(false);
     }
@@ -11766,15 +11814,17 @@ function PushNotificationSettingsSection() {
         <button
           type="button"
           role="switch"
-          aria-checked={enabled && permission !== "denied"}
+          aria-label={t("AI Push Notifications")}
+          disabled={!supported}
+          aria-checked={enabled && permission === "granted"}
           onClick={() => void handleToggle()}
           className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-            enabled && permission !== "denied" ? "bg-brand" : "bg-foreground/20"
+            enabled && permission === "granted" ? "bg-brand" : "bg-foreground/20"
           }`}
         >
           <span
             className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-              enabled && permission !== "denied" ? "translate-x-4.5" : "translate-x-0.5"
+              enabled && permission === "granted" ? "translate-x-4.5" : "translate-x-0.5"
             }`}
           />
         </button>
@@ -11801,13 +11851,22 @@ function PushNotificationSettingsSection() {
           )}
           <button
             type="button"
-            disabled={testing}
+            disabled={testing || !supported || permission === "denied" || (permission === "granted" && !enabled)}
             onClick={() => void handleTest()}
             className="rounded-lg border border-border bg-background/70 px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-surface-elevated transition-colors disabled:opacity-50 cursor-pointer"
           >
             {testing ? t("Sending…") : t("Test push")}
           </button>
         </div>
+      </div>
+      {permission === "denied" && <p className="text-xs">{t("Notifications are blocked in browser settings.")}</p>}
+      {!supported && <p className="text-xs">{t("Open IGseek in your browser or install the web app to enable notifications.")}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+        <span className="text-sm">{t("Microphone access")}</span>
+        <button type="button" className="rounded-lg border px-3 py-2 text-xs" disabled={checkingMic} onClick={testMicrophone}>
+          {checkingMic ? t("Waiting for microphone access…") : t("Check microphone")}
+        </button>
+        {micStatus && <p role="status" className="w-full text-xs">{micStatus}</p>}
       </div>
     </div>
   );

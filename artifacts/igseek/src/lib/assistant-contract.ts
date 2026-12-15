@@ -22,6 +22,7 @@ export type Briefing = { date: string; summary: string; priorities: Array<{ sour
 export type InboxItem = { sourceId: string; priority: "reply" | "important" | "later"; reason: string; summary: string };
 export type AssistantSettings = { enabled: boolean; time: string; timezone: string; style: string };
 export type AssistantStatus = {
+  storageReady: boolean;
   isPro: boolean; aiConfigured: boolean; googleConnected: boolean; offlineConnected: boolean;
   oauthConfigured: boolean; pushConfigured: boolean; pushSubscribed: boolean;
   backgroundReady: boolean; backgroundReason: string; settings: AssistantSettings;

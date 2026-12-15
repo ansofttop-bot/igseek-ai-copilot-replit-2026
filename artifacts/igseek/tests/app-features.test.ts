@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
+import { Readable } from "node:stream";
 import dns from "node:dns/promises";
 import os from "node:os";
 import path from "node:path";
@@ -440,4 +442,120 @@ test("Chat tools: fragmented names, final snapshots, mixed text and calls, inter
     { id: 1, tool: "manage_memory", state: "failed" },
   ]);
   assert.ok(!requests[1].tools?.some((tool: any) => tool.function.name === "manage_memory"));
+});
+
+test("Image tools: atomic REST reservations, replay-safe refund and no local serverless fallback", async t => {
+  const { reserveImageSlot, refundImageSlot } = await import("../src/lib/image-quota-store");
+  const saved = process.env;
+  process.env = { VERCEL: "1" };
+  t.after(() => { process.env = saved; });
+  const actor = "test:" + crypto.randomUUID();
+  await assert.rejects(() => reserveImageSlot(actor,"free"), /лимит/);
+  process.env.KV_REST_API_URL = "https://kv.example.invalid";
+  process.env.KV_REST_API_TOKEN = "test";
+  const values = new Map<string,string>();
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    const cmd = JSON.parse(String(init.body));
+    if (cmd[0] === "GET") return Response.json({result:values.get(cmd[1]) ?? null});
+    assert.equal(cmd[0], "EVAL");
+    const [, , ,key,previous,next] = cmd;
+    if ((values.get(key) ?? "") !== previous) return Response.json({result:0});
+    values.set(key,next);
+    return Response.json({result:1});
+  });
+  const slots = await Promise.all(Array.from({length:10},()=>reserveImageSlot(actor,"free")));
+  const accepted = slots.filter(slot=>slot.allowed);
+  assert.equal(accepted.length,5);
+  for (let i=0;i<2;i++) await refundImageSlot(actor,"free",accepted[0].id!);
+  assert.equal((await reserveImageSlot(actor,"free")).allowed,true);
+  assert.equal((await reserveImageSlot(actor,"free")).allowed,false);
+  assert.equal((await reserveImageSlot("other","free")).used,1);
+});
+
+test("Russian direct image requests do not depend on chat model tool calls", async t => {
+  const { handleChatPost } = await import("../src/routes/api/chat");
+  const saved = process.env;
+  process.env = { VERCEL:"1", SUPABASE_URL:"https://test.invalid", SUPABASE_SECRET_KEY:"fixture",
+    POLLINATIONS_API_KEY:"fixture" };
+  t.after(()=>{process.env=saved;});
+  let state: unknown = null;
+  let providerCalls = 0;
+  let badImage = false;
+  const queries: string[] = [];
+  t.mock.method(globalThis,"fetch",async (input: unknown,init:RequestInit) => {
+    const url = new URL(String(input));
+    if(url.pathname.includes("igseek_image_quota_cas")){
+      const {p_next,p_previous} = JSON.parse(String(init.body));
+      if (!p_next) return Response.json(state);
+      assert.deepEqual(p_previous,state);
+      state = p_next;
+      return Response.json(true);
+    }
+    if(url.hostname==="gen.pollinations.ai"){
+      providerCalls++;
+      assert.equal(new Headers(init.headers).get("authorization"),"Bearer fixture");
+      return badImage ? new Response("html, not image") : new Response(new Uint8Array([0x89,0x50,0x4e,0x47,13,10,26,10]));
+    }
+    queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
+    return Response.json({});
+  });
+  const ask = async (content:string) => (await handleChatPost(new Request("https://test.invalid/api/chat",{
+    method:"POST",body:JSON.stringify({messages:[{role:"user",content}]})
+  }))).text();
+  const photos=await ask("Покажи фото осла");
+  assert.match(photos,/event: web_image/);
+  assert.match(photos,/event: done/);
+  assert.ok(queries.includes("осел"));
+  assert.equal(providerCalls,0);
+  const generated=await ask("Сгенерируй фото осла");
+  assert.match(generated,/event: image\n/);
+  assert.match(generated,/event: photo_usage/);
+  assert.equal(providerCalls,1);
+  badImage = true;
+  const rejected=await ask("Сгенерируй фото кота");
+  assert.match(rejected,/event: image_error/);
+  assert.doesNotMatch(rejected,/event: image\n/);
+  assert.equal((state as {slots:unknown[]}).slots.length,1);
+});
+
+test("Provider URLs follow the configured API key and explicit server override", async t => {
+  const { getAiKeysBaseUrl, AIKEYS_DEFAULT_BASE_URL } = await import("../src/lib/deepseek-models");
+  const saved = process.env;
+  t.after(() => { process.env = saved; });
+  process.env = { KEYVAULT24_API_KEY: "fixture", KEYVAULT24_BASE_URL: "https://legacy.invalid/v1/" };
+  assert.equal(getAiKeysBaseUrl(), "https://legacy.invalid/v1");
+  process.env.AIKEYS_API_KEY = "fixture-primary";
+  assert.equal(getAiKeysBaseUrl(), AIKEYS_DEFAULT_BASE_URL);
+  process.env.AIKEYS_BASE_URL = "https://primary.invalid/v1";
+  assert.equal(getAiKeysBaseUrl(), "https://primary.invalid/v1");
+});
+
+test("Russian photo search returns the verified Wikipedia image when other sources fail", async t => {
+  const { searchWebImages } = await import("../src/routes/api/chat");
+  const original = "https://upload.wikimedia.org/example/Donkey.jpg";
+  const thumbnail = "https://upload.wikimedia.org/example/Donkey-960.jpg";
+  t.mock.method(globalThis, "fetch", async (input: unknown) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "ru.wikipedia.org") return new Response(null, {status:503});
+    return Response.json({query:{pages:{
+      1: {title:"Серый волк", original:{source:"https://upload.wikimedia.org/example/Wolf.jpg"}},
+      2: {title:"Домашний осёл", thumbnail:{source:thumbnail}, original:{source:original}},
+    }}});
+  });
+  const checked: string[] = [];
+  t.mock.method(dns, "lookup", async () => [{address:"93.184.216.34", family:4}]);
+  t.mock.method(https, "request", (url:URL, _opts:unknown, respond:(response:Readable)=>void) => ({
+    setTimeout() {},
+    on() {},
+    end() {
+      checked.push(url.href);
+      respond(Object.assign(Readable.from([]), {
+        statusCode: url.href === thumbnail ? 404 : 200,
+        headers: {"content-type": "image/jpeg"},
+      }));
+    },
+  }));
+  const photos = await searchWebImages("осла");
+  assert.deepEqual(checked,[thumbnail, original]);
+  assert.deepEqual(photos, [{title:"Домашний осёл", url:original, thumbnail:original, source:"ru.wikipedia.org"}]);
 });

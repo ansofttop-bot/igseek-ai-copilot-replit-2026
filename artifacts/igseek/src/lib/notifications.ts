@@ -24,7 +24,7 @@ const SEEN_WORKSPACE_KEY = "igseek:seen_workspace_notifs_v1";
 const activeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function isPushNotificationSupported(): boolean {
-  return typeof window !== "undefined" && "Notification" in window;
+  return typeof window !== "undefined" && window.isSecureContext && typeof window.Notification?.requestPermission === "function";
 }
 
 export function getNotificationPermission(): NotificationPermission | "unsupported" {
@@ -36,10 +36,10 @@ export function isPushNotificationsEnabled(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const raw = window.localStorage.getItem(ENABLED_KEY);
-    if (raw === null) return true;
+    if (raw === null) return getNotificationPermission() === "granted";
     return raw === "1";
   } catch {
-    return true;
+    return getNotificationPermission() === "granted";
   }
 }
 
@@ -54,6 +54,7 @@ export function setPushNotificationsEnabled(enabled: boolean): void {
 
 export async function requestPushNotificationPermission(): Promise<NotificationPermission | "unsupported"> {
   if (!isPushNotificationSupported()) return "unsupported";
+  if (Notification.permission === "denied") return "denied";
   if (Notification.permission === "granted") {
     setPushNotificationsEnabled(true);
     return "granted";
@@ -83,6 +84,23 @@ function sourceTagLabel(source: PushNotificationSource): string {
   }
 }
 
+export async function notificationWorker(path = `${import.meta.env.BASE_URL}sw.js`) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      (async () => {
+        await navigator.serviceWorker.register(path);
+        return navigator.serviceWorker.ready;
+      })(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Service Worker не запустился. Обновите страницу и повторите.")), 12000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const deliveredIds = new Set<string>();
 
 async function deliverBrowserPush(payload: PushNotificationPayload): Promise<boolean> {
@@ -107,23 +125,20 @@ async function deliverBrowserPush(payload: PushNotificationPayload): Promise<boo
   if (!isPushNotificationsEnabled() || !isPushNotificationSupported()) {
     return true;
   }
-  if (Notification.permission === "default") {
-    await requestPushNotificationPermission().catch(() => "default");
-  }
   if (Notification.permission !== "granted") {
     return true;
   }
 
   try {
     if ("serviceWorker" in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
+      const reg = await notificationWorker();
       if (reg && typeof reg.showNotification === "function") {
         await reg.showNotification(title, {
           body,
           icon: "/apple-touch-icon.png",
           badge: "/favicon.ico",
           tag,
-          data: { source: payload.source, id: payload.id },
+          data: { source: payload.source, id: payload.id, url: `${import.meta.env.BASE_URL}app` },
         });
         return true;
       }
@@ -177,9 +192,6 @@ function removeScheduledById(id: string): void {
 export async function triggerOrSchedulePushNotification(
   payload: PushNotificationPayload,
 ): Promise<{ delivered: boolean; scheduledForMs: number | null }> {
-  if (isPushNotificationSupported() && Notification.permission === "default") {
-    void requestPushNotificationPermission();
-  }
   const now = Date.now();
   let fireAtMs = now;
 
@@ -360,7 +372,7 @@ export function startPushNotificationEngine(): () => void {
   let seeded = false;
 
   const runPoll = () => {
-    if (!getWorkspaceAccessToken()) return;
+    if (!isPushNotificationsEnabled() || !getWorkspaceAccessToken()) return;
     if (!seeded) {
       seeded = true;
       void pollWorkspacePushAlerts(true);
@@ -381,6 +393,7 @@ export function startPushNotificationEngine(): () => void {
     runPoll();
   };
   window.addEventListener("igseek:workspace-auth-changed", onWorkspaceAuth);
+  window.addEventListener("igseek:notifications-pref-changed", runPoll);
   window.addEventListener("focus", onWake);
   document.addEventListener("visibilitychange", onWake);
   runPoll();
@@ -389,6 +402,7 @@ export function startPushNotificationEngine(): () => void {
     window.clearInterval(intervalId);
     window.clearInterval(scheduledTickId);
     window.removeEventListener("igseek:workspace-auth-changed", onWorkspaceAuth);
+    window.removeEventListener("igseek:notifications-pref-changed", runPoll);
     window.removeEventListener("focus", onWake);
     document.removeEventListener("visibilitychange", onWake);
   };

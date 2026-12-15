@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { createToolReporter, isToolName } from "../../lib/tool-activity";
 import { requestedSkillId } from "../../lib/skill-request";
-import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../../lib/photo-relevance";
+import { explicitPhotoSubject, photoMatches, photoSearchTerm, safePhotoUrl } from "../../lib/photo-relevance";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { safeFetchPublicUrl } from "../../lib/ssrf-guard";
 import { buildExplicitSkillContext } from "../../lib/skills-service";
@@ -492,33 +492,49 @@ type WebImageResult = {
 };
 
 export async function searchWebImages(query: string): Promise<WebImageResult[]> {
-  const results: WebImageResult[] = [];
+  query = query.trim().slice(0, 160);
+  if (!query) return [];
+  const searchTerm = /[а-яё]/i.test(query) ? photoSearchTerm(query) : query;
+  const headers = { "User-Agent": "IGseek/1.0 (https://igseek.ai; photo search)" };
 
-  try {
-    const htmlRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(query)}`, {
+  async function web() {
+    const results: WebImageResult[] = [];
+    const htmlRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(searchTerm)}`, {
       headers: {
-        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "accept-language": "en-US,en;q=0.9,ru;q=0.8",
       },
       signal: AbortSignal.timeout(4000),
     });
     const html = htmlRes.ok ? await htmlRes.text() : "";
-    const vqdMatch = html.match(/vqd=['"]?([^'"&]+)/) || html.match(/vqd=([\d-]+)/);
+    const vqdMatch = html.match(/vqd=['"]?([\d-]+)/);
     if (vqdMatch) {
       const vqd = vqdMatch[1];
-      const imgRes = await fetch(`https://duckduckgo.com/i.js?q=${encodeURIComponent(query)}&o=json&vqd=${encodeURIComponent(vqd)}`, {
-        headers: {
-          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "referer": "https://duckduckgo.com/",
+      const imgRes = await fetch(
+        `https://duckduckgo.com/i.js?q=${encodeURIComponent(searchTerm)}&o=json&vqd=${encodeURIComponent(vqd)}`,
+        {
+          headers: {
+            "user-agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            referer: "https://duckduckgo.com/",
+          },
+          signal: AbortSignal.timeout(4000),
         },
-        signal: AbortSignal.timeout(4000),
-      });
+      );
       if (imgRes.ok) {
-        const data = (await imgRes.json()) as { results?: Array<{ title?: string; image?: string; thumbnail?: string; url?: string }> };
+        const data = (await imgRes.json()) as {
+          results?: Array<{ title?: string; image?: string; thumbnail?: string; url?: string }>;
+        };
         if (data.results && data.results.length > 0) {
           for (const item of data.results.slice(0, 30)) {
             if (results.length >= 4) break;
-            if (safePhotoUrl(item.image) && typeof item.title === "string" && photoMatches(query,item.title) && !results.some(r=>r.url===item.image)) {
+            if (
+              safePhotoUrl(item.image) &&
+              typeof item.title === "string" &&
+              photoMatches(query, item.title) &&
+              !results.some((r) => r.url === item.image)
+            ) {
               let sourceHost = "duckduckgo.com";
               if (item.url) {
                 try {
@@ -538,65 +554,117 @@ export async function searchWebImages(query: string): Promise<WebImageResult[]> 
         }
       }
     }
-  } catch {
+    return results;
   }
 
-  if (results.length === 0) {
-    try {
-      const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=20&format=json&origin=*`;
-      const wikiRes = await fetch(wikiUrl, { signal: AbortSignal.timeout(4000) });
-      if (wikiRes.ok) {
-        const json = (await wikiRes.json()) as any;
-        const pages = json.query?.pages || {};
-        for (const key of Object.keys(pages)) {
-          const page = pages[key];
-          const info = page.imageinfo?.[0];
-          if (results.length >= 4) break;
-          if (safePhotoUrl(info?.url) && ["image/jpeg","image/png","image/webp"].includes(info.mime) && info.width>=280 && typeof page.title==="string" && photoMatches(query,page.title.replace(/^File:/i,"").replace(/\.[a-z0-9]+$/i,""))) {
-            results.push({
-              title: (page.title || query).replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""),
-              url: info.url,
-              thumbnail: safePhotoUrl(info.thumburl) ? info.thumburl : info.url,
-              source: "wikimedia.org",
-            });
-          }
+  async function commons() {
+    const results: WebImageResult[] = [];
+    const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&gsrsearch=${encodeURIComponent(searchTerm)}&gsrnamespace=6&gsrlimit=20&format=json&origin=*`;
+    const wikiRes = await fetch(wikiUrl, { headers, signal: AbortSignal.timeout(4000) });
+    if (wikiRes.ok) {
+      const json = (await wikiRes.json()) as any;
+      const pages = json.query?.pages || {};
+      for (const key of Object.keys(pages)) {
+        const page = pages[key];
+        const info = page.imageinfo?.[0];
+        if (results.length >= 4) break;
+        if (
+          safePhotoUrl(info?.url) &&
+          ["image/jpeg", "image/png", "image/webp"].includes(info.mime) &&
+          info.width >= 280 &&
+          typeof page.title === "string" &&
+          photoMatches(query, page.title.replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""))
+        ) {
+          results.push({
+            title: (page.title || query).replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""),
+            url: info.url,
+            thumbnail: safePhotoUrl(info.thumburl) ? info.thumburl : info.url,
+            source: "wikimedia.org",
+          });
         }
       }
-    } catch {
     }
+    return results;
   }
 
-  if(!results.length){
+  async function localized() {
+    const results: WebImageResult[] = [];
     // Localized page titles are useful when the original Commons filename is English.
-    const lang=/[а-яё]/i.test(query)?"ru":"en";
-    try{
-      const params=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"0",gsrlimit:"6",prop:"pageimages",piprop:"thumbnail|original",pithumbsize:"960",format:"json",origin:"*"});
-      const res=await fetch("https://"+lang+".wikipedia.org/w/api.php?"+params,{signal:AbortSignal.timeout(4000)});
-      if(res.ok){
-        const body=await res.json() as {query?:{pages?:Record<string,{title?:string;thumbnail?:{source?:string};original?:{source?:string}}>}};
-        for(const page of Object.values(body.query?.pages||{})){
-          const url=page.original?.source||page.thumbnail?.source;
-          if(page.title&&photoMatches(query,page.title)&&safePhotoUrl(url))results.push({title:page.title,url,thumbnail:safePhotoUrl(page.thumbnail?.source)?page.thumbnail?.source:url,source:lang+".wikipedia.org"});
-          if(results.length>=4)break;
+    const lang = /[а-яё]/i.test(query) ? "ru" : "en";
+    const params = new URLSearchParams({
+      action: "query",
+      generator: "search",
+      gsrsearch: searchTerm,
+      gsrnamespace: "0",
+      gsrlimit: "6",
+      prop: "pageimages",
+      piprop: "thumbnail|original",
+      pithumbsize: "960",
+      format: "json",
+      origin: "*",
+    });
+    const res = await fetch("https://" + lang + ".wikipedia.org/w/api.php?" + params, {
+      headers,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            { title?: string; thumbnail?: { source?: string }; original?: { source?: string } }
+          >;
+        };
+      };
+      for (const page of Object.values(body.query?.pages || {})) {
+        const url = page.original?.source || page.thumbnail?.source;
+        if (page.title && photoMatches(query, page.title) && safePhotoUrl(url))
+          results.push({
+            title: page.title,
+            url,
+            thumbnail: safePhotoUrl(page.thumbnail?.source) ? page.thumbnail?.source : url,
+            source: lang + ".wikipedia.org",
+          });
+        if (results.length >= 4) break;
+      }
+    }
+    return results;
+  }
+  // An unviewable first hit must not suppress all other sources. Interleave
+  // providers before validating, and put the localized title first.
+  const groups = await Promise.all([localized(), web(), commons()].map((p) => p.catch(() => [])));
+  const results = new Map<string, WebImageResult>();
+  for (let index = 0; index < 4; index++) {
+    for (const group of groups) {
+      const item = group[index];
+      if (item && !results.has(item.url)) results.set(item.url, item);
+    }
+  }
+  const checked = await Promise.all(
+    [...results.values()].slice(0, 6).map(async (item) => {
+      async function available(url: string): Promise<boolean> {
+        try {
+          const res = await safeFetchPublicUrl(
+            url,
+            { headers: { ...headers, accept: "image/*" }, signal: AbortSignal.timeout(3500) },
+            { maxRedirects: 3 },
+          );
+          const ok =
+            res.ok &&
+            /^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i.test(res.headers.get("content-type") || "");
+          await res.body?.cancel().catch(() => {});
+          return ok;
+        } catch {
+          return false;
         }
       }
-    }catch{}
-  }
-  const checked = await Promise.all(results.map(async item=>{
-    async function available(url:string):Promise<boolean>{
-      try{
-        const res=await safeFetchPublicUrl(url,{headers:{range:"bytes=0-0",accept:"image/*"},signal:AbortSignal.timeout(3500)},{maxRedirects:3});
-        const ok=res.ok&&/^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i.test(res.headers.get("content-type")||"");
-        await res.body?.cancel().catch(()=>{});
-        return ok;
-      }catch{return false;}
-    }
-    const thumb=item.thumbnail||item.url;
-    if(await available(thumb))return item;
-    if(thumb!==item.url&&await available(item.url))return {...item,thumbnail:item.url};
-    return null;
-  }));
-  return checked.filter((item):item is WebImageResult=>item!==null);
+      const thumb = item.thumbnail || item.url;
+      if (await available(thumb)) return item;
+      if (thumb !== item.url && (await available(item.url))) return { ...item, thumbnail: item.url };
+      return null;
+    }),
+  );
+  return checked.filter((item): item is WebImageResult => item !== null).slice(0, 4);
 }
 
 type GeneratedImage = {
@@ -960,16 +1028,6 @@ function salvageTruncatedArtifactArgs(rawArgs: string): {
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
-  if (!keyvault24Key) {
-    return new Response(
-      JSON.stringify({ error: "AI provider API key is not configured on the server." }),
-      {
-        status: 503,
-        headers: { "content-type": "application/json" },
-      },
-    );
-  }
-
         let parsed: z.infer<typeof BodySchema>;
         try {
           parsed = BodySchema.parse(await request.json());
@@ -991,12 +1049,21 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
         const authHeader = request.headers.get("authorization") ?? "";
         const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7) : "";
-        // No visible photo quota cap — Free uses Pollinations; Pro uses silent >8/hr Pollinations fallback
+
 
         const lastUserMessage = stripImageDataUrls(
           [...cleanMessages].reverse().find((m) => m.role === "user")?.content ?? "",
         );
 
+        const directPhoto = !isEngineRequest && !parsed.imageMode && !parsed.enhancePrompt
+          ? explicitPhotoSubject(lastUserMessage.trim()) : null;
+        const directImage = !isEngineRequest && !parsed.enhancePrompt && (parsed.imageMode ||
+          /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
+          /^(?:сгенерируй|создай|нарисуй)\s+(?:мне\s+)?(?:фото|картинк[уи]|изображение|иллюстрацию)\s+/i.test(lastUserMessage.trim()) ||
+          /^(?:generate|create|draw)\s+(?:an?\s+)?(?:image|picture|photo)\s+/i.test(lastUserMessage.trim()));
+        if (!keyvault24Key && !directPhoto && !directImage) {
+          return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
+        }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
           if (message.role === "user" && isChinaSensitive(stripImageDataUrls(message.content))) return false;
           if (message.role !== "assistant") return true;
@@ -1171,7 +1238,21 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 ].join("\n")
               : lastUserMessage;
 
-            const requestedPhoto = explicitPhotoSubject(lastUserMessage);
+            const requestedPhoto = directPhoto;
+            const simplePhoto = /^(?:покажи|найди|скинь|пришли|show|find|send)\s/i.test(lastUserMessage.trim())
+              && !parsed.userAttachments?.length && !/(?:\s(?:и|and)\s+(?:объясни|расскажи|напиши|опиши|explain|tell|describe)|[.!?]\s+\S)/i.test(lastUserMessage);
+            if (requestedPhoto && (!keyvault24Key || simplePhoto)) {
+              const finish = startTool("find_web_image");
+              const photos = await searchWebImages(requestedPhoto).catch(() => []);
+              finish(photos.length > 0);
+              send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos}));
+              const ru = /[а-яё]/i.test(lastUserMessage);
+              send("delta", JSON.stringify(photos.length ? (ru ? "Вот что нашлось." : "Here are the matching photos.")
+                : (ru ? "Не удалось подтвердить подходящие фотографии. Попробуйте уточнить запрос." : "No matching photos could be verified. Try a more specific search.")));
+              send("done", "1");
+              safeClose();
+              return;
+            }
             const wantsImageGen = !requestedPhoto &&
               /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
@@ -1333,15 +1414,21 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
               proReservation=slot.id;
               if(slot.allowed)return false;
+              if (!process.env.POLLINATIONS_API_KEY?.trim()) throw new Error("Исчерпан часовой лимит студии. Повторите позже.");
               if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
               return true;
             };
             const completeImageQuota=()=>{completeImageSlot(freeReservation);completeImageSlot(proReservation);freeReservation=null;proReservation=null;sendFreePhotoUsage();};
-            const explicitImgCmd =
-              parsed.imageMode ||
-              /^\/(img|imagine)\s+/i.test(lastUserMessage.trim());
-            if (!isEngineRequest && explicitImgCmd) {
-              let reserved=false;try{reserved=await beginFreeImageGeneration();}catch(e){send("error",JSON.stringify("Image quota storage unavailable. Try again later."));safeClose();return;}
+            if (directImage) {
+              let reserved;
+              try {
+                reserved = await beginFreeImageGeneration();
+              } catch {
+                send("error",JSON.stringify("Не удалось проверить лимит изображений. Проверьте хранилище квот на сервере."));
+                send("done","1");
+                safeClose();
+                return;
+              }
               if (!reserved) {
                 send(
                   "image_limit",
@@ -1366,7 +1453,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const refImages = (parsed.userAttachments ?? [])
                   .filter((a) => a.dataUrl?.startsWith("data:image/"))
                   .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
-                if (refImages.length === 0 && parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) {
+                const reuseLastImage = parsed.imageMode || /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
+                  /(?:по (?:этому|прошлому|предыдущему)|по (?:фото|референсу)|на основе|в (?:том же|его) стиле|using (?:this|the previous)|based on|same style)/i.test(lastUserMessage);
+                if (reuseLastImage && refImages.length === 0 && parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) {
                   refImages.push({ dataUrl: parsed.previousGeneratedImage.dataUrl, mimeType: undefined });
                 }
 
@@ -1394,14 +1483,12 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 finishImage(true);
                 imageDelivered = true;
                 completeImageQuota();
-                const refNote =
-                  !isProUser && refImages.length > 0
-                    ? "\n\n*(Reference-image conditioning is available on IGseek Pro — generated from text prompt on Free plan.)*"
-                    : "";
-                send(
-                  "delta",
-                  JSON.stringify(`Generated image for **${imageTitle}**.${refNote}`),
-                );
+                const ru = /[а-яё]/i.test(rawImgPrompt);
+                const refNote = !isProUser && refImages.length > 0
+                  ? (ru ? "\n\nВ тарифе Free использовано только текстовое описание. Работа с образцами доступна в Pro."
+                    : "\n\nFree uses the text prompt only. Reference images require Pro.")
+                  : "";
+                send("delta", JSON.stringify((ru ? "Изображение готово." : "Your image is ready.") + refNote));
                 send("done", "1");
                 safeClose();
                 return;

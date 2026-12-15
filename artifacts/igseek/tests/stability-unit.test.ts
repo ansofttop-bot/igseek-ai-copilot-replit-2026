@@ -25,7 +25,7 @@ test("each tool emits one start and one terminal event, never after abort", () =
   assert.equal(frames.length, toolNames.length * 2 + 1);
 });
 import { cleanAssistantMarkdown } from "../src/lib/assistant-markdown.ts";
-import { explicitPhotoSubject, photoMatches, safePhotoUrl } from "../src/lib/photo-relevance.ts";
+import { explicitPhotoSubject, photoMatches, safePhotoUrl, photoSearchTerm } from "../src/lib/photo-relevance.ts";
 import { createVideoProof, verifyVideoProof } from "../src/lib/video-access.ts";
 test("SSE: arbitrary UTF8 chunks, CRLF split, comments, multiple data lines and EOF",()=>{
  const text=': ping\r\nevent: delta\r\ndata: "Привет 🌍"\r\n\r\nevent: done\ndata: 1\n\n';
@@ -42,6 +42,13 @@ test("strip provider control syntax while preserving code and Markdown",()=>{
 test("photos distinguish retrieval from generation, reject unrelated titles and insecure URLs",()=>{
  assert.equal(explicitPhotoSubject("Покажи фото красной панды"),"красной панды");
  assert.equal(explicitPhotoSubject("Нарисуй фото панды"),null);
+ assert.equal(explicitPhotoSubject("Покажи мне реальное фото осла!"),"осла");
+ assert.equal(explicitPhotoSubject("Сгенерируй фото осла"),null);
+ assert.equal(explicitPhotoSubject("Покажи фото осла и расскажи о нём"),"осла");
+ assert.equal(photoSearchTerm("осла"),"осел");
+ assert.equal(photoMatches("осла","Домашний осёл"),true);
+ assert.equal(photoMatches("осла","Серый волк"),false);
+ assert.equal(photoMatches("кота","Чёрный кот"),true);
  assert.equal(photoMatches("красной панды","Красная панда"),true);
  assert.equal(photoMatches("red panda","Giant panda"),false);
  assert.equal(photoMatches("Mars rover","Mars chocolate bar"),false);

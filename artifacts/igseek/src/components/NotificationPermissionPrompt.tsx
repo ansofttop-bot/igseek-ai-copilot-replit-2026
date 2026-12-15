@@ -17,22 +17,25 @@ const DISMISS_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000;
  * in-app card whose button triggers the native request.
  */
 export function NotificationPermissionPrompt() {
-  const [lang] = useLang();
+  const lang = useLang();
   const ru = lang === "ru";
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    // Android WebView handles notifications natively through the bridge.
-    if ((window as any).IGseekNativeBridge) return;
     if (getNotificationPermission() !== "default") return;
     try {
       const at = Number(window.localStorage.getItem(DISMISS_KEY) || 0);
       if (at && Date.now() - at < DISMISS_COOLDOWN_MS) return;
     } catch {
     }
-    const t = window.setTimeout(() => setVisible(true), 1200);
-    return () => window.clearTimeout(t);
+    const sync = () => setVisible(getNotificationPermission() === "default");
+    const timer = window.setTimeout(sync, 2200);
+    window.addEventListener("igseek:notifications-pref-changed", sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("igseek:notifications-pref-changed", sync);
+    };
   }, []);
 
   if (!visible) return null;
@@ -50,8 +53,8 @@ export function NotificationPermissionPrompt() {
     if (result === "granted") {
       restoreScheduledPushNotifications();
       setVisible(false);
-    } else {
-      dismiss();
+    } else if (result === "denied") {
+      setVisible(false);
     }
   };
 
@@ -59,7 +62,7 @@ export function NotificationPermissionPrompt() {
     <div
       role="dialog"
       aria-live="polite"
-      className="fixed bottom-4 left-1/2 z-[70] w-[min(calc(100vw-2rem),380px)] -translate-x-1/2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-[0_18px_48px_-18px_rgba(0,0,0,0.35)] sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-[70] w-[min(calc(100vw-2rem),380px)] -translate-x-1/2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-[0_18px_48px_-18px_rgba(0,0,0,0.35)] sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
     >
       <div className="flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background">

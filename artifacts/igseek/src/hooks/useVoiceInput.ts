@@ -1,3 +1,5 @@
+import { auth } from "@/lib/firebase";
+import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -77,6 +79,7 @@ export function useVoiceInput({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
 
+  const startingRef = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -197,7 +200,7 @@ export function useVoiceInput({
     };
   }, [clearMaxTimer, releaseMediaStream]);
 
-  const startRecorderFallback = useCallback(async () => {
+  const startRecorderFallback = useCallback(async (existing?: MediaStream) => {
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices ||
@@ -209,7 +212,7 @@ export function useVoiceInput({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = existing ?? await requestMicrophone();
       if (!mountedRef.current) {
         stream.getTracks().forEach((tr) => tr.stop());
         return;
@@ -267,9 +270,14 @@ export function useVoiceInput({
         void (async () => {
           try {
             const audioBase64 = await blobToBase64(blob);
+            const token = await auth.currentUser?.getIdToken();
+            if (!token) {
+              toast.error(tRef.current("Sign in to transcribe recordings."));
+              return;
+            }
             const res = await fetch("/api/transcribe", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
               body: JSON.stringify({
                 audioBase64,
                 mimeType: recordedMime,
@@ -312,20 +320,13 @@ export function useVoiceInput({
       modeRef.current = null;
       if (mountedRef.current) {
         setIsRecording(false);
-        const name = String(err?.name || "");
-        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-          toast.error(tRef.current("Microphone permission denied"));
-        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-          toast.error(tRef.current("Microphone not found"));
-        } else {
-          toast.error(tRef.current("Voice input is not supported in this browser"));
-        }
+        toast.error(microphoneMessage(err, tRef.current));
       }
     }
   }, [clearMaxTimer, releaseMediaStream]);
 
-  const start = useCallback(() => {
-    if (isTranscribing) return;
+  const start = useCallback(async () => {
+    if (isTranscribing || startingRef.current || modeRef.current) return;
     if (onBeforeStartRef.current && !onBeforeStartRef.current()) return;
 
     const SpeechRecCtor: (new () => SpeechRecognitionLike) | undefined =
@@ -333,9 +334,31 @@ export function useVoiceInput({
         ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
         : undefined;
 
-    if (!SpeechRecCtor) {
-      void startRecorderFallback();
+    startingRef.current = true;
+    try {
+      // Obtain real microphone access before Web Speech, which can fail
+      // independently of the OS permission (especially in Android WebView).
+      if (typeof navigator.mediaDevices?.getUserMedia === "function") {
+        const stream = await requestMicrophone();
+        if (!mountedRef.current) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        if (!SpeechRecCtor && typeof MediaRecorder !== "undefined") {
+          await startRecorderFallback(stream);
+          return;
+        }
+        stream.getTracks().forEach(track => track.stop());
+      }
+      if (!SpeechRecCtor) {
+        toast.error(tRef.current("Voice input is not supported in this browser"));
+        return;
+      }
+    } catch (error) {
+      if (mountedRef.current) toast.error(microphoneMessage(error, tRef.current));
       return;
+    } finally {
+      startingRef.current = false;
     }
 
     try {
@@ -390,6 +413,7 @@ export function useVoiceInput({
           !hasAnySpeechResultRef.current &&
           (code === "network" ||
             code === "service-not-allowed" ||
+            (code === "not-allowed" && !!navigator.mediaDevices) ||
             code === "language-not-supported" ||
             code === "aborted")
         ) {
