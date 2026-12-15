@@ -69,3 +69,76 @@ test("license normalization supports legacy and long formats", async () => {
     assert.equal(isValidLicenseKeyFormat(normalizeLicenseKey(input)), false);
   }
 });
+
+test("Cloud retries honor the server pause, stay with their owner and never replay a deleted edit", async (t) => {
+  const { createSyncOutbox } = await import("../src/lib/sync-outbox.ts");
+  let owner = "a";
+  let value = JSON.stringify({
+    "projects/p1": { collection: "projects", docId: "p1", data: { user_id: "a" }, at: 1 },
+    "chats/c0": { collection: "chats", docId: "c0", data: { title: "unknown owner" }, at: 2 },
+  });
+  const queued = createSyncOutbox({
+    storage: () => ({ getItem: () => value, setItem: (_key, next) => { value = next; } }),
+    owner: () => owner, token: async () => owner, retry: () => {},
+  });
+  let now = 100_000;
+  t.mock.method(Date, "now", () => now);
+  const sent: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    sent.push({ token: new Headers(init?.headers).get("authorization"), ...JSON.parse(String(init?.body)) });
+    return sent.length === 1
+      ? Response.json({}, { status: 503, headers: { "Retry-After": "300" } })
+      : Response.json({ ok: true });
+  });
+  const save = (docId: string) => queued.enqueue({ action: "upsert", collection: "chats", docId, data: { user_id: owner } });
+  await queued.flush();
+  assert.equal(queued.remaining(), 300_000);
+  await Promise.all([save("c1"), save("c2"), queued.flush()]);
+  await queued.enqueue({ action: "delete", collection: "chats", docId: "c2" });
+  assert.deepEqual([...queued.pending("chats")], ["c1"]);
+  assert.equal(sent.length, 1);
+  owner = "b";
+  now += 300_001;
+  await queued.flush();
+  assert.equal(sent.length, 1);
+  assert.equal(queued.pending("chats").size, 0);
+  assert.equal(await save("c1"), true);
+  owner = "a";
+  await queued.flush();
+  assert.deepEqual(sent.map((r) => [r.token, r.action, r.docId]), [
+    ["Bearer a", "upsert", "p1"], ["Bearer b", "upsert", "c1"], ["Bearer a", "upsert", "c1"],
+    ["Bearer a", "delete", "c2"], ["Bearer a", "upsert", "p1"],
+  ]);
+  assert.equal(queued.pending("chats").size, 0);
+});
+
+test("An older cloud receipt cannot clear a later edit or use a different account's token", async (t) => {
+  const { createSyncOutbox } = await import("../src/lib/sync-outbox.ts");
+  let value = "", owner = "a", calls = 0;
+  let proceed!: () => void, started!: () => void;
+  const waiting = new Promise<void>((resolve) => { proceed = resolve; });
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  const queue = createSyncOutbox({
+    storage: () => ({ getItem: () => value, setItem: (_key, next) => { value = next; } }),
+    owner: () => owner, token: async () => owner, retry: () => {},
+  });
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    started();
+    await waiting;
+    return Response.json({ ok: true });
+  });
+  const save = (title: string) => queue.enqueue({ action: "upsert", collection: "chats", docId: "c1", data: { title } });
+  const first = save("first");
+  await ready;
+  const second = save("second");
+  owner = "b";
+  proceed();
+  assert.deepEqual(await Promise.all([first, second]), [true, false]);
+  assert.equal(calls, 1);
+  owner = "a";
+  assert.equal(queue.pending("chats").size, 1);
+  assert.match(value, /second/);
+  await queue.flush();
+  assert.equal(queue.pending("chats").size, 0);
+});
