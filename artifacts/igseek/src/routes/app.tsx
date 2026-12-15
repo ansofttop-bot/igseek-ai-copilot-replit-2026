@@ -1322,7 +1322,7 @@ function Index() {
               email: authUser.email ?? "",
               theme: getStoredTheme(),
               lang: readStoredLang(),
-              accent: "default",
+              accent: getStoredAccent(),
               defaults_v2_migrated: true,
               model: "instinct",
               agent: "universal",
@@ -1743,15 +1743,15 @@ function Index() {
       return;
     }
     if (syncedPrefsSignatureRef.current === signature) return;
-    syncedPrefsSignatureRef.current = signature;
     const handle = setTimeout(() => {
+      syncedPrefsSignatureRef.current = signature;
       void supabase
         .from("profiles")
         .update({ theme, accent, lang, model, agent, updated_at: new Date().toISOString() })
         .eq("id", uid);
     }, 400);
     return () => clearTimeout(handle);
-  }, [user, prefsHydrated, isGuest, theme, accent, lang, model, agent]);
+  }, [user?.id, prefsHydrated, isGuest, theme, accent, lang, model, agent]);
 
   const requireAuth = (fn?: () => void) => {
     if (!user) {

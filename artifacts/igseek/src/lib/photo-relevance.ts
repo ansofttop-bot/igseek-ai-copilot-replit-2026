@@ -1,5 +1,5 @@
 const stop = new Set(
-  "please just find send real фотка фотку фотографию картинку photo photos picture pictures image images show me of the a an how does look like фото фотки фотография фотографии картинка картинки изображение изображения покажи найди скинь пришли как выглядит выглядят пожалуйста реальный реальная реальные of in on and и в на с для".split(
+  "please just find send real мне фотка фотку фотографию картинку photo photos picture pictures image images show me of the a an how does look like фото фотки фотография фотографии картинка картинки изображение изображения покажи найди скинь пришли как выглядит выглядят пожалуйста реальный реальная реальные of in on and и в на с для".split(
     " ",
   ),
 );
@@ -52,7 +52,7 @@ export function explicitPhotoSubject(text: string): string | null {
     );
   const m =
     text.match(
-      /(?:^|[.!?\n]\s*)(?:покажи|найди|скинь|пришли)\s+(?:мне\s+)?(?:реальн[а-яё]*\s+)?(?:фото|фотку|фотки|фотографию|фотографии|картинки|картинку|изображения|изображение)\s+([^?!\n]{2,160})/i,
+      /(?:^|[.!?\n]\s*)(?:покажи|найди|скинь|пришли|отправь)\s+(?:мне\s+)?(?:реальн[а-яё]*\s+)?(?:фото|фотку|фотки|фотографию|фотографии|картинки|картинку|изображения|изображение)\s+([^?!\n]{2,160})/i,
     ) ||
     text.match(
       /^(?:покажи|show)\s+(?:(?:мне|me|a)\s+)*((?:кота|кошку|котика|cat|dog|собаку))[.!?]*$/i,
@@ -71,11 +71,10 @@ export function photoMatches(query: string, title: string): boolean {
   const q = [...new Set(words(photoQuery(query)).map(stem))];
   const candidate = words(title).map(stem);
   if (!q.length || !candidate.length) return false;
-  return q.every(
-    (w) =>
-      candidate.includes(w) ||
-      (w === "domestic" && q.includes("cat") && candidate.length === 1),
-  );
+  if (q.length === 2 && q.includes("domestic") && q.includes("cat") && candidate.join("") === "cat") return true;
+  // Match a subject phrase as a unit. Unrelated place and attraction names
+  // elsewhere in the same file title can otherwise match a two-word query.
+  return candidate.some((_, i) => q.every((word, j) => word === candidate[i + j]));
 }
 export function safePhotoUrl(raw: unknown): raw is string {
   if (typeof raw !== "string" || raw.length > 2048) return false;

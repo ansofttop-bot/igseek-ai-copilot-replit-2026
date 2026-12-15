@@ -37,11 +37,12 @@ class ChromeTest {
                     if (evaluate("!!($js)") == "true") return
                     Thread.sleep(200)
                 }
-                fail("Timed out waiting for $js " + evaluate("[navigator.userAgent,location.pathname,document.body?.innerText.slice(0,200),window.testError]"))
+                fail("Timed out waiting for $js " + evaluate("[document.documentElement.className,navigator.userAgent,location.pathname,document.body?.innerText.slice(0,200),window.testError]"))
             }
             for (mode in listOf("light", "dark")) {
                 val bootstrap = """
                     <script>
+                    window.testMode = '$mode';
                     window.addEventListener('error', e => window.testError = e.message);
                     for (const [k,v] of Object.entries({
                         clean_slate_v6:'1', lang:'en', theme:'$mode', accent:'default', has_logged_in:'1',
@@ -76,7 +77,21 @@ class ChromeTest {
                     }
                     view.loadUrl("https://igseekai.vercel.app/app?testTheme=$mode")
                 }
-                waitFor("document.documentElement.matches('.apk-shell.$mode') && document.querySelector('.seek-wave')")
+                // The profile can override the initial localStorage preference. Select
+                // the theme in the mounted app, exactly as a returning user does.
+                waitFor("window.testMode === '$mode' && document.querySelector('[aria-label=Menu]')")
+                evaluate("document.querySelector('[aria-label=Menu]').click()")
+                waitFor("document.querySelector('.seek-drawer [aria-label=Settings]')")
+                evaluate("document.querySelector('.seek-drawer [aria-label=Settings]').click()")
+                val appearance = "[...document.querySelectorAll('.seek-settings button span')].find(e => e.textContent === 'Interface')"
+                waitFor(appearance)
+                evaluate("($appearance).click()")
+                waitFor("document.querySelector('.apk-theme-preview.is-$mode')")
+                evaluate("document.querySelector('.apk-theme-preview.is-$mode').click()")
+                waitFor("document.documentElement.matches('.apk-shell.$mode') && document.querySelector('.apk-theme-preview.is-$mode.is-selected')")
+                assertEquals("true", evaluate("document.querySelectorAll('.ig-switch').length >= 4 && [...document.querySelectorAll('.ig-switch')].every(e => e.offsetWidth === 46 && getComputedStyle(e,'::before').height === '26px')"))
+                evaluate("document.querySelector('.apk-settings-close').click()")
+                waitFor("!document.querySelector('.apk-settings-screen') && document.querySelector('.seek-wave')")
                 evaluate("document.querySelector('.seek-wave').click()")
                 waitFor("document.querySelector('.ig-ux-waveform[data-mode=idle]') && document.querySelector('.ig-wave-primary')")
                 assertEquals("28", evaluate("document.querySelectorAll('.ig-ux-waveform span').length"))

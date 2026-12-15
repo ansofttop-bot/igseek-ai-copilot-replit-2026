@@ -11,7 +11,10 @@ gradle -p android-wrapper assembleDebug
 gradle -p android-wrapper connectedDebugAndroidTest
 ```
 
-The test uses an Android 14 WebView and a local HTML document to exercise the
-JavaScript bridge. Verify the system bars after switching themes and recreating
-the Activity. Test microphone consent (allow, mute, hang up and deny) on a device
+CI also builds the branch frontend into the instrumentation APK. It opens Settings
+and Wave in the Android 14 WebView with an isolated local test account and
+checks the switch geometry, button color and system bars in both themes.
+A separate bridge test checks the system bars after Activity recreation.
+To include the frontend test locally, first copy the contents of
+`artifacts/igseek/dist/public/` into `android-wrapper/app/src/androidTest/assets/site/`. Test microphone consent (allow, mute, hang up and deny) on a device
 with a microphone. Only the configured HTTPS site may capture audio.

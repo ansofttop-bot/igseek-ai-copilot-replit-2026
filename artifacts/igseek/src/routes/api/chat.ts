@@ -2233,10 +2233,27 @@ ${capabilityRules.join("\n")}\n`
               }
 
               let conversationMessages: ChatMessage[] = [...baseMessages];
+              let displayedPhoto = false;
+              let photoUnavailable = false;
+              const photoQueries = new Set<string>();
               if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
+                photoQueries.add(requestedPhoto.toLowerCase());
                 const photos = await searchWebImages(requestedPhoto).catch(() => null);
-                send("web_image", JSON.stringify({id:"photo_"+Date.now(),query:requestedPhoto,images:photos ?? [],unavailable:photos === null}));
-                conversationMessages.push({role:"system",content:photos === null ? "Image search is temporarily unavailable. Do not invent URLs." : photos.length ? "The server displayed matching photo cards. Do not repeat image URLs or claim visual details you cannot verify." : "No confidently matching photos were found. Say this plainly; never invent or substitute unrelated photos."});
+                photoUnavailable = photos === null;
+                displayedPhoto = Boolean(photos?.length);
+                if (displayedPhoto) {
+                  send("web_image", JSON.stringify({ id: "photo_" + Date.now(), query: requestedPhoto, images: photos }));
+                } else if (supportsTools) {
+                  // Give the model one alternate lookup (e.g. the canonical English name).
+                  activeTools.push(WEB_IMAGE_TOOL);
+                }
+                const guidance = displayedPhoto
+                  ? "Matching photo cards are already displayed. Do not repeat image URLs or claim visual details you cannot verify."
+                  : supportsTools
+                    ? "The initial photo lookup did not return a verified match. Call find_web_image once using an alternate translation or canonical subject name. Keep all identifying attributes. Never invent URLs."
+                    : photoUnavailable ? "Image search is temporarily unavailable. Do not invent URLs."
+                      : "No confidently matching photos were found. Never substitute unrelated photos.";
+                conversationMessages.push({ role: "system", content: guidance });
               }
               let currentOutcome = await runStream(conversationMessages, activeTools, true);
               finalAssistantText = currentOutcome.assistantText;
@@ -2569,7 +2586,16 @@ ${capabilityRules.join("\n")}\n`
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string; caption?: string };
                       const query = String(parsedArgs.query ?? "").trim();
                       if (!query) throw new Error("missing query");
-                      const imgResults = await searchWebImages(query);
+                      if (displayedPhoto || photoQueries.size >= 2 || photoQueries.has(query.toLowerCase())) {
+                        throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
+                      }
+                      photoQueries.add(query.toLowerCase());
+                      const imgResults = await searchWebImages(query).catch((err) => {
+                        photoUnavailable = true;
+                        throw err;
+                      });
+                      photoUnavailable = false;
+                      displayedPhoto = imgResults.length > 0;
                       const webImagePayload = {
                         id: tc.id,
                         query,
@@ -3267,6 +3293,7 @@ ${capabilityRules.join("\n")}\n`
                   const baseNextTools = toolRound < 6 ? activeTools : [];
                   const nextTools = baseNextTools.filter((t) => {
                     const name = t.function.name;
+                    if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
                     if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
                       return false;
                     }
@@ -3457,6 +3484,12 @@ ${capabilityRules.join("\n")}\n`
                 }
               }
 
+              if (!displayedPhoto && photoQueries.size) {
+                send("web_image", JSON.stringify({
+                  id: "photo_" + Date.now(), query: requestedPhoto ?? [...photoQueries][0],
+                  images: [], unavailable: photoUnavailable,
+                }));
+              }
               send("done", "1");
               safeClose();
               if (authed && lastUserMessage && !memoryMutatedInTool) {

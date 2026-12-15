@@ -91,11 +91,14 @@ async function articleImage(term: string): Promise<Photo[]> {
   if (!res.ok) throw new Error("Article unavailable");
   const data = (await res.json()) as {
     title?: string;
+    type?: string;
     thumbnail?: { source: string };
     originalimage?: { source: string };
   };
   const url = data.originalimage?.source || data.thumbnail?.source;
-  if (!data.title || !photoMatches(term, data.title) || !safePhotoUrl(url))
+  // This endpoint resolves the exact article title and its editorial redirects,
+  // unlike full-text search. A verified alias need not share the canonical name.
+  if (!data.title || data.type !== "standard" || !safePhotoUrl(url))
     return [];
   return [
     {

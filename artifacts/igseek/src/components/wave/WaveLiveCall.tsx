@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
 import { auth } from "@/lib/firebase";
 import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useT } from "@/lib/i18n";
@@ -419,38 +420,24 @@ export function WaveLiveCall({
       if (!res.body || !res.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Unexpected voice response");
 
       const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      let evt = "delta";
+      const decoder = new SseDecoder();
       let fullReply = "";
-
-      while (true) {
+      while (!controller.signal.aborted && epoch === sessionEpochRef.current) {
         const { done, value } = await reader.read();
-        if (done || controller.signal.aborted || epoch !== sessionEpochRef.current) break;
-        buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-        const chunks = buf.split("\n\n");
-        buf = chunks.pop() ?? "";
-        for (const chunk of chunks) {
-          for (const line of chunk.split("\n")) {
-            if (line.startsWith("event:")) evt = line.slice(6).trim();
-            else if (line.startsWith("data:")) {
-              const raw = line.slice(5).trim();
-              if (evt === "delta") {
-                try {
-                  fullReply += JSON.parse(raw) as string;
-                  setLiveCaption(fullReply.slice(-180));
-                } catch {}
-              } else if (evt === "error") {
-                let errMsg = t("Voice request failed");
-                try {
-                  const p = JSON.parse(raw);
-                  if (typeof p === "string" && p.trim()) errMsg = p.trim();
-                } catch {}
-                throw new Error(errMsg);
-              }
-            }
+        for (const { event, data } of decoder.push(value, done)) {
+          if (event === "delta") {
+            fullReply += readTextDelta(data);
+            setLiveCaption(fullReply.slice(-180));
+          } else if (event === "error") {
+            let message = t("Voice request failed");
+            try {
+              const parsed = JSON.parse(data);
+              if (typeof parsed === "string" && parsed.trim()) message = parsed.trim();
+            } catch {}
+            throw new Error(message);
           }
         }
+        if (done) break;
       }
 
       if (controller.signal.aborted || epoch !== sessionEpochRef.current || !callActiveRef.current) return;
@@ -523,6 +510,7 @@ export function WaveLiveCall({
       try {
         const blob = new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" });
         const form = new FormData();
+        form.append("lang", voiceLangRef.current.split("-")[0]);
         form.append("audio", blob, blob.type.includes("mp4") ? "wave-turn.mp4" : "wave-turn.webm");
         const trRes = await fetch("/api/transcribe", { method: "POST", headers: await getWaveAuthHeaders(), signal: controller.signal, body: form });
         const trData = await readApiJson<{ text?: string }>(trRes);
@@ -537,6 +525,12 @@ export function WaveLiveCall({
         setErrorBanner(apiErrorMessage(e, t));
         setCallState("error");
       }
+    };
+    rec.onerror = () => {
+      if (mediaRecorderRef.current !== rec) return;
+      endCallCleanup();
+      setCallState("error");
+      setErrorBanner(t("Voice request failed"));
     };
     rec.start();
     // Auto-flush turn after 6 seconds in fallback recorder mode
