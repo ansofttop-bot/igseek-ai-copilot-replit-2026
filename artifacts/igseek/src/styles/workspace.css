@@ -1199,25 +1199,6 @@ html .seek-suggestions::-webkit-scrollbar-track {
   text-underline-offset: 4px;
   color: inherit;
 }
-.seek-thinking {
-  color: var(--seek-muted);
-  font-size: 17px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.seek-thinking::before {
-  content: "";
-  background: var(--seek-accent);
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  margin-inline: 8px;
-  box-shadow:
-    -8px 0 var(--seek-icon),
-    8px 0 var(--seek-link);
-  animation: seek-pulse 0.8s ease-in-out infinite alternate;
-}
 .seek-reply-options,
 .seek-buttons {
   display: flex;
@@ -1245,11 +1226,6 @@ html .seek-suggestions::-webkit-scrollbar-track {
 }
 .seek-feed [data-role="user"]:focus-within .seek-user-options {
   display: flex;
-}
-@keyframes seek-pulse {
-  to {
-    opacity: 0.58;
-  }
 }
 @media (hover: hover) {
   :is(
@@ -1443,7 +1419,6 @@ html .seek-suggestions::-webkit-scrollbar-track {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .seek-thinking::before,
   .seek-pages button::before,
   .seek-dock button {
     animation: none;

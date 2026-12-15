@@ -55,3 +55,17 @@ test("video capability is scoped to job, signed and expires",()=>{
  assert.equal(verifyVideoProof(token+"x","job-1",1001),null);
  assert.equal(verifyVideoProof(token,"job-1",1000+8*86400000),null);
 });
+
+test("tool display ignores unknown and stale events, and closes on cancellation or EOF", async () => {
+  const { applyActivityFrame, settleActivities } = await import("../src/lib/tool-activity.ts");
+  const frame = (state: string, id = 1, tool = "web_search") => JSON.stringify({ state, id, tool });
+  const first = applyActivityFrame(undefined, frame("running"));
+  for (const bad of ["", "null", frame("complete", 2), frame("running", 2, "other"), frame("failed", 1, "skill")]) {
+    assert.equal(applyActivityFrame(first, bad), first);
+  }
+  assert.equal(settleActivities(first, true)?.[0].state, "cancelled");
+  assert.equal(settleActivities(first, false)?.[0].state, "failed");
+  const completed = applyActivityFrame(first, frame("complete"));
+  assert.equal(applyActivityFrame(completed, frame("running")), completed);
+  assert.equal(settleActivities(completed, false), completed);
+});

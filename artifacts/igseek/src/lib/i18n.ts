@@ -379,6 +379,7 @@ const DICT: Record<string, Dict> = {
   "Reading file…": { ru: "Чтение файла…", es: "Leyendo archivo…", fr: "Lecture du fichier…", ar: "جارٍ قراءة الملف…" },
   "Stop": { ru: "Остановить", es: "Detener", fr: "Arrêter", ar: "إيقاف" },
   "Thinking": { ru: "Размышления", es: "Razonamiento", fr: "Raisonnement", ar: "التفكير" },
+  "Tools": { ru: "Инструменты", es: "Herramientas", fr: "Outils", ar: "الأدوات" },
   "Reasoner on": { ru: "Размышления включены", es: "Razonador activado", fr: "Raisonneur activé", ar: "المُفكِّر مفعّل" },
   "Reasoner off": { ru: "Размышления выключены", es: "Razonador desactivado", fr: "Raisonneur désactivé", ar: "المُفكِّر مُعطّل" },
   "Image": { ru: "Изображение", es: "Imagen", fr: "Image", ar: "صورة" },
