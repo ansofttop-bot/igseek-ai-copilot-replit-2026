@@ -1,3 +1,4 @@
+import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Check, Cloud, Crown, LogOut, Menu, Moon, Palette, RefreshCw, RotateCcw, Sun, UserRound,
@@ -27,13 +28,10 @@ function PreferenceSwitch({ title, subtitle, checked, onChange, disabled = false
   return (
     <div className="apk-settings-pref-row">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-foreground">{title}</div>
-        <p className="mt-0.5 text-[11px] leading-[1.4] text-muted-foreground">{subtitle}</p>
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        <p className="mt-0.5 text-xs leading-[1.4] text-muted-foreground">{subtitle}</p>
       </div>
-      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-        className={`apk-settings-switch ${checked ? "is-on" : ""} ${disabled ? "is-disabled" : ""}`} aria-label={title} disabled={disabled}>
-        <span />
-      </button>
+      <Switch aria-label={title} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>
   );
 }
@@ -226,7 +224,7 @@ export function ApkSettingsScreen({
                         applyAccent(preset.id as AccentId, (isDark ? "dark" : "light") as Theme);
                         onAccentChange(preset.id);
                       }}
-                      className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition-transform active:scale-95 ${
+                      className={`relative flex h-10 w-10 items-center justify-center rounded-full border transition-transform active:scale-95 ${
                         selected
                           ? "scale-110 ring-2 ring-offset-2 ring-[var(--brand)] ring-offset-background border-white/40"
                           : "border-black/15 dark:border-white/20"
@@ -239,7 +237,7 @@ export function ApkSettingsScreen({
                 })}
                 <label
                   title={isEn ? "Pick custom accent color" : "Выбрать свой цвет акцента"}
-                  className={`relative flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium cursor-pointer transition-all ${
+                  className={`relative flex h-10 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium cursor-pointer transition-all ${
                     accent === "custom"
                       ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground ring-1 ring-[var(--brand-border)]"
                       : "border-border bg-surface text-muted-foreground hover:text-foreground"

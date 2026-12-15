@@ -1,3 +1,4 @@
+import { Switch } from "@/components/ui/switch";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
@@ -24,7 +25,7 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { LegalDocModal, type LegalDocType } from "@/components/auth/LegalDocModal";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { sanitizeErrorForUser } from "@/lib/error-sanitizer";
-import { useTheme, useAccent, applyAccent, applyCustomAccentHex, getStoredCustomAccentHex, getStoredTheme, ACCENT_PRESETS, type AccentId } from "@/lib/theme";
+import { useTheme, useAccent, applyAccent, applyCustomAccentHex, getStoredCustomAccentHex, getStoredTheme, getStoredAccent, ACCENT_PRESETS, type AccentId } from "@/lib/theme";
 import {
   readFlowLibraryFiles,
   upsertFlowLibraryFiles,
@@ -1395,8 +1396,8 @@ function Index() {
             if (typeof profile.ai_length === "string" && profile.ai_length) {
               window.localStorage.setItem("igseek:ai_length", profile.ai_length);
             }
-            const dbAccent = (profile.accent as AccentId | undefined) ?? "default";
-            if (ACCENT_PRESETS.some((p) => p.id === dbAccent)) {
+            const dbAccent = (profile.accent as AccentId | undefined) ?? getStoredAccent();
+            if (dbAccent === "custom" || ACCENT_PRESETS.some((p) => p.id === dbAccent)) {
               setAccent(dbAccent);
               applyAccent(dbAccent, dbTheme);
             }
@@ -11927,33 +11928,23 @@ function PushNotificationSettingsSection() {
     <div className="rounded-xl border border-border/80 bg-surface-elevated/40 p-3.5 space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
-          <div className="font-medium text-foreground flex items-center gap-1.5">
+          <div className="text-sm font-medium text-foreground flex items-center gap-1.5">
             <Bell className="h-3.5 w-3.5 text-brand shrink-0" />
             <span>{t("AI Push Notifications")}</span>
           </div>
-          <p className="text-[11px] text-muted-foreground leading-relaxed">
+          <p className="text-xs text-muted-foreground leading-relaxed">
             {t("Allow IGseek to send push alerts for Google Tasks, Calendar, Gmail, timers, and reminders.")}
           </p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled && permission !== "denied"}
-          onClick={() => void handleToggle()}
-          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-            enabled && permission !== "denied" ? "bg-brand" : "bg-foreground/20"
-          }`}
-        >
-          <span
-            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-              enabled && permission !== "denied" ? "translate-x-4.5" : "translate-x-0.5"
-            }`}
-          />
-        </button>
+        <Switch
+          aria-label={t("AI Push Notifications")}
+          checked={enabled && permission !== "denied"}
+          onCheckedChange={() => void handleToggle()}
+        />
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
-        <span className="text-[11px] text-muted-foreground truncate">{statusText}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+        <span className="text-xs text-muted-foreground">{statusText}</span>
         <div className="flex items-center gap-1.5 shrink-0">
           {supported && permission !== "granted" && permission !== "denied" && (
             <button

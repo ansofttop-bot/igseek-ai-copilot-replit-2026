@@ -72,8 +72,9 @@ function mixRgb(a: RGB, b: RGB, t: number): RGB {
 
 function getContrastForeground(hex: string): string {
   const [r, g, b] = hexToRgb(hex);
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.64 ? "#09090b" : "#ffffff";
+  const linear = (v: number) => v <= 10 ? v / 3294.6 : ((v / 255 + .055) / 1.055) ** 2.4;
+  const lum = .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b);
+  return (lum + .05) / .053 > 1.05 / (lum + .05) ? "#09090b" : "#ffffff";
 }
 
 function makePreset(
@@ -152,7 +153,7 @@ const DEFAULT_CUSTOM_HEX = "#6366f1";
 export function getStoredTheme(): Theme {
   if (typeof window === "undefined") return DEFAULT_THEME;
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    const saved = window.localStorage.getItem(STORAGE_KEY) ?? (window as any).IGseekNativeBridge?.getItem?.(STORAGE_KEY);
     if (saved === "light" || saved === "dark") return saved;
   } catch {
     // ignore storage errors
@@ -214,6 +215,8 @@ function applyRootColorVars(
   root.style.setProperty("--brand-glow-shadow", opts.glowShadow);
   root.style.setProperty("--logo-filter", opts.logoFilter);
 
+  root.style.setProperty("--accent", opts.isLight ? opts.soft : opts.activeBg);
+  root.style.setProperty("--brand-on", opts.primaryForeground);
   root.style.setProperty("--primary", color);
   root.style.setProperty("--primary-foreground", opts.primaryForeground);
   root.style.setProperty("--ring", color);
@@ -313,6 +316,7 @@ export function syncSystemChromeForTheme(theme: Theme) {
   const isDark = theme === "dark";
   const root = document.documentElement;
   const bg = isDark ? "#09090B" : root.classList.contains("apk-shell") ? "#F8F8FA" : "#FFFFFF";
+  root.style.setProperty("--ig-window-bg", bg);
 
   root.style.colorScheme = isDark ? "dark" : "only light";
   root.style.backgroundColor = bg;

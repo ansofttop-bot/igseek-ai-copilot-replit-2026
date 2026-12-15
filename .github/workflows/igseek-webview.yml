@@ -11,6 +11,22 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Package this commit's frontend as test-only WebView assets
+        env:
+          PORT: '5173'
+          BASE_PATH: '/'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @workspace/igseek run build
+          mkdir -p android-wrapper/app/src/androidTest/assets/site
+          cp -R artifacts/igseek/dist/public/. android-wrapper/app/src/androidTest/assets/site/
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -34,3 +50,5 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: gradle -p android-wrapper connectedDebugAndroidTest
+      - if: failure()
+        run: cat android-wrapper/app/build/outputs/androidTest-results/connected/debug/*xml | head -c 9000

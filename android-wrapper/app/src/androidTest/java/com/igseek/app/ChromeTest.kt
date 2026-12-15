@@ -15,6 +15,84 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class ChromeTest {
+    // Exercise the branch build, never depend on the version currently in production.
+    @Test fun rendersWorkspaceAndWaveInBothThemes() {
+        val assets = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+        org.junit.Assume.assumeTrue("Run the CI frontend packaging step first",
+            assets.list("site")?.contains("index.html") == true)
+        val index = assets.open("site/index.html").bufferedReader().use { it.readText() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun evaluate(js: String): String {
+                val done = CountDownLatch(1)
+                var result = ""
+                scenario.onActivity { activity ->
+                    val view = requireNotNull(findWebView(activity.window.decorView))
+                    view.evaluateJavascript(js) { result = it.orEmpty(); done.countDown() }
+                }
+                check(done.await(10, TimeUnit.SECONDS))
+                return result
+            }
+            fun waitFor(js: String) {
+                repeat(100) {
+                    if (evaluate("!!($js)") == "true") return
+                    Thread.sleep(200)
+                }
+                fail("Timed out waiting for $js " + evaluate("[navigator.userAgent,location.pathname,document.body?.innerText.slice(0,200),window.testError]"))
+            }
+            for (mode in listOf("light", "dark")) {
+                val bootstrap = """
+                    <script>
+                    window.addEventListener('error', e => window.testError = e.message);
+                    for (const [k,v] of Object.entries({
+                        clean_slate_v6:'1', lang:'en', theme:'$mode', accent:'default', has_logged_in:'1',
+                        local_user:JSON.stringify({uid:'local_test',displayName:'Test',email:'test@example.invalid',token:'local_token_test'})
+                    })) localStorage.setItem('igseek:'+k, v);
+                    </script>
+                """.trimIndent()
+                val html = index.replace("<head>", "<head>$bootstrap")
+                scenario.onActivity { activity ->
+                    val view = requireNotNull(findWebView(activity.window.decorView))
+                    view.stopLoading()
+                    view.webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                            val path = r.url.path.orEmpty().removePrefix("/")
+                            val mime = when (path.substringAfterLast('.')) {
+                                "js", "mjs" -> "text/javascript"
+                                "css" -> "text/css"
+                                "svg" -> "image/svg+xml"
+                                "png" -> "image/png"
+                                "woff2" -> "font/woff2"
+                                else -> "application/octet-stream"
+                            }
+                            if (r.url.host == "igseekai.vercel.app" && !path.contains("..")) {
+                                if (path == "app") return android.webkit.WebResourceResponse("text/html", "utf-8", html.byteInputStream())
+                                try {
+                                    return android.webkit.WebResourceResponse(mime, "utf-8", assets.open("site/$path"))
+                                } catch (_: java.io.IOException) { }
+                            }
+                            return android.webkit.WebResourceResponse("application/json", "utf-8", 404, "Not Found",
+                                emptyMap(), "{}".byteInputStream())
+                        }
+                    }
+                    view.loadUrl("https://igseekai.vercel.app/app?testTheme=$mode")
+                }
+                waitFor("document.documentElement.matches('.apk-shell.$mode') && document.querySelector('.seek-wave')")
+                evaluate("document.querySelector('.seek-wave').click()")
+                waitFor("document.querySelector('.ig-ux-waveform[data-mode=idle]') && document.querySelector('.ig-wave-primary')")
+                assertEquals("28", evaluate("document.querySelectorAll('.ig-ux-waveform span').length"))
+                assertEquals("true", evaluate("document.querySelector('.ig-wave-primary').getBoundingClientRect().right <= innerWidth + 1"))
+                val light = mode == "light"
+                val expected = if (light) "rgb(9, 9, 11)" else "rgb(229, 36, 48)"
+                assertEquals("\"$expected\"", evaluate("getComputedStyle(document.querySelector('.ig-wave-primary')).backgroundColor"))
+                scenario.onActivity { activity ->
+                    val color = Color.parseColor(if (light) "#F8F8FA" else "#09090B")
+                    assertEquals(color, activity.window.statusBarColor)
+                    assertEquals(color, activity.window.navigationBarColor)
+                }
+            }
+        }
+    }
+
     private fun findWebView(view: View): WebView? {
         if (view is WebView) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) {

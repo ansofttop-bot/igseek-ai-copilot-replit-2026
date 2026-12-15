@@ -49,7 +49,7 @@ html.apk-shell .apk-chrome * {
 
 /* Only legacy screens need this app bar. The workspace owns its header
    geometry, touch targets and safe area, including after a route change. */
-html.apk-shell main:where(:not(.seek-shell)) > header {
+html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header {
   padding-top: calc(0.5rem + var(--apk-safe-top));
 }
 
@@ -169,17 +169,17 @@ html.apk-shell main > .apk-native-canvas {
 }
 
 /* Material-like top bar: larger Android touch targets and a calmer surface. */
-html.apk-shell main:where(:not(.seek-shell)) > header {
+html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header {
   min-height: calc(58px + var(--apk-safe-top));
   padding: calc(6px + var(--apk-safe-top)) 10px 6px;
 }
 
-html.apk-shell main:where(:not(.seek-shell)) > header button {
+html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header button {
   min-height: 40px;
   touch-action: manipulation;
 }
 
-html.apk-shell main:where(:not(.seek-shell)) > header > div:first-child > button {
+html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header > div:first-child > button {
   width: 44px;
   height: 44px;
   min-width: 44px;
@@ -187,14 +187,14 @@ html.apk-shell main:where(:not(.seek-shell)) > header > div:first-child > button
   border-radius: 14px;
 }
 
-html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child > button:first-child {
+html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header > div:last-child > button:first-child {
   min-height: 42px;
   padding-inline: 11px;
   background: var(--apk-panel-bg);
   border-color: var(--apk-panel-border);
 }
 
-html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child > button:not(:first-child) {
+html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header > div:last-child > button:not(:first-child) {
   width: 40px;
   height: 40px;
   min-width: 40px;
@@ -345,16 +345,16 @@ html.apk-shell select:focus-visible {
 }
 
 @media (max-width: 360px) {
-  html.apk-shell main:where(:not(.seek-shell)) > header {
+  html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header {
     gap: 6px;
     padding-inline: 7px;
   }
 
-  html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child {
+  html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header > div:last-child {
     gap: 4px;
   }
 
-  html.apk-shell main:where(:not(.seek-shell)) > header > div:last-child > button:first-child {
+  html.apk-shell main:where(:not(.seek-shell,.apk-settings-screen)) > header > div:last-child > button:first-child {
     max-width: 168px;
     min-width: 0;
     gap: 5px;
@@ -651,13 +651,12 @@ html.apk-shell .apk-settings-header {
   gap: 12px;
   min-height: 62px;
   padding: 7px 16px 10px;
-  border-bottom: 1px solid var(--border);
   background: var(--background);
 }
 
 html.apk-shell .apk-settings-header h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1.25;
   font-weight: 650;
   letter-spacing: -0.025em;
@@ -837,15 +836,15 @@ html.apk-shell .apk-settings-save {
 html.apk-shell .apk-settings-pro,
 html.apk-shell .apk-settings-save {
   border-color: transparent;
-  background: #08080A;
-  color: #FFFFFF;
+  background: var(--seek-accent);
+  color: var(--seek-on-accent);
   font-weight: 650;
 }
 
 html.apk-shell.dark .apk-settings-pro,
 html.apk-shell.dark .apk-settings-save {
   background: var(--brand);
-  color: var(--brand-on, #FFFFFF);
+  color: var(--seek-on-accent);
 }
 
 html.apk-shell .apk-settings-pro.is-active {
@@ -896,7 +895,7 @@ html.apk-shell .apk-theme-preview {
 }
 
 html.apk-shell .apk-theme-preview.is-selected {
-  border: 1.5px solid var(--foreground);
+  border: 1.5px solid var(--seek-icon);
   background: var(--surface-elevated);
 }
 
@@ -1093,8 +1092,8 @@ html.apk-shell .apk-settings-language-toggle button {
 }
 
 html.apk-shell .apk-settings-language-toggle button.is-selected {
-  background: var(--foreground);
-  color: var(--background);
+  background: var(--seek-accent);
+  color: var(--seek-on-accent);
 }
 
 html.apk-shell .apk-settings-preferences {
@@ -1113,37 +1112,6 @@ html.apk-shell .apk-settings-pref-row {
 
 html.apk-shell .apk-settings-pref-row:last-of-type {
   border-bottom: 0;
-}
-
-html.apk-shell .apk-settings-switch {
-  position: relative;
-  display: flex;
-  width: 46px;
-  height: 27px;
-  flex: 0 0 auto;
-  align-items: center;
-  border-radius: 999px;
-  padding: 3px;
-  background: #D7D7DC;
-  transition: background 160ms ease;
-}
-
-html.apk-shell .apk-settings-switch > span {
-  display: block;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: #77777F;
-  transition: transform 160ms ease, background 160ms ease;
-}
-
-html.apk-shell .apk-settings-switch.is-on {
-  background: #09090B;
-}
-
-html.apk-shell .apk-settings-switch.is-on > span {
-  transform: translateX(19px);
-  background: #FFFFFF;
 }
 
 html.apk-shell .apk-settings-ai {
@@ -1344,7 +1312,7 @@ html.apk-shell .apk-wave-mic {
   border: 0;
   border-radius: 50%;
   background: var(--brand);
-  color: var(--brand-on, #FFFFFF);
+  color: var(--seek-on-accent);
   box-shadow: 0 7px 20px -12px rgba(0,0,0,.6);
   transition: transform 150ms ease, background 150ms ease;
 }
@@ -1355,7 +1323,7 @@ html.apk-shell .apk-wave-mic:active {
 
 html.apk-shell .apk-wave-mic.is-recording {
   background: var(--brand);
-  color: var(--brand-on, #FFFFFF);
+  color: var(--seek-on-accent);
   box-shadow: 0 0 0 5px var(--brand-soft), 0 7px 20px -12px rgba(0,0,0,.6);
 }
 html.apk-shell .apk-wave-mic.is-processing {
@@ -1622,11 +1590,6 @@ html.apk-shell .apk-settings-preferences > .rounded-xl {
   border-radius: 0;
   background: transparent;
 }
-html.apk-shell .apk-settings-switch.is-disabled {
-  opacity: .45;
-  cursor: not-allowed;
-}
-html.apk-shell .apk-settings-switch:focus-visible,
 html.apk-shell .apk-settings-language-toggle button:focus-visible,
 html.apk-shell .apk-theme-preview:focus-visible {
   outline: 2px solid var(--brand);
