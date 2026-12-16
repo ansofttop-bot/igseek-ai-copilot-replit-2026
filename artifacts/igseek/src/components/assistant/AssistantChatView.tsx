@@ -12,7 +12,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import { supabase } from "@/lib/supabase-rest";
+import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 import { SseDecoder } from "@/lib/sse-decoder";
