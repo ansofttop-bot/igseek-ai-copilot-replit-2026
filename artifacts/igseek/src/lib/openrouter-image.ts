@@ -558,8 +558,11 @@ async function generateImageInner(params: {
   const wantsEdit = params.mode === "edit" || decodedRefs.length > 0;
   const timeoutMs = params.timeoutMs ?? 75_000;
   let lastError: Error | null = null;
+  const attempts: string[] = [];
+  (globalThis as { __igseekImageAttempts?: string[] }).__igseekImageAttempts = attempts;
   const remember = (where: string, e: unknown) => {
     lastError = e instanceof Error ? e : new Error(String(e));
+    attempts.push(`${where}: ${lastError.message.slice(0, 140)}`);
     console.warn(`[image] ${where} failed:`, lastError.message);
   };
 
@@ -687,10 +690,10 @@ export async function generateImageWithOpenRouter(
   const at = new Date().toISOString();
   try {
     const res = await generateImageInner(params);
-    g.__igseekLastImage = { at, ok: true, model: res.modelUsed, tier: params.tier, edit: params.mode === "edit" };
+    g.__igseekLastImage = { at, ok: true, model: res.modelUsed, tier: params.tier, edit: params.mode === "edit", failedBefore: (globalThis as { __igseekImageAttempts?: string[] }).__igseekImageAttempts ?? [] };
     return res;
   } catch (e) {
-    g.__igseekLastImage = { at, ok: false, tier: params.tier, error: String((e as Error)?.message || e).slice(0, 200) };
+    g.__igseekLastImage = { at, ok: false, tier: params.tier, failedBefore: (globalThis as { __igseekImageAttempts?: string[] }).__igseekImageAttempts ?? [], error: String((e as Error)?.message || e).slice(0, 200) };
     throw e;
   }
 }
