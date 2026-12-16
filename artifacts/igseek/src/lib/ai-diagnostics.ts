@@ -8,7 +8,7 @@ function keySource(): string | null {
   return null;
 }
 
-/** Public, secret-free description of the live text provider and which image providers are configured. */
+/** Public, secret-free description of the live text provider and keyless image routing. */
 export async function handleAiProviderDiagnostics(): Promise<Response> {
   const apiKey = getAiKeysApiKey();
   const lastImage = (globalThis as { __igseekLastImage?: unknown }).__igseekLastImage ?? null;
@@ -31,13 +31,11 @@ export async function handleAiProviderDiagnostics(): Promise<Response> {
     },
     lastImageOnThisInstance: lastImage,
     imageProvidersConfigured: {
-      customGateway: Boolean(process.env.IMAGE_API_KEY?.trim() && process.env.IMAGE_API_BASE_URL?.trim()),
-      mainTextGateway: Boolean(apiKey),
-      apimira: Boolean(process.env.APIMIRA_API_KEY?.trim()),
-      gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      huggingFaceToken: Boolean((process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || "").trim()),
-      pollinationsKey: Boolean(process.env.POLLINATIONS_API_KEY?.trim()),
-      keylessSpaces: true,
+      mode: "keyless-only",
+      freePrimary: "pollinations-keyless",
+      proPrimary: "flux-hf-spaces-keyless",
+      proEditPrimary: "flux-kontext-hf-space-keyless",
+      paidImageGatewaysDisabled: true,
     },
   };
   if (apiKey) {
@@ -58,23 +56,6 @@ export async function handleAiProviderDiagnostics(): Promise<Response> {
       out.liveModelsCheck = live;
     } catch (e) {
       out.liveModelsCheck = { error: (e as Error).message };
-    }
-  }
-  const miraKey = (process.env.APIMIRA_API_KEY || "").trim();
-  if (miraKey) {
-    const base = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
-    try {
-      const res = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${miraKey}` }, signal: AbortSignal.timeout(8000) });
-      const live: Record<string, unknown> = { status: res.status };
-      if (res.ok) {
-        const json = (await res.json()) as { data?: Array<{ id?: string }> };
-        const ids = (json.data ?? []).map((m) => String(m.id || "")).filter(Boolean);
-        live.modelCount = ids.length;
-        live.imageCapableModelIds = ids.filter((id) => IMAGE_ID_RE.test(id));
-      }
-      out.apimiraModelsCheck = live;
-    } catch (e) {
-      out.apimiraModelsCheck = { error: (e as Error).message };
     }
   }
   return Response.json(out, { headers: { "cache-control": "no-store" } });
