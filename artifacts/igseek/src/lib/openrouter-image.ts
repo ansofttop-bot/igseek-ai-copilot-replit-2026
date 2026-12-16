@@ -248,6 +248,12 @@ async function extractDataUrlFromKeyVault24ImageResponse(
 
 type GatewayProvider = { id: string; baseUrl: string; apiKey: string; free: string[]; pro: string[]; edit: string[] };
 
+const providerCooldown = new Map<string, number>();
+const PROVIDER_COOLDOWN_MS = 10 * 60_000;
+function providerCoolingDown(id: string): boolean {
+  return (providerCooldown.get(id) ?? 0) > Date.now();
+}
+
 function getGatewayProviders(): GatewayProvider[] {
   const out: GatewayProvider[] = [];
   const customKey = (process.env.IMAGE_API_KEY || "").trim();
@@ -287,6 +293,7 @@ function getGatewayProviders(): GatewayProvider[] {
   // Drop providers that point at the same endpoint+key twice.
   const seen = new Set<string>();
   return out.filter((p) => {
+    if (providerCoolingDown(p.id)) return false;
     const k = `${p.baseUrl}|${p.apiKey}`;
     if (seen.has(k)) return false;
     seen.add(k);
@@ -527,7 +534,7 @@ async function callPollinationsKeyless(
   return Buffer.from(await res.arrayBuffer());
 }
 
-export async function generateImageWithOpenRouter(params: {
+async function generateImageInner(params: {
   prompt: string;
   tier: "free" | "pro";
   referenceImages?: Array<{ dataUrl: string; mimeType?: string }>;
@@ -564,6 +571,7 @@ export async function generateImageWithOpenRouter(params: {
   for (const provider of getGatewayProviders()) {
     const models = wantsEdit ? provider.edit : isPro ? provider.pro : provider.free;
     let providerAuthFailed = false;
+    let providerFailures = 0;
     for (const modelId of Array.from(new Set(models))) {
       if (providerAuthFailed) break;
       throwIfAborted(params.signal);
@@ -576,9 +584,15 @@ export async function generateImageWithOpenRouter(params: {
         if (params.signal?.aborted) throw e;
         remember(`${provider.id}/${modelId}`, e);
         const status = (e as { status?: number }).status;
-        if (status === 401 || status === 403) providerAuthFailed = true;
+        providerFailures += 1;
+        if (status === 401 || status === 402 || status === 403) providerAuthFailed = true;
+        // A gateway without image models answers 400/404 for every id: stop asking it for a while.
+        if (status === 404 || status === 400) {
+          if (providerFailures >= 2) providerAuthFailed = true;
+        }
       }
     }
+    if (providerAuthFailed) providerCooldown.set(provider.id, Date.now() + PROVIDER_COOLDOWN_MS);
   }
 
   // 4. Gemini direct (supports reference edits too).
@@ -664,4 +678,19 @@ export async function generateImageWithOpenRouter(params: {
         : "Не удалось сгенерировать изображение. Попробуйте ещё раз.",
     ),
   );
+}
+
+export async function generateImageWithOpenRouter(
+  params: Parameters<typeof generateImageInner>[0],
+): Promise<OpenRouterImageResult> {
+  const g = globalThis as typeof globalThis & { __igseekLastImage?: Record<string, unknown> };
+  const at = new Date().toISOString();
+  try {
+    const res = await generateImageInner(params);
+    g.__igseekLastImage = { at, ok: true, model: res.modelUsed, tier: params.tier, edit: params.mode === "edit" };
+    return res;
+  } catch (e) {
+    g.__igseekLastImage = { at, ok: false, tier: params.tier, error: String((e as Error)?.message || e).slice(0, 200) };
+    throw e;
+  }
 }
