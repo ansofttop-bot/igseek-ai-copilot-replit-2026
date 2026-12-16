@@ -782,16 +782,18 @@ async function callKeyVault24DeepSeek(
           : m,
       )
     : messages;
-  const hasArtifactTool = Boolean(tools?.some((t) => t.function.name === "create_artifact"));
+  const hasHeavyTool = Boolean(
+    tools?.some((t) => t.function.name === "create_artifact" || t.function.name === "debian_terminal"),
+  );
   const normalizedMessages = applyModelContextBudget(
     strippedMessages,
     execProfile,
-    hasArtifactTool ? { preserveRecentChars: 24_000 } : undefined,
+    hasHeavyTool ? { preserveRecentChars: 24_000 } : undefined,
   );
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: !options?.nonStreaming,
-    max_tokens: hasArtifactTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
+    max_tokens: hasHeavyTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
     ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
@@ -1543,29 +1545,31 @@ ${memoryRowsForPrompt
                 intentProbeText,
               );
 
-            const activeTools = supportsTools
-              ? [
-                  ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
-                    ? [FILE_TRANSLATOR_TOOL]
-                    : []),
-                  ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
-                  ...(wantsImageGen ? [IMAGE_TOOL] : []),
-                  ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
-                  ...(wantsWebImage && !requestedPhoto ? [WEB_IMAGE_TOOL] : []),
-                  ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
-                  ...(wantsTasksTool ? [TASKS_TOOL] : []),
-                  ...(wantsGmail ? [GMAIL_TOOL] : []),
-                  ...(wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
-                  ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
-                  ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
-                  ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
-                  ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
-                  ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
-                  ...(wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
-                  ...(wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
-                  ...(wantsDebianBrowser ? [DEBIAN_BROWSER_TOOL] : []),
-                ]
-              : [];
+            const activeTools = isEngineRequest
+              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, DEBIAN_BROWSER_TOOL]
+              : supportsTools
+                ? [
+                    ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
+                      ? [FILE_TRANSLATOR_TOOL]
+                      : []),
+                    ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
+                    ...(wantsImageGen ? [IMAGE_TOOL] : []),
+                    ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
+                    ...(wantsWebImage && !requestedPhoto ? [WEB_IMAGE_TOOL] : []),
+                    ...(wantsCalendarTool ? [CALENDAR_TOOL] : []),
+                    ...(wantsTasksTool ? [TASKS_TOOL] : []),
+                    ...(wantsGmail ? [GMAIL_TOOL] : []),
+                    ...(wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
+                    ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
+                    ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
+                    ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
+                    ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
+                    ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
+                    ...(wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
+                    ...(wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
+                    ...(wantsDebianBrowser ? [DEBIAN_BROWSER_TOOL] : []),
+                  ]
+                : [];
 
             const libraryCatalogBlock =
               libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
@@ -1781,7 +1785,7 @@ ${capabilityRules.join("\n")}\n`
             const systemMessage: ChatMessage = {
               role: "system",
               content: isEngineRequest
-                ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
+                ? `${effectiveSystemCore}${engineContextBlock}${capabilities}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
                 : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
             };
 

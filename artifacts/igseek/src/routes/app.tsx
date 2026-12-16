@@ -101,6 +101,7 @@ import {
 import { SubscriptionPanel } from "@/components/subscription/SubscriptionPanel";
 import { RegistrationProOfferModal } from "@/components/subscription/RegistrationProOfferModal";
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
+const AssistantChatView = lazy(() => import("@/components/assistant/AssistantChatView").then((m) => ({ default: m.AssistantChatView })));
 import { isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
@@ -282,7 +283,7 @@ export const Route = createFileRoute("/app")({
   component: Index,
 });
 
-type TabId = "chat" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs" | "projects" | "more";
+type TabId = "chat" | "assistant" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs" | "projects" | "more";
 
 const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string }[] = [
   { id: "chat", icon: MessageSquare, label: "Chat" },
@@ -604,7 +605,7 @@ function Index() {
   const [showRegProOffer, setShowRegProOffer] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryPulse, setMemoryPulse] = useState(0);
-  const [tab, setTab] = useState<TabId>(()=>{const target=typeof window!=="undefined"?new URLSearchParams(window.location.search).get("tab"):null;return target==="engine"||target==="wave"?target:"chat";});
+  const [tab, setTab] = useState<TabId>(()=>{if(typeof window==="undefined")return "chat";const params=new URLSearchParams(window.location.search);const target=params.get("tab");if(target==="engine"||target==="wave"||target==="assistant"||target==="flow")return target;if(params.get("assistant")==="1")return "assistant";return "chat";});
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useEffect(() => {
     if (!mobileNavOpen) setChatSearch("");
@@ -3401,8 +3402,7 @@ function Index() {
         setVideoStudioOpen(true);
         break;
       case "assistant":
-        if (isGuest) setAuthOpen(true);
-        else setAssistantOpen(true);
+        setTab("assistant");
         break;
       default:
         setTab(target);
@@ -3945,7 +3945,7 @@ function Index() {
                 actions={messages.length ? chatActions : undefined}
               />
             ) : (
-              tab !== "flow" && (
+              tab !== "flow" && tab !== "assistant" && (
                 <Header
                   back={() => go("more")}
                   title={t(navPrimary.find((item) => item.id === tab)?.label || "IGseek")}
@@ -3958,7 +3958,7 @@ function Index() {
             )}
             <div
               ref={scrollContainerRef}
-              className={tab === "engine" ? "flex flex-col flex-1 min-h-0 overflow-hidden" : "seek-scroll"}
+              className={tab === "engine" || tab === "assistant" ? "flex flex-col flex-1 min-h-0 overflow-hidden" : "seek-scroll"}
               data-scroll-container
               onScroll={(e) => {
                 const el = e.currentTarget;
@@ -3972,7 +3972,7 @@ function Index() {
                 className={
                   tab === "chat"
                     ? "seek-chat"
-                    : tab === "engine"
+                    : tab === "engine" || tab === "assistant"
                       ? "flex h-full flex-col min-h-0 w-full max-w-5xl mx-auto"
                       : tab === "flow"
                         ? "w-full"
@@ -4010,6 +4010,22 @@ function Index() {
                         <div ref={messagesEndRef} />
                       </div>
                     ))}
+                  {tab === "assistant" && (
+                    <TabWrap key="assistant" className="flex h-full min-h-0 flex-1 flex-col">
+                      <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
+                        <AssistantChatView
+                          uid={user?.id ?? null}
+                          isPro={subscriptionState.isPro}
+                          isGuest={isGuest}
+                          lang={lang}
+                          model={model}
+                          effort={subscriptionState.isPro ? effort : "low"}
+                          onOpenPro={() => openProfileTab("subscription")}
+                          onRequireAuth={() => setAuthOpen(true)}
+                        />
+                      </Suspense>
+                    </TabWrap>
+                  )}
                   {tab === "flow" && (
                     <TabWrap key="flow">
                       <FlowView
@@ -4379,7 +4395,7 @@ function Index() {
           </>
         )}
         {(!apkRuntime || apkDockEnabled) && (
-          <Dock active={tab === "chat" || tab === "flow" ? tab : "more"} go={go} />
+          <Dock active={tab === "chat" || tab === "assistant" ? tab : "more"} go={go} />
         )}
       </main>
 
@@ -9368,7 +9384,8 @@ or
 \`\`\`file:vercel.json
 { "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
 \`\`\`
-Engine Studio automatically parses these blocks and writes files directly into the project workspace.`;
+Engine Studio automatically parses these blocks and writes files directly into the project workspace.
+4. You also have direct access to the real Debian Linux agent runtime (debian_terminal, debian_files, debian_browser). Use it whenever you need to run shell commands, inspect/test scripts, manipulate workspace files, or verify web pages, and then output the final project files in \`\`\`file:... blocks.`;
 
       const withQuickTimeout = <T,>(promise: PromiseLike<T>, ms: number, fallback: T): Promise<T> =>
         Promise.race([
@@ -9376,13 +9393,20 @@ Engine Studio automatically parses these blocks and writes files directly into t
           new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
         ]);
 
-      const sessionRes = await withQuickTimeout(
-        supabase.auth.getSession(),
-        450,
-        { data: { session: null }, error: null } as any,
-      );
+      const fbToken = await withQuickTimeout(
+        subscriptionFirebaseAuth.currentUser ? subscriptionFirebaseAuth.currentUser.getIdToken() : Promise.resolve(""),
+        650,
+        "",
+      ).catch(() => "");
+      const sessionRes = fbToken
+        ? null
+        : await withQuickTimeout(
+            supabase.auth.getSession(),
+            450,
+            { data: { session: null }, error: null } as any,
+          );
       const unifiedLibItems = collectLocalUnifiedLibrary({ userId: cloudUid || usageUid, chats, projects });
-      const accessToken = sessionRes?.data?.session?.access_token;
+      const accessToken = fbToken || sessionRes?.data?.session?.access_token || "";
 
       const subProof = getStoredSubscriptionProof(cloudUid || usageUid);
       const res = await fetch("/api/chat", {
@@ -9422,9 +9446,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
       const streamingMsgId = `assistant-${Date.now()}`;
       let fullText = "";
       let reasoningText = "";
+      let activeToolStatus = "";
       let lastLivePushAt = 0;
 
-      const formatStreamingPreview = (rawText: string, rawReasoning: string) => {
+      const formatStreamingPreview = (rawText: string, rawReasoning: string, toolStatus: string) => {
         const cleaned = rawText
           .replace(/```file:[^\n]*\n[\s\S]*?(?:```|$)/g, (block) => {
             const pathMatch = /^```file:([^\n]+)/.exec(block);
@@ -9432,7 +9457,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
             return block.endsWith("```") ? `\n✓ \`${fname}\`\n` : `\n⏳ \`${fname}\`…\n`;
           })
           .trim();
-        if (cleaned) return cleaned;
+        const statusPrefix = toolStatus ? `⚙️ ${toolStatus}\n\n` : "";
+        if (cleaned) return `${statusPrefix}${cleaned}`;
+        if (toolStatus) return `⚙️ ${toolStatus}`;
         if (rawReasoning.trim()) {
           return `_${rawReasoning.trim().slice(-240)}_`;
         }
@@ -9444,7 +9471,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         if (!force && now - lastLivePushAt < 90) return;
         lastLivePushAt = now;
         if (activeChatIdRef.current !== currentChatId) return;
-        const previewContent = formatStreamingPreview(fullText, reasoningText);
+        const previewContent = formatStreamingPreview(fullText, reasoningText, activeToolStatus);
         setChatMessages([
           ...newChatMsgs,
           {
@@ -9462,7 +9489,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       let engineDone = false;
       let engineInterrupted = false;
       let streamDone = false;
-      const ENGINE_STREAM_STALL_MS = 45_000;
+      const ENGINE_STREAM_STALL_MS = 65_000;
 
       const collectedArtifacts: Array<{ title?: string; language?: string; content?: string }> = [];
 
@@ -9494,6 +9521,18 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 try {
                   reasoningText += readTextDelta(raw);
                   pushStreamingBubble(false);
+                } catch {}
+              } else if (currentEvent === "tool_activity") {
+                try {
+                  const frame = JSON.parse(raw);
+                  const label = typeof frame?.label === "string" ? frame.label.trim() : "";
+                  const detail = typeof frame?.detail === "string" ? frame.detail.trim() : "";
+                  if (frame?.status === "running") {
+                    activeToolStatus = detail ? `${label}: ${detail}` : label || "Debian Linux…";
+                  } else if (frame?.status === "done" || frame?.status === "error") {
+                    activeToolStatus = "";
+                  }
+                  pushStreamingBubble(true);
                 } catch {}
               } else if (currentEvent === "artifact") {
                 try {

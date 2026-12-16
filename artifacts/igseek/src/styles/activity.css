@@ -538,3 +538,236 @@
   color: var(--seek-muted);
   opacity: 0.8;
 }
+
+/* === IGseek Assistant Brand Fox Mascot (Dot-inspired reactive companion) === */
+.ig-fox-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 0 10px;
+  transition: padding 0.25s ease;
+}
+.ig-fox-stage.is-compact {
+  flex-direction: row;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 0 8px;
+}
+.ig-fox-orb-wrap {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  transition: width 0.25s ease, height 0.25s ease;
+}
+.ig-fox-stage.is-compact .ig-fox-orb-wrap {
+  width: 48px;
+  height: 48px;
+}
+.ig-fox-aura {
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(242, 84, 27, 0.24) 0%, rgba(242, 84, 27, 0) 70%);
+  transition: background 0.3s ease, transform 0.3s ease;
+}
+.ig-fox-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 84, 27, 0.26);
+  transition: border-color 0.3s ease, transform 0.3s ease;
+}
+.ig-fox-orbit-dot {
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+}
+.ig-fox-orbit-dot::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 999px;
+  background: var(--brand, #f2541b);
+  box-shadow: 0 0 8px rgba(242, 84, 27, 0.65);
+}
+.ig-fox-svg {
+  position: relative;
+  z-index: 2;
+  width: 66px;
+  height: 66px;
+  filter: drop-shadow(0 6px 14px rgba(242, 84, 27, 0.18));
+  transition: width 0.25s ease, height 0.25s ease;
+}
+.ig-fox-stage.is-compact .ig-fox-svg {
+  width: 42px;
+  height: 42px;
+}
+.ig-fox-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.ig-fox-stage.is-compact .ig-fox-caption {
+  align-items: flex-start;
+  text-align: left;
+}
+.ig-fox-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--seek-ink, currentColor);
+  letter-spacing: -0.01em;
+}
+.ig-fox-pro-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand, #f2541b);
+  color: #fff;
+}
+.ig-fox-status {
+  font-size: 12px;
+  color: var(--seek-muted, #888);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ig-fox-stage[data-fox-state="terminal"] .ig-fox-aura {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0) 70%);
+}
+.ig-fox-stage[data-fox-state="terminal"] .ig-fox-ring {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+.ig-fox-stage[data-fox-state="browser"] .ig-fox-aura,
+.ig-fox-stage[data-fox-state="search"] .ig-fox-aura {
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.28) 0%, rgba(59, 130, 246, 0) 70%);
+}
+.ig-fox-stage[data-fox-state="browser"] .ig-fox-ring,
+.ig-fox-stage[data-fox-state="search"] .ig-fox-ring {
+  border-color: rgba(59, 130, 246, 0.45);
+}
+.ig-fox-stage[data-fox-state="files"] .ig-fox-aura {
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, rgba(245, 158, 11, 0) 70%);
+}
+.ig-fox-stage[data-fox-state="error"] .ig-fox-aura {
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.3) 0%, rgba(239, 68, 68, 0) 70%);
+}
+.ig-fox-stage[data-fox-state="success"] .ig-fox-ring {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ig-fox-head-group {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ig-fox-breathe 3.4s ease-in-out infinite;
+  }
+  .ig-fox-ear-left {
+    transform-box: fill-box;
+    transform-origin: bottom right;
+  }
+  .ig-fox-ear-right {
+    transform-box: fill-box;
+    transform-origin: bottom left;
+  }
+  .ig-fox-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ig-fox-blink 4.8s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="listening"] .ig-fox-ear-left {
+    animation: ig-fox-ear-perk-l 1.2s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="listening"] .ig-fox-ear-right {
+    animation: ig-fox-ear-perk-r 1.2s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="listening"] .ig-fox-ring {
+    animation: ig-fox-pulse-ring 1.6s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="thinking"] .ig-fox-orbit-dot,
+  .ig-fox-stage[data-fox-state="terminal"] .ig-fox-orbit-dot,
+  .ig-fox-stage[data-fox-state="browser"] .ig-fox-orbit-dot,
+  .ig-fox-stage[data-fox-state="search"] .ig-fox-orbit-dot {
+    animation: ig-orbit 1.5s linear infinite;
+  }
+  .ig-fox-stage[data-fox-state="terminal"] .ig-fox-head-group {
+    animation: ig-fox-work-nod 0.9s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="files"] .ig-fox-head-group {
+    animation: ig-fox-tilt 1.4s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="browser"] .ig-fox-eyes,
+  .ig-fox-stage[data-fox-state="search"] .ig-fox-eyes {
+    animation: ig-fox-scan-eyes 1.5s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="speaking"] .ig-fox-head-group {
+    animation: ig-fox-speak 0.75s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="speaking"] .ig-fox-aura {
+    animation: ig-fox-pulse-ring 1.1s ease-in-out infinite;
+  }
+  .ig-fox-stage[data-fox-state="success"] .ig-fox-head-group {
+    animation: ig-fox-hop 0.55s ease-out 2;
+  }
+  .ig-fox-stage[data-fox-state="error"] .ig-fox-head-group {
+    animation: ig-fox-tilt 0.7s ease-in-out 2;
+  }
+}
+
+@keyframes ig-fox-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2px) scale(1.02); }
+}
+@keyframes ig-fox-blink {
+  0%, 45%, 52%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(0.12); }
+}
+@keyframes ig-fox-ear-perk-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-6deg); }
+}
+@keyframes ig-fox-ear-perk-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(6deg); }
+}
+@keyframes ig-fox-pulse-ring {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes ig-fox-work-nod {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(2.2px); }
+}
+@keyframes ig-fox-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(-5deg); }
+  70% { transform: rotate(5deg); }
+}
+@keyframes ig-fox-scan-eyes {
+  0%, 100% { transform: translateX(0); }
+  30% { transform: translateX(-2.4px); }
+  70% { transform: translateX(2.4px); }
+}
+@keyframes ig-fox-speak {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.6px) scale(1.035); }
+}
+@keyframes ig-fox-hop {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-5px) scale(1.04); }
+}

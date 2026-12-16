@@ -68,7 +68,7 @@ type Action = {
   selected?: boolean;
   disabled?: boolean;
 };
-type Area = "chat" | "flow" | "more";
+type Area = "chat" | "assistant" | "more";
 
 function Brand() {
   return (
@@ -172,22 +172,22 @@ export function Dock({ active, go }: { active: Area; go: Go }) {
   const t = useT();
   return (
     <nav className="seek-dock" aria-label={t("Workspace navigation")}>
-      {(["chat", "flow", "more"] as const).map((id, i) => (
+      {(["chat", "assistant", "more"] as const).map((id, i) => (
         <button
           key={id}
-          title={t(["Home", "Flow", "More"][i])}
-          aria-label={t(["Home", "Flow", "More"][i])}
+          title={t(["Home", "Assistant", "More"][i])}
+          aria-label={t(["Home", "Assistant", "More"][i])}
           aria-current={active === id ? "page" : undefined}
           onClick={() => go(id)}
         >
           {i === 0 ? (
             <House fill={active === id ? "currentColor" : "none"} />
           ) : i === 1 ? (
-            <Workflow />
+            <Bot />
           ) : (
             <GridIcon active={active === id} />
           )}
-          <span>{t(["Home", "Flow", "More"][i])}</span>
+          <span>{t(["Home", "Assistant", "More"][i])}</span>
         </button>
       ))}
     </nav>
@@ -240,7 +240,7 @@ export function Drawer({
           </div>
           <div className="seek-drawer-body">
             <nav>
-              {(["chat", "flow", "more"] as const).map((id, i) => (
+              {(["chat", "assistant", "more"] as const).map((id, i) => (
                 <button
                   key={id}
                   onClick={() => {
@@ -248,8 +248,8 @@ export function Drawer({
                     go(id);
                   }}
                 >
-                  {i === 0 ? <House /> : i === 1 ? <Workflow /> : <GridIcon active={false} />}
-                  {t(["Home", "Flow", "More"][i])}
+                  {i === 0 ? <House /> : i === 1 ? <Bot /> : <GridIcon active={false} />}
+                  {t(["Home", "Assistant", "More"][i])}
                 </button>
               ))}
             </nav>
@@ -365,9 +365,9 @@ const features: [Destination, string, LucideIcon][] = [
   ["video", "Video Studio", Video],
   ["saved", "Saved", Bookmark],
   ["engine", "Engine", CodeXml],
+  ["flow", "Flow", Workflow],
   ["skills", "Skills", Shapes],
   ["memory", "Memory", NotebookText],
-  ["assistant", "Assistant", Bot],
   ["local", "Local", HardDriveDownload],
   ["docs", "Docs", FileCode],
   ["wave", "Wave", AudioLines],
