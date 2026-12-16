@@ -208,6 +208,15 @@ const glyphs = {
       <path className="ig-read" d="M3 10h20" />
     </>
   ),
+  spawn_subagent: (
+    <>
+      <circle cx="8" cy="13" r="3.2" />
+      <circle cx="18" cy="8" r="2.5" />
+      <circle cx="18" cy="18" r="2.5" />
+      <path d="M11 11.5 15.6 9.1M11 14.5l4.6 2.4" opacity=".65" />
+      <circle className="ig-orbit" cx="18" cy="8" r="1.4" fill="currentColor" />
+    </>
+  ),
   debian_terminal: (
     <>
       <rect x="3" y="4.5" width="20" height="17" rx="3.5" />

@@ -21,6 +21,7 @@ export const toolNames = [
   "debian_terminal",
   "debian_files",
   "debian_browser",
+  "spawn_subagent",
 ] as const;
 
 export type ToolName = (typeof toolNames)[number];
@@ -37,8 +38,7 @@ export function isToolName(value: unknown): value is ToolName {
 
 function sanitizeDetail(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
-  const clean = raw.replace(/[
-	]+/g, " ").trim().slice(0, 44);
+  const clean = raw.replace(/[\r\n\t]+/g, " ").trim().slice(0, 44);
   return clean || undefined;
 }
 

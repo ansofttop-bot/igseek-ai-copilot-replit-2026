@@ -9,6 +9,7 @@ export type FoxActivityState =
   | "browser"
   | "search"
   | "workspace"
+  | "subagent"
   | "speaking"
   | "success"
   | "error";
@@ -22,6 +23,7 @@ const STATE_LABELS_RU: Record<FoxActivityState, string> = {
   browser: "Открываю страницу в браузере…",
   search: "Ищу актуальную информацию…",
   workspace: "Проверяю почту и задачи…",
+  subagent: "Запускаю субагента…",
   speaking: "Формирую ответ…",
   success: "Готово",
   error: "Нужна проверка",
@@ -36,6 +38,7 @@ const STATE_LABELS_EN: Record<FoxActivityState, string> = {
   browser: "Browsing the web…",
   search: "Searching the web…",
   workspace: "Checking Workspace…",
+  subagent: "Running subagent…",
   speaking: "Responding…",
   success: "Done",
   error: "Needs attention",

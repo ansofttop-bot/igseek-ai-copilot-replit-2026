@@ -110,6 +110,13 @@ const names = {
     "Sélection de compétence",
     "اختيار مهارة",
   ],
+  spawn_subagent: [
+    "Subagent",
+    "Субагент",
+    "Subagente",
+    "Sous-agent",
+    "وكيل فرعي",
+  ],
   debian_terminal: [
     "Debian terminal",
     "Терминал Debian",

@@ -9385,7 +9385,7 @@ or
 { "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
 \`\`\`
 Engine Studio automatically parses these blocks and writes files directly into the project workspace.
-4. You also have direct access to the real Debian Linux agent runtime (debian_terminal, debian_files, debian_browser). Use it whenever you need to run shell commands, inspect/test scripts, manipulate workspace files, or verify web pages, and then output the final project files in \`\`\`file:... blocks.`;
+4. You also have direct access to the real Debian Linux agent runtime (debian_terminal, debian_files, debian_browser) AND the spawn_subagent tool. Use Debian tools to run shell commands, inspect/test scripts, manipulate workspace files, or verify web pages, and call spawn_subagent to delegate specialized subtasks (architecture, backend/frontend modules, QA verification, research) to autonomous subagents you create, then output the final project files in \`\`\`file:... blocks.`;
 
       const withQuickTimeout = <T,>(promise: PromiseLike<T>, ms: number, fallback: T): Promise<T> =>
         Promise.race([

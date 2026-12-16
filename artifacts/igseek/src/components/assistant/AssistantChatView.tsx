@@ -48,6 +48,7 @@ function readTextDelta(raw: string): string {
 
 function mapToolToFoxState(tool?: string): FoxActivityState {
   if (!tool) return "thinking";
+  if (tool === "spawn_subagent") return "subagent";
   if (tool === "debian_terminal") return "terminal";
   if (tool === "debian_files" || tool === "create_artifact" || tool === "search_and_read_library") return "files";
   if (tool === "debian_browser") return "browser";
@@ -227,7 +228,7 @@ export function AssistantChatView({
             model: model === "chat" || model === "f1" ? model : "instinct",
             reasoningEffort: isPro ? effort : "low",
             agent: "universal",
-            workspace: "chat",
+            workspace: "assistant",
             gmailConnected: Boolean(googleToken),
             clientTimezone: tz,
             clientTzOffsetMinutes: now.getTimezoneOffset(),

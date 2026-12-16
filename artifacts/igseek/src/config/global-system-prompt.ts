@@ -15,7 +15,7 @@
  */
 
 export type GlobalPromptMode = "replace_base" | "prepend" | "append";
-export type GlobalPromptWorkspace = "chat" | "engine" | "flow";
+export type GlobalPromptWorkspace = "chat" | "engine" | "flow" | "assistant";
 
 /**
  * ВСТАВЬТЕ ВАШ КАСТОМНЫЙ СИСТЕМНЫЙ ПРОМПТ ВНУТРИ ОБРАТНЫХ КАВЫЧЕК (`...`):
@@ -387,6 +387,7 @@ export const GLOBAL_PROMPT_APPLY_TO: Record<GlobalPromptWorkspace, boolean> = {
   chat: true,
   engine: true,
   flow: true,
+  assistant: true,
 };
 
 export const GLOBAL_PROMPT_CONFIG = {
@@ -394,3 +395,11 @@ export const GLOBAL_PROMPT_CONFIG = {
   mode: GLOBAL_PROMPT_MODE,
   applyTo: GLOBAL_PROMPT_APPLY_TO,
 } as const;
+
+/**
+ * Канонический источник системного промпта IGseek.
+ * Все режимы (Chat, Assistant, Engine, Flow, Council, Subagents) жёстко привязаны к этому файлу.
+ */
+export function getCanonicalSystemPrompt(): string {
+  return GLOBAL_CUSTOM_SYSTEM_PROMPT.trim();
+}

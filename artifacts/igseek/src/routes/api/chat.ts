@@ -56,6 +56,8 @@ import {
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
 import { getModelRuntimeInstruction } from "../../lib/model-instructions";
+import { runSubagentTask } from "../../lib/subagent-runtime";
+import { getCanonicalSystemPrompt } from "../../config/global-system-prompt";
 import {
   formatActivityDetail,
   runDebianBrowser,
@@ -97,7 +99,7 @@ const BodySchema = z.object({
   imageMode: z.boolean().optional().default(false),
   model: z.enum(["instinct", "chat", "f1"]).optional().default("instinct"),
   agent: z.enum(["universal", "coder", "hacker", "mentor", "psy", "creative"]).optional().default("universal"),
-  workspace: z.enum(["chat", "engine"]).optional().default("chat"),
+  workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
   aiStyle: z.string().max(2000).optional(),
   aiCreativity: z.enum(["exact", "balance", "vivid", "chaos"]).optional(),
   aiLength: z.enum(["short", "medium", "long", "unlimited"]).optional(),
@@ -506,6 +508,41 @@ const DEBIAN_FILES_TOOL = {
   },
 };
 
+const SPAWN_SUBAGENT_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "spawn_subagent",
+    description:
+      "Spawn an autonomous specialist subagent for a focused subtask you assign (e.g. architecture, code implementation, QA/testing, data analysis, research, or Linux shell automation). You can invoke multiple spawn_subagent calls to divide complex work. Each subagent runs independently and returns its completed result directly to you.",
+    parameters: {
+      type: "object",
+      properties: {
+        role: {
+          type: "string",
+          description: "Short role title for the subagent (e.g. 'Backend Architect', 'QA Tester', 'Research Analyst', 'Linux DevOps').",
+        },
+        task: {
+          type: "string",
+          description: "Clear, self-contained task description and expected deliverable for the subagent.",
+        },
+        context: {
+          type: "string",
+          description: "Optional relevant context, file snippets, constraints, or prior findings needed by the subagent.",
+        },
+        use_debian: {
+          type: "boolean",
+          description: "Set true to give the subagent access to Debian Linux tools (debian_terminal, debian_files, debian_browser).",
+        },
+        use_web_search: {
+          type: "boolean",
+          description: "Set true to give the subagent live web_search access.",
+        },
+      },
+      required: ["role", "task"],
+    },
+  },
+};
+
 const DEBIAN_BROWSER_TOOL = {
   type: "function" as const,
   function: {
@@ -783,7 +820,7 @@ async function callKeyVault24DeepSeek(
       )
     : messages;
   const hasHeavyTool = Boolean(
-    tools?.some((t) => t.function.name === "create_artifact" || t.function.name === "debian_terminal"),
+    tools?.some((t) => t.function.name === "create_artifact" || t.function.name === "debian_terminal" || t.function.name === "spawn_subagent"),
   );
   const normalizedMessages = applyModelContextBudget(
     strippedMessages,
@@ -927,6 +964,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
         }
 
         const isEngineRequest = parsed.workspace === "engine";
+        const isAssistantRequest = parsed.workspace === "assistant";
         const effectiveReasoning = parsed.reasoning;
         const effectiveWebSearch = parsed.webSearch;
         const clientSystemBlocks = parsed.messages
@@ -1545,8 +1583,13 @@ ${memoryRowsForPrompt
                 intentProbeText,
               );
 
+            const wantsSubagent =
+              isAssistantRequest ||
+              /(субагент|подагент|делегируй|распредели.{0,16}задач|subagent|sub-agent|delegate|parallel agent)/i.test(
+                intentProbeText,
+              );
             const activeTools = isEngineRequest
-              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, DEBIAN_BROWSER_TOOL]
+              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, DEBIAN_BROWSER_TOOL, SPAWN_SUBAGENT_TOOL]
               : supportsTools
                 ? [
                     ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
@@ -1565,9 +1608,10 @@ ${memoryRowsForPrompt
                     ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
                     ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
                     ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
-                    ...(wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
-                    ...(wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
-                    ...(wantsDebianBrowser ? [DEBIAN_BROWSER_TOOL] : []),
+                    ...(isAssistantRequest || wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
+                    ...(isAssistantRequest || wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
+                    ...(isAssistantRequest || wantsDebianBrowser ? [DEBIAN_BROWSER_TOOL] : []),
+                    ...(wantsSubagent ? [SPAWN_SUBAGENT_TOOL] : []),
                   ]
                 : [];
 
@@ -1640,6 +1684,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               activeToolNames.has("debian_terminal") ? "For real Linux shell commands, code execution, or CLI tasks, call debian_terminal directly." : "",
               activeToolNames.has("debian_files") ? "For workspace filesystem operations (list, read, write, move, copy, delete, search), call debian_files." : "",
               activeToolNames.has("debian_browser") ? "For opening web pages, following links, submitting forms, extracting page data, or downloading files, call debian_browser." : "",
+              activeToolNames.has("spawn_subagent") ? "To delegate focused subtasks (research, coding, QA, Debian automation, parallel analysis) to specialized subagents you create, call spawn_subagent with a clear role and task." : "",
               activeToolNames.has("refuse_unsupported_request") ? "Use refuse_unsupported_request for actions the platform cannot perform." : "",
             ].filter(Boolean);
             const capabilities = activeTools.length > 0
@@ -1734,9 +1779,9 @@ ${capabilityRules.join("\n")}\n`
                   messages: [
                     {
                       role: "system",
-                      content: isRuPrompt
+                      content: `${getCanonicalSystemPrompt()}\n\n` + (isRuPrompt
                         ? "Ты — Эксперт №1 (Системный аналитик) в Совете ИИ IGseek Pro. Дай краткий, предельно точный и структурированный разбор запроса (3-5 пунктов, факты, алгоритм действий). Без воды."
-                        : "You are Expert #1 (Systems Analyst) in the IGseek Pro AI Council. Give a concise, high-precision structured analysis (3-5 crisp points, concrete steps). No fluff.",
+                        : "You are Expert #1 (Systems Analyst) in the IGseek Pro AI Council. Give a concise, high-precision structured analysis (3-5 crisp points, concrete steps). No fluff."),
                     },
                     { role: "user", content: `${councilContext}${compactQuestion}` },
                   ],
@@ -1750,9 +1795,9 @@ ${capabilityRules.join("\n")}\n`
                   messages: [
                     {
                       role: "system",
-                      content: isRuPrompt
+                      content: `${getCanonicalSystemPrompt()}\n\n` + (isRuPrompt
                         ? "Ты — Эксперт №2 (Стратег-критик) в Совете ИИ IGseek Pro. Найди скрытые риски, частые ошибки, неочевидные лучшие альтернативы и сильные инсайты по запросу (3-5 кратких пунктов)."
-                        : "You are Expert #2 (Strategist & Critic) in the IGseek Pro AI Council. Spot hidden pitfalls, blind spots, and superior non-obvious alternatives (3-5 crisp points).",
+                        : "You are Expert #2 (Strategist & Critic) in the IGseek Pro AI Council. Spot hidden pitfalls, blind spots, and superior non-obvious alternatives (3-5 crisp points)."),
                     },
                     { role: "user", content: `${councilContext}${compactQuestion}` },
                   ],
@@ -1824,6 +1869,10 @@ ${capabilityRules.join("\n")}\n`
                       temperature: isProUser ? 0.15 : 0.22,
                       reasoning_effort: "low",
                       messages: [
+                        {
+                          role: "system",
+                          content: getCanonicalSystemPrompt(),
+                        },
                         {
                           role: "user",
                           content: isProUser
@@ -2445,6 +2494,7 @@ ${capabilityRules.join("\n")}\n`
               // (plain text, no tools/response_format) to extract the call as JSON and execute it
               // through the normal tool path, so the action really happens.
               const RECOVERABLE_TOOLS = new Set([
+                "spawn_subagent",
                 "debian_terminal",
                 "debian_files",
                 "debian_browser",
@@ -3619,6 +3669,40 @@ ${capabilityRules.join("\n")}\n`
                         content: JSON.stringify({ ok: false, error: (e as Error).message }),
                       });
                     }
+                  } else if (tc.function.name === "spawn_subagent") {
+                    try {
+                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
+                        role?: string;
+                        task?: string;
+                        context?: string;
+                        use_debian?: boolean;
+                        use_web_search?: boolean;
+                      };
+                      const scope = authedUser?.id || "guest_workspace";
+                      const result = await runSubagentTask({
+                        role: String(parsedArgs.role || "Specialist Subagent"),
+                        task: String(parsedArgs.task || ""),
+                        context: typeof parsedArgs.context === "string" ? parsedArgs.context : undefined,
+                        useDebian: Boolean(parsedArgs.use_debian),
+                        useWebSearch: Boolean(parsedArgs.use_web_search),
+                        scope,
+                        agent: parsed.agent as AgentId,
+                        workspace: parsed.workspace,
+                        uiModel: parsed.model,
+                        signal: streamAbort.signal,
+                      });
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify(result),
+                      });
+                    } catch (e) {
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
+                      });
+                    }
                   } else if (tc.function.name === "debian_browser") {
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
@@ -3679,7 +3763,12 @@ ${capabilityRules.join("\n")}\n`
                     continue;
                   }
                   let activityDetail: string | undefined;
-                  if (name === "debian_terminal" || name === "debian_files" || name === "debian_browser") {
+                  if (name === "spawn_subagent") {
+                    try {
+                      const subArgs = parseToolArgsSafe(tc.function.arguments) as { role?: string; task?: string };
+                      activityDetail = [subArgs.role, subArgs.task].filter(Boolean).join(": ").slice(0, 44) || undefined;
+                    } catch {}
+                  } else if (name === "debian_terminal" || name === "debian_files" || name === "debian_browser") {
                     try {
                       activityDetail = formatActivityDetail(name, parseToolArgsSafe(tc.function.arguments)) || undefined;
                     } catch {}
