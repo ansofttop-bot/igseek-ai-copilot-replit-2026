@@ -1,5 +1,5 @@
 import { handleChatPost } from "./chat.js";
-import { createVideoProof, verifyVideoProof, ensureVideoSigning } from "../../lib/video-access.js";
+import { verifyVideoProof } from "../../lib/video-access.js";
 import { z } from "zod";
 import { getAiRouterHealthSummary } from "../../lib/ai-router.js";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer.js";
@@ -12,7 +12,6 @@ import {
 } from "../../lib/local-models.js";
 import { getUserFromToken } from "../../lib/memory-server.js";
 import {
-  createApimiraVideoJob,
   generateCodeVideoSpec,
   getVideoCapabilities,
   handleChatVideoStream,
@@ -181,40 +180,13 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
   }
 
   if (pathname.endsWith("/generate") && method === "POST") {
-    const token = extractBearerToken(request);
-    const authed = token ? await getUserFromToken(token).catch(() => null) : null;
-    if (!authed || !authed.isJwt) {
-      return Response.json({ error: "Authentication required for video generation." }, { status: 401 });
-    }
-    const lastLaunch = videoGenCooldownByUid.get(authed.id) || 0;
-    if (Date.now() - lastLaunch < 30_000) {
-      return Response.json({ error: "Please wait 30 seconds before generating another video." }, { status: 429 });
-    }
-    videoGenCooldownByUid.set(authed.id, Date.now());
-    try {
-      const body = (await request.json().catch(() => null)) as {
-        prompt?: string;
-        model?: string;
-        seconds?: number;
-        duration?: number;
-      } | null;
-      const prompt = String(body?.prompt || "").trim();
-      const model = typeof body?.model === "string" ? body.model : undefined;
-      const seconds = Number(body?.seconds ?? body?.duration ?? 5);
-      ensureVideoSigning();
-      const created = await createApimiraVideoJob({ prompt:prompt.slice(0,4000), model, seconds });
-      const proof=createVideoProof(created.id,authed.id);
-      return Response.json({
-        ...created,
-        jobId: created.id,
-        proof,
-        watchUrl: `/api/video/watch?id=${encodeURIComponent(created.id)}&proof=${encodeURIComponent(proof)}`,
-      });
-    } catch (err: any) {
-      const msg = String(err?.message || "Failed to generate video.");
-      const status = msg.includes("не настроен") ? 503 : 400;
-      return Response.json({ error: msg }, { status });
-    }
+    return Response.json(
+      {
+        error: "Cloud video generation is disabled. Use /api/video/code-studio (IGseek Video Studio).",
+        studioEndpoint: "/api/video/code-studio",
+      },
+      { status: 410 },
+    );
   }
 
   if (pathname.endsWith("/status") && method === "GET") {

@@ -778,7 +778,15 @@ function parseToolArgsSafe<T extends Record<string, unknown>>(rawArgs: string): 
       .replace(/\s*```$/i, "")
       .replace(/,\s*([}\]])/g, "$1")
       .trim();
-    return JSON.parse(unfenced) as T;
+    try {
+      return JSON.parse(unfenced) as T;
+    } catch {
+      const match = unfenced.match(/\{[\s\S]*\}/);
+      if (match) {
+        return JSON.parse(match[0].replace(/,\s*([}\]])/g, "$1")) as T;
+      }
+      throw new Error("Invalid tool arguments JSON");
+    }
   }
 }
 
@@ -1057,7 +1065,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               return;
             }
             const wantsImageGen = !requestedPhoto &&
-              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
+              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
                 intentProbeText,
               );
             const wantsImageEdit =
@@ -1066,7 +1074,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
             const wantsWebImage = Boolean(requestedPhoto) ||
-              /(покажи.{0,18}(фото|картин|изображ|как выгляд)|как выглядит|как выглядят|найди.{0,18}(фото|картин|изображ)|покажи.{0,18}(схем|черт[её]ж)|show.{0,14}(photo|picture|image)|what does.{0,24}look like|find.{0,14}(photo|image|picture))/i.test(
+              /(покажи.{0,24}(фото|фотк|картин|изображ|снимк|как выгляд)|как выглядит|как выглядят|найди.{0,24}(фото|фотк|картин|изображ|снимк)|поищи.{0,24}(фото|фотк|картин|изображ|снимк)|скинь.{0,20}(фото|фотк|картин|изображ)|пришли.{0,20}(фото|фотк|картин|изображ)|отправь.{0,20}(фото|фотк|картин|изображ)|выведи.{0,20}(фото|фотк|картин|изображ)|прикрепи.{0,20}(фото|фотк|картин|изображ)|покажи.{0,18}(схем|черт[её]ж)|фотографи[июя]\s+\S|show.{0,18}(photo|picture|image|pic)|what does.{0,24}look like|find.{0,18}(photo|image|picture|pic)|search.{0,18}(photo|image|picture|pic)|send.{0,16}(photo|image|picture|pic))/i.test(
                 intentProbeText,
               );
             const wantsGmail =
@@ -1098,7 +1106,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               );
             const wantsWebSearch =
               effectiveWebSearch ||
-              /(найди\s+в\s+(интернете|сети|вебе)|погугли|поищи\s+в\s+(интернете|сети|вебе)|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+сегодня|курс\s+(доллара|евро|рубля|биткоина|крипт)|погода\s+(в|на|сегодня|завтра)|search\s+the\s+web|look\s+up\s+online|latest\s+news|current\s+price)/i.test(
+              /(найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
                 intentProbeText,
               );
             const wantsRefusalCheck =
@@ -2329,6 +2337,12 @@ ${capabilityRules.join("\n")}\n`
               // (plain text, no tools/response_format) to extract the call as JSON and execute it
               // through the normal tool path, so the action really happens.
               const RECOVERABLE_TOOLS = new Set([
+                "find_web_image",
+                "generate_image",
+                "edit_image",
+                "web_search",
+                "search_and_read_library",
+                "search_and_read_memory",
                 "create_artifact",
                 "send_push_notification",
                 "manage_calendar_event",
@@ -2731,10 +2745,22 @@ ${capabilityRules.join("\n")}\n`
                         throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
                       }
                       photoQueries.add(query.toLowerCase());
-                      const imgResults = await searchWebImages(query).catch((err) => {
+                      let imgResults = await searchWebImages(query).catch((err) => {
                         photoUnavailable = true;
                         throw err;
                       });
+                      if (!imgResults.length) {
+                        const simplified = query
+                          .replace(/\b(фото|фотография|фотографии|фотка|картинка|изображение|реальное|реальная|красивое|красивая|красивый|photo|picture|image|real|high\s+quality|hd|4k)\b/giu, "")
+                          .replace(/\s+/g, " ")
+                          .trim()
+                          .split(" ")
+                          .slice(0, 3)
+                          .join(" ");
+                        if (simplified && simplified.toLowerCase() !== query.toLowerCase()) {
+                          imgResults = await searchWebImages(simplified).catch(() => []);
+                        }
+                      }
                       photoUnavailable = false;
                       displayedPhoto = imgResults.length > 0;
                       const webImagePayload = {

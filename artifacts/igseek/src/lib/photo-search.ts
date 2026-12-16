@@ -10,6 +10,11 @@ type WikiPage = {
   imageinfo?: { url: string; thumburl?: string; width: number; mime: string }[];
 };
 const headers = { "user-agent": "IGseek/1.0 (https://igseekai.vercel.app/)" };
+const browserHeaders = {
+  "user-agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+  "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+};
 
 async function wiki(term: string, commons: boolean): Promise<Photo[]> {
   const host = commons
@@ -96,8 +101,6 @@ async function articleImage(term: string): Promise<Photo[]> {
     originalimage?: { source: string };
   };
   const url = data.originalimage?.source || data.thumbnail?.source;
-  // This endpoint resolves the exact article title and its editorial redirects,
-  // unlike full-text search. A verified alias need not share the canonical name.
   if (!data.title || data.type !== "standard" || !safePhotoUrl(url))
     return [];
   return [
@@ -112,10 +115,9 @@ async function articleImage(term: string): Promise<Photo[]> {
   ];
 }
 
-// A second catalogue is useful when Commons returns a 200 response carrying
-// cirrussearch-too-busy-error. Keep the creator and license with each image.
+// Openverse catalogue (Creative Commons) — reliable when Commons CirrusSearch is busy.
 async function openverse(term: string): Promise<Photo[]> {
-  const params = new URLSearchParams({ q: term, page_size: "10" });
+  const params = new URLSearchParams({ q: term, page_size: "12" });
   const result = await fetch("https://api.openverse.org/v1/images/?" + params, {
     headers,
     signal: AbortSignal.timeout(6500),
@@ -142,11 +144,52 @@ async function openverse(term: string): Promise<Photo[]> {
   });
 }
 
+// Keyless Bing Images HTML search — natively ranks Russian & English multi-word queries
+// (e.g. "собака хаски", "эйфелева башня ночью") and serves fast *.mm.bing.net thumbnails.
+async function bingImages(term: string): Promise<Photo[]> {
+  const url =
+    "https://www.bing.com/images/search?" +
+    new URLSearchParams({ q: term, form: "HDRSC2", first: "1" });
+  const res = await fetch(url, {
+    headers: browserHeaders,
+    signal: AbortSignal.timeout(6500),
+  });
+  if (!res.ok) throw new Error(`Bing images HTTP ${res.status}`);
+  const html = await res.text();
+  const matches = html.matchAll(/m="(\{[^"]*?&quot;murl&quot;:[^"]*?\})"/g);
+  const photos: Photo[] = [];
+  for (const m of matches) {
+    if (photos.length >= 10) break;
+    try {
+      const decoded = m[1]
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&")
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">");
+      const obj = JSON.parse(decoded) as { murl?: string; turl?: string; t?: string };
+      const imgUrl = obj.murl;
+      const thumbUrl = obj.turl;
+      if (!safePhotoUrl(imgUrl)) continue;
+      const title = String(obj.t || term).replace(/<[^>]*>/g, "").trim() || term;
+      photos.push({
+        title: title.slice(0, 150),
+        url: imgUrl,
+        thumbnail: safePhotoUrl(thumbUrl) ? thumbUrl : imgUrl,
+        source: new URL(imgUrl).hostname,
+      });
+    } catch {
+      // skip malformed metadata block
+    }
+  }
+  return photos;
+}
+
 async function duck(term: string): Promise<Photo[]> {
   const signal = AbortSignal.timeout(4500);
   const page = await fetch(
     "https://duckduckgo.com/?" + new URLSearchParams({ q: term }),
-    { headers, signal },
+    { headers: browserHeaders, signal },
   );
   const vqd =
     page.ok &&
@@ -156,7 +199,7 @@ async function duck(term: string): Promise<Photo[]> {
     "https://duckduckgo.com/i.js?" +
       new URLSearchParams({ q: term, o: "json", vqd }),
     {
-      headers: { ...headers, referer: "https://duckduckgo.com/" },
+      headers: { ...browserHeaders, referer: "https://duckduckgo.com/" },
       signal,
     },
   );
@@ -175,8 +218,7 @@ async function duck(term: string): Promise<Photo[]> {
       ?.replace(/<[^>]*>/g, "")
       .replace(/&amp;/g, "&")
       .trim();
-    if (!title || !safePhotoUrl(item.image) || !photoMatches(term, title))
-      continue;
+    if (!title || !safePhotoUrl(item.image)) continue;
     photos.push({
       title: title.slice(0, 150),
       url: item.image,
@@ -191,20 +233,22 @@ async function available(url: string) {
   try {
     const options = {
       headers: { ...headers, range: "bytes=0-511", accept: "image/*" },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(6500),
     };
-    // Only fixed catalogue thumbnail and Wikimedia CDN origins use this transport.
-    // Never follow its redirects. All other hosts require the pinned address guard.
     const parsed = new URL(url);
-    const res =
-      (["https://upload.wikimedia.org", "https://thumb.wikimedia.org"].includes(parsed.origin)
-        && parsed.pathname.startsWith("/wikipedia/")) ||
-      (parsed.origin === "https://api.openverse.org" && /^\/v1\/images\/[a-f0-9-]{36}\/thumb\/$/.test(parsed.pathname))
-        ? await fetch(parsed, { ...options, redirect: "error" })
-        : await safeFetchPublicUrl(url, options, { maxRedirects: 3 });
+    const isTrustedCdn =
+      (["https://upload.wikimedia.org", "https://thumb.wikimedia.org"].includes(parsed.origin) &&
+        parsed.pathname.startsWith("/wikipedia/")) ||
+      (parsed.origin === "https://api.openverse.org" &&
+        /^\/v1\/images\/[a-f0-9-]{36}\/thumb\/$/.test(parsed.pathname)) ||
+      (parsed.protocol === "https:" && /\.mm\.bing\.net$/i.test(parsed.hostname));
+
+    const res = isTrustedCdn
+      ? await fetch(parsed, { ...options, redirect: "error" })
+      : await safeFetchPublicUrl(url, options, { maxRedirects: 3 });
     const ok =
       res.ok &&
-      /^image\/(?:jpeg|png|webp|avif)(?:;|$)/i.test(
+      /^image\/(?:jpeg|jpg|png|webp|avif)(?:;|$)/i.test(
         res.headers.get("content-type") || "",
       );
     await res.body?.cancel().catch(() => {});
@@ -219,13 +263,14 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   if (!term) return [];
   const seen = new Set<string>();
   let answered = false;
+
   async function check(candidates: Photo[]) {
     const unique: Photo[] = [];
     for (const p of candidates) {
       if (seen.has(p.url)) continue;
       seen.add(p.url);
       unique.push(p);
-      if (unique.length === 4) break;
+      if (unique.length === 6) break;
     }
     const checked = await Promise.all(
       unique.map(async (item) => {
@@ -237,7 +282,7 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
     );
     return checked.filter((item): item is Photo => item !== null).slice(0, 4);
   }
-  // Check independent indices together. A failed thumbnail must not suppress the next provider.
+
   const languageTerm = term.replace(
     /^(кота|коту|котика|кошку|кот домашний|домашнего кота)$/u,
     "кошка",
@@ -247,13 +292,12 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
     wiki(term, true),
   ]);
   const article = await articleImage(languageTerm).catch(() => []);
-  // Exact title lookups are independent of a throttled full-text index.
   if (article.length) {
     const exact = await check(article);
     if (exact.length) return exact;
-    // The full index may carry a different thumbnail for the same original.
     seen.delete(article[0].url);
   }
+
   const sources = await indices;
   const candidates = sources.flatMap((source) => {
     if (source.status === "rejected") return [];
@@ -262,7 +306,13 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   });
   const found = await check(candidates);
   if (found.length) return found;
-  const alternatives = await Promise.allSettled([openverse(term), duck(term)]);
+
+  // Fallback to Bing Images + Openverse + DuckDuckGo in parallel so multi-word and Russian queries work reliably.
+  const alternatives = await Promise.allSettled([
+    bingImages(term),
+    openverse(term),
+    duck(term),
+  ]);
   const more = alternatives.flatMap((source) => {
     if (source.status === "rejected") return [];
     answered = true;
@@ -270,6 +320,7 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   });
   const verified = await check(more);
   if (verified.length) return verified;
+
   if (!answered || seen.size || article.length)
     throw new Error("Photo providers unavailable");
   return [];

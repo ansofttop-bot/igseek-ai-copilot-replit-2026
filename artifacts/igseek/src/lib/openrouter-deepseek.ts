@@ -295,11 +295,29 @@ function clearOpenRouterModelCooldown(modelId: string): void {
 async function fetchWithHeaderTimeout(
   url: string,
   init: RequestInit,
-  _headerTimeoutMs?: number,
+  headerTimeoutMs?: number,
   externalSignal?: AbortSignal,
 ): Promise<Response> {
   if (externalSignal?.aborted) throw createAbortError();
-  return await fetch(url, { ...init, signal: externalSignal });
+  const timeoutMs =
+    typeof headerTimeoutMs === "number" && Number.isFinite(headerTimeoutMs) && headerTimeoutMs > 0
+      ? headerTimeoutMs
+      : 0;
+  if (!timeoutMs) {
+    return await fetch(url, { ...init, signal: externalSignal });
+  }
+  const timeoutController = new AbortController();
+  const timer = setTimeout(() => {
+    timeoutController.abort(new Error(`Upstream header timeout after ${timeoutMs}ms`));
+  }, timeoutMs);
+  const signal = externalSignal
+    ? AbortSignal.any([externalSignal, timeoutController.signal])
+    : timeoutController.signal;
+  try {
+    return await fetch(url, { ...init, signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function buildOpenRouterHeaders(apiKey: string): Record<string, string> {

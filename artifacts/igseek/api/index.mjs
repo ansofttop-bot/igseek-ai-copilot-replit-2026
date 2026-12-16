@@ -157,7 +157,7 @@ function parseChatVideoRequest(body) {
     .trim() || text;
 
   return {
-    mode: isCodeVideo ? 'code' : 'apimira',
+    mode: 'code',
     prompt: cleanPrompt,
     seconds,
     model,

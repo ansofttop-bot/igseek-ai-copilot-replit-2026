@@ -1,7 +1,5 @@
 import crypto from "node:crypto";
-import { createVideoProof, ensureVideoSigning } from "./video-access";
 import { routeTextCompletion } from "./ai-router";
-import { isGeminiConfigured } from "./gemini-server";
 
 export type VideoMethodId = "code-studio" | "apimira-cloud" | "gemini-omni";
 
@@ -47,8 +45,6 @@ const CODE_VIDEO_INTENT_RE =
 const VIDEO_INTENT_RE =
   /(?:сгенерируй|создай|сделай|сними|оживи|генерация|generate|create|make)\s+(?:мне\s+)?(?:коротк[\p{L}\p{N}_]*\s+|крут[\p{L}\p{N}_]*\s+|красив[\p{L}\p{N}_]*\s+|a\s+|short\s+)?(?:видео|видеоролик|ролик|клип|video|clip)(?=$|\s|[.,!?:;])/iu;
 
-const videoCooldownByUid = new Map<string, number>();
-
 export function getApimiraVideoCredentials(): { apiKey: string; baseUrl: string } {
   const apiKey = (process.env.APIMIRA_API_KEY || "").trim();
   const baseUrl = (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, "");
@@ -59,46 +55,39 @@ export function getVideoCapabilities(): {
   methods: VideoMethodCapability[];
   defaultMethod: VideoMethodId;
 } {
-  const { apiKey: apimiraKey } = getApimiraVideoCredentials();
-  const geminiReady = isGeminiConfigured();
-
   const methods: VideoMethodCapability[] = [
     {
       id: "code-studio",
-      name: "Генерация видео кодом (Code Video Studio)",
-      provider: "Браузерный код: Canvas + WebAudio + MediaRecorder",
+      name: "IGseek Video Studio (генерация видео кодом)",
+      provider: "Текстовая AI-модель пишет код видео · рендер Canvas + WebAudio + MediaRecorder",
       enabled: true,
       requiresKey: null,
-      reason: "Генерация видео через код прямо в браузере (1280×720, 30 fps, WebM/MP4 экспорт). Доступно бесплатно без API-ключей.",
+      reason: "Единая бесплатная студия: текстовая модель пишет код сцен видео, браузер рендерит 1280×720 30 fps WebM/MP4 без платных видео-API.",
       models: [{ id: "code-video-motion", label: "Kinetic Motion Engine v2 (JS/Canvas)", maxSeconds: 15 }],
     },
     {
       id: "apimira-cloud",
-      name: "Cloud AI Video (Wan 2.6 / Veo 3.1 / Seedance 2.0)",
-      provider: "ApiMira Video Gateway",
-      enabled: Boolean(apimiraKey),
-      requiresKey: "APIMIRA_API_KEY",
-      reason: apimiraKey
-        ? "Серверный ключ APIMIRA_API_KEY активен."
-        : "Отключено: на сервере не задан ключ APIMIRA_API_KEY (платный видео-шлюз).",
-      models: APIMIRA_VIDEO_MODELS.map((m) => ({ ...m })),
+      name: "Cloud AI Video (отключено)",
+      provider: "Disabled",
+      enabled: false,
+      requiresKey: null,
+      reason: "Отключено: используется единая бесплатная Video Studio с генерацией видео кодом.",
+      models: [],
     },
     {
       id: "gemini-omni",
-      name: "Gemini Omni Video (gemini-omni-1.2-flash)",
-      provider: "Google Gemini Interactions API",
+      name: "Gemini Omni Video (отключено)",
+      provider: "Disabled",
       enabled: false,
-      requiresKey: "GEMINI_API_KEY (Paid Interactions Tier)",
-      reason: geminiReady
-        ? "Отключено: модель gemini-omni-1.2-flash требует платного тарифа Interactions API в AI Studio. Используйте генерацию видео кодом (Code Video Studio)."
-        : "Отключено: не задан GEMINI_API_KEY и требуется платный тариф Interactions API.",
-      models: [{ id: "gemini-omni-1.2-flash", label: "Gemini Omni 1.2 Flash", maxSeconds: 10 }],
+      requiresKey: null,
+      reason: "Отключено: используется единая бесплатная Video Studio с генерацией видео кодом.",
+      models: [],
     },
   ];
 
   return {
     methods,
-    defaultMethod: apimiraKey ? "apimira-cloud" : "code-studio",
+    defaultMethod: "code-studio",
   };
 }
 
@@ -816,7 +805,7 @@ export function parseChatVideoRequest(body: any): ParsedChatVideoRequest | null 
       .trim() || text;
 
   return {
-    mode: isCodeVideo ? "code" : "apimira",
+    mode: "code",
     prompt: cleanPrompt,
     seconds,
     model,
@@ -826,8 +815,8 @@ export function parseChatVideoRequest(body: any): ParsedChatVideoRequest | null 
 export function handleChatVideoStream(
   videoReq: ParsedChatVideoRequest,
   origin: string,
-  uid: string | null,
-  signal?: AbortSignal,
+  _uid: string | null,
+  _signal?: AbortSignal,
 ): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -846,93 +835,23 @@ export function handleChatVideoStream(
 
       try {
         controller.enqueue(encoder.encode(": connected\n\n"));
-        const { apiKey: apimiraKey } = getApimiraVideoCredentials();
 
-        // Automatically serve Code Video Studio if user asked for code video OR cloud key is unavailable
-        if (videoReq.mode === "code" || !apimiraKey) {
-          if (videoReq.mode !== "code" && !apimiraKey) {
-            emit(
-              `Облачные AI-видеогенераторы (**Wan 2.6 / Veo 3.1 / Seedance 2.0**) отключены на сервере (` +
-                "`APIMIRA_API_KEY` не задан).\n\nЗапускаю бесплатную **Kinetic Code Video Studio** (1280×720, 30 fps, WebM/MP4 прямо в браузере):\n\n",
-            );
-          } else {
-            emit(
-              `Собираю программный кинетический ролик (**${videoReq.seconds} сек**, 1280×720, 30 fps) в **Code Video Studio**...\n\n`,
-            );
-          }
+        // Unified Video Studio: text AI model writes video scene code, rendered in browser Canvas + WebAudio + MediaRecorder.
+        emit(
+          `Пишу код видео (**${videoReq.seconds} сек**, 1280×720, 30 fps) в **IGseek Video Studio**...\n\n`,
+        );
 
-          const spec = uid ? await generateCodeVideoSpec(videoReq.prompt.slice(0,4000), videoReq.seconds) : buildDeterministicCodeVideoSpec(videoReq.prompt.slice(0,4000), videoReq.seconds);
-          const encoded = Buffer.from(JSON.stringify(spec), "utf8").toString("base64url");
-          const studioUrl = `${origin}/api/video/studio?spec=${encodeURIComponent(encoded)}`;
-          const sceneList = spec.scenes
-            .map((s, i) => `${i + 1}. **${s.headline}** (${s.duration}s${s.sub ? ` — ${s.sub}` : ""})`)
-            .join("\n");
-          emit(
-            `**Сценарий готов (${spec.title}, ${spec.bpm} BPM):**\n${sceneList}\n\n[Открыть Kinetic Video Studio и скачать видео](${studioUrl})\n`,
-          );
-          done();
-          return;
-        }
-
-        if (!uid) {
-          emit(
-            "Чтобы запускать облачную AI-генерацию видео через ApiMira, войдите в аккаунт IGseek.\n\nДля бесплатного программного ролика без ключа нажмите **Студия видео (код)** или напишите: *«Сделай видео через код: ...»*\n",
-          );
-          done();
-          return;
-        }
-
-        const lastLaunch = videoCooldownByUid.get(uid) || 0;
-        if (Date.now() - lastLaunch < 25_000) {
-          emit("Подождите 25 секунд перед повторным запуском облачной генерации видео.\n");
-          done();
-          return;
-        }
-        videoCooldownByUid.set(uid, Date.now());
-
-        emit(`Облачная генерация видео запущена (**${videoReq.seconds} сек**)...\n\n`);
-        ensureVideoSigning();
-        const created = await createApimiraVideoJob(videoReq);
-        const proof=createVideoProof(created.id,uid);
-        const watchUrl = `${origin}/api/video/watch?id=${encodeURIComponent(created.id)}&proof=${encodeURIComponent(proof)}`;
-        if (created.videoUrl) {
-          emit(
-            `Видео готово (${created.model}, ${created.seconds} сек):\n\n[Смотреть в плеере IGseek](${watchUrl}) · [Скачать MP4](${created.videoUrl})\n`,
-          );
-          done();
-          return;
-        }
-
-        emit(`Модель: \`${created.model}\` · Задача: \`${created.id}\`\nОжидаю рендер видео...\n`);
-        const deadline = Date.now() + 45_000;
-        let finalUrl: string | null = null;
-        let finalErr: string | null = null;
-        while (Date.now() < deadline && !signal?.aborted) {
-          await new Promise((r) => setTimeout(r, 2800));
-          if (signal?.aborted) break;
-          controller.enqueue(encoder.encode(": keepalive\n\n"));
-          try {
-            const st = await pollApimiraVideoJob(created.id);
-            if (st.videoUrl) {
-              finalUrl = st.videoUrl;
-              break;
-            }
-            if (st.error || st.status === "failed" || st.status === "expired") {
-              finalErr = st.error || "Генерация видео завершилась с ошибкой.";
-              break;
-            }
-          } catch {}
-        }
-
-        if (finalUrl) {
-          emit(`\n**Видео готово!**\n\n[Открыть в плеере IGseek](${watchUrl}) · [Скачать MP4](${finalUrl})\n`);
-        } else if (finalErr) {
-          emit(`\nНе удалось сгенерировать облачное видео: ${finalErr}\n`);
-        } else {
-          emit(
-            `\nВидео ещё рендерится на сервере (обычно 40–90 сек).\n\n[Открыть плеер IGseek — видео появится автоматически](${watchUrl})\n`,
-          );
-        }
+        const spec = await generateCodeVideoSpec(videoReq.prompt.slice(0, 4000), videoReq.seconds);
+        const encoded = Buffer.from(JSON.stringify(spec), "utf8").toString("base64url");
+        const studioUrl = `${origin}/api/video/studio?spec=${encodeURIComponent(encoded)}`;
+        const sceneList = spec.scenes
+          .map((s, i) => `${i + 1}. **${s.headline}** (${s.duration}s${s.sub ? ` — ${s.sub}` : ""})`)
+          .join("\n");
+        emit(
+          `**Код видео готов (${spec.title}, ${spec.bpm} BPM):**\n${sceneList}\n\n[Открыть Video Studio и скачать видео](${studioUrl})\n`,
+        );
+        done();
+        return;
       } catch (err: any) {
         emit(`\nОшибка генерации видео: ${err?.message || "неизвестная ошибка"}\n`);
       } finally {
@@ -946,7 +865,7 @@ export function handleChatVideoStream(
     headers: {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache, no-transform",
-      "x-igseek-route": videoReq.mode === "code" ? "code-video-studio" : "apimira-video",
+      "x-igseek-route": "code-video-studio",
     },
   });
 }
