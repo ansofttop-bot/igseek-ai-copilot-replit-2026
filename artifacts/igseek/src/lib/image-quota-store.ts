@@ -17,6 +17,7 @@ type Slot = { id: string; at: number };
 type State = { slots: Slot[]; resetAt: number };
 type Reservation = { id: string | null; allowed: boolean; used: number; limit: number; resetAt: number };
 let ready: Promise<unknown> | undefined;
+let warnedNoStore = false;
 const localReservations = new Map<string, { actor: string; kind: Kind; at: number }>();
 async function init() {
   ready ??= getPostgresPool()
@@ -39,7 +40,12 @@ function remoteStore() {
     (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)
   )
     return "redis";
-  if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) throw new Error(unavailable);
+  // No durable quota store configured (typical for a fresh Vercel deploy): fall back to the
+  // per-instance in-memory counter instead of failing every image request.
+  if ((process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) && !warnedNoStore) {
+    warnedNoStore = true;
+    console.warn("[image-quota] No durable quota store configured; using in-memory limits. Set DATABASE_URL, SUPABASE_*, or KV_REST_* for persistent limits.");
+  }
   return "local";
 }
 

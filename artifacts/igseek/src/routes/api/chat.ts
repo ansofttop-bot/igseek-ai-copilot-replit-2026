@@ -1217,7 +1217,6 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
               proReservation=slot.id;
               if(slot.allowed)return false;
-              if (!process.env.POLLINATIONS_API_KEY?.trim()) throw new Error("Исчерпан часовой лимит студии. Повторите позже.");
               if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
               return true;
             };
@@ -2296,8 +2295,106 @@ ${capabilityRules.join("\n")}\n`
                       : "No confidently matching photos were found. Never substitute unrelated photos.";
                 conversationMessages.push({ role: "system", content: guidance });
               }
+              // Deterministic web search: do not depend on the model deciding to call the tool.
+              // Results are fetched server-side and handed to the model as grounded context.
+              if (wantsWebSearch && !isEngineRequest && lastUserMessage.trim()) {
+                const finishPrefetch = startTool("web_search");
+                try {
+                  const query = lastUserMessage.replace(/\s+/g, " ").trim().slice(0, 200);
+                  send("web_search", JSON.stringify({ query }));
+                  const { results, groundedSummary } = await webSearch(query);
+                  finishPrefetch(results.length > 0 || Boolean(groundedSummary));
+                  if (results.length > 0 || groundedSummary) {
+                    conversationMessages.push({
+                      role: "system",
+                      content: sanitizeTextForApi(
+                        `LIVE WEB SEARCH RESULTS for "${query}" (fetched just now by the server). Use them for current facts and cite the source names/URLs briefly. Do not call web_search again unless these results are clearly irrelevant.\n` +
+                          (groundedSummary ? `Summary: ${groundedSummary}\n` : "") +
+                          results.map((r, i) => `${i + 1}. ${r.title} — ${r.url}\n   ${r.snippet}`).join("\n"),
+                      ),
+                    });
+                    const toolIdx = activeTools.findIndex((t) => t.function.name === "web_search");
+                    if (toolIdx >= 0) activeTools.splice(toolIdx, 1);
+                  }
+                } catch (webErr) {
+                  finishPrefetch(false);
+                  console.warn("[web_search] prefetch failed:", (webErr as Error)?.message);
+                }
+              }
               let currentOutcome = await runStream(conversationMessages, activeTools, true);
               finalAssistantText = currentOutcome.assistantText;
+
+              // Server-side tool-call recovery. Some gateways/models ignore the `tools` field and only
+              // answer with prose. When an action tool was offered but not called, ask the model once
+              // (plain text, no tools/response_format) to extract the call as JSON and execute it
+              // through the normal tool path, so the action really happens.
+              const RECOVERABLE_TOOLS = new Set([
+                "create_artifact",
+                "send_push_notification",
+                "manage_calendar_event",
+                "manage_google_task",
+                "manage_gmail",
+                "manage_memory",
+                "suggest_tab_transition",
+              ]);
+              if (currentOutcome.toolCalls.length === 0 && !isEngineRequest && !streamAbort.signal.aborted) {
+                const candidates = activeTools.filter((t) => RECOVERABLE_TOOLS.has(t.function.name));
+                if (candidates.length > 0) {
+                  const finishRecovery = (_ok: boolean) => {};
+                  try {
+                    const catalog = candidates
+                      .map((t) => `- ${t.function.name}: ${t.function.description}\n  parameters: ${JSON.stringify(t.function.parameters)}`)
+                      .join("\n");
+                    const recent = cleanMessages
+                      .slice(-4)
+                      .map((m) => `${m.role}: ${stripImageDataUrls(m.content).slice(0, 1200)}`)
+                      .join("\n");
+                    const raw = await callOpenRouterDeepSeekText({
+                      tier: isProUser ? "pro" : "free",
+                      uiModel: "instinct",
+                      messages: [
+                        {
+                          role: "system",
+                          content:
+                            "You are a tool router. Decide whether the LAST user message asks the app to perform one of the actions below. " +
+                            "Reply with ONLY a JSON object, no prose, no code fences: " +
+                            '{"tool":"<tool name or none>","arguments":{...}}. ' +
+                            'Use "none" when the user only asks a question or chats and no action is requested. ' +
+                            "Fill every required argument from the conversation; dates must be ISO 8601 in the user's timezone. " +
+                            `Client time: ${parsed.clientTimeIso || parsed.clientLocalTime || "unknown"}, timezone: ${parsed.clientTimezone || "unknown"}.\n\nTOOLS:\n${catalog}`,
+                        },
+                        { role: "user", content: `CONVERSATION:\n${recent}\n\nReturn the JSON now.` },
+                      ],
+                      maxTokens: 3500,
+                      temperature: 0.1,
+                      timeoutMs: 25_000,
+                      signal: streamAbort.signal,
+                    }).catch(() => null);
+                    const jsonText = raw ? raw.match(/\{[\s\S]*\}/)?.[0] : null;
+                    const decision = jsonText ? (JSON.parse(jsonText) as { tool?: string; arguments?: Record<string, unknown> }) : null;
+                    const picked = decision?.tool ? candidates.find((t) => t.function.name === decision.tool) : undefined;
+                    if (picked && decision?.arguments && typeof decision.arguments === "object") {
+                      currentOutcome = {
+                        ...currentOutcome,
+                        finishReason: "tool_calls",
+                        toolCalls: [
+                          {
+                            id: `call_rec_${Math.random().toString(36).slice(2, 10)}`,
+                            type: "function",
+                            function: { name: picked.function.name, arguments: JSON.stringify(decision.arguments) },
+                          },
+                        ],
+                      };
+                      finishRecovery(true);
+                    } else {
+                      finishRecovery(false);
+                    }
+                  } catch (recoveryErr) {
+                    finishRecovery(false);
+                    console.warn("[tool-recovery] failed:", (recoveryErr as Error)?.message);
+                  }
+                }
+              }
 
               let toolRound = 0;
               let artifactCreatedInTurn = false;
