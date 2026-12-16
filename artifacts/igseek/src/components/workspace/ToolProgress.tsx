@@ -110,6 +110,27 @@ const names = {
     "Sélection de compétence",
     "اختيار مهارة",
   ],
+  debian_terminal: [
+    "Debian terminal",
+    "Терминал Debian",
+    "Terminal Debian",
+    "Terminal Debian",
+    "طرفية ديبيان",
+  ],
+  debian_files: [
+    "Debian files",
+    "Файлы Debian",
+    "Archivos Debian",
+    "Fichiers Debian",
+    "ملفات ديبيان",
+  ],
+  debian_browser: [
+    "Agent browser",
+    "Браузер агента",
+    "Navegador del agente",
+    "Navigateur de l’agent",
+    "متصفح الوكيل",
+  ],
 } satisfies Record<ToolName | "thinking" | "reasoning", string[]>;
 
 const statusLabels = {
@@ -152,6 +173,7 @@ export const ToolProgress = memo(function ToolProgress({
       >
         <ActivityGlyph kind={kind} />
         <span>{names[kind][language]}</span>
+        {active?.detail ? <small className="ig-activity-detail">{active.detail}</small> : null}
       </div>
     );
   }
@@ -173,7 +195,10 @@ export const ToolProgress = memo(function ToolProgress({
         {items.map((item) => (
           <li key={item.id}>
             <ActivityGlyph kind={item.tool} active={false} />
-            <span>{names[item.tool][language]}</span>
+            <span>
+              {names[item.tool][language]}
+              {item.detail ? <code className="ig-activity-detail-code"> · {item.detail}</code> : null}
+            </span>
             <small>{statusLabels[item.state === "running" ? "cancelled" : item.state][language]}</small>
           </li>
         ))}

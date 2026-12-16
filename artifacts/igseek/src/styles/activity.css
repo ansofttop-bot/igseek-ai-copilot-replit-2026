@@ -132,6 +132,27 @@
   .ig-read {
     --ig-cycle: ig-read;
   }
+  .ig-term-chevron {
+    --ig-cycle: ig-term-chevron;
+    --ig-rate: 1.35s;
+  }
+  .ig-term-cursor {
+    --ig-cycle: ig-term-cursor;
+    --ig-rate: 1.05s;
+  }
+  .ig-folder-sheet {
+    --ig-cycle: ig-folder-sheet;
+    --ig-rate: 1.5s;
+  }
+  .ig-browser-scan {
+    --ig-cycle: ig-browser-scan;
+    --ig-rate: 1.6s;
+  }
+  .ig-browser-line {
+    stroke-dasharray: 1;
+    --ig-cycle: ig-sign;
+    --ig-rate: 1.75s;
+  }
   /* A group's children move with it, never twice. */
   .ig-activity-mark g > * {
     --ig-cycle: none;
@@ -458,4 +479,62 @@
   to {
     transform: translateX(22%);
   }
+}
+@keyframes ig-term-chevron {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(1.6px);
+  }
+}
+@keyframes ig-term-cursor {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.25;
+    transform: scaleX(0.6);
+  }
+}
+@keyframes ig-folder-sheet {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translateY(-1.8px);
+    opacity: 0.45;
+  }
+}
+@keyframes ig-browser-scan {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translateX(10.5px);
+    opacity: 0.55;
+  }
+}
+.ig-activity-detail {
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--seek-muted);
+  opacity: 0.82;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ig-activity-detail-code {
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--seek-muted);
+  opacity: 0.8;
 }

@@ -18,6 +18,9 @@ export const toolNames = [
   "suggest_tab_transition",
   "council",
   "skill",
+  "debian_terminal",
+  "debian_files",
+  "debian_browser",
 ] as const;
 
 export type ToolName = (typeof toolNames)[number];
@@ -25,19 +28,30 @@ export type ToolActivity = {
   id: number;
   tool: ToolName;
   state: "running" | "complete" | "failed" | "cancelled";
+  detail?: string;
 };
 
 export function isToolName(value: unknown): value is ToolName {
   return typeof value === "string" && (toolNames as readonly string[]).includes(value);
 }
 
+function sanitizeDetail(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const clean = raw.replace(/[
+	]+/g, " ").trim().slice(0, 44);
+  return clean || undefined;
+}
+
 export function createToolReporter(send: (event: string, data: string) => void, signal: AbortSignal) {
   let sequence = 0;
-  return (tool: ToolName) => {
+  return (tool: ToolName, detail?: string) => {
     const id = ++sequence;
+    const safeDetail = sanitizeDetail(detail);
     let active = true;
     const emit = (state: ToolActivity["state"]) => {
-      if (!signal.aborted) send("tool_activity", JSON.stringify({ id, tool, state }));
+      if (!signal.aborted) {
+        send("tool_activity", JSON.stringify(safeDetail ? { id, tool, state, detail: safeDetail } : { id, tool, state }));
+      }
     };
     emit("running");
     return (ok: boolean) => {
@@ -56,17 +70,18 @@ export function applyActivityFrame(items: ToolActivity[] = [], raw: string): Too
   } catch {
     return items;
   }
-  const { id, tool, state } = payload ?? {};
+  const { id, tool, state, detail } = payload ?? {};
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || !isToolName(tool)) return items;
+  const safeDetail = sanitizeDetail(detail);
   const previous = items.find((item) => item.id === id);
   if (state === "running") {
     if (previous || id <= (items.at(-1)?.id ?? 0)) return items;
-    // Keep multi-round runs (up to six rounds, fifteen tools per round) bounded.
-    return [...items.slice(-95), { id, tool, state }];
+    // Keep multi-round runs (up to eight rounds, fifteen tools per round) bounded.
+    return [...items.slice(-95), safeDetail ? { id, tool, state, detail: safeDetail } : { id, tool, state }];
   }
   if (!previous || previous.tool !== tool || previous.state !== "running") return items;
   if (state !== "complete" && state !== "failed" && state !== "cancelled") return items;
-  return items.map((item) => (item.id === id ? { ...item, state } : item));
+  return items.map((item) => (item.id === id ? { ...item, state, ...(safeDetail ? { detail: safeDetail } : {}) } : item));
 }
 
 export function settleActivities(items: ToolActivity[] | undefined, aborted: boolean) {

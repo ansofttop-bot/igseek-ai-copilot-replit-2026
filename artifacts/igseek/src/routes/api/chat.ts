@@ -55,6 +55,15 @@ import {
   extractPdfServerFallback,
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
+import { getModelRuntimeInstruction } from "../../lib/model-instructions";
+import {
+  formatActivityDetail,
+  runDebianBrowser,
+  runDebianFileManager,
+  runDebianTerminal,
+  type DebianBrowserAction,
+  type DebianFileAction,
+} from "../../lib/debian-agent-runtime";
 import {
   applyModelContextBudget,
   getAiKeysApiKey,
@@ -441,7 +450,7 @@ const TAB_TRANSITION_TOOL = {
   type: "function" as const,
   function: {
     name: "suggest_tab_transition",
-    description: "Show an interactive switch button ONLY when user asks for: 'engine' (full-stack app / live preview / IDE), 'flow' (GitHub push / CI-CD / bash terminal / autonomous workflow), or 'library' (open Library UI).",
+    description: "Show an interactive switch button ONLY when user asks to open the dedicated UI tab: 'engine' (live preview IDE), 'flow' (autonomous workflow board), or 'library' (Library UI). For bash/Linux commands, files, or web browsing, use debian_terminal / debian_files / debian_browser directly.",
     parameters: {
       type: "object",
       properties: {
@@ -451,6 +460,73 @@ const TAB_TRANSITION_TOOL = {
         suggested_prompt: { type: "string" },
       },
       required: ["target_tab", "title", "reason"],
+    },
+  },
+};
+
+const DEBIAN_TERMINAL_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "debian_terminal",
+    description: "Execute a real bash/shell command inside the agent's Debian Linux workspace (/workspace). Use for running Python/Node scripts, calculations, data processing, CLI utilities, curl, git, testing code, or inspecting the Linux environment. Returns real stdout, stderr, and exitCode.",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Bash command to execute in Debian Linux." },
+        cwd: { type: "string", description: "Optional relative subdirectory inside /workspace." },
+        timeout_ms: { type: "number", description: "Optional timeout in ms (1000..25000)." },
+      },
+      required: ["command"],
+    },
+  },
+};
+
+const DEBIAN_FILES_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "debian_files",
+    description: "Real Debian Linux file manager for /workspace. Supports listing, reading, writing, appending, creating folders, moving, copying, deleting, inspecting stats, and searching files/content.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["list", "read", "write", "append", "mkdir", "move", "copy", "delete", "stat", "search"],
+        },
+        path: { type: "string", description: "Path inside /workspace (e.g. 'notes.txt', 'scripts/run.py', '.')." },
+        destination: { type: "string", description: "Destination path for move/copy." },
+        content: { type: "string", description: "File content for write/append." },
+        query: { type: "string", description: "Search term for action='search'." },
+        recursive: { type: "boolean", description: "Recursive directory listing for action='list'." },
+        start_line: { type: "number", description: "Optional 1-indexed start line for action='read'." },
+        end_line: { type: "number", description: "Optional 1-indexed end line for action='read'." },
+      },
+      required: ["action"],
+    },
+  },
+};
+
+const DEBIAN_BROWSER_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "debian_browser",
+    description: "Real agent web browser with persistent cookies, history, link navigation, form submission, page text/link extraction, and direct file downloads into /workspace/downloads.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["open", "click", "submit_form", "extract", "download", "back", "status"],
+        },
+        url: { type: "string", description: "Target URL for open/download/click/submit_form." },
+        link_index: { type: "number", description: "1-based link index from the current page for action='click'." },
+        link_text: { type: "string", description: "Partial link text to follow for action='click'." },
+        form_index: { type: "number", description: "1-based form index for action='submit_form'." },
+        fields: { type: "object", description: "Key-value form fields for action='submit_form'." },
+        pattern: { type: "string", description: "Substring pattern to extract lines for action='extract'." },
+        filename: { type: "string", description: "Optional filename for action='download'." },
+      },
+      required: ["action"],
     },
   },
 };
@@ -1117,8 +1193,23 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(уведомл|пуш|push|напомн|таймер|будильн|разбуд|оповест|пришли.{0,18}(уведомл|пуш|напомин)|поставь.{0,16}(таймер|будильн|напомин)|через\s+\d+\s*(сек|мин|час|дн|sec|min|hour)|в\s+\d{1,2}[:.]\d{2}|notify|notification|alert\b|remind\b|alarm\b|timer\b|ping\s+me)/i.test(
                 intentProbeText,
               );
+            const wantsDebianTerminal =
+              /(терминал|консол[ьи]|командн\w*\s+строк|linux|линукс|debian|дебиан|bash|shell|шелл|выполни\s+команд|запусти\s+(скрипт|код|команд|python|питон|node)|проверь\s+(код|скрипт|в\s+терминале|на\s+линукс)|посчитай\s+(через|на)\s+(python|питон|код)|uname\b|ls\s+-|cat\s+|grep\s+|curl\s+|python3?\s+|node\s+-e|run\s+(command|script|bash|shell|python|node|in\s+terminal)|execute\s+(command|code|script)|debian\s+terminal)/i.test(
+                intentProbeText,
+              );
+            const wantsDebianFiles =
+              wantsDebianTerminal ||
+              /(файлов\w*\s+(менеджер|систем)|workspace|воркспейс|создай\s+(папк|директори|каталог)|список\s+файлов|покажи\s+файлы|прочитай\s+файл|удали\s+файл|переименуй\s+файл|перемести\s+файл|file\s+manager|list\s+files|read\s+file|write\s+file|create\s+folder|mkdir\b)/i.test(
+                intentProbeText,
+              );
+            const wantsDebianBrowser =
+              /https?:\/\/[^\s]+/i.test(intentProbeText) ||
+              /(открой\s+(сайт|страниц|ссылк|веб|браузер)|зайди\s+на\s+|перейди\s+(по\s+ссылк|на\s+сайт|на\s+страниц)|посмотри\s+(сайт|страниц|по\s+ссылк)|проверь\s+(сайт|страниц|ссылк)|спарси|скачай\s+(файл\s+)?с\s+(сайт|ссылк|url)|браузер\s+агент|в\s+браузере|кликни\s+по|заполни\s+форм|open\s+(url|site|website|page|link)|browse\s+to|visit\s+(site|url|page)|scrape\b|fetch\s+page|agent\s+browser)/i.test(
+                intentProbeText,
+              );
             const wantsTabTransition =
-              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|github|гитхаб|git push|ci\/cd|терминал|bash|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
+              !wantsDebianTerminal &&
+              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
                 intentProbeText,
               );
 
@@ -1145,7 +1236,10 @@ export async function handleChatPost(request: Request): Promise<Response> {
               !wantsLibrary &&
               !wantsArtifact &&
               !wantsRefusalCheck &&
-              !wantsTabTransition;
+              !wantsTabTransition &&
+              !wantsDebianTerminal &&
+              !wantsDebianFiles &&
+              !wantsDebianBrowser;
 
             const authed = token
               ? await Promise.race([
@@ -1467,6 +1561,9 @@ ${memoryRowsForPrompt
                   ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
                   ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
                   ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
+                  ...(wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
+                  ...(wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
+                  ...(wantsDebianBrowser ? [DEBIAN_BROWSER_TOOL] : []),
                 ]
               : [];
 
@@ -1536,6 +1633,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               activeToolNames.has("create_artifact") ? "When the user asks to pack, save, export, or create code/text as a file, ALWAYS call create_artifact ONCE with the complete file content, filename/title, and language. After calling create_artifact, do not repeat the full code in chat text — just confirm briefly." : "",
               activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
               activeToolNames.has("suggest_tab_transition") ? "For IDE, Flow or Library navigation, call suggest_tab_transition." : "",
+              activeToolNames.has("debian_terminal") ? "For real Linux shell commands, code execution, or CLI tasks, call debian_terminal directly." : "",
+              activeToolNames.has("debian_files") ? "For workspace filesystem operations (list, read, write, move, copy, delete, search), call debian_files." : "",
+              activeToolNames.has("debian_browser") ? "For opening web pages, following links, submitting forms, extracting page data, or downloading files, call debian_browser." : "",
               activeToolNames.has("refuse_unsupported_request") ? "Use refuse_unsupported_request for actions the platform cannot perform." : "",
             ].filter(Boolean);
             const capabilities = activeTools.length > 0
@@ -1763,9 +1863,14 @@ ${capabilityRules.join("\n")}\n`
                   : m.content,
               }) as ChatMessage,
             );
+            // Separate under-the-hood per-model calibration instructions (decoupled from the main system prompt)
+            const modelInstructionMessage: ChatMessage = {
+              role: "system",
+              content: getModelRuntimeInstruction(parsed.model),
+            };
             const baseMessages: ChatMessage[] = instinctScratchpadMessages.length
-              ? [systemMessage, ...historyForModel.slice(0, -1), ...instinctScratchpadMessages]
-              : [systemMessage, ...historyForModel];
+              ? [systemMessage, modelInstructionMessage, ...historyForModel.slice(0, -1), ...instinctScratchpadMessages]
+              : [systemMessage, modelInstructionMessage, ...historyForModel];
 
             type StreamOutcome = {
               finishReason: string | null;
@@ -2192,7 +2297,6 @@ ${capabilityRules.join("\n")}\n`
                     role: "system",
                     content: sanitizeTextForApi(m.content).slice(0, maxMsgChars),
                   });
-                  break;
                 }
               }
               const nonSys: ChatMessage[] = messages
@@ -2337,6 +2441,9 @@ ${capabilityRules.join("\n")}\n`
               // (plain text, no tools/response_format) to extract the call as JSON and execute it
               // through the normal tool path, so the action really happens.
               const RECOVERABLE_TOOLS = new Set([
+                "debian_terminal",
+                "debian_files",
+                "debian_browser",
                 "find_web_image",
                 "generate_image",
                 "edit_image",
@@ -2417,7 +2524,8 @@ ${capabilityRules.join("\n")}\n`
               let offered = activeToolNames;
               // Some compatible endpoints use "stop" even for a complete function call
               // preceded by text. Never execute truncated, filtered or interrupted calls.
-              while (currentOutcome.toolCalls.length > 0 && toolRound < 6 &&
+              const maxToolRounds = activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
+              while (currentOutcome.toolCalls.length > 0 && toolRound < maxToolRounds &&
                 (!currentOutcome.finishReason || ["stop", "tool_calls", "function_call"].includes(currentOutcome.finishReason))) {
                 toolRound += 1;
                 const followupMessages: ChatMessage[] = [
@@ -3445,6 +3553,104 @@ ${capabilityRules.join("\n")}\n`
                         content: JSON.stringify({ ok: false, error: (e as Error).message }),
                       });
                     }
+                  } else if (tc.function.name === "debian_terminal") {
+                    try {
+                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
+                        command?: string;
+                        cwd?: string;
+                        timeout_ms?: number;
+                      };
+                      const scope = authedUser?.id || "guest_workspace";
+                      const result = await runDebianTerminal({
+                        scope,
+                        command: String(parsedArgs.command || ""),
+                        cwd: typeof parsedArgs.cwd === "string" ? parsedArgs.cwd : undefined,
+                        timeoutMs: typeof parsedArgs.timeout_ms === "number" ? parsedArgs.timeout_ms : undefined,
+                      });
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify(result),
+                      });
+                    } catch (e) {
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
+                      });
+                    }
+                  } else if (tc.function.name === "debian_files") {
+                    try {
+                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
+                        action?: DebianFileAction;
+                        path?: string;
+                        destination?: string;
+                        content?: string;
+                        query?: string;
+                        recursive?: boolean;
+                        start_line?: number;
+                        end_line?: number;
+                      };
+                      const scope = authedUser?.id || "guest_workspace";
+                      const result = await runDebianFileManager({
+                        scope,
+                        action: (parsedArgs.action || "list") as DebianFileAction,
+                        path: typeof parsedArgs.path === "string" ? parsedArgs.path : undefined,
+                        destination: typeof parsedArgs.destination === "string" ? parsedArgs.destination : undefined,
+                        content: typeof parsedArgs.content === "string" ? parsedArgs.content : undefined,
+                        query: typeof parsedArgs.query === "string" ? parsedArgs.query : undefined,
+                        recursive: Boolean(parsedArgs.recursive),
+                        startLine: typeof parsedArgs.start_line === "number" ? parsedArgs.start_line : undefined,
+                        endLine: typeof parsedArgs.end_line === "number" ? parsedArgs.end_line : undefined,
+                      });
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify(result),
+                      });
+                    } catch (e) {
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
+                      });
+                    }
+                  } else if (tc.function.name === "debian_browser") {
+                    try {
+                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
+                        action?: DebianBrowserAction;
+                        url?: string;
+                        link_index?: number;
+                        link_text?: string;
+                        form_index?: number;
+                        fields?: Record<string, string>;
+                        pattern?: string;
+                        filename?: string;
+                      };
+                      const scope = authedUser?.id || "guest_workspace";
+                      const result = await runDebianBrowser({
+                        scope,
+                        action: (parsedArgs.action || "open") as DebianBrowserAction,
+                        url: typeof parsedArgs.url === "string" ? parsedArgs.url : undefined,
+                        linkIndex: typeof parsedArgs.link_index === "number" ? parsedArgs.link_index : undefined,
+                        linkText: typeof parsedArgs.link_text === "string" ? parsedArgs.link_text : undefined,
+                        formIndex: typeof parsedArgs.form_index === "number" ? parsedArgs.form_index : undefined,
+                        fields: parsedArgs.fields && typeof parsedArgs.fields === "object" ? parsedArgs.fields : undefined,
+                        pattern: typeof parsedArgs.pattern === "string" ? parsedArgs.pattern : undefined,
+                        filename: typeof parsedArgs.filename === "string" ? parsedArgs.filename : undefined,
+                      });
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify(result),
+                      });
+                    } catch (e) {
+                      followupMessages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
+                      });
+                    }
                   } else {
                     followupMessages.push({
                       role: "tool",
@@ -3468,7 +3674,13 @@ ${capabilityRules.join("\n")}\n`
                     });
                     continue;
                   }
-                  const finish = startTool(name);
+                  let activityDetail: string | undefined;
+                  if (name === "debian_terminal" || name === "debian_files" || name === "debian_browser") {
+                    try {
+                      activityDetail = formatActivityDetail(name, parseToolArgsSafe(tc.function.arguments)) || undefined;
+                    } catch {}
+                  }
+                  const finish = startTool(name, activityDetail);
                   let ok = false;
                   try {
                     await executeTool(tc);
@@ -3476,7 +3688,7 @@ ${capabilityRules.join("\n")}\n`
                     if (result?.role === "tool" && result.tool_call_id === tc.id) {
                       ok = JSON.parse(result.content).ok === true;
                     }
-                    if (!ok) failedToolCounts.set(name, 1);
+                    if (!ok) failedToolCounts.set(name, (failedToolCounts.get(name) ?? 0) + 1);
                   } finally {
                     finish(ok);
                   }
@@ -3484,7 +3696,7 @@ ${capabilityRules.join("\n")}\n`
 
                 conversationMessages = followupMessages;
                 try {
-                  const baseNextTools = toolRound < 6 ? activeTools : [];
+                  const baseNextTools = toolRound < maxToolRounds ? activeTools : [];
                   const nextTools = baseNextTools.filter((t) => {
                     const name = t.function.name;
                     if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
@@ -3494,7 +3706,8 @@ ${capabilityRules.join("\n")}\n`
                     if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
                       return false;
                     }
-                    if ((failedToolCounts.get(name) ?? 0) >= 1) {
+                    const maxFailures = name.startsWith("debian_") ? 3 : 1;
+                    if ((failedToolCounts.get(name) ?? 0) >= maxFailures) {
                       return false;
                     }
                     return true;

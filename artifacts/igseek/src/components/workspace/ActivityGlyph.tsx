@@ -208,6 +208,27 @@ const glyphs = {
       <path className="ig-read" d="M3 10h20" />
     </>
   ),
+  debian_terminal: (
+    <>
+      <rect x="3" y="4.5" width="20" height="17" rx="3.5" />
+      <path className="ig-term-chevron" d="m7.5 10 3.5 3-3.5 3" />
+      <path className="ig-term-cursor" d="M13 16h5.5" />
+    </>
+  ),
+  debian_files: (
+    <>
+      <path d="M3 8.5V19a2.5 2.5 0 0 0 2.5 2.5h15A2.5 2.5 0 0 0 23 19v-8.5a2 2 0 0 0-2-2h-8l-2-2.5H5.5A2.5 2.5 0 0 0 3 8.5Z" />
+      <path className="ig-folder-sheet" d="M8 14h10m-10 3.5h6.5" />
+    </>
+  ),
+  debian_browser: (
+    <>
+      <rect x="3" y="4.5" width="20" height="17" rx="3.5" />
+      <path d="M3 9.5h20" />
+      <circle className="ig-browser-scan" cx="7.5" cy="7" r="1.1" fill="currentColor" stroke="none" />
+      <path className="ig-browser-line" pathLength="1" d="M7.5 13.5h11m-11 3.5h7" />
+    </>
+  ),
 } satisfies Record<MotionKind, ReactNode>;
 
 export const ActivityGlyph = memo(function ActivityGlyph({

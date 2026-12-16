@@ -86,7 +86,8 @@ export function buildSanitizedSandboxEnv(
   }
   clean.PAGER = "cat";
   clean.CI = "true";
-  clean.USER = "arch";
+  clean.USER = "igseek";
+  clean.DEBIAN_FRONTEND = "noninteractive";
   clean.HOME = workspaceDir;
   clean.FLOW_LIBRARY_DIR = libraryDir;
   if (extraEnv) {
