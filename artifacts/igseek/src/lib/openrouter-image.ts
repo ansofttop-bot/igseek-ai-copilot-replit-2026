@@ -10,39 +10,49 @@ export interface OpenRouterImageResult {
 }
 
 /**
- * Tiered KeyVault24 image generation & reference-editing models (candidate model IDs retained from the previous provider; availability must be confirmed against KeyVault24):
+ * Tiered image generation. Providers are tried in order until one returns image bytes:
+ *   1. IMAGE_API_*        - any OpenAI-compatible gateway (/images/generations, /images/edits)
+ *   2. AIKEYS / KEYVAULT24 - the main text gateway (if it exposes image models)
+ *   3. APIMIRA            - APIMIRA_API_KEY (public catalog has FLUX, Seedream, GPT-Image, Gemini image ...)
+ *   4. Gemini direct      - GEMINI_API_KEY (generateContent with IMAGE modality, also does reference edits)
+ *   5. Pollinations       - works WITHOUT a key (keyless last resort, generation only)
  *
- * - Free Plan (cheapest image models on KeyVault24 via /v1/images/generations):
- *     1. google/gemini-3.1-flash-image-preview (1.06 ₽ / frame — cheapest on KeyVault24!)
- *     2. tongyi-mai/z-image-base               (1.42 ₽ / frame)
- *     3. openai/gpt-image-2                    (1.42 ₽ / frame)
- *
- * - Pro Plan (same cheap tier, ≤ 1.42 ₽ / frame):
- *     1. google/gemini-3.1-flash-image-preview, 2. openai/gpt-image-2, 3. tongyi-mai/z-image-base
- *     Reference editing: openai/gpt-image-2 (1-4 reference images)
+ * Free = fast/cheap models, Pro = highest quality models + reference editing.
+ * Every list can be overridden with a comma separated env var (see .env.example).
  */
 export const OPENROUTER_FREE_IMAGE_MODELS = [
   "google/gemini-3.1-flash-image-preview",
   "tongyi-mai/z-image-base",
+  "bytedance/seedream-5.0-lite",
   "openai/gpt-image-2",
 ] as const;
 
 export const OPENROUTER_PRO_IMAGE_MODELS = [
-  "google/gemini-3.1-flash-image-preview",
+  "bfl/flux-2-pro",
+  "google/gemini-3-pro-image",
   "openai/gpt-image-2",
-  "tongyi-mai/z-image-base",
+  "bytedance/seedream-5.0-pro",
+  "google/gemini-3.1-flash-image-preview",
 ] as const;
 
 export const OPENROUTER_PRO_REFERENCE_IMAGE_MODELS = [
   "openai/gpt-image-2",
+  "bfl/flux-kontext-pro",
 ] as const;
 
-/** Only these cheap image models (≤ 1.42 ₽ / frame) may be used, even via env overrides. */
-const CHEAP_IMAGE_MODELS = new Set<string>([
-  "google/gemini-3.1-flash-image-preview",
-  "tongyi-mai/z-image-base",
-  "openai/gpt-image-2",
-]);
+const GEMINI_FREE_IMAGE_MODELS = ["gemini-2.5-flash-image"];
+const GEMINI_PRO_IMAGE_MODELS = ["gemini-3-pro-image-preview", "gemini-2.5-flash-image"];
+// Keyless endpoint only serves its anonymous-tier models and rejects size/logo params (HTTP 402).
+const POLLINATIONS_KEYLESS_MODELS = [""]; // "" = anonymous default model, no query params
+const POLLINATIONS_KEY_FREE_MODELS = ["zimage", "flux"];
+const POLLINATIONS_KEY_PRO_MODELS = ["flux", "gptimage", "zimage"];
+
+function envList(name: string): string[] {
+  return (process.env[name] || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 const MAX_EDIT_FILES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -236,33 +246,224 @@ async function extractDataUrlFromKeyVault24ImageResponse(
   throw new Error("IGseek image generator did not return image bytes");
 }
 
-async function generateImageWithPollinationsBackup(
-  prompt: string,
-  tier: "free" | "pro",
-  signal?: AbortSignal,
-): Promise<OpenRouterImageResult> {
-  const key = process.env.POLLINATIONS_API_KEY?.trim();
-  if (!key) throw new Error("Резервная модель изображений не настроена.");
-  const url = new URL("https://gen.pollinations.ai/image/" + encodeURIComponent(prompt));
-  url.search = new URLSearchParams({width: "1024", height: "1024", model: "black-forest-labs/flux.1-schnell"}).toString();
-  const timeout = AbortSignal.timeout(40_000);
-  const res = await fetch(url, {
-    headers: {Authorization: "Bearer " + key},
-    signal: signal ? AbortSignal.any([signal,timeout]) : timeout,
-  });
-  if (!res.ok) {
-    throw new Error(`Image backup HTTP ${res.status}`);
+type GatewayProvider = { id: string; baseUrl: string; apiKey: string; free: string[]; pro: string[]; edit: string[] };
+
+function getGatewayProviders(): GatewayProvider[] {
+  const out: GatewayProvider[] = [];
+  const customKey = (process.env.IMAGE_API_KEY || "").trim();
+  const customBase = (process.env.IMAGE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (customKey && customBase) {
+    out.push({
+      id: "custom",
+      baseUrl: customBase,
+      apiKey: customKey,
+      free: envList("IMAGE_FREE_MODELS"),
+      pro: envList("IMAGE_PRO_MODELS"),
+      edit: envList("IMAGE_EDIT_MODELS"),
+    });
   }
-  const bytes = Buffer.from(await res.arrayBuffer());
+  const mainKey = getOpenRouterApiKey();
+  if (mainKey) {
+    out.push({
+      id: "gateway",
+      baseUrl: getOpenRouterBaseUrl(),
+      apiKey: mainKey,
+      free: [...envList("KEYVAULT24_FREE_IMAGE_MODEL"), ...OPENROUTER_FREE_IMAGE_MODELS],
+      pro: [...envList("KEYVAULT24_PRO_IMAGE_MODEL"), ...OPENROUTER_PRO_IMAGE_MODELS],
+      edit: [...envList("KEYVAULT24_EDIT_IMAGE_MODEL"), ...OPENROUTER_PRO_REFERENCE_IMAGE_MODELS],
+    });
+  }
+  const miraKey = (process.env.APIMIRA_API_KEY || "").trim();
+  if (miraKey) {
+    out.push({
+      id: "apimira",
+      baseUrl: (process.env.APIMIRA_BASE_URL || "https://apimira.com/v1").trim().replace(/\/+$/, ""),
+      apiKey: miraKey,
+      free: [...envList("APIMIRA_FREE_IMAGE_MODEL"), ...OPENROUTER_FREE_IMAGE_MODELS],
+      pro: [...envList("APIMIRA_PRO_IMAGE_MODEL"), ...OPENROUTER_PRO_IMAGE_MODELS],
+      edit: [...envList("APIMIRA_EDIT_IMAGE_MODEL"), ...OPENROUTER_PRO_REFERENCE_IMAGE_MODELS],
+    });
+  }
+  // Drop providers that point at the same endpoint+key twice.
+  const seen = new Set<string>();
+  return out.filter((p) => {
+    const k = `${p.baseUrl}|${p.apiKey}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    const abortErr = new Error("Aborted");
+    abortErr.name = "AbortError";
+    throw abortErr;
+  }
+}
+
+function toResult(bytes: Buffer, modelUsed: string, tier: "free" | "pro"): OpenRouterImageResult {
   const detected = detectImageFormat(bytes);
-  if (!detected || bytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid backup image");
-  const mimeType = detected.mimeType;
+  if (!detected || bytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid generated image");
+  const optimized = detected.mimeType === "image/jpeg" ? stripJpegBloatSegments(bytes) : bytes;
   return {
-    dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}`,
-    mimeType,
-    modelUsed: "igseek-flux",
+    dataUrl: `data:${detected.mimeType};base64,${optimized.toString("base64")}`,
+    mimeType: detected.mimeType,
+    modelUsed,
     tier,
   };
+}
+
+async function withTimeout<T>(
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error("image_timeout")), timeoutMs);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+async function callGateway(
+  provider: GatewayProvider,
+  modelId: string,
+  prompt: string,
+  refs: Array<{ buffer: Buffer; mimeType: string; ext: string }>,
+  signal: AbortSignal,
+): Promise<{ dataUrl: string; mimeType: string }> {
+  let res: Response;
+  if (refs.length > 0) {
+    const fieldName = refs.length === 1 ? "image" : "image[]";
+    const { body, contentType } = buildMultipartPayload(
+      [
+        ["model", modelId],
+        ["prompt", prompt],
+        ["n", "1"],
+      ],
+      refs.map((item, idx) => ({
+        fieldName,
+        fileName: `reference_${idx + 1}.${item.ext}`,
+        mimeType: item.mimeType,
+        buffer: item.buffer,
+      })),
+    );
+    res = await fetch(`${provider.baseUrl}/images/edits`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": contentType },
+      body: new Uint8Array(body),
+      signal,
+    });
+  } else {
+    res = await fetch(`${provider.baseUrl}/images/generations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelId, prompt, n: 1 }),
+      signal,
+    });
+  }
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    let msg = `image generation failed (HTTP ${res.status})`;
+    try {
+      const j = JSON.parse(errBody);
+      if (typeof j?.error?.message === "string") msg = `${msg}: ${j.error.message}`.slice(0, 300);
+    } catch {
+      // keep default
+    }
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return extractDataUrlFromKeyVault24ImageResponse(res, signal);
+}
+
+async function callGeminiDirect(
+  modelId: string,
+  prompt: string,
+  refs: Array<{ buffer: Buffer; mimeType: string }>,
+  signal: AbortSignal,
+): Promise<Buffer> {
+  const key = (process.env.GEMINI_API_KEY || "").trim();
+  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  for (const r of refs) parts.push({ inlineData: { mimeType: r.mimeType, data: r.buffer.toString("base64") } });
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+      }),
+      signal,
+    },
+  );
+  if (!res.ok) {
+    const t = await res.text().catch(() => "");
+    throw new Error(`Gemini image HTTP ${res.status} ${t.slice(0, 160)}`);
+  }
+  const json = (await res.json()) as any;
+  for (const cand of json?.candidates ?? []) {
+    for (const p of cand?.content?.parts ?? []) {
+      const data = p?.inlineData?.data ?? p?.inline_data?.data;
+      if (typeof data === "string" && data.length > 100) return Buffer.from(data, "base64");
+    }
+  }
+  throw new Error("Gemini returned no image");
+}
+
+async function callHuggingFace(model: string, prompt: string, signal: AbortSignal): Promise<Buffer> {
+  const token = (process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || "").trim();
+  if (!token) throw new Error("HF_TOKEN is not set");
+  const res = await fetch(`https://router.huggingface.co/hf-inference/models/${model}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "content-type": "application/json", accept: "image/png" },
+    body: JSON.stringify({ inputs: prompt }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`HuggingFace image HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function callPollinationsKeyless(
+  prompt: string,
+  model: string,
+  signal: AbortSignal,
+  retry = true,
+): Promise<Buffer> {
+  const key = (process.env.POLLINATIONS_API_KEY || "").trim();
+  const params = new URLSearchParams();
+  if (model) params.set("model", model);
+  if (key) {
+    params.set("seed", String(Math.floor(Math.random() * 1_000_000)));
+    params.set("width", "1024");
+    params.set("height", "1024");
+    params.set("nologo", "true");
+  }
+  const base = key ? "https://gen.pollinations.ai/image/" : "https://image.pollinations.ai/prompt/";
+  const res = await fetch(`${base}${encodeURIComponent(prompt.slice(0, 1500))}${params.toString() ? `?${params}` : ""}`, {
+    headers: key ? { Authorization: `Bearer ${key}` } : {},
+    signal,
+  });
+  if (res.status === 402 && !key && retry) {
+    // Anonymous tier allows one image per ~45 s per network: wait briefly once if the server says so.
+    const body = await res.text().catch(() => "");
+    const wait = Number(body.match(/Retry after (\d+)s/i)?.[1] ?? NaN);
+    if (Number.isFinite(wait) && wait <= 8) {
+      await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+      return callPollinationsKeyless(prompt, model, signal, false);
+    }
+  }
+  if (!res.ok) throw new Error(`Pollinations HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
 }
 
 export async function generateImageWithOpenRouter(params: {
@@ -272,158 +473,117 @@ export async function generateImageWithOpenRouter(params: {
   mode?: "generate" | "edit";
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** Skip studio models when the hourly allowance is exhausted. */
+  /** Skip premium studio models (e.g. Pro hourly allowance exhausted): use fast models only. */
   forcePollinations?: boolean;
 }): Promise<OpenRouterImageResult> {
   const cleanPrompt = normalizePrompt(params.prompt);
-  if (!cleanPrompt) {
-    throw new Error("Empty image generation prompt.");
-  }
+  if (!cleanPrompt) throw new Error("Empty image generation prompt.");
 
-  if (params.forcePollinations) {
-    if (params.mode === "edit") throw new Error("Лимит редактирования исчерпан. Повторите позже.");
-    return await generateImageWithPollinationsBackup(
-      cleanPrompt,
-      params.tier,
-      params.signal,
-    );
-  }
-
-  const apiKey = getOpenRouterApiKey();
-  const baseUrl = getOpenRouterBaseUrl();
-  const isPro = params.tier === "pro";
-
-  const decodedRefs = isPro
-    ? (params.referenceImages || [])
-        .map((img) => decodeDataUrlImage(img))
-        .filter((item): item is NonNullable<typeof item> => item !== null)
-        .slice(0, MAX_EDIT_FILES)
-    : [];
-
-  // Reference image conditioning (/v1/images/edits) is unlocked on Pro tier when reference images are attached
-  const useReferences = isPro && decodedRefs.length > 0;
-  const cheapOnly = (id: string) => (CHEAP_IMAGE_MODELS.has(id) ? id : "");
-  const freeOverride = cheapOnly((process.env.KEYVAULT24_FREE_IMAGE_MODEL || "").trim());
-  const proOverride = cheapOnly((process.env.KEYVAULT24_PRO_IMAGE_MODEL || "").trim());
-
-  const models: string[] = useReferences
-    ? Array.from(new Set([proOverride, ...OPENROUTER_PRO_REFERENCE_IMAGE_MODELS].filter(Boolean)))
-    : isPro
-      ? Array.from(new Set([proOverride, ...OPENROUTER_PRO_IMAGE_MODELS].filter(Boolean)))
-      : Array.from(new Set([freeOverride, ...OPENROUTER_FREE_IMAGE_MODELS].filter(Boolean)));
-
+  const isPro = params.tier === "pro" && !params.forcePollinations;
+  const decodedRefs =
+    params.tier === "pro"
+      ? (params.referenceImages || [])
+          .map((img) => decodeDataUrlImage(img))
+          .filter((item): item is NonNullable<typeof item> => item !== null)
+          .slice(0, MAX_EDIT_FILES)
+      : [];
+  const wantsEdit = params.mode === "edit" || decodedRefs.length > 0;
   const timeoutMs = params.timeoutMs ?? 75_000;
   let lastError: Error | null = null;
+  const remember = (where: string, e: unknown) => {
+    lastError = e instanceof Error ? e : new Error(String(e));
+    console.warn(`[image] ${where} failed:`, lastError.message);
+  };
 
-  if (apiKey) {
-    for (const modelId of models) {
-      if (params.signal?.aborted) {
-        const abortErr = new Error("Aborted");
-        abortErr.name = "AbortError";
-        throw abortErr;
-      }
+  if (wantsEdit && decodedRefs.length === 0) {
+    throw new Error("Для редактирования нужно прикрепить изображение.");
+  }
 
-      const controller = new AbortController();
-      const onExternalAbort = () => controller.abort(params.signal?.reason);
-      if (params.signal) {
-        params.signal.addEventListener("abort", onExternalAbort, { once: true });
-      }
-      const timer = setTimeout(() => controller.abort(new Error("image_timeout")), timeoutMs);
-
+  // 1-3. OpenAI-compatible gateways.
+  for (const provider of getGatewayProviders()) {
+    const models = wantsEdit ? provider.edit : isPro ? provider.pro : provider.free;
+    let providerAuthFailed = false;
+    for (const modelId of Array.from(new Set(models))) {
+      if (providerAuthFailed) break;
+      throwIfAborted(params.signal);
       try {
-        let res: Response;
-        if (useReferences) {
-          const fieldName = decodedRefs.length === 1 ? "image" : "image[]";
-          const files: MultipartFilePart[] = decodedRefs.map((item, idx) => ({
-            fieldName,
-            fileName: `reference_${idx + 1}.${item.ext}`,
-            mimeType: item.mimeType,
-            buffer: item.buffer,
-          }));
-          const { body, contentType } = buildMultipartPayload(
-            [
-              ["model", modelId],
-              ["prompt", cleanPrompt],
-              ["n", "1"],
-            ],
-            files,
-          );
-          res = await fetch(`${baseUrl}/images/edits`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": contentType,
-              "Content-Length": String(body.length),
-            },
-            body: new Uint8Array(body),
-            signal: controller.signal,
-          });
-        } else {
-          res = await fetch(`${baseUrl}/images/generations`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: modelId,
-              prompt: cleanPrompt,
-              n: 1,
-            }),
-            signal: controller.signal,
-          });
-        }
-
-        if (!res.ok) {
-          const errBody = await res.text().catch(() => "");
-          let errMsg = `IGseek image generation failed (HTTP ${res.status})`;
-          try {
-            const parsed = JSON.parse(errBody);
-            if (typeof parsed?.error?.message === "string") {
-              errMsg = sanitizeErrorForUser(parsed.error.message, errMsg);
-            }
-          } catch {
-            // keep default
-          }
-          lastError = new Error(errMsg);
-          console.warn(`[keyvault24-image] ${modelId} failed:`, errMsg);
-          if (res.status === 401 || res.status === 403) {
-            break;
-          }
-          continue;
-        }
-
-        const extracted = await extractDataUrlFromKeyVault24ImageResponse(res, controller.signal);
-        return {
-          dataUrl: extracted.dataUrl,
-          mimeType: extracted.mimeType,
-          modelUsed: modelId,
-          tier: params.tier,
-        };
-      } catch (err) {
-        if (params.signal?.aborted || (err as Error)?.name === "AbortError") {
-          throw err;
-        }
-        lastError = err instanceof Error ? err : new Error(String(err));
-        console.warn(`[keyvault24-image] ${modelId} exception:`, lastError.message);
-      } finally {
-        clearTimeout(timer);
-        if (params.signal) {
-          params.signal.removeEventListener("abort", onExternalAbort);
-        }
+        const out = await withTimeout(params.signal, timeoutMs, (s) =>
+          callGateway(provider, modelId, cleanPrompt, wantsEdit ? decodedRefs : [], s),
+        );
+        return { ...out, modelUsed: `${provider.id}:${modelId}`, tier: params.tier };
+      } catch (e) {
+        if (params.signal?.aborted) throw e;
+        remember(`${provider.id}/${modelId}`, e);
+        const status = (e as { status?: number }).status;
+        if (status === 401 || status === 403) providerAuthFailed = true;
       }
     }
   }
 
-  // A text-only fallback cannot perform a reference edit.
-  if (useReferences || !process.env.POLLINATIONS_API_KEY?.trim()) {
-    throw new Error(sanitizeErrorForUser(lastError?.message, "Модель изображений недоступна. Проверьте настройки сервера."));
+  // 4. Gemini direct (supports reference edits too).
+  if ((process.env.GEMINI_API_KEY || "").trim()) {
+    const models = [
+      ...envList(isPro ? "GEMINI_PRO_IMAGE_MODEL" : "GEMINI_FREE_IMAGE_MODEL"),
+      ...(isPro ? GEMINI_PRO_IMAGE_MODELS : GEMINI_FREE_IMAGE_MODELS),
+    ];
+    for (const modelId of Array.from(new Set(models))) {
+      throwIfAborted(params.signal);
+      try {
+        const bytes = await withTimeout(params.signal, timeoutMs, (s) =>
+          callGeminiDirect(modelId, cleanPrompt, wantsEdit ? decodedRefs : [], s),
+        );
+        return toResult(bytes, `gemini:${modelId}`, params.tier);
+      } catch (e) {
+        if (params.signal?.aborted) throw e;
+        remember(`gemini/${modelId}`, e);
+      }
+    }
   }
-  try {
-    return await generateImageWithPollinationsBackup(cleanPrompt, params.tier, params.signal);
-  } catch {
-    throw new Error(
-      sanitizeErrorForUser(lastError?.message, "Failed to generate image via IGseek."),
-    );
+
+  // 4b. Hugging Face Inference (free token works): FLUX.1-schnell (fast) / FLUX.1-dev (quality).
+  if (!wantsEdit && (process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || "").trim()) {
+    const hfModels = [
+      ...envList(isPro ? "HF_PRO_IMAGE_MODEL" : "HF_FREE_IMAGE_MODEL"),
+      ...(isPro ? ["black-forest-labs/FLUX.1-dev", "black-forest-labs/FLUX.1-schnell"] : ["black-forest-labs/FLUX.1-schnell"]),
+    ];
+    for (const modelId of Array.from(new Set(hfModels))) {
+      throwIfAborted(params.signal);
+      try {
+        const bytes = await withTimeout(params.signal, timeoutMs, (s) => callHuggingFace(modelId, cleanPrompt, s));
+        return toResult(bytes, `hf:${modelId}`, params.tier);
+      } catch (e) {
+        if (params.signal?.aborted) throw e;
+        remember(`hf/${modelId}`, e);
+      }
+    }
   }
+
+  // 5. Keyless Pollinations (generation only; a text-to-image model cannot honour a reference edit).
+  if (!wantsEdit) {
+    const hasPollKey = Boolean((process.env.POLLINATIONS_API_KEY || "").trim());
+    const pollModels = hasPollKey
+      ? isPro ? POLLINATIONS_KEY_PRO_MODELS : POLLINATIONS_KEY_FREE_MODELS
+      : POLLINATIONS_KEYLESS_MODELS;
+    for (const model of [...pollModels, ...(hasPollKey ? POLLINATIONS_KEYLESS_MODELS : [])]) {
+      throwIfAborted(params.signal);
+      try {
+        const bytes = await withTimeout(params.signal, timeoutMs, (s) =>
+          callPollinationsKeyless(cleanPrompt, model, s),
+        );
+        return toResult(bytes, `pollinations:${model || "default"}`, params.tier);
+      } catch (e) {
+        if (params.signal?.aborted) throw e;
+        remember(`pollinations/${model}`, e);
+      }
+    }
+  }
+
+  throw new Error(
+    sanitizeErrorForUser(
+      (lastError as Error | null)?.message,
+      wantsEdit
+        ? "Редактирование изображений недоступно: на сервере не настроен провайдер с поддержкой редактирования."
+        : "Не удалось сгенерировать изображение. Попробуйте ещё раз.",
+    ),
+  );
 }

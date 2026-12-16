@@ -1217,7 +1217,6 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
               proReservation=slot.id;
               if(slot.allowed)return false;
-              if (!process.env.POLLINATIONS_API_KEY?.trim()) throw new Error("Исчерпан часовой лимит студии. Повторите позже.");
               if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
               return true;
             };
@@ -2295,6 +2294,32 @@ ${capabilityRules.join("\n")}\n`
                     : photoUnavailable ? "Image search is temporarily unavailable. Do not invent URLs."
                       : "No confidently matching photos were found. Never substitute unrelated photos.";
                 conversationMessages.push({ role: "system", content: guidance });
+              }
+              // Deterministic web search: do not depend on the model deciding to call the tool.
+              // Results are fetched server-side and handed to the model as grounded context.
+              if (wantsWebSearch && !isEngineRequest && lastUserMessage.trim()) {
+                const finishPrefetch = startTool("web_search");
+                try {
+                  const query = lastUserMessage.replace(/\s+/g, " ").trim().slice(0, 200);
+                  send("web_search", JSON.stringify({ query }));
+                  const { results, groundedSummary } = await webSearch(query);
+                  finishPrefetch(results.length > 0 || Boolean(groundedSummary));
+                  if (results.length > 0 || groundedSummary) {
+                    conversationMessages.push({
+                      role: "system",
+                      content: sanitizeTextForApi(
+                        `LIVE WEB SEARCH RESULTS for "${query}" (fetched just now by the server). Use them for current facts and cite the source names/URLs briefly. Do not call web_search again unless these results are clearly irrelevant.\n` +
+                          (groundedSummary ? `Summary: ${groundedSummary}\n` : "") +
+                          results.map((r, i) => `${i + 1}. ${r.title} — ${r.url}\n   ${r.snippet}`).join("\n"),
+                      ),
+                    });
+                    const toolIdx = activeTools.findIndex((t) => t.function.name === "web_search");
+                    if (toolIdx >= 0) activeTools.splice(toolIdx, 1);
+                  }
+                } catch (webErr) {
+                  finishPrefetch(false);
+                  console.warn("[web_search] prefetch failed:", (webErr as Error)?.message);
+                }
               }
               let currentOutcome = await runStream(conversationMessages, activeTools, true);
               finalAssistantText = currentOutcome.assistantText;
