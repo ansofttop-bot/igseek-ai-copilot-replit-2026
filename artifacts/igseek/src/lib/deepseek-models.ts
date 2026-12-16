@@ -1,16 +1,4 @@
 export type UiModel = "instinct" | "chat" | "f1";
-export type AiCreativity = "exact" | "balance" | "vivid" | "chaos";
-export type AiLength = "short" | "medium" | "long" | "unlimited";
-
-/**
- * DeepSeek model mapping (capped at V4.0 to keep costs low):
- *   KeyVault24:         deepseek-v4-flash for normal chat; deepseek-v4-pro for reasoning/tools
- *   Direct DeepSeek: deepseek-chat / deepseek-reasoner
- */
-export const DEEPSEEK_DIRECT_INSTINCT = "deepseek-chat";
-export const DEEPSEEK_DIRECT_CHAT = "deepseek-chat";
-export const DEEPSEEK_DIRECT_F1 = "deepseek-chat";
-export const DEEPSEEK_DIRECT_REASONER = "deepseek-reasoner";
 
 export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
 export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
@@ -36,7 +24,6 @@ export function getAiKeysApiKey(): string {
 }
 
 export interface ModelProfile {
-  directModel: string;
   keyvault24Model: string;
   temperature: number;
   top_p: number;
@@ -44,29 +31,21 @@ export interface ModelProfile {
 
 export const MODEL_PROFILES: Record<UiModel, ModelProfile> = {
   instinct: {
-    directModel: DEEPSEEK_DIRECT_INSTINCT,
     keyvault24Model: KEYVAULT24_DEEPSEEK_INSTINCT,
     temperature: 0.5,
     top_p: 0.9,
   },
   chat: {
-    directModel: DEEPSEEK_DIRECT_CHAT,
     keyvault24Model: KEYVAULT24_DEEPSEEK_CHAT,
     temperature: 0.55,
     top_p: 0.9,
   },
   f1: {
-    directModel: DEEPSEEK_DIRECT_F1,
     keyvault24Model: KEYVAULT24_DEEPSEEK_F1,
     temperature: 0.35,
     top_p: 0.85,
   },
 };
-
-export function resolveDirectDeepSeekModel(model: UiModel = "instinct", reasoning = false): string {
-  if (reasoning) return DEEPSEEK_DIRECT_REASONER;
-  return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).directModel;
-}
 
 export function resolveKeyVault24DeepSeekModel(model: UiModel = "instinct", reasoning = false): string {
   if (reasoning) return KEYVAULT24_DEEPSEEK_REASONER;
@@ -75,9 +54,6 @@ export function resolveKeyVault24DeepSeekModel(model: UiModel = "instinct", reas
 
 interface DeepSeekHealthStore {
   keyvault24ShardCooldownUntil: Map<string, number>;
-  directBalanceCooldownUntil: number;
-  prewarmLastAt: number;
-  prewarmInFlight: Promise<void> | null;
 }
 
 function getHealthStore(): DeepSeekHealthStore {
@@ -85,9 +61,6 @@ function getHealthStore(): DeepSeekHealthStore {
   if (!g.__igseekDeepSeekHealth) {
     g.__igseekDeepSeekHealth = {
       keyvault24ShardCooldownUntil: new Map<string, number>(),
-      directBalanceCooldownUntil: 0,
-      prewarmLastAt: 0,
-      prewarmInFlight: null,
     };
   }
   return g.__igseekDeepSeekHealth;
@@ -96,7 +69,7 @@ function getHealthStore(): DeepSeekHealthStore {
 const KEYVAULT24_SHARD_COOLDOWN_MS = 15 * 60_000;
 
 /**
- * Normalize a KeyVault24 credential before adding the Authorization scheme.
+ * Normalize a provider credential before adding the Authorization scheme.
  * Accepts either a raw key or a copied "Bearer <key>" value.
  */
 export function normalizeKeyVault24ApiKey(value: unknown): string {
@@ -128,8 +101,6 @@ export function getKeyVault24FallbackChain(
   reasoning = false,
   requiresTools = false,
 ): string[] {
-  // The public catalog marks V4 Pro as supporting reasoning and tools.
-  // V4 Flash remains the default chat model and the safe fallback for ordinary chat.
   if (reasoning || requiresTools) {
     return [KEYVAULT24_DEEPSEEK_REASONER];
   }
@@ -197,98 +168,6 @@ export function buildPersonalizationDirective(opts: {
   return blocks.length > 0 ? `\n\n${blocks.join("\n\n")}` : "";
 }
 
-const BALANCE_COOLDOWN_MS = 30 * 60_000;
-
-/**
- * Direct DeepSeek aliases such as "deepseek-chat" can move to a newer
- * generation without changing their ID. Keep them disabled so every
- * DeepSeek-backed IGseek model is pinned to a versioned KeyVault24 model
- * that passes the V4.0 budget guard.
- */
-export function shouldTryDirectDeepSeek(_deepseekKey: string, _keyvault24Key: string): boolean {
-  return false;
-}
-
-export function markDirectDeepSeekUnavailable(status: number): void {
-  if (status === 401 || status === 402 || status === 403) {
-    getHealthStore().directBalanceCooldownUntil = Date.now() + BALANCE_COOLDOWN_MS;
-  }
-}
-
-export function prewarmDeepSeekProviderHealth(
-  deepseekKey: string,
-  keyvault24Key: string,
-  keyvault24BaseUrl: string,
-): Promise<void> {
-  const store = getHealthStore();
-  const now = Date.now();
-  if (store.prewarmInFlight) return store.prewarmInFlight;
-  if (now - store.prewarmLastAt < 10 * 60_000) return Promise.resolve();
-  store.prewarmLastAt = now;
-
-  const base = keyvault24BaseUrl.trim().replace(/\/+$/, "");
-  const tasks: Promise<void>[] = [];
-
-  if (deepseekKey && keyvault24Key && shouldTryDirectDeepSeek(deepseekKey, keyvault24Key)) {
-    tasks.push(
-      fetch("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${deepseekKey}`,
-        },
-        body: JSON.stringify({
-          model: DEEPSEEK_DIRECT_CHAT,
-          max_tokens: 1,
-          messages: [{ role: "user", content: "hi" }],
-        }),
-        signal: AbortSignal.timeout(3500),
-      })
-        .then(async (res) => {
-          if (!res.ok) markDirectDeepSeekUnavailable(res.status);
-          try {
-            await res.body?.cancel();
-          } catch {}
-        })
-        .catch(() => {}),
-    );
-  }
-
-  if (keyvault24Key && base) {
-    for (const modelId of [KEYVAULT24_DEEPSEEK_INSTINCT, KEYVAULT24_DEEPSEEK_F1]) {
-      tasks.push(
-        fetch(`${base}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${keyvault24Key}`,
-          },
-          body: JSON.stringify({
-            model: modelId,
-            max_tokens: 1,
-            ...KEYVAULT24_NO_REASONING_PARAMS,
-            messages: [{ role: "user", content: "hi" }],
-          }),
-          signal: AbortSignal.timeout(3500),
-        })
-          .then(async (res) => {
-            if (res.ok) markKeyVault24ModelHealthy(modelId);
-            else markKeyVault24ModelUnhealthy(modelId, res.status);
-            try {
-              await res.body?.cancel();
-            } catch {}
-          })
-          .catch(() => {}),
-      );
-    }
-  }
-
-  store.prewarmInFlight = Promise.allSettled(tasks).then(() => {
-    store.prewarmInFlight = null;
-  });
-  return store.prewarmInFlight;
-}
-
 export function isSafePublicHttpUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -343,16 +222,6 @@ export function normalizeReasoningEffort(raw: unknown): ReasoningEffort {
   return "medium";
 }
 
-/**
- * Model & Tier Intelligence Matrix (all powered by DeepSeek V4 Flash via `aikeys`,
- * WITHOUT modifying system prompts, and keeping `reasoning_effort` strictly user-controlled).
- *
- * Differentiation axes:
- *   1. Cognitive pipeline: Flash (1-pass fast) < Chat (1-pass precision-calibrated) < Instinct (2-pass verify -> refine)
- *   2. Decoding calibration: temperature, top_p, frequency_penalty, presence_penalty
- *   3. Conversation memory window: message count & per-message char depth
- *   4. Output token budget
- */
 export interface ModelExecutionProfile {
   uiModel: UiModel;
   tier: ModelTier;
