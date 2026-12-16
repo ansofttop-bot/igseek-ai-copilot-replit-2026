@@ -433,6 +433,67 @@ async function callHuggingFace(model: string, prompt: string, signal: AbortSigna
   return Buffer.from(await res.arrayBuffer());
 }
 
+type GradioSpace = { host: string; kind: "t2i" | "t2i-qwen" | "edit" };
+const GRADIO_FREE_SPACES: GradioSpace[] = [
+  { host: "black-forest-labs-flux-1-schnell.hf.space", kind: "t2i" },
+  { host: "multimodalart-flux-1-merged.hf.space", kind: "t2i" },
+];
+const GRADIO_PRO_SPACES: GradioSpace[] = [
+  { host: "black-forest-labs-flux-1-dev.hf.space", kind: "t2i" },
+  { host: "qwen-qwen-image.hf.space", kind: "t2i-qwen" },
+  { host: "black-forest-labs-flux-1-schnell.hf.space", kind: "t2i" },
+];
+const GRADIO_EDIT_SPACES: GradioSpace[] = [{ host: "black-forest-labs-flux-1-kontext-dev.hf.space", kind: "edit" }];
+
+/** Public Hugging Face Spaces (Gradio 5) need no key: queue a call, read the SSE result, download the file. */
+async function callGradioSpace(
+  space: GradioSpace,
+  prompt: string,
+  ref: { buffer: Buffer; mimeType: string; ext: string } | null,
+  signal: AbortSignal,
+): Promise<Buffer> {
+  const base = `https://${space.host}/gradio_api`;
+  const headers = { "content-type": "application/json" };
+  const hfToken = (process.env.HF_TOKEN || "").trim();
+  const auth: Record<string, string> = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
+  let data: unknown[];
+  if (space.kind === "edit") {
+    if (!ref) throw new Error("reference image required");
+    const form = new FormData();
+    form.append("files", new Blob([new Uint8Array(ref.buffer)], { type: ref.mimeType }), `ref.${ref.ext}`);
+    const up = await fetch(`${base}/upload`, { method: "POST", body: form, headers: auth, signal });
+    if (!up.ok) throw new Error(`space upload HTTP ${up.status}`);
+    const paths = (await up.json()) as string[];
+    data = [{ path: paths[0], meta: { _type: "gradio.FileData" } }, prompt, 0, true, 2.5, 28];
+  } else if (space.kind === "t2i-qwen") {
+    data = [prompt, 0, true, "1:1", 4, 28, true];
+  } else if (space.host.includes("flux-1-dev") || space.host.includes("merged")) {
+    data = [prompt, 0, true, 1024, 1024, 3.5, space.host.includes("merged") ? 8 : 28];
+  } else {
+    data = [prompt, 0, true, 1024, 1024, 4];
+  }
+  const start = await fetch(`${base}/call/infer`, { method: "POST", headers: { ...headers, ...auth }, body: JSON.stringify({ data }), signal });
+  if (!start.ok) throw new Error(`space queue HTTP ${start.status}`);
+  const { event_id } = (await start.json()) as { event_id?: string };
+  if (!event_id) throw new Error("space returned no event id");
+  const res = await fetch(`${base}/call/infer/${event_id}`, { headers: auth, signal });
+  if (!res.ok) throw new Error(`space result HTTP ${res.status}`);
+  const text = await res.text();
+  const complete = text.match(/event: complete\s*\ndata: (.+)/);
+  if (!complete) throw new Error(`space failed: ${text.slice(0, 160).replace(/\s+/g, " ")}`);
+  const out = JSON.parse(complete[1]) as Array<{ url?: string; path?: string } | unknown>;
+  const file = out.find((x) => x && typeof x === "object" && ("url" in (x as object) || "path" in (x as object))) as { url?: string; path?: string } | undefined;
+  const url = file?.url || (file?.path ? `${base}/file=${file.path}` : "");
+  if (!url || !url.startsWith(`https://${space.host}/`)) throw new Error("space returned no image url");
+  const img = await fetch(url, { headers: auth, signal });
+  if (!img.ok) throw new Error(`space image HTTP ${img.status}`);
+  return Buffer.from(await img.arrayBuffer());
+}
+
+async function webpToPngIfNeeded(bytes: Buffer): Promise<Buffer> {
+  return bytes; // WEBP is accepted by detectImageFormat and by browsers.
+}
+
 async function callPollinationsKeyless(
   prompt: string,
   model: string,
@@ -554,6 +615,23 @@ export async function generateImageWithOpenRouter(params: {
       } catch (e) {
         if (params.signal?.aborted) throw e;
         remember(`hf/${modelId}`, e);
+      }
+    }
+  }
+
+  // 4c. Public Hugging Face Spaces: free, no key (FLUX.1-schnell / FLUX.1-dev / Qwen-Image / FLUX Kontext edit).
+  {
+    const spaces = wantsEdit ? GRADIO_EDIT_SPACES : isPro ? GRADIO_PRO_SPACES : GRADIO_FREE_SPACES;
+    for (const space of spaces) {
+      throwIfAborted(params.signal);
+      try {
+        const bytes = await withTimeout(params.signal, Math.max(timeoutMs, 90_000), (s) =>
+          callGradioSpace(space, cleanPrompt, wantsEdit ? decodedRefs[0] : null, s),
+        );
+        return toResult(await webpToPngIfNeeded(bytes), `space:${space.host.replace(".hf.space", "")}`, params.tier);
+      } catch (e) {
+        if (params.signal?.aborted) throw e;
+        remember(`space/${space.host}`, e);
       }
     }
   }
