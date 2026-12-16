@@ -1091,6 +1091,8 @@ async function dispatch(request) {
       return Response.json({ ok: true });
     }
 
+    if (path === '/api/ai-provider' && request.method === 'GET') return await handlers.handleAiProviderDiagnostics();
+
     if (path === '/api/skills' && request.method.toUpperCase() === 'GET') return await handlers.handleSkillsRequest(request);
 
 
