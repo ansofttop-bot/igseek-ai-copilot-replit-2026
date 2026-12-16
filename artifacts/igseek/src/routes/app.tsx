@@ -667,9 +667,11 @@ function Index() {
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
   const [effort, setEffortState] = useState<EffortLevel>(() => {
-    if (typeof window === "undefined") return "medium";
+    if (typeof window === "undefined") return "low";
     const saved = window.localStorage.getItem("igseek:effort");
-    return saved === "low" || saved === "medium" || saved === "high" ? saved : "medium";
+    return saved === "none" || saved === "minimal" || saved === "low" || saved === "medium" || saved === "high" || saved === "xhigh"
+      ? saved
+      : "low";
   });
   const setEffort = (next: EffortLevel) => {
     setEffortState(next);
@@ -2361,7 +2363,7 @@ function Index() {
           hour: "2-digit",
           minute: "2-digit",
         }),
-        reasoningEffort: effort,
+        reasoningEffort: subscriptionState.isPro ? effort : "low",
         clientTimezone,
         clientTzOffsetMinutes: nowClient.getTimezoneOffset(),
         userAttachments: sentAttachments.map((a) => {
@@ -4330,7 +4332,15 @@ function Index() {
                     (MODELS.find((m) => m.id === model)?.name || "IGseek").replace("IGseek ", "") +
                     " · " +
                     (agent === "universal"
-                      ? t(effort === "high" ? "High" : effort === "low" ? "Low" : "Medium")
+                      ? (() => {
+                          const eff = subscriptionState.isPro ? effort : "low";
+                          if (eff === "none") return t("None");
+                          if (eff === "minimal") return t("Minimal");
+                          if (eff === "medium") return t("Medium");
+                          if (eff === "high") return t("High");
+                          if (eff === "xhigh") return t("Max");
+                          return t("Low");
+                        })()
                       : AGENTS.find((a) => a.id === agent)?.name)
                   }
                   choose={showModel}
@@ -4378,7 +4388,7 @@ function Index() {
         lang={lang}
         isPro={subscriptionState.isPro}
         model={model}
-        effort={effort}
+        effort={subscriptionState.isPro ? effort : "low"}
         agent={agent}
         models={MODELS}
         agents={AGENTS}

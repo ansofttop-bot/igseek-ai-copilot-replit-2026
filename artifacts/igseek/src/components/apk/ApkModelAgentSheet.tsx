@@ -1,14 +1,17 @@
-import { Check, ChevronDown, Crown, Gauge, X } from "lucide-react";
+import { Check, ChevronDown, Crown, Gauge, Lock, X } from "lucide-react";
 
-export type EffortLevel = "low" | "medium" | "high";
+export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
 type Option = { id: string; name: string; tag: string };
 type AgentOption = { id: string; name: string; tag: string; description: string };
 
-const EFFORT_OPTIONS: { id: EffortLevel; labelRu: string; labelEn: string; hintRu: string; hintEn: string }[] = [
-  { id: "low", labelRu: "Низкий", labelEn: "Low", hintRu: "Быстро", hintEn: "Fast" },
+export const EFFORT_OPTIONS: { id: EffortLevel; labelRu: string; labelEn: string; hintRu: string; hintEn: string }[] = [
+  { id: "none", labelRu: "Выкл", labelEn: "None", hintRu: "Мгновенно", hintEn: "Instant" },
+  { id: "minimal", labelRu: "Мин.", labelEn: "Minimal", hintRu: "Очень быстро", hintEn: "Fastest" },
+  { id: "low", labelRu: "Низкий", labelEn: "Low", hintRu: "По умолчанию", hintEn: "Default" },
   { id: "medium", labelRu: "Средний", labelEn: "Medium", hintRu: "Баланс", hintEn: "Balanced" },
   { id: "high", labelRu: "Высокий", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep" },
+  { id: "xhigh", labelRu: "Макс.", labelEn: "Max", hintRu: "Предел", hintEn: "Maximum" },
 ];
 
 export function ApkModelAgentSheet({
@@ -16,7 +19,7 @@ export function ApkModelAgentSheet({
   lang,
   isPro,
   model,
-  effort = "medium",
+  effort = "low",
   agent,
   models,
   agents,
@@ -133,26 +136,41 @@ export function ApkModelAgentSheet({
                   {isEn ? "REASONING EFFORT" : "Глубина рассуждения"}
                 </span>
                 <span className="font-mono text-[10.5px] uppercase text-muted-foreground">
-                  {isEn ? effort : EFFORT_OPTIONS.find(opt => opt.id === effort)?.labelRu}
+                  {isPro
+                    ? (isEn ? (EFFORT_OPTIONS.find(opt => opt.id === effort)?.labelEn ?? "Low") : (EFFORT_OPTIONS.find(opt => opt.id === effort)?.labelRu ?? "Низкий"))
+                    : (isEn ? "Low (Free)" : "Низкий (Free)")}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
+              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
                 {EFFORT_OPTIONS.map((opt) => {
-                  const active = effort === opt.id;
+                  const effectiveEffort: EffortLevel = isPro ? effort : "low";
+                  const active = effectiveEffort === opt.id;
+                  const locked = !isPro && opt.id !== "low";
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => onSelectEffort(opt.id)}
+                      onClick={() => {
+                        if (locked) {
+                          onClose();
+                          onOpenPro();
+                        } else {
+                          onSelectEffort(opt.id);
+                        }
+                      }}
                       aria-pressed={active}
+                      aria-disabled={locked}
                       className={`flex flex-col items-center justify-center rounded-xl py-2 px-2 transition-all cursor-pointer ${
                         active
                           ? "bg-[var(--brand)] text-white shadow-sm"
-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                          : locked
+                            ? "text-muted-foreground/60 hover:bg-muted/40 opacity-75"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                       }`}
                     >
-                      <span className="text-[12px] font-semibold leading-tight">
-                        {isEn ? opt.labelEn : opt.labelRu}
+                      <span className="inline-flex items-center gap-1 text-[12px] font-semibold leading-tight">
+                        <span>{isEn ? opt.labelEn : opt.labelRu}</span>
+                        {locked && <Lock className="h-2.5 w-2.5 text-[var(--brand)]" />}
                       </span>
                       <span className={`text-[10px] leading-tight mt-0.5 ${active ? "text-white/80" : "text-muted-foreground/80"}`}>
                         {isEn ? opt.hintEn : opt.hintRu}
@@ -161,6 +179,13 @@ export function ApkModelAgentSheet({
                   );
                 })}
               </div>
+              {!isPro && (
+                <p className="text-[11px] text-muted-foreground">
+                  {isEn
+                    ? "Free plan is fixed at Low effort. Upgrade to Pro to choose any level (None to Max)."
+                    : "На бесплатном плане зафиксирован уровень «Низкий». В Pro доступен любой уровень от «Выкл» до «Макс.»."}
+                </p>
+              )}
             </div>
           )}
 

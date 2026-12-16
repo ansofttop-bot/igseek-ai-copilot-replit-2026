@@ -11,15 +11,15 @@ export const KEYVAULT24_BASE_URL = AIKEYS_DEFAULT_BASE_URL;
  * Pro differs from Free by limits / context size, not by a pricier model.
  * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
  */
-export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash";
-export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash";
-export const OPENROUTER_FREE_F1 = "deepseek-v4-flash";
-export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash";
+export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash-0731";
+export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash-0731";
+export const OPENROUTER_FREE_F1 = "deepseek-v4-flash-0731";
+export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash-0731";
 
-export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash";
-export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash";
-export const OPENROUTER_PRO_F1 = "deepseek-v4-flash";
-export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash";
+export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash-0731";
+export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash-0731";
+export const OPENROUTER_PRO_F1 = "deepseek-v4-flash-0731";
+export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash-0731";
 
 export const FREE_TIER_MAX_OUTPUT_TOKENS = 2400;
 export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
@@ -46,10 +46,9 @@ export function isOpenRouterConfigured(): boolean {
  * rejected — including env overrides. V4 Pro is used only for reasoning/tool calls.
  */
 export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
-  // Accept only exact, case-sensitive IDs currently listed in KeyVault24's catalog.
-  // Both listed choices are V4; reject provider aliases, renamed IDs, and >V4 models.
+  // Pin to the oldest DeepSeek model supported by api.aikeysforyou.com (deepseek-v4-flash-0731).
   const id = String(modelId || "").trim();
-  return id === "deepseek-v4-flash" || id === "deepseek-v4.1-flash";
+  return id === "deepseek-v4-flash-0731" || id === "deepseek-v4-flash";
 }
 
 function isValidDeepSeekModelId(modelId: string): boolean {

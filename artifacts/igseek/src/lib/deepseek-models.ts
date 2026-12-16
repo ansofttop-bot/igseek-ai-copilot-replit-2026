@@ -1,13 +1,13 @@
 export type UiModel = "instinct" | "chat" | "f1";
 
-export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash";
-export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash";
+export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash-0731";
+export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash-0731";
+export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash-0731";
+export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash-0731";
 
 export const AIKEYS_PROVIDER_ID = "aikeys";
 export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
-export const AIKEYS_MODEL_ID = "deepseek-v4-flash";
+export const AIKEYS_MODEL_ID = "deepseek-v4-flash-0731";
 
 export function getAiKeysBaseUrl(): string {
   const legacyUrl = !normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) &&
@@ -215,11 +215,21 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
 }
 
 export type ModelTier = "free" | "pro";
-export type ReasoningEffort = "low" | "medium" | "high";
+export const SUPPORTED_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+export type ReasoningEffort = (typeof SUPPORTED_REASONING_EFFORTS)[number];
 
 export function normalizeReasoningEffort(raw: unknown): ReasoningEffort {
-  if (raw === "low" || raw === "medium" || raw === "high") return raw;
-  return "medium";
+  if (
+    raw === "none" ||
+    raw === "minimal" ||
+    raw === "low" ||
+    raw === "medium" ||
+    raw === "high" ||
+    raw === "xhigh"
+  ) {
+    return raw;
+  }
+  return "low";
 }
 
 export interface ModelExecutionProfile {
@@ -328,20 +338,36 @@ const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionPro
 export function getModelExecutionProfile(
   uiModel: UiModel = "instinct",
   tier: ModelTier = "free",
-  userEffort: ReasoningEffort = "medium",
+  userEffort: ReasoningEffort = "low",
   explicitReasoning = false,
 ): ModelExecutionProfile {
   const safeModel: UiModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
   const base = EXECUTION_MATRIX[safeModel][tier];
-  const effort: ReasoningEffort = explicitReasoning ? "high" : normalizeReasoningEffort(userEffort);
+  // Free plan is strictly locked to "low" effort.
+  // Pro plan defaults to "low" and allows any supported effort level (none..xhigh).
+  const normalized = normalizeReasoningEffort(userEffort);
+  const effort: ReasoningEffort =
+    tier === "free"
+      ? "low"
+      : explicitReasoning
+        ? normalized === "xhigh"
+          ? "xhigh"
+          : "high"
+        : normalized;
 
   return {
     uiModel: safeModel,
     tier,
     reasoningEffort: effort,
     ...base,
-    maxTokens: explicitReasoning ? Math.max(base.maxTokens, tier === "pro" ? 6144 : 4200) : base.maxTokens,
-    headerTimeoutMs: explicitReasoning ? Math.max(base.headerTimeoutMs, 45_000) : base.headerTimeoutMs,
+    maxTokens:
+      explicitReasoning || effort === "high" || effort === "xhigh"
+        ? Math.max(base.maxTokens, tier === "pro" ? 6144 : 4200)
+        : base.maxTokens,
+    headerTimeoutMs:
+      explicitReasoning || effort === "high" || effort === "xhigh"
+        ? Math.max(base.headerTimeoutMs, 45_000)
+        : base.headerTimeoutMs,
   };
 }
 

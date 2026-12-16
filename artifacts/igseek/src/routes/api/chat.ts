@@ -81,7 +81,7 @@ const MessageSchema = z.object({
 const BodySchema = z.object({
   messages: z.array(MessageSchema).min(1).max(MAX_CHAT_MESSAGES),
   reasoning: z.boolean().optional().default(false),
-  reasoningEffort: z.enum(["low", "medium", "high"]).optional().default("medium"),
+  reasoningEffort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional().default("low"),
   councilMode: z.boolean().optional().default(false),
   enhancePrompt: z.boolean().optional().default(false),
   webSearch: z.boolean().optional().default(false),
@@ -696,7 +696,7 @@ async function callKeyVault24DeepSeek(
   options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro"; effort?: ReasoningEffort; nonStreaming?: boolean },
 ) {
   const tier = options?.tier ?? "free";
-  const userEffort: ReasoningEffort = options?.effort ?? "medium";
+  const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
   const execProfile = getModelExecutionProfile(uiModel, tier, userEffort, reasoning);
   const targetModel = modelOverride || resolveKeyVault24DeepSeekModel(uiModel, reasoning);
   const strippedMessages = stripImages
@@ -2066,7 +2066,7 @@ ${capabilityRules.join("\n")}\n`
                 if (streamClosed || streamAbort.signal.aborted) break;
                 try {
                   let upstream = await fetchKeyVault24WithHedge(att);
-                  if (upstream.status === 400 && !effectiveReasoning) {
+                  if (upstream.status === 400) {
                     upstream = await callKeyVault24DeepSeek(
                       keyvault24Key,
                       keyvault24BaseUrl,
