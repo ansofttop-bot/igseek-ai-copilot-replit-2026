@@ -19,6 +19,7 @@ export {
   handleExtendedHealthSummary,
 } from "./routes/api/studio-routes";
 export { verifyFirebaseIdToken } from "./lib/auth-server";
+export { handleAiProviderDiagnostics } from "./lib/ai-diagnostics";
 export { handleCreateDonation } from "./routes/api/create-donation";
 
 export { handleSkillsRequest, loadSkillsCatalog, getSkillById, listSkillsSummary, selectSkillsForText, buildSkillsPromptBlock, getProjectMapDigest, getProjectMapPointer } from "./lib/skills-service";
