@@ -1,0 +1,451 @@
+import { useEffect, useState } from "react";
+import {
+  Calendar,
+  Check,
+  CheckSquare,
+  ExternalLink,
+  Loader2,
+  LogIn,
+  Mail,
+  ShieldCheck,
+} from "lucide-react";
+import {
+  connectGoogleWorkspace,
+  getWorkspaceAccessToken,
+  getWorkspaceUserEmail,
+} from "@/lib/google-workspace-auth";
+import {
+  listGmailMessages,
+  sendGmailMessage,
+  trashGmailMessage,
+  type GmailMessageSummary,
+} from "@/lib/gmail";
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  listCalendarEvents,
+  type CalendarEvent,
+} from "@/lib/google-calendar";
+import {
+  createGoogleTask,
+  deleteGoogleTask,
+  listGoogleTasks,
+  updateGoogleTask,
+  type GoogleTask,
+} from "@/lib/google-tasks";
+
+export type WorkspaceServiceKind = "gmail" | "calendar" | "tasks";
+
+export type WorkspaceActionCardData = {
+  id: string;
+  kind: WorkspaceServiceKind;
+  action: string;
+  title?: string;
+  summary?: string;
+  description?: string;
+  to?: string;
+  subject?: string;
+  body?: string;
+  query?: string;
+  startTime?: string;
+  endTime?: string;
+  location?: string;
+  due?: string;
+  eventId?: string;
+  taskId?: string;
+  taskListId?: string;
+  messageId?: string;
+  reminderMinutes?: number[];
+  attachments?: Array<{ filename: string; mimeType?: string; dataUrl?: string }>;
+  authPromptOnly?: boolean;
+};
+
+const SERVICE_META: Record<
+  WorkspaceServiceKind,
+  {
+    ruTitle: string;
+    enTitle: string;
+    ruSignInTitle: string;
+    enSignInTitle: string;
+    ruSignInDesc: string;
+    enSignInDesc: string;
+    ruSignInBtn: string;
+    enSignInBtn: string;
+    ruRunBtn: string;
+    enRunBtn: string;
+    accent: string;
+  }
+> = {
+  gmail: {
+    ruTitle: "Google Почта (Gmail)",
+    enTitle: "Google Mail (Gmail)",
+    ruSignInTitle: "Вход в Google Почту (Gmail)",
+    enSignInTitle: "Sign in to Gmail",
+    ruSignInDesc: "Подключите аккаунт Google, чтобы ассистент мог сортировать, читать, искать и отправлять письма.",
+    enSignInDesc: "Connect your Google account so Assistant can sort, read, search, and send emails.",
+    ruSignInBtn: "Войти в Google Почту",
+    enSignInBtn: "Sign in to Gmail",
+    ruRunBtn: "Выполнить в Gmail",
+    enRunBtn: "Run in Gmail",
+    accent: "text-rose-500",
+  },
+  calendar: {
+    ruTitle: "Google Календарь",
+    enTitle: "Google Calendar",
+    ruSignInTitle: "Вход в Google Календарь",
+    enSignInTitle: "Sign in to Google Calendar",
+    ruSignInDesc: "Подключите аккаунт Google, чтобы ставить даты, создавать встречи и проверять расписание.",
+    enSignInDesc: "Connect your Google account to schedule dates, create events, and check your calendar.",
+    ruSignInBtn: "Войти в Google Календарь",
+    enSignInBtn: "Sign in to Google Calendar",
+    ruRunBtn: "Сохранить в Календарь",
+    enRunBtn: "Run in Calendar",
+    accent: "text-blue-500",
+  },
+  tasks: {
+    ruTitle: "Google Задачи",
+    enTitle: "Google Tasks",
+    ruSignInTitle: "Вход в Google Задачи",
+    enSignInTitle: "Sign in to Google Tasks",
+    ruSignInDesc: "Подключите аккаунт Google, чтобы создавать, отмечать и управлять списком дел в Google Tasks.",
+    enSignInDesc: "Connect your Google account to create, complete, and manage tasks in Google Tasks.",
+    ruSignInBtn: "Войти в Google Задачи",
+    enSignInBtn: "Sign in to Google Tasks",
+    ruRunBtn: "Выполнить в Google Задачи",
+    enRunBtn: "Run in Google Tasks",
+    accent: "text-emerald-500",
+  },
+};
+
+function formatDateTime(iso?: string, isEn?: boolean): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(isEn ? "en-US" : "ru-RU", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function AssistantWorkspaceCard({
+  card,
+  isEn,
+  isGuest,
+  onRequireAuth,
+  onConnected,
+}: {
+  card: WorkspaceActionCardData;
+  isEn: boolean;
+  isGuest: boolean;
+  onRequireAuth: () => void;
+  onConnected?: (kind: WorkspaceServiceKind, email?: string | null) => void;
+}) {
+  const [connected, setConnected] = useState<boolean>(() => Boolean(getWorkspaceAccessToken()));
+  const [email, setEmail] = useState<string | null>(() => getWorkspaceUserEmail());
+  const [status, setStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [resultNote, setResultNote] = useState<string | null>(null);
+  const [gmailItems, setGmailItems] = useState<GmailMessageSummary[]>([]);
+  const [calendarItems, setCalendarItems] = useState<CalendarEvent[]>([]);
+  const [taskItems, setTaskItems] = useState<GoogleTask[]>([]);
+  const [htmlLink, setHtmlLink] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onAuthChanged = () => {
+      setConnected(Boolean(getWorkspaceAccessToken()));
+      setEmail(getWorkspaceUserEmail());
+    };
+    window.addEventListener("igseek:workspace-auth-changed", onAuthChanged);
+    return () => window.removeEventListener("igseek:workspace-auth-changed", onAuthChanged);
+  }, []);
+
+  const meta = SERVICE_META[card.kind];
+  const Icon = card.kind === "gmail" ? Mail : card.kind === "calendar" ? Calendar : CheckSquare;
+
+  const executeAction = async () => {
+    if (isGuest) {
+      onRequireAuth();
+      return;
+    }
+    setStatus("running");
+    setErrorMsg(null);
+    setResultNote(null);
+
+    try {
+      if (!getWorkspaceAccessToken()) {
+        const res = await connectGoogleWorkspace();
+        setConnected(true);
+        setEmail(res.userEmail ?? getWorkspaceUserEmail());
+        onConnected?.(card.kind, res.userEmail ?? null);
+      }
+
+      if (card.kind === "gmail") {
+        if (card.action === "send" && card.to) {
+          await sendGmailMessage({
+            to: card.to,
+            subject: card.subject || "IGseek",
+            body: card.body || "",
+            attachments: card.attachments,
+          });
+          setResultNote(isEn ? `Email sent to ${card.to}` : `Письмо отправлено на ${card.to}`);
+        } else if (card.action === "delete" && card.messageId) {
+          await trashGmailMessage(card.messageId);
+          setResultNote(isEn ? "Email moved to Trash" : "Письмо перемещено в корзину");
+        } else {
+          const items = await listGmailMessages({ q: card.query || undefined, maxResults: 8 });
+          setGmailItems(items);
+          setResultNote(
+            items.length
+              ? isEn
+                ? `Loaded ${items.length} recent emails`
+                : `Загружено писем: ${items.length}`
+              : isEn
+                ? "No matching emails found"
+                : "Подходящих писем не найдено",
+          );
+        }
+        setStatus("done");
+        return;
+      }
+
+      if (card.kind === "calendar") {
+        if (card.action === "list" || card.action === "check_free_busy" || card.authPromptOnly) {
+          const items = await listCalendarEvents({
+            timeMin: new Date().toISOString(),
+            q: card.query || undefined,
+            maxResults: 8,
+          });
+          setCalendarItems(items);
+          setResultNote(
+            items.length
+              ? isEn
+                ? `Found ${items.length} upcoming events`
+                : `Найдено ближайших событий: ${items.length}`
+              : isEn
+                ? "No upcoming events found"
+                : "Ближайших событий не найдено",
+          );
+        } else if (card.action === "delete" && card.eventId) {
+          await deleteCalendarEvent(card.eventId);
+          setResultNote(isEn ? "Event deleted from Google Calendar" : "Событие удалено из Google Календаря");
+        } else {
+          const startIso = card.startTime || new Date(Date.now() + 3600_000).toISOString();
+          const endIso = card.endTime || new Date(Date.parse(startIso) + 3600_000).toISOString();
+          const created = await createCalendarEvent({
+            summary: card.summary || card.title || (isEn ? "Event" : "Событие"),
+            description: card.description,
+            location: card.location,
+            start: { dateTime: startIso },
+            end: { dateTime: endIso },
+            reminderMinutes: card.reminderMinutes,
+          });
+          setHtmlLink(created?.htmlLink || null);
+          setResultNote(isEn ? "Added to Google Calendar" : "Событие добавлено в Google Календарь");
+        }
+        setStatus("done");
+        return;
+      }
+
+      // Google Tasks
+      if (card.action === "list" || card.authPromptOnly) {
+        const items = await listGoogleTasks(card.taskListId || "@default");
+        setTaskItems(items.slice(0, 8));
+        setResultNote(
+          items.length
+            ? isEn
+              ? `Loaded ${items.length} tasks`
+              : `Загружено задач: ${items.length}`
+            : isEn
+              ? "Task list is empty"
+              : "Список задач пуст",
+        );
+      } else if (card.action === "delete" && card.taskId) {
+        await deleteGoogleTask(card.taskId, card.taskListId || "@default");
+        setResultNote(isEn ? "Task deleted" : "Задача удалена");
+      } else if (card.action === "complete" && card.taskId) {
+        await updateGoogleTask(card.taskId, { status: "completed" }, card.taskListId || "@default");
+        setResultNote(isEn ? "Task marked completed" : "Задача отмечена выполненной");
+      } else {
+        await createGoogleTask(
+          {
+            title: card.title || card.summary || (isEn ? "New task" : "Новая задача"),
+            notes: card.description,
+            due: card.due,
+          },
+          card.taskListId || "@default",
+        );
+        setResultNote(isEn ? "Task saved to Google Tasks" : "Задача сохранена в Google Tasks");
+      }
+      setStatus("done");
+    } catch (err: any) {
+      setStatus("error");
+      setErrorMsg(err?.message || (isEn ? "Google Workspace action failed." : "Не удалось выполнить действие в Google."));
+    }
+  };
+
+  return (
+    <div className="mt-2.5 rounded-2xl border border-border/80 bg-surface/95 p-3.5 text-xs shadow-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-muted/70 ${meta.accent}`}>
+            <Icon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="font-semibold text-foreground truncate">
+              {connected
+                ? isEn
+                  ? meta.enTitle
+                  : meta.ruTitle
+                : isEn
+                  ? meta.enSignInTitle
+                  : meta.ruSignInTitle}
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              {connected ? (
+                <span className="inline-flex items-center gap-1 text-emerald-500">
+                  <ShieldCheck className="h-3 w-3" />
+                  {email || (isEn ? "Google connected" : "Google подключён")}
+                </span>
+              ) : isEn ? (
+                "Google account sign-in required"
+              ) : (
+                "Требуется вход в аккаунт Google"
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {!connected && (
+        <p className="mt-2 text-muted-foreground leading-relaxed">
+          {isEn ? meta.enSignInDesc : meta.ruSignInDesc}
+        </p>
+      )}
+
+      {/* Action preview details */}
+      {!card.authPromptOnly && (
+        <div className="mt-2 space-y-1 rounded-xl bg-muted/40 px-2.5 py-2 text-[11px] text-foreground/90">
+          {card.kind === "gmail" && (
+            <>
+              {card.to && <div><span className="text-muted-foreground">{isEn ? "To:" : "Кому:"}</span> {card.to}</div>}
+              {card.subject && <div><span className="text-muted-foreground">{isEn ? "Subject:" : "Тема:"}</span> {card.subject}</div>}
+              {card.query && <div><span className="text-muted-foreground">{isEn ? "Filter:" : "Фильтр:"}</span> {card.query}</div>}
+              {card.body && <div className="line-clamp-3 text-muted-foreground">{card.body}</div>}
+            </>
+          )}
+          {card.kind === "calendar" && (
+            <>
+              <div className="font-medium">{card.summary || card.title}</div>
+              {card.startTime && (
+                <div className="text-muted-foreground">
+                  {formatDateTime(card.startTime, isEn)}
+                  {card.endTime ? ` — ${formatDateTime(card.endTime, isEn)}` : ""}
+                </div>
+              )}
+              {card.location && <div className="text-muted-foreground">{card.location}</div>}
+            </>
+          )}
+          {card.kind === "tasks" && (
+            <>
+              <div className="font-medium">{card.title || card.summary}</div>
+              {card.due && (
+                <div className="text-muted-foreground">
+                  {isEn ? "Due:" : "Срок:"} {formatDateTime(card.due, isEn)}
+                </div>
+              )}
+              {card.description && <div className="text-muted-foreground">{card.description}</div>}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Results list if loaded */}
+      {gmailItems.length > 0 && (
+        <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto pr-1">
+          {gmailItems.map((mail) => (
+            <div key={mail.id} className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5">
+              <div className="font-medium text-foreground truncate">{mail.subject || "(Без темы)"}</div>
+              <div className="text-[10px] text-muted-foreground truncate">{mail.from}</div>
+              {mail.snippet && <div className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">{mail.snippet}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {calendarItems.length > 0 && (
+        <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto pr-1">
+          {calendarItems.map((ev) => (
+            <div key={ev.id} className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5">
+              <div className="font-medium text-foreground truncate">{ev.summary || "(Без названия)"}</div>
+              <div className="text-[10px] text-muted-foreground">
+                {formatDateTime(ev.start?.dateTime || ev.start?.date, isEn)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {taskItems.length > 0 && (
+        <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto pr-1">
+          {taskItems.map((tk) => (
+            <div key={tk.id} className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 flex items-center justify-between gap-2">
+              <span className="truncate text-foreground">{tk.title}</span>
+              {tk.due && <span className="shrink-0 text-[10px] text-muted-foreground">{formatDateTime(tk.due, isEn)}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {errorMsg && <div className="mt-2 text-[11px] text-red-500">{errorMsg}</div>}
+      {resultNote && (
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-emerald-500">
+          <span className="inline-flex items-center gap-1">
+            <Check className="h-3.5 w-3.5" />
+            {resultNote}
+          </span>
+          {htmlLink && (
+            <a
+              href={htmlLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 underline hover:opacity-80"
+            >
+              {isEn ? "Open" : "Открыть"}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void executeAction()}
+          disabled={status === "running"}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
+        >
+          {status === "running" ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : !connected ? (
+            <LogIn className="h-3.5 w-3.5" />
+          ) : (
+            <Check className="h-3.5 w-3.5" />
+          )}
+          {!connected
+            ? isEn
+              ? meta.enSignInBtn
+              : meta.ruSignInBtn
+            : status === "done"
+              ? isEn
+                ? "Run again"
+                : "Выполнить снова"
+              : isEn
+                ? meta.enRunBtn
+                : meta.ruRunBtn}
+        </button>
+      </div>
+    </div>
+  );
+}

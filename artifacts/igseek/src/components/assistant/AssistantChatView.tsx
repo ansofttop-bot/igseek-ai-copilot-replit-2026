@@ -20,6 +20,11 @@ import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/t
 import { ToolProgress } from "@/components/workspace/ToolProgress";
 import { AssistantFoxMascot, type FoxActivityState } from "./AssistantFoxMascot";
 import { AssistantPanel } from "./AssistantPanel";
+import {
+  AssistantWorkspaceCard,
+  type WorkspaceActionCardData,
+  type WorkspaceServiceKind,
+} from "./AssistantWorkspaceCard";
 import type { EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
 type AssistantChatMessage = {
@@ -27,9 +32,24 @@ type AssistantChatMessage = {
   role: "user" | "assistant";
   content: string;
   activities?: ToolActivity[];
+  workspaceCards?: WorkspaceActionCardData[];
   stopped?: boolean;
   createdAt: string;
 };
+
+function detectWorkspaceSignInIntents(text: string): WorkspaceServiceKind[] {
+  const kinds: WorkspaceServiceKind[] = [];
+  if (/(почт[ауыеой]|письм[аоеу]|входящ|разобр\w*\s+почт|отсортир\w*\s+(почт|письм)|gmail|inbox|e-?mail)/i.test(text)) {
+    kinds.push("gmail");
+  }
+  if (/(календар|постав\w*\s+дат|назнач\w*\s+встреч|запланир\w*\s+(встреч|событ)|расписани|google\s+calendar|calendar)/i.test(text)) {
+    kinds.push("calendar");
+  }
+  if (/(google\s+tasks|спис\w*\s+(дел|задач)|в\s+задач[аи]|добав\w*\s+задач|созда\w*\s+задач|отмет\w*\s+задач)/i.test(text)) {
+    kinds.push("tasks");
+  }
+  return kinds;
+}
 
 type AssistantMode = "chat" | "workspace";
 
@@ -252,7 +272,17 @@ export function AssistantChatView({
         const decoder = new SseDecoder();
         let fullText = "";
         let activities: ToolActivity[] = [];
+        let workspaceCards: WorkspaceActionCardData[] = [];
         let streamDone = false;
+
+        const pushWorkspaceCard = (card: WorkspaceActionCardData) => {
+          if (workspaceCards.some((c) => c.id === card.id)) return;
+          workspaceCards = [...workspaceCards, card];
+          setFoxState("workspace");
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, workspaceCards } : m)),
+          );
+        };
 
         while (!streamDone) {
           const { done, value } = await reader.read();
@@ -278,9 +308,72 @@ export function AssistantChatView({
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, activities } : m)),
               );
+            } else if (event === "gmail_event") {
+              try {
+                const payload = JSON.parse(data);
+                pushWorkspaceCard({
+                  id: String(payload.id || `gmail_${Date.now()}`),
+                  kind: "gmail",
+                  action: String(payload.action || "list"),
+                  to: payload.to,
+                  subject: payload.subject,
+                  body: payload.body,
+                  query: payload.query,
+                  messageId: payload.messageId,
+                  attachments: payload.attachments,
+                });
+              } catch {}
+            } else if (event === "calendar_event") {
+              try {
+                const payload = JSON.parse(data);
+                pushWorkspaceCard({
+                  id: String(payload.id || `cal_${Date.now()}`),
+                  kind: "calendar",
+                  action: String(payload.action || "create"),
+                  summary: payload.summary,
+                  description: payload.description,
+                  location: payload.location,
+                  startTime: payload.startTime || payload.start?.dateTime,
+                  endTime: payload.endTime || payload.end?.dateTime,
+                  eventId: payload.eventId,
+                  query: payload.query,
+                  reminderMinutes: payload.reminderMinutes,
+                });
+              } catch {}
+            } else if (event === "task_event") {
+              try {
+                const payload = JSON.parse(data);
+                pushWorkspaceCard({
+                  id: String(payload.id || `task_${Date.now()}`),
+                  kind: "tasks",
+                  action: String(payload.action || "create"),
+                  title: payload.title,
+                  description: payload.notes,
+                  due: payload.due,
+                  taskId: payload.taskId,
+                  taskListId: payload.taskListId,
+                });
+              } catch {}
             } else if (event === "error") {
               const errMsg = readTextDelta(data) || (isEn ? "Stream error" : "Ошибка потока");
               throw new Error(errMsg);
+            }
+          }
+        }
+
+        // Guarantee contextual Google sign-in card if user asked for Gmail / Calendar / Tasks while not connected
+        if (!getWorkspaceAccessToken()) {
+          for (const kind of detectWorkspaceSignInIntents(text)) {
+            if (!workspaceCards.some((c) => c.kind === kind)) {
+              workspaceCards = [
+                ...workspaceCards,
+                {
+                  id: `auth_${kind}_${Date.now()}`,
+                  kind,
+                  action: "list",
+                  authPromptOnly: true,
+                },
+              ];
             }
           }
         }
@@ -293,6 +386,7 @@ export function AssistantChatView({
                   ...m,
                   content: fullText.trim() || (isEn ? "Done." : "Готово."),
                   activities,
+                  workspaceCards: workspaceCards.length ? workspaceCards : undefined,
                 }
               : m,
           ),
@@ -469,6 +563,19 @@ export function AssistantChatView({
                     }`}
                   >
                     {m.content}
+                  </div>
+                )}
+                {m.role === "assistant" && m.workspaceCards && m.workspaceCards.length > 0 && (
+                  <div className="w-full max-w-[88%]">
+                    {m.workspaceCards.map((card) => (
+                      <AssistantWorkspaceCard
+                        key={card.id}
+                        card={card}
+                        isEn={isEn}
+                        isGuest={isGuest}
+                        onRequireAuth={onRequireAuth}
+                      />
+                    ))}
                   </div>
                 )}
               </div>
