@@ -1,8 +1,7 @@
-import { AIKEYS_DEFAULT_BASE_URL, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, KEYVAULT24_NO_REASONING_PARAMS, normalizeKeyVault24ApiKey, type UiModel } from "./deepseek-models";
+import { AIKEYS_DEFAULT_BASE_URL, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
 export const KEYVAULT24_BASE_URL = AIKEYS_DEFAULT_BASE_URL;
-export const OPENROUTER_BASE_URL = KEYVAULT24_BASE_URL;
 
 /**
  * DeepSeek models on KeyVault24 — capped at V4.0 for cost control:
@@ -39,23 +38,6 @@ export function getOpenRouterApiKey(): string {
 
 export function isOpenRouterConfigured(): boolean {
   return Boolean(getOpenRouterApiKey());
-}
-
-/**
- * Returns true when the primary OpenRouter client is actually pointing at the
- * same KeyVault24 endpoint & key, so ai-router does not duplicate the KeyVault24
- * waterfall and blow past Vercel's 60s function timeout.
- */
-export function isUsingKeyVault24AsOpenRouter(keyvault24BaseUrl?: string, keyvault24Key?: string): boolean {
-  const orKey = getOpenRouterApiKey();
-  const amKey = normalizeKeyVault24ApiKey(keyvault24Key ?? process.env.KEYVAULT24_API_KEY);
-  if (!orKey || !amKey || orKey !== amKey) return false;
-  const orBase = getOpenRouterBaseUrl().toLowerCase();
-  const amBase = (keyvault24BaseUrl ?? process.env.KEYVAULT24_BASE_URL ?? KEYVAULT24_BASE_URL)
-    .trim()
-    .replace(/\/+$/, "")
-    .toLowerCase();
-  return orBase === amBase;
 }
 
 /**

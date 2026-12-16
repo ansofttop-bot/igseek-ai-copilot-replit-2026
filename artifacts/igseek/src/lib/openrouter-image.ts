@@ -497,10 +497,6 @@ async function callGradioSpace(
   return Buffer.from(await img.arrayBuffer());
 }
 
-async function webpToPngIfNeeded(bytes: Buffer): Promise<Buffer> {
-  return bytes; // WEBP is accepted by detectImageFormat and by browsers.
-}
-
 async function callPollinationsKeyless(
   prompt: string,
   model: string,
@@ -645,7 +641,7 @@ async function generateImageInner(params: {
         const bytes = await withTimeout(params.signal, Math.max(timeoutMs, 90_000), (s) =>
           callGradioSpace(space, cleanPrompt, wantsEdit ? decodedRefs[0] : null, s),
         );
-        return toResult(await webpToPngIfNeeded(bytes), `space:${space.host.replace(".hf.space", "")}`, params.tier);
+        return toResult(bytes, `space:${space.host.replace(".hf.space", "")}`, params.tier);
       } catch (e) {
         if (params.signal?.aborted) throw e;
         remember(`space/${space.host}`, e);

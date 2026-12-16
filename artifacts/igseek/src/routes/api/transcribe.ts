@@ -1,7 +1,12 @@
-import { GROQ_BASE_URL, getGroqApiKey } from "../../lib/groq-free";
 import { isGeminiConfigured, transcribeAudioWithGemini } from "../../lib/gemini-server";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { getUserFromToken } from "../../lib/memory-server";
+
+const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+
+function getGroqApiKey(): string {
+  return (process.env.GROQ_API_KEY || "").trim();
+}
 
 const MAX_AUDIO_BASE64_LEN = 12 * 1024 * 1024; // ~9 MB raw audio
 
