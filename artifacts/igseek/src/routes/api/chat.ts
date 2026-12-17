@@ -2235,7 +2235,7 @@ ${capabilityRules.join("\n")}\n`
                 false,
                 {
                   signal: streamAbort.signal,
-                  headerTimeoutMs: activeUltraModel && att.modelOverride === activeUltraModel ? 14_000 : 24_000,
+                  headerTimeoutMs: activeUltraModel && att.modelOverride === activeUltraModel ? 10_000 : 24_000,
                   fastTextOnly: fastTextOnlyRequest,
                   tier: effectiveTierTag,
                   effort: parsed.reasoningEffort,
@@ -2311,8 +2311,9 @@ ${capabilityRules.join("\n")}\n`
                     if (outcome.assistantText.trim() || outcome.toolCalls.length > 0) {
                       return { outcome };
                     }
-                    // Recovery retry #1: omit reasoning_effort
-                    if (!streamClosed && !streamAbort.signal.aborted) {
+                    const isUltraPrimaryAttempt = Boolean(activeUltraModel && att.modelOverride === activeUltraModel);
+                    // Recovery retry #1: omit reasoning_effort (skip for non-DeepSeek Ultra primary to avoid burning budget)
+                    if (!isUltraPrimaryAttempt && !streamClosed && !streamAbort.signal.aborted) {
                       console.warn(`[kv24] empty response from ${att.modelOverride}, retrying without reasoning_effort`);
                       const retryNoReasoning = await callKeyVault24DeepSeek(
                         keyvault24Key,
@@ -2327,6 +2328,7 @@ ${capabilityRules.join("\n")}\n`
                         true,
                         {
                           signal: streamAbort.signal,
+                          headerTimeoutMs: 16_000,
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
@@ -2343,7 +2345,7 @@ ${capabilityRules.join("\n")}\n`
                       }
                     }
                     // Recovery retry #2: if tools were passed and still empty, retry without tools
-                    if (!streamClosed && !streamAbort.signal.aborted && att.useTools && att.useTools.length > 0) {
+                    if (!isUltraPrimaryAttempt && !streamClosed && !streamAbort.signal.aborted && att.useTools && att.useTools.length > 0) {
                       console.warn(`[kv24] still empty with tools on ${att.modelOverride}, retrying without tools`);
                       const retryNoTools = await callKeyVault24DeepSeek(
                         keyvault24Key,
@@ -2358,6 +2360,7 @@ ${capabilityRules.join("\n")}\n`
                         true,
                         {
                           signal: streamAbort.signal,
+                          headerTimeoutMs: 16_000,
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
@@ -2373,20 +2376,26 @@ ${capabilityRules.join("\n")}\n`
                         }
                       }
                     }
-                    // Never substitute internal reasoning for the final answer. Try a JSON completion once.
+                    // Never substitute internal reasoning for the final answer. Try a fast JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, att.useTools, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
                       }
                     }
+                    if (isUltraPrimaryAttempt) {
+                      markKeyVault24ModelUnhealthy(att.modelOverride, 502);
+                    }
                     lastErr = new Error("IGseek AI returned an empty response");
                   } else {
+                    const isUltraPrimaryAttempt = Boolean(activeUltraModel && att.modelOverride === activeUltraModel);
                     markKeyVault24ModelUnhealthy(att.modelOverride, upstream.status);
                     const text = await upstream.text().catch(() => "");
                     lastErr = new Error(sanitizeErrorForUser(text, `IGseek AI error (${upstream.status})`));
-                    if (upstream.status === 401 || upstream.status === 402 || upstream.status === 403) {
+                    // Only abort the whole chain on auth/billing errors if the core model itself failed;
+                    // if a specific Ultra model is 401/402/403/404 on the provider key, fall through to the core model!
+                    if (!isUltraPrimaryAttempt && (upstream.status === 401 || upstream.status === 402 || upstream.status === 403)) {
                       break;
                     }
                   }
@@ -3676,7 +3685,7 @@ ${capabilityRules.join("\n")}\n`
                         cwd?: string;
                         timeout_ms?: number;
                       };
-                      const scope = authedUser?.id || "guest_workspace";
+                      const scope = authed?.id || "guest_workspace";
                       const result = await runDebianTerminal({
                         scope,
                         command: String(parsedArgs.command || ""),
@@ -3707,7 +3716,7 @@ ${capabilityRules.join("\n")}\n`
                         start_line?: number;
                         end_line?: number;
                       };
-                      const scope = authedUser?.id || "guest_workspace";
+                      const scope = authed?.id || "guest_workspace";
                       const result = await runDebianFileManager({
                         scope,
                         action: (parsedArgs.action || "list") as DebianFileAction,
@@ -3740,7 +3749,7 @@ ${capabilityRules.join("\n")}\n`
                         use_debian?: boolean;
                         use_web_search?: boolean;
                       };
-                      const scope = authedUser?.id || "guest_workspace";
+                      const scope = authed?.id || "guest_workspace";
                       const result = await runSubagentTask({
                         role: String(parsedArgs.role || "Specialist Subagent"),
                         task: String(parsedArgs.task || ""),
@@ -3778,7 +3787,7 @@ ${capabilityRules.join("\n")}\n`
                         pattern?: string;
                         filename?: string;
                       };
-                      const scope = authedUser?.id || "guest_workspace";
+                      const scope = authed?.id || "guest_workspace";
                       const result = await runDebianBrowser({
                         scope,
                         action: (parsedArgs.action || "open") as DebianBrowserAction,
