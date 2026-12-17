@@ -2,7 +2,6 @@ import { Switch } from "@/components/ui/switch";
 import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture";
 import { TrailerDialog } from "@/components/Trailer";
 import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
-import { IconChatThread, IconEngineTile, IconSavedTile } from "@/components/icons/IgseekIcons";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
@@ -3701,8 +3700,6 @@ function Index() {
         query={chatSearch}
         setQuery={setChatSearch}
         newChat={startChat}
-        activeArea={tab === "assistant" ? "assistant" : tab === "chat" ? "chat" : "more"}
-        chatCount={filteredChats.length}
       >
         {projects.length > 0 && (
           <select
@@ -3754,16 +3751,7 @@ function Index() {
                     }
                   }}
                 >
-                  <span className="seek-history-ico" aria-hidden="true">
-                    {engine ? (
-                      <IconEngineTile size={15} />
-                    ) : c.is_saved ? (
-                      <IconSavedTile size={15} />
-                    ) : (
-                      <IconChatThread size={15} />
-                    )}
-                  </span>
-                  <span className="seek-history-title">{c.title || t("New chat")}</span>
+                  {c.title || t("New chat")}
                 </button>
               )}
               {(generatingChatIds.has(c.id) || engineGeneratingChatIds.has(c.id)) && (
