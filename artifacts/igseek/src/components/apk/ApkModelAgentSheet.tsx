@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Crown, Flame, Gauge, Lock, X } from "lucide-react";
+import { Check, Lock, X } from "lucide-react";
 import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
 export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
@@ -8,11 +8,11 @@ type AgentOption = { id: string; name: string; tag: string; description: string 
 
 export const EFFORT_OPTIONS: { id: EffortLevel; labelRu: string; labelEn: string; hintRu: string; hintEn: string }[] = [
   { id: "none", labelRu: "Выкл", labelEn: "None", hintRu: "Мгновенно", hintEn: "Instant" },
-  { id: "minimal", labelRu: "Мин.", labelEn: "Minimal", hintRu: "Очень быстро", hintEn: "Fastest" },
-  { id: "low", labelRu: "Низкий", labelEn: "Low", hintRu: "По умолчанию", hintEn: "Default" },
-  { id: "medium", labelRu: "Средний", labelEn: "Medium", hintRu: "Баланс", hintEn: "Balanced" },
-  { id: "high", labelRu: "Высокий", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep" },
-  { id: "xhigh", labelRu: "Макс.", labelEn: "Max", hintRu: "Предел", hintEn: "Maximum" },
+  { id: "minimal", labelRu: "Мин.", labelEn: "Min", hintRu: "Быстро", hintEn: "Fast" },
+  { id: "low", labelRu: "Низк.", labelEn: "Low", hintRu: "Стандарт", hintEn: "Default" },
+  { id: "medium", labelRu: "Сред.", labelEn: "Med", hintRu: "Баланс", hintEn: "Balanced" },
+  { id: "high", labelRu: "Выс.", labelEn: "High", hintRu: "Глубоко", hintEn: "Deep" },
+  { id: "xhigh", labelRu: "Макс.", labelEn: "Max", hintRu: "Предел", hintEn: "Max" },
 ];
 
 export function ApkModelAgentSheet({
@@ -54,54 +54,60 @@ export function ApkModelAgentSheet({
   const isEn = lang === "en";
   const proAgents = new Set(["coder", "hacker", "creative"]);
 
-  const modelTierHint = (id: string) => {
-    if (id === "instinct") return isEn ? "2-pass deep analysis · Max memory" : "2-этапный анализ · Макс. память";
-    if (id === "chat") return isEn ? "Precision balanced · Long context" : "Точный баланс · Длинный контекст";
-    return isEn ? "Fast single-pass · Compact" : "Быстрый отклик · Лёгкий режим";
+  const modeShortHint = (id: string) => {
+    if (id === "instinct") return isEn ? "Deep" : "Глубокий";
+    if (id === "chat") return isEn ? "Balanced" : "Баланс";
+    return isEn ? "Fast" : "Быстрый";
   };
 
   return (
     <div
-      className="apk-model-sheet-layer fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm p-0 md:p-4"
+      className="apk-model-sheet-layer fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-md p-0 md:p-4"
       onClick={onClose}
     >
       <section
-        className="apk-model-sheet w-full md:max-w-[460px] rounded-t-[26px] md:rounded-[24px] border border-border bg-background/98 shadow-2xl overflow-hidden"
+        className="apk-model-sheet w-full md:max-w-[520px] rounded-t-[24px] md:rounded-[20px] border border-border/80 bg-background text-foreground shadow-2xl overflow-hidden"
         role="dialog"
         aria-modal="true"
-        aria-label={isEn ? "Model, effort and agent" : "Модель, уровень рассуждения и агент"}
+        aria-label={isEn ? "Model and agent" : "Модель и агент"}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="apk-model-sheet-grabber md:hidden" />
-        <header className="apk-model-sheet-header flex items-center gap-3 px-5 py-4 border-b border-border/80">
-          <div className="apk-model-sheet-title-mark flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--brand)] text-xs font-extrabold text-white">
-            IG
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-foreground">
-              {isEn ? "Model & Effort" : "Модель и агент"}
+
+        {/* Minimalist monochrome header */}
+        <header className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border/70">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/fox/fox-logo.png"
+              alt="IGseek"
+              className="h-6 w-6 rounded-md object-contain shrink-0"
+            />
+            <h2 className="text-[14px] font-semibold tracking-tight text-foreground truncate">
+              {isEn ? "Model & Agent" : "Модель и агент"}
             </h2>
-            <p className="text-[11px] text-muted-foreground">
-              {isEn ? "Tune intelligence level, flagship model and persona" : "Выберите модель, флагман Ultra, глубину рассуждения и роль"}
-            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={isEn ? "Close" : "Закрыть"}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </header>
 
-        <div className="apk-model-sheet-scroll max-h-[72vh] overflow-y-auto px-5 py-4 space-y-5">
-          {/* IGSEEK CORE MODES */}
+        <div className="max-h-[76vh] overflow-y-auto px-5 py-4 space-y-5">
+          {/* 1. IGSEEK CORE MODES — SINGLE CLEAN ROW */}
           <div className="space-y-2">
-            <div className="apk-model-sheet-label text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {isEn ? "IGSEEK ENGINE MODE" : "Режим IGseek"}
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                {isEn ? "Mode" : "Режим"}
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {isUltra ? "Ultra" : isPro ? "Pro" : "Free"}
+              </span>
             </div>
-            <div className="apk-model-sheet-options flex flex-col gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {models.map((item) => {
                 const selected = model === item.id;
                 return (
@@ -109,45 +115,42 @@ export function ApkModelAgentSheet({
                     key={item.id}
                     type="button"
                     onClick={() => onSelectModel(item.id)}
-                    className={`apk-model-sheet-option flex w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
-                      selected
-                        ? "is-selected border-[var(--brand)] bg-[var(--brand-soft)] shadow-xs"
-                        : "border-border/80 bg-surface/60 hover:border-foreground/25"
-                    }`}
                     aria-pressed={selected}
+                    className={`flex flex-col items-start justify-between rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                      selected
+                        ? "border-foreground/60 bg-foreground/[0.07] text-foreground"
+                        : "border-border/70 bg-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                    }`}
                   >
-                    <span className="min-w-0 flex-1">
-                      <span className="apk-model-sheet-option-name block text-[13px] font-semibold text-foreground">
-                        {item.name}
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="text-[12.5px] font-semibold text-foreground truncate">
+                        {item.name.replace(/^IGseek\s+/i, "")}
                       </span>
-                      <span className="apk-model-sheet-option-meta block text-[11px] text-muted-foreground">
-                        {modelTierHint(item.id)}
-                      </span>
+                      {selected && <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />}
+                    </div>
+                    <span className="mt-0.5 text-[10.5px] text-muted-foreground truncate">
+                      {modeShortHint(item.id)}
                     </span>
-                    <span className="apk-model-sheet-plan rounded-full border border-border/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {isUltra ? "Ultra" : isPro ? "Pro" : "Free"}
-                    </span>
-                    {selected && <Check className="h-4 w-4 shrink-0 text-[var(--brand)]" />}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* IGSEEK ULTRA — FLAGSHIP MODEL PICKER */}
+          {/* 2. MODELS WITH REAL COMPANY LOGOS — CLEAN 2-COLUMN MONOCHROME GRID */}
           {onSelectUltraModel && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="apk-model-sheet-label inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-violet-400">
-                  <Flame className="h-3.5 w-3.5 text-violet-400" />
-                  {isEn ? "ULTRA FLAGSHIP MODEL" : "Флагманская модель Ultra"}
+                <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  {isEn ? "Models" : "Модели"}
                 </span>
-                <span className="rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[9.5px] font-bold text-white">
-                  ULTRA
+                <span className="text-[10.5px] font-medium text-muted-foreground">
+                  {isUltra ? "IGseek Ultra" : isEn ? "Ultra required" : "Доступно в Ultra"}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
+                {/* Auto / IGseek Core */}
                 <button
                   type="button"
                   onClick={() => {
@@ -158,23 +161,32 @@ export function ApkModelAgentSheet({
                       onSelectUltraModel("");
                     }
                   }}
-                  className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
+                  aria-pressed={!ultraModel}
+                  className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer ${
                     !ultraModel
-                      ? "border-violet-500/70 bg-violet-500/12"
-                      : "border-border/75 bg-surface/50 hover:border-foreground/25"
+                      ? "border-foreground/60 bg-foreground/[0.07]"
+                      : "border-border/70 bg-transparent hover:border-foreground/30"
                   }`}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[12px] font-semibold text-foreground">
-                      {isEn ? "Auto · IGseek Core" : "Авто · Движок IGseek"}
-                    </span>
-                    <span className="block text-[10.5px] text-muted-foreground">
-                      {isEn ? "Default optimized DeepSeek V4 Flash routing" : "Стандартная быстрая маршрутизация IGseek"}
-                    </span>
-                  </span>
-                  {!ultraModel && <Check className="h-3.5 w-3.5 shrink-0 text-violet-400" />}
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 p-1">
+                    <img
+                      src="/fox/fox-logo.png"
+                      alt="IGseek"
+                      className="h-4.5 w-4.5 object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12px] font-semibold text-foreground leading-tight">
+                      {isEn ? "Auto" : "Авто"}
+                    </div>
+                    <div className="truncate text-[10px] text-muted-foreground leading-tight mt-0.5">
+                      IGseek Core
+                    </div>
+                  </div>
+                  {!ultraModel && <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />}
                 </button>
 
+                {/* 9 Flagship Models with official company logos */}
                 {ULTRA_FLAGSHIP_MODELS.map((m) => {
                   const selected = isUltra && ultraModel === m.id;
                   const locked = !isUltra;
@@ -190,63 +202,59 @@ export function ApkModelAgentSheet({
                           onSelectUltraModel(m.id);
                         }
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
+                      aria-pressed={selected}
+                      className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer ${
                         selected
-                          ? "border-violet-500 bg-violet-500/15 shadow-xs"
+                          ? "border-foreground/60 bg-foreground/[0.07]"
                           : locked
-                            ? "border-border/60 bg-surface/35 opacity-80 hover:border-violet-500/40"
-                            : "border-border/75 bg-surface/55 hover:border-violet-400/50"
+                            ? "border-border/60 bg-transparent opacity-65 hover:opacity-100 hover:border-foreground/30"
+                            : "border-border/70 bg-transparent hover:border-foreground/30"
                       }`}
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
-                          <span className="truncate">{m.name}</span>
-                          <span className="rounded-md bg-muted px-1.5 py-0.2 text-[9.5px] font-medium text-muted-foreground">
-                            {m.provider}
-                          </span>
-                        </span>
-                        <span className="block text-[10.5px] text-muted-foreground truncate">
-                          {isEn ? m.hintEn : m.hintRu}
-                        </span>
-                      </span>
-                      <span className="rounded-full border border-violet-500/35 bg-violet-500/10 px-2 py-0.5 text-[9.5px] font-semibold text-violet-400 shrink-0">
-                        {m.badge}
-                      </span>
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 p-1.5">
+                        <img
+                          src={m.logo}
+                          alt={m.provider}
+                          className={`h-4 w-4 object-contain ${m.invertOnDark ? "dark:invert" : ""}`}
+                          loading="lazy"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12px] font-semibold text-foreground leading-tight">
+                          {m.name}
+                        </div>
+                        <div className="truncate text-[10px] text-muted-foreground leading-tight mt-0.5">
+                          {m.provider}
+                        </div>
+                      </div>
                       {locked ? (
-                        <Lock className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                        <Lock className="h-3 w-3 shrink-0 text-muted-foreground" />
                       ) : (
-                        selected && <Check className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                        selected && <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />
                       )}
                     </button>
                   );
                 })}
               </div>
-
-              {!isUltra && (
-                <p className="text-[11px] text-muted-foreground">
-                  {isEn
-                    ? "Activate IGseek Ultra to switch between GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro and more."
-                    : "Подключите IGseek Ultra, чтобы выбирать GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro и другие флагманы."}
-                </p>
-              )}
             </div>
           )}
 
-          {/* EFFORT SELECTOR RIGHT NEXT TO MODEL */}
+          {/* 3. REASONING EFFORT — COMPACT SINGLE-ROW BAR */}
           {onSelectEffort && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="apk-model-sheet-label inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                  <Gauge className="h-3.5 w-3.5 text-[var(--brand)]" />
-                  {isEn ? "REASONING EFFORT" : "Глубина рассуждения"}
+                <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  {isEn ? "Reasoning" : "Рассуждение"}
                 </span>
-                <span className="font-mono text-[10.5px] uppercase text-muted-foreground">
+                <span className="text-[11px] text-muted-foreground">
                   {isPro
-                    ? (isEn ? (EFFORT_OPTIONS.find(opt => opt.id === effort)?.labelEn ?? "Low") : (EFFORT_OPTIONS.find(opt => opt.id === effort)?.labelRu ?? "Низкий"))
-                    : (isEn ? "Low (Free)" : "Низкий (Free)")}
+                    ? (isEn
+                        ? (EFFORT_OPTIONS.find((opt) => opt.id === effort)?.labelEn ?? "Low")
+                        : (EFFORT_OPTIONS.find((opt) => opt.id === effort)?.labelRu ?? "Низк."))
+                    : (isEn ? "Low (Free)" : "Низк. (Free)")}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/80 bg-surface/60 p-1.5">
+              <div className="grid grid-cols-6 gap-1 rounded-xl border border-border/70 bg-muted/30 p-1">
                 {EFFORT_OPTIONS.map((opt) => {
                   const effectiveEffort: EffortLevel = isPro ? effort : "low";
                   const active = effectiveEffort === opt.id;
@@ -265,41 +273,29 @@ export function ApkModelAgentSheet({
                       }}
                       aria-pressed={active}
                       aria-disabled={locked}
-                      className={`flex flex-col items-center justify-center rounded-xl py-2 px-2 transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-0.5 rounded-lg py-1.5 px-1 text-[11px] font-medium transition-all cursor-pointer ${
                         active
-                          ? "bg-[var(--brand)] text-white shadow-sm"
+                          ? "bg-foreground text-background shadow-xs"
                           : locked
-                            ? "text-muted-foreground/60 hover:bg-muted/40 opacity-75"
-                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                            ? "text-muted-foreground/50 hover:text-muted-foreground"
+                            : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      <span className="inline-flex items-center gap-1 text-[12px] font-semibold leading-tight">
-                        <span>{isEn ? opt.labelEn : opt.labelRu}</span>
-                        {locked && <Lock className="h-2.5 w-2.5 text-[var(--brand)]" />}
-                      </span>
-                      <span className={`text-[10px] leading-tight mt-0.5 ${active ? "text-white/80" : "text-muted-foreground/80"}`}>
-                        {isEn ? opt.hintEn : opt.hintRu}
-                      </span>
+                      <span className="truncate">{isEn ? opt.labelEn : opt.labelRu}</span>
+                      {locked && <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" />}
                     </button>
                   );
                 })}
               </div>
-              {!isPro && (
-                <p className="text-[11px] text-muted-foreground">
-                  {isEn
-                    ? "Free plan is fixed at Low effort. Upgrade to Pro or Ultra to choose any level."
-                    : "На бесплатном плане зафиксирован уровень «Низкий». В Pro и Ultra доступен любой уровень от «Выкл» до «Макс.»."}
-                </p>
-              )}
             </div>
           )}
 
-          {/* AGENT PERSONA */}
+          {/* 4. AGENT PERSONA — CLEAN MONOCHROME ROW */}
           <div className="space-y-2">
-            <div className="apk-model-sheet-label apk-model-sheet-agent-label text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {isEn ? "AGENT PERSONA" : "Роль агента"}
+            <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+              {isEn ? "Agent" : "Роль агента"}
             </div>
-            <div className="apk-model-sheet-agents flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {agents.map((item) => {
                 const selected = agent === item.id;
                 const locked = proAgents.has(item.id) && !isPro;
@@ -316,16 +312,16 @@ export function ApkModelAgentSheet({
                         onSelectAgent(item.id);
                       }
                     }}
-                    className={`apk-model-sheet-agent inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-                      selected
-                        ? "is-selected border-[var(--brand)] bg-[var(--brand-soft)] text-foreground font-semibold"
-                        : "border-border/80 bg-surface/60 text-muted-foreground hover:text-foreground"
-                    } ${locked ? "is-locked opacity-75" : ""}`}
                     aria-pressed={selected}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-all cursor-pointer ${
+                      selected
+                        ? "border-foreground/60 bg-foreground/[0.08] text-foreground"
+                        : "border-border/70 bg-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                    } ${locked ? "opacity-65" : ""}`}
                   >
                     <span>{item.name}</span>
-                    {locked && <Crown className="h-3 w-3 text-[var(--brand)]" />}
-                    {selected && <Check className="h-3 w-3 text-[var(--brand)]" />}
+                    {locked && <Lock className="h-3 w-3 text-muted-foreground" />}
+                    {selected && <Check className="h-3 w-3 text-foreground" />}
                   </button>
                 );
               })}
@@ -333,16 +329,17 @@ export function ApkModelAgentSheet({
           </div>
         </div>
 
-        <div className="apk-model-sheet-footer flex items-center justify-between gap-3 border-t border-border/80 px-5 py-3">
-          <span className="text-[11px] text-muted-foreground">
-            {isEn ? "Changes apply to new messages" : "Изменения применяются к новым сообщениям"}
+        {/* Clean footer */}
+        <div className="flex items-center justify-between gap-3 border-t border-border/70 px-5 py-3">
+          <span className="text-[11px] text-muted-foreground truncate">
+            {isEn ? "Applied to new messages" : "Применяется к новым сообщениям"}
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1 rounded-full bg-[var(--brand)] px-4 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer"
+            className="rounded-lg bg-foreground px-4 py-1.5 text-[12px] font-semibold text-background transition-opacity hover:opacity-90 cursor-pointer"
           >
-            {isEn ? "Done" : "Готово"} <ChevronDown className="h-3.5 w-3.5" />
+            {isEn ? "Done" : "Готово"}
           </button>
         </div>
       </section>

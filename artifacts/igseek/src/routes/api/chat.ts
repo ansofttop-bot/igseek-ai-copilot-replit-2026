@@ -830,18 +830,35 @@ async function callKeyVault24DeepSeek(
     execProfile,
     hasHeavyTool ? { preserveRecentChars: 24_000 } : undefined,
   );
-  const bodyPayload: Record<string, unknown> = {
-    model: targetModel,
-    stream: !options?.nonStreaming,
-    max_tokens: tier === "ultra" ? Math.max(16_384, execProfile.maxTokens) : hasHeavyTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
-    temperature: execProfile.temperature,
-    top_p: execProfile.top_p,
-    ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
-    ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
-    messages: toApiMessages(normalizedMessages),
-    ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
-  };
-  if (!omitNoReasoningParams) {
+  const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
+  const safeMaxTokens = isNonDeepSeekModel
+    ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
+    : tier === "ultra"
+      ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
+      : hasHeavyTool
+        ? Math.max(8_192, execProfile.maxTokens)
+        : Math.max(2_048, execProfile.maxTokens);
+  const bodyPayload: Record<string, unknown> = isNonDeepSeekModel
+    ? {
+        model: targetModel,
+        stream: !options?.nonStreaming,
+        max_tokens: safeMaxTokens,
+        temperature: execProfile.temperature,
+        messages: toApiMessages(normalizedMessages),
+        ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
+      }
+    : {
+        model: targetModel,
+        stream: !options?.nonStreaming,
+        max_tokens: safeMaxTokens,
+        temperature: execProfile.temperature,
+        top_p: execProfile.top_p,
+        ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
+        ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
+        messages: toApiMessages(normalizedMessages),
+        ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
+      };
+  if (!omitNoReasoningParams && !isNonDeepSeekModel) {
     bodyPayload.reasoning_effort = execProfile.reasoningEffort;
   }
   const externalSignal = options?.signal;
@@ -1882,6 +1899,7 @@ ${capabilityRules.join("\n")}\n`
             let instinctScratchpadMessages: ChatMessage[] = [];
             if (
               instinctProfile.useVerificationPass &&
+              !activeUltraModel &&
               activeTools.length === 0 &&
               !isEngineRequest &&
               !parsed.councilMode &&
@@ -2145,7 +2163,8 @@ ${capabilityRules.join("\n")}\n`
               try {
                 while (!upstreamDone) {
                   let stallTimer:ReturnType<typeof setTimeout>|undefined;
-                  const readResult=await Promise.race([reader.read(),new Promise<never>((_,reject)=>{stallTimer=setTimeout(()=>reject(new Error("Upstream stream stalled")),45000);})]).finally(()=>clearTimeout(stallTimer));
+                  const stallBudgetMs = assistantText.length === 0 && toolAcc.size === 0 ? 18_000 : 30_000;
+                  const readResult=await Promise.race([reader.read(),new Promise<never>((_,reject)=>{stallTimer=setTimeout(()=>reject(new Error("Upstream stream stalled")),stallBudgetMs);})]).finally(()=>clearTimeout(stallTimer));
 
                   if (readResult.done) break;
                   buffer += decoder.decode(readResult.value, { stream: true }).replace(/\r\n/g, "\n");
@@ -2216,8 +2235,9 @@ ${capabilityRules.join("\n")}\n`
                 false,
                 {
                   signal: streamAbort.signal,
+                  headerTimeoutMs: activeUltraModel && att.modelOverride === activeUltraModel ? 14_000 : 24_000,
                   fastTextOnly: fastTextOnlyRequest,
-                  tier: isProUser ? "pro" : "free",
+                  tier: effectiveTierTag,
                   effort: parsed.reasoningEffort,
                 },
               );
@@ -2264,12 +2284,12 @@ ${capabilityRules.join("\n")}\n`
                 if (streamClosed || streamAbort.signal.aborted) break;
                 try {
                   let upstream = await fetchKeyVault24WithHedge(att);
-                  if (upstream.status === 400) {
+                  if (upstream.status === 400 || upstream.status === 422) {
                     upstream = await callKeyVault24DeepSeek(
                       keyvault24Key,
                       keyvault24BaseUrl,
                       att.msgs,
-                      att.useTools,
+                      null,
                       parsed.model,
                       effectiveReasoning,
                       effectiveTemperature,
@@ -2278,6 +2298,7 @@ ${capabilityRules.join("\n")}\n`
                       true,
                       {
                         signal: streamAbort.signal,
+                        headerTimeoutMs: activeUltraModel && att.modelOverride === activeUltraModel ? 12_000 : 20_000,
                         fastTextOnly: fastTextOnlyRequest,
                         tier: effectiveTierTag,
                         effort: parsed.reasoningEffort,
@@ -2371,9 +2392,10 @@ ${capabilityRules.join("\n")}\n`
                   }
                 } catch (aErr) {
                   lastErr = aErr;
-                  // A header timeout means KV24 never answered this request. Repeating
-                  // the same payload/model only stacks more requests onto the same provider.
-                  if (isKeyVault24HeaderTimeout(aErr)) break;
+                  markKeyVault24ModelUnhealthy(att.modelOverride, 504);
+                  // If an Ultra flagship model timed out/stalled, fall through to the reliable core model!
+                  const isUltraPrimaryAttempt = Boolean(activeUltraModel && att.modelOverride === activeUltraModel);
+                  if (isKeyVault24HeaderTimeout(aErr) && !isUltraPrimaryAttempt) break;
                 }
               }
               if (lastErr) {
