@@ -42,6 +42,34 @@ import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT, useLang, localeFor } from "@/lib/i18n";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { SkillDraftChip } from "./SkillDraftChip";
+import {
+  IconAssistantCore,
+  IconAttachClip,
+  IconAttachPlus,
+  IconCameraLens,
+  IconDocsTile,
+  IconEngineTile,
+  IconFlowTile,
+  IconGalleryFrame,
+  IconHomePrism,
+  IconLibraryTile,
+  IconLocalTile,
+  IconMemoryTile,
+  IconMenuTrigger,
+  IconMoreBento,
+  IconNewChatSpark,
+  IconProjectsTile,
+  IconSavedTile,
+  IconSearchLens,
+  IconSendImpulse,
+  IconSettingsDial,
+  IconSkillsTile,
+  IconStudioMic,
+  IconStudioMicOff,
+  IconVideoTile,
+  IconWavePulse,
+  type IgseekIconProps,
+} from "@/components/icons/IgseekIcons";
 import logo from "@/assets/igseek-logo.png";
 
 export type Destination =
@@ -61,9 +89,10 @@ export type Destination =
   | "memory"
   | "settings";
 type Go = (target: Destination) => void;
+type IconComponent = LucideIcon | ((props: IgseekIconProps) => JSX.Element);
 type Action = {
   label: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   run: () => void;
   selected?: boolean;
   disabled?: boolean;
@@ -105,9 +134,7 @@ export function Header({
         {back ? (
           <ArrowLeft />
         ) : (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M3 8h18M3 16h12" />
-          </svg>
+          <IconMenuTrigger />
         )}
       </button>
       {title ? (
@@ -128,7 +155,7 @@ export function Header({
       <div className="seek-actions">
         {wave && (
           <button className="seek-wave" aria-label="Wave" title="IGseek Wave" onClick={wave}>
-            <AudioLines />
+            <IconWavePulse />
           </button>
         )}
         {actions?.length ? <ActionMenu actions={actions} /> : null}
@@ -181,11 +208,11 @@ export function Dock({ active, go }: { active: Area; go: Go }) {
           onClick={() => go(id)}
         >
           {i === 0 ? (
-            <House fill={active === id ? "currentColor" : "none"} />
+            <IconHomePrism active={active === id} />
           ) : i === 1 ? (
-            <Bot />
+            <IconAssistantCore active={active === id} />
           ) : (
-            <GridIcon active={active === id} />
+            <IconMoreBento active={active === id} />
           )}
           <span>{t(["Home", "Assistant", "More"][i])}</span>
         </button>
@@ -202,6 +229,8 @@ export function Drawer({
   children,
   query,
   setQuery,
+  activeArea,
+  chatCount,
 }: {
   open: boolean;
   close: () => void;
@@ -210,6 +239,8 @@ export function Drawer({
   children: ReactNode;
   query: string;
   setQuery: (s: string) => void;
+  activeArea?: Area;
+  chatCount?: number;
 }) {
   const t = useT();
   const [search, setSearch] = useState(false);
@@ -233,27 +264,48 @@ export function Drawer({
         <Dialog.Content className="seek-drawer" aria-describedby={undefined}>
           <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
           <div className="seek-drawer-head">
-            <Brand />
+            <div className="seek-drawer-brand-wrap">
+              <Brand />
+              <span className="seek-drawer-pill">OS</span>
+            </div>
             <Dialog.Close className="seek-dismiss" aria-label={t("Close")}>
-              <X size={21} />
+              <X size={19} />
             </Dialog.Close>
           </div>
           <div className="seek-drawer-body">
             <nav>
-              {(["chat", "assistant", "more"] as const).map((id, i) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    leave();
-                    go(id);
-                  }}
-                >
-                  {i === 0 ? <House /> : i === 1 ? <Bot /> : <GridIcon active={false} />}
-                  {t(["Home", "Assistant", "More"][i])}
-                </button>
-              ))}
+              {(["chat", "assistant", "more"] as const).map((id, i) => {
+                const isActive = activeArea === id;
+                return (
+                  <button
+                    key={id}
+                    data-active={isActive}
+                    onClick={() => {
+                      leave();
+                      go(id);
+                    }}
+                  >
+                    <span className="seek-drawer-nav-ico">
+                      {i === 0 ? (
+                        <IconHomePrism active={isActive} />
+                      ) : i === 1 ? (
+                        <IconAssistantCore active={isActive} />
+                      ) : (
+                        <IconMoreBento active={isActive} />
+                      )}
+                    </span>
+                    <span className="seek-drawer-nav-label">{t(["Home", "Assistant", "More"][i])}</span>
+                    <ChevronRight className="seek-drawer-nav-arrow" size={16} aria-hidden="true" />
+                  </button>
+                );
+              })}
             </nav>
-            <h2>{t("Chats")}</h2>
+            <div className="seek-drawer-section-head">
+              <h2>{t("Chats")}</h2>
+              {typeof chatCount === "number" && chatCount > 0 && (
+                <span className="seek-drawer-count">{chatCount}</span>
+              )}
+            </div>
             {children}
           </div>
           <div className="seek-drawer-foot">
@@ -277,12 +329,12 @@ export function Drawer({
                     newChat();
                   }}
                 >
-                  <SquarePen />
+                  <IconNewChatSpark />
                   {t("New chat")}
                 </button>
                 <div className="seek-actions">
                   <button aria-label={t("Search chats")} onClick={() => setSearch(true)}>
-                    <Search />
+                    <IconSearchLens />
                   </button>
                   <button
                     aria-label={t("Settings")}
@@ -291,7 +343,7 @@ export function Drawer({
                       go("settings");
                     }}
                   >
-                    <Settings />
+                    <IconSettingsDial />
                   </button>
                 </div>
               </>
@@ -322,7 +374,7 @@ export function SearchField({
   const audio = useVoiceInput({ value, onChange: setValue, t, locale: localeFor(useLang()) });
   return (
     <div className="seek-search">
-      <Search />
+      <IconSearchLens />
       <input
         autoFocus={autoFocus}
         value={value}
@@ -347,9 +399,9 @@ export function SearchField({
           {audio.isTranscribing ? (
             <Loader2 className="animate-spin" />
           ) : audio.isRecording ? (
-            <MicOff />
+            <IconStudioMicOff />
           ) : (
-            <Mic />
+            <IconStudioMic />
           )}
         </button>
       ) : (
@@ -359,19 +411,19 @@ export function SearchField({
   );
 }
 
-const features: [Destination, string, LucideIcon][] = [
-  ["library", "Library", Library],
-  ["projects", "Projects", FolderClosed],
-  ["video", "Video Studio", Video],
-  ["saved", "Saved", Bookmark],
-  ["engine", "Engine", CodeXml],
-  ["flow", "Flow", Workflow],
-  ["skills", "Skills", Shapes],
-  ["memory", "Memory", NotebookText],
-  ["local", "Local", HardDriveDownload],
-  ["docs", "Docs", FileCode],
-  ["wave", "Wave", AudioLines],
-  ["settings", "Settings", Settings],
+const features: [Destination, string, IconComponent][] = [
+  ["library", "Library", IconLibraryTile],
+  ["projects", "Projects", IconProjectsTile],
+  ["video", "Video Studio", IconVideoTile],
+  ["saved", "Saved", IconSavedTile],
+  ["engine", "Engine", IconEngineTile],
+  ["flow", "Flow", IconFlowTile],
+  ["skills", "Skills", IconSkillsTile],
+  ["memory", "Memory", IconMemoryTile],
+  ["local", "Local", IconLocalTile],
+  ["docs", "Docs", IconDocsTile],
+  ["wave", "Wave", IconWavePulse],
+  ["settings", "Settings", IconSettingsDial],
 ];
 export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: ReactNode }) {
   const t = useT();
@@ -383,7 +435,7 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
     <>
       <Header title={t("More")} menu={menu}>
         <button aria-label={t("Settings")} onClick={() => go("settings")}>
-          <Settings />
+          <IconSettingsDial />
         </button>
       </Header>
       <div className="seek-scroll">
@@ -503,10 +555,10 @@ export function Composer({
     action();
   };
   const options: Action[] = [
-    { icon: Camera, label: t("Camera"), run: () => attach("camera") },
-    { icon: Photo, label: t("Photo"), run: () => attach("photo") },
-    { icon: Paperclip, label: t("Files"), run: () => attach("files") },
-    { icon: Shapes, label: t("Plugins"), run: openPlugins },
+    { icon: IconCameraLens, label: t("Camera"), run: () => attach("camera") },
+    { icon: IconGalleryFrame, label: t("Photo"), run: () => attach("photo") },
+    { icon: IconAttachClip, label: t("Files"), run: () => attach("files") },
+    { icon: IconSkillsTile, label: t("Plugins"), run: openPlugins },
   ];
   const submit = () => {
     if (!busy && !disabled && (value.trim() || tray)) {
@@ -597,7 +649,7 @@ export function Composer({
         aria-expanded={!!menu}
         onClick={() => setMenu(menu ? null : "attach")}
       >
-        <Plus />
+        <IconAttachPlus />
       </button>
       {expanded && (
         <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
@@ -623,7 +675,7 @@ export function Composer({
         disabled={transcribing}
         aria-pressed={!!recording}
       >
-        {transcribing ? <Loader2 className="animate-spin" /> : recording ? <MicOff /> : <Mic />}
+        {transcribing ? <Loader2 className="animate-spin" /> : recording ? <IconStudioMicOff /> : <IconStudioMic />}
       </button>
       {busy ? (
         <button type="button" className="seek-send" aria-label={t("Stop")} onClick={stop}>
@@ -631,7 +683,7 @@ export function Composer({
         </button>
       ) : value.trim() || tray ? (
         <button type="submit" className="seek-send" disabled={disabled} aria-label={t("Send")}>
-          <ArrowUp size={21} />
+          <IconSendImpulse size={21} />
         </button>
       ) : null}
     </form>

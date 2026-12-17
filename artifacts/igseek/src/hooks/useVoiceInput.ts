@@ -336,15 +336,15 @@ export function useVoiceInput({
 
     startingRef.current = true;
     try {
-      // Obtain real microphone access before Web Speech, which can fail
-      // independently of the OS permission (especially in Android WebView).
-      if (typeof navigator.mediaDevices?.getUserMedia === "function") {
+      // Only require getUserMedia upfront when SpeechRecognition is unavailable.
+      // In Android WebView, getUserMedia is frequently blocked even while system SpeechRecognition works.
+      if (!SpeechRecCtor && typeof navigator.mediaDevices?.getUserMedia === "function") {
         const stream = await requestMicrophone();
         if (!mountedRef.current) {
           stream.getTracks().forEach(track => track.stop());
           return;
         }
-        if (!SpeechRecCtor && typeof MediaRecorder !== "undefined") {
+        if (typeof MediaRecorder !== "undefined") {
           await startRecorderFallback(stream);
           return;
         }
@@ -355,8 +355,10 @@ export function useVoiceInput({
         return;
       }
     } catch (error) {
-      if (mountedRef.current) toast.error(microphoneMessage(error, tRef.current));
-      return;
+      if (!SpeechRecCtor) {
+        if (mountedRef.current) toast.error(microphoneMessage(error, tRef.current));
+        return;
+      }
     } finally {
       startingRef.current = false;
     }

@@ -484,6 +484,24 @@ export function WaveLiveCall({
 
   const recordTurn = () => {
     const stream = mediaStreamRef.current;
+    if (!stream && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+      void requestMicrophone()
+        .then((freshStream) => {
+          if (!callActiveRef.current || mutedRef.current) {
+            for (const tr of freshStream.getTracks()) tr.stop();
+            return;
+          }
+          mediaStreamRef.current = freshStream;
+          setupAnalyser(freshStream);
+          recordTurn();
+        })
+        .catch((err) => {
+          if (!callActiveRef.current) return;
+          setErrorBanner(microphoneMessage(err, t));
+          setCallState("idle");
+        });
+      return;
+    }
     if (!stream || typeof MediaRecorder === "undefined") {
       endCallCleanup();
       setErrorBanner(
@@ -627,32 +645,41 @@ export function WaveLiveCall({
     callActiveRef.current = true;
     setCallState("connecting");
 
+    const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
+    useRecorderRef.current = !hasSpeechRec;
+
+    // In Android WebView, holding an open getUserMedia MediaStream while SpeechRecognition
+    // runs causes Android AudioRecord focus eviction -> track "ended" -> false "permission denied".
+    // When SpeechRecognition is available, start the call immediately using SpeechRecognition
+    // and only request getUserMedia on-demand if we actually fall back to MediaRecorder.
+    if (hasSpeechRec) {
+      setIsCallActive(true);
+      startListeningTurn();
+      return;
+    }
+
     try {
-      useRecorderRef.current = false;
       const stream = await requestMicrophone();
       if (!callActiveRef.current || epoch !== sessionEpochRef.current) {
-        for (const t of stream.getTracks()) t.stop();
+        for (const tr of stream.getTracks()) tr.stop();
         return;
       }
       mediaStreamRef.current = stream;
       for (const track of stream.getAudioTracks()) track.enabled = !mutedRef.current;
       stream.getAudioTracks()[0]?.addEventListener("ended", () => {
         if (mediaStreamRef.current !== stream) return;
-        endCallCleanup();
-        setErrorBanner(t("Microphone permission denied."));
-        setCallState("error");
+        mediaStreamRef.current = null;
       });
       setIsCallActive(true);
       setupAnalyser(stream);
+      startListeningTurn();
     } catch (error) {
       if (!callActiveRef.current || epoch !== sessionEpochRef.current) return;
+      // Keep Wave call open in text+TTS mode with a clear non-fatal notice instead of hard-crashing
+      setIsCallActive(true);
+      setCallState("idle");
       setErrorBanner(microphoneMessage(error, t));
-      endCallCleanup();
-      setCallState("error");
-      return;
     }
-
-    startListeningTurn();
   };
 
   const handleEndCall = () => {

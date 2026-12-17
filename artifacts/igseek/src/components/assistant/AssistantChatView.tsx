@@ -19,6 +19,7 @@ import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
+import { triggerOrSchedulePushNotification } from "@/lib/notifications";
 import { SseDecoder } from "@/lib/sse-decoder";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
 import { ToolProgress } from "@/components/workspace/ToolProgress";
@@ -430,6 +431,20 @@ export function AssistantChatView({
                   taskId: payload.taskId,
                   taskListId: payload.taskListId,
                 });
+              } catch {}
+            } else if (event === "notification") {
+              try {
+                const notif = JSON.parse(data);
+                if (notif && (notif.title || notif.body)) {
+                  void triggerOrSchedulePushNotification({
+                    id: String(notif.id || `assistant_notif_${Date.now()}`),
+                    title: String(notif.title || "IGseek Assistant"),
+                    body: String(notif.body || ""),
+                    source: notif.source === "calendar" || notif.source === "tasks" || notif.source === "gmail" ? notif.source : "general",
+                    delaySeconds: typeof notif.delaySeconds === "number" ? notif.delaySeconds : undefined,
+                    scheduledAt: typeof notif.scheduledAt === "string" ? notif.scheduledAt : undefined,
+                  });
+                }
               } catch {}
             } else if (event === "error") {
               const errMsg = readTextDelta(data) || (isEn ? "Stream error" : "Ошибка потока");

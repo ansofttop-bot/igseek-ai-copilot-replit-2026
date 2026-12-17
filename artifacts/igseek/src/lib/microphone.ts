@@ -1,9 +1,76 @@
-// Call directly in a tap handler. PermissionStatus is observational and some
-// WebViews report "denied" before forwarding a media request to their host.
-export function requestMicrophone(): Promise<MediaStream> {
-  if (!window.isSecureContext) return Promise.reject(new Error("insecure"));
-  if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(new Error("unsupported"));
-  return navigator.mediaDevices.getUserMedia({ audio: true });
+// WebView-safe microphone & speech recognition helper.
+// Call directly inside a user gesture handler. Never pre-block on navigator.permissions.query(),
+// because Android WebView often reports "denied" or "prompt" before forwarding media permissions.
+
+export function isEmbeddedWebView(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /\bwv\b/i.test(ua) ||
+    /Android.*Version\/[\d.]+/i.test(ua) ||
+    /(iPhone|iPod|iPad).*AppleWebKit(?!.*Safari)/i.test(ua) ||
+    Boolean((window as any).ReactNativeWebView) ||
+    Boolean((window as any).Android) ||
+    Boolean((window as any).IGseekNative)
+  );
+}
+
+export function getSpeechRecognitionCtor(): (new () => any) | null {
+  if (typeof window === "undefined") return null;
+  return (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
+}
+
+/** Trigger native Android/iOS host audio permission dialog if the WebView wrapper exposes a bridge. */
+export async function requestNativeAudioBridgePermission(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const w = window as any;
+  try {
+    if (typeof w.IGseekNative?.requestAudioPermission === "function") {
+      const res = await Promise.resolve(w.IGseekNative.requestAudioPermission());
+      return res !== false;
+    }
+    if (typeof w.Android?.requestAudioPermission === "function") {
+      const res = await Promise.resolve(w.Android.requestAudioPermission());
+      return res !== false;
+    }
+    if (typeof w.ReactNativeWebView?.postMessage === "function") {
+      w.ReactNativeWebView.postMessage(JSON.stringify({ type: "REQUEST_AUDIO_PERMISSION" }));
+      return true;
+    }
+    if (typeof w.webkit?.messageHandlers?.requestAudioPermission?.postMessage === "function") {
+      w.webkit.messageHandlers.requestAudioPermission.postMessage({});
+      return true;
+    }
+  } catch {
+    // ignore bridge errors and fall through to standard Web APIs
+  }
+  return false;
+}
+
+export async function requestMicrophone(): Promise<MediaStream> {
+  if (typeof window !== "undefined" && !window.isSecureContext) {
+    throw new Error("insecure");
+  }
+  await requestNativeAudioBridgePermission();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("unsupported");
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (primaryErr) {
+    // Some Android WebViews reject default AEC/NS constraints or need raw audio constraints.
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+    } catch {
+      throw primaryErr;
+    }
+  }
 }
 
 export function microphoneMessage(error: unknown, t: (key: string) => string) {

@@ -3,6 +3,7 @@ import { getWorkspaceAccessToken } from "./google-workspace-auth";
 import { listCalendarEvents } from "./google-calendar";
 import { listGoogleTasks } from "./google-tasks";
 import { listGmailMessages } from "./gmail";
+import { isEmbeddedWebView } from "./microphone";
 
 export type PushNotificationSource = "tasks" | "calendar" | "gmail" | "general";
 
@@ -23,23 +24,123 @@ const SEEN_WORKSPACE_KEY = "igseek:seen_workspace_notifs_v1";
 
 const activeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+function hasNativeNotificationBridge(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as any;
+  return Boolean(
+    typeof w.IGseekNative?.showNotification === "function" ||
+    typeof w.Android?.showNotification === "function" ||
+    typeof w.ReactNativeWebView?.postMessage === "function" ||
+    typeof w.webkit?.messageHandlers?.notification?.postMessage === "function",
+  );
+}
+
+function sendViaNativeBridge(payload: PushNotificationPayload, title: string, body: string): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as any;
+  try {
+    if (typeof w.IGseekNative?.showNotification === "function") {
+      w.IGseekNative.showNotification(title, body, payload.source, payload.id);
+      return true;
+    }
+    if (typeof w.Android?.showNotification === "function") {
+      w.Android.showNotification(title, body);
+      return true;
+    }
+    if (typeof w.ReactNativeWebView?.postMessage === "function") {
+      w.ReactNativeWebView.postMessage(
+        JSON.stringify({
+          type: "SHOW_NOTIFICATION",
+          id: payload.id,
+          title,
+          body,
+          source: payload.source,
+        }),
+      );
+      return true;
+    }
+    if (typeof w.webkit?.messageHandlers?.notification?.postMessage === "function") {
+      w.webkit.messageHandlers.notification.postMessage({
+        id: payload.id,
+        title,
+        body,
+        source: payload.source,
+      });
+      return true;
+    }
+  } catch {
+    // fall back to Web / in-app banner
+  }
+  return false;
+}
+
+function playSoftNotificationChime(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 350);
+  } catch {
+    // audio context may require user gesture — ignore silently
+  }
+}
+
+export function isBrowserNotificationApiSupported(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.isSecureContext &&
+    typeof window.Notification?.requestPermission === "function"
+  );
+}
+
+/** Always supported in WebView via native bridge + in-app push banner, and in secure browsers via Notification API. */
 export function isPushNotificationSupported(): boolean {
-  return typeof window !== "undefined" && window.isSecureContext && typeof window.Notification?.requestPermission === "function";
+  if (typeof window === "undefined") return false;
+  return isBrowserNotificationApiSupported() || hasNativeNotificationBridge() || isEmbeddedWebView();
 }
 
 export function getNotificationPermission(): NotificationPermission | "unsupported" {
-  if (!isPushNotificationSupported()) return "unsupported";
-  return Notification.permission;
+  if (typeof window === "undefined") return "unsupported";
+  if (isBrowserNotificationApiSupported()) {
+    // Some Android WebViews expose Notification with permanently denied status even when app notifications work in-app
+    if (isEmbeddedWebView() && Notification.permission === "denied") {
+      return isPushNotificationsEnabled() ? "granted" : "default";
+    }
+    return Notification.permission;
+  }
+  if (hasNativeNotificationBridge() || isEmbeddedWebView()) {
+    return isPushNotificationsEnabled() ? "granted" : "default";
+  }
+  return "unsupported";
 }
 
 export function isPushNotificationsEnabled(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const raw = window.localStorage.getItem(ENABLED_KEY);
-    if (raw === null) return getNotificationPermission() === "granted";
+    if (raw === null) {
+      if (isEmbeddedWebView() || hasNativeNotificationBridge()) return true;
+      return isBrowserNotificationApiSupported() && Notification.permission === "granted";
+    }
     return raw === "1";
   } catch {
-    return getNotificationPermission() === "granted";
+    return isEmbeddedWebView() || (isBrowserNotificationApiSupported() && Notification.permission === "granted");
   }
 }
 
@@ -53,22 +154,56 @@ export function setPushNotificationsEnabled(enabled: boolean): void {
 }
 
 export async function requestPushNotificationPermission(): Promise<NotificationPermission | "unsupported"> {
-  if (!isPushNotificationSupported()) return "unsupported";
-  if (Notification.permission === "denied") return "denied";
-  if (Notification.permission === "granted") {
+  if (typeof window === "undefined") return "unsupported";
+
+  // Ask native Android/iOS host wrapper if available
+  const w = window as any;
+  try {
+    if (typeof w.IGseekNative?.requestNotificationPermission === "function") {
+      await Promise.resolve(w.IGseekNative.requestNotificationPermission());
+    } else if (typeof w.Android?.requestNotificationPermission === "function") {
+      await Promise.resolve(w.Android.requestNotificationPermission());
+    } else if (typeof w.ReactNativeWebView?.postMessage === "function") {
+      w.ReactNativeWebView.postMessage(JSON.stringify({ type: "REQUEST_NOTIFICATION_PERMISSION" }));
+    }
+  } catch {
+    // ignore bridge error
+  }
+
+  if (isBrowserNotificationApiSupported()) {
+    if (Notification.permission === "granted") {
+      setPushNotificationsEnabled(true);
+      return "granted";
+    }
+    if (Notification.permission !== "denied") {
+      try {
+        const result = await Notification.requestPermission();
+        if (result === "granted") {
+          setPushNotificationsEnabled(true);
+          window.dispatchEvent(new CustomEvent("igseek:notifications-pref-changed", { detail: { permission: "granted" } }));
+          return "granted";
+        }
+        if (isEmbeddedWebView()) {
+          // In WebView, enable in-app push engine even if Chromium WebView rejects web Notification API
+          setPushNotificationsEnabled(true);
+          window.dispatchEvent(new CustomEvent("igseek:notifications-pref-changed", { detail: { permission: "granted" } }));
+          return "granted";
+        }
+        window.dispatchEvent(new CustomEvent("igseek:notifications-pref-changed", { detail: { permission: result } }));
+        return result;
+      } catch {
+        // fall through to WebView in-app mode
+      }
+    }
+  }
+
+  if (isEmbeddedWebView() || hasNativeNotificationBridge()) {
     setPushNotificationsEnabled(true);
+    window.dispatchEvent(new CustomEvent("igseek:notifications-pref-changed", { detail: { permission: "granted" } }));
     return "granted";
   }
-  try {
-    const result = await Notification.requestPermission();
-    if (result === "granted") {
-      setPushNotificationsEnabled(true);
-    }
-    window.dispatchEvent(new CustomEvent("igseek:notifications-pref-changed", { detail: { permission: result } }));
-    return result;
-  } catch {
-    return Notification.permission;
-  }
+
+  return isBrowserNotificationApiSupported() ? Notification.permission : "unsupported";
 }
 
 function sourceTagLabel(source: PushNotificationSource): string {
@@ -93,7 +228,7 @@ export async function notificationWorker(path = `${import.meta.env.BASE_URL}sw.j
         return navigator.serviceWorker.ready;
       })(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Service Worker не запустился. Обновите страницу и повторите.")), 12000);
+        timer = setTimeout(() => reject(new Error("Service Worker не запустился. Обновите страницу и повторите.")), 6000);
       }),
     ]);
   } finally {
@@ -114,15 +249,41 @@ async function deliverBrowserPush(payload: PushNotificationPayload): Promise<boo
   const title = payload.title || sourceTagLabel(payload.source);
   const body = payload.body || "";
 
-  // Always show a clean in-app toast (and queue it on next focus if tab was hidden)
-  if (typeof document !== "undefined") {
+  // 1. Always dispatch top-of-screen native-style in-app Push Banner + haptics + chime (100% reliable in WebView)
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("igseek:inapp-push", {
+        detail: {
+          id: payload.id || `push_${Date.now()}`,
+          title,
+          body,
+          source: payload.source || "general",
+          createdAt: payload.createdAt || new Date().toISOString(),
+        },
+      }),
+    );
+    try {
+      navigator.vibrate?.([90, 50, 90]);
+    } catch {}
+    playSoftNotificationChime();
+  }
+
+  // 2. Also fire a lightweight toast fallback if banner listener isn't mounted
+  if (typeof document !== "undefined" && !document.querySelector("[data-igseek-push-host]")) {
     toast(title, {
       description: body,
       duration: 8000,
     });
   }
 
-  if (!isPushNotificationsEnabled() || !isPushNotificationSupported()) {
+  // 3. Forward to native Android/iOS WebView bridge if present
+  const nativeSent = sendViaNativeBridge(payload, title, body);
+  if (nativeSent) {
+    return true;
+  }
+
+  // 4. Attempt standard Web Push / Notification API when available and granted
+  if (!isPushNotificationsEnabled() || !isBrowserNotificationApiSupported()) {
     return true;
   }
   if (Notification.permission !== "granted") {
@@ -155,7 +316,7 @@ async function deliverBrowserPush(payload: PushNotificationPayload): Promise<boo
     });
     return true;
   } catch {
-    return false;
+    return true; // in-app banner already delivered
   }
 }
 
@@ -285,11 +446,6 @@ function markWorkspaceIdSeen(id: string): void {
   }
 }
 
-/**
- * Checks connected Google Calendar, Google Tasks, and Gmail for timely alerts
- * (upcoming events within 15 min, due tasks today, and newly arrived unread emails)
- * and sends real browser push notifications when enabled.
- */
 export async function pollWorkspacePushAlerts(initialSeedOnly = false): Promise<void> {
   if (typeof window === "undefined") return;
   if (!isPushNotificationsEnabled()) return;
@@ -298,7 +454,6 @@ export async function pollWorkspacePushAlerts(initialSeedOnly = false): Promise<
   const seen = getSeenWorkspaceIds();
   const now = Date.now();
 
-  // 1. Google Calendar: events starting within the next 15 minutes
   try {
     const events = await listCalendarEvents({
       timeMin: new Date(now).toISOString(),
@@ -319,11 +474,8 @@ export async function pollWorkspacePushAlerts(initialSeedOnly = false): Promise<
         source: "calendar",
       });
     }
-  } catch {
-    // ignore transient auth/network errors during background poll
-  }
+  } catch {}
 
-  // 2. Google Tasks: open tasks due today
   try {
     const tasks = await listGoogleTasks("@default", false);
     const todayIso = new Date(now).toISOString().slice(0, 10);
@@ -341,11 +493,8 @@ export async function pollWorkspacePushAlerts(initialSeedOnly = false): Promise<
         source: "tasks",
       });
     }
-  } catch {
-    // ignore
-  }
+  } catch {}
 
-  // 3. Gmail: newly arrived unread emails
   try {
     const unread = await listGmailMessages({ q: "in:inbox is:unread", maxResults: 5 });
     for (const msg of unread) {
@@ -360,9 +509,7 @@ export async function pollWorkspacePushAlerts(initialSeedOnly = false): Promise<
         source: "gmail",
       });
     }
-  } catch {
-    // ignore
-  }
+  } catch {}
 }
 
 export function startPushNotificationEngine(): () => void {
