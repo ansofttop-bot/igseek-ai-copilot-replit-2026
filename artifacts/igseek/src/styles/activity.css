@@ -784,11 +784,20 @@
 
 /* === Real MP4 Brand Fox Video Medallion === */
 .ig-fox-video-orb {
-  width: 96px;
-  height: 96px;
+  width: 102px;
+  height: 102px;
   border-radius: 9999px;
-  background: #0a0a0d;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: var(--seek-bg, #09090b);
+  box-shadow: none;
+  overflow: hidden;
+}
+.ig-fox-stage[data-fox-theme="light"] .ig-fox-video-orb,
+.ig-fox-stage[data-fox-theme="light"] .ig-fox-video {
+  background: var(--seek-bg, #ffffff);
+}
+.ig-fox-stage[data-fox-theme="dark"] .ig-fox-video-orb,
+.ig-fox-stage[data-fox-theme="dark"] .ig-fox-video {
+  background: var(--seek-bg, #09090b);
 }
 .ig-fox-stage.is-compact .ig-fox-video-orb {
   width: 56px;

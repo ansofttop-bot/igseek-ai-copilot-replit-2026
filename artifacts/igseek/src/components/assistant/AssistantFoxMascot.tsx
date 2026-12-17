@@ -44,28 +44,40 @@ const STATE_LABELS_EN: Record<FoxActivityState, string> = {
   error: "Needs attention",
 };
 
-function resolveFoxVideoSrc(state: FoxActivityState): string {
+function detectIsDarkTheme(): boolean {
+  if (typeof document === "undefined") return true;
+  const root = document.documentElement;
+  if (root.classList.contains("dark")) return true;
+  if (root.classList.contains("light")) return false;
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  return true;
+}
+
+function resolveFoxVideoSrc(state: FoxActivityState, isDark: boolean): string {
+  const prefix = isDark ? "/fox/fox-" : "/fox/fox-light-";
   switch (state) {
     case "listening":
-      return "/fox/fox-listening.mp4";
+      return `${prefix}listening.mp4`;
     case "thinking":
-      return "/fox/fox-thinking.mp4";
+      return `${prefix}thinking.mp4`;
     case "terminal":
     case "files":
     case "workspace":
-      return "/fox/fox-working.mp4";
+      return `${prefix}working.mp4`;
     case "browser":
     case "search":
     case "subagent":
-      return "/fox/fox-search.mp4";
+      return `${prefix}search.mp4`;
     case "speaking":
-      return "/fox/fox-speaking.mp4";
+      return `${prefix}speaking.mp4`;
     case "success":
-      return "/fox/fox-success.mp4";
+      return `${prefix}success.mp4`;
     case "error":
     case "idle":
     default:
-      return "/fox/fox-idle.mp4";
+      return `${prefix}idle.mp4`;
   }
 }
 
@@ -83,10 +95,24 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   isPro?: boolean;
 }) {
   const isEn = lang === "en";
+  const [isDark, setIsDark] = useState<boolean>(() => detectIsDarkTheme());
   const label = detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
-  const videoSrc = resolveFoxVideoSrc(state);
+  const videoSrc = resolveFoxVideoSrc(state, isDark);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
+
+  useEffect(() => {
+    const syncTheme = () => setIsDark(detectIsDarkTheme());
+    syncTheme();
+    const obs = new MutationObserver(syncTheme);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    mq?.addEventListener?.("change", syncTheme);
+    return () => {
+      obs.disconnect();
+      mq?.removeEventListener?.("change", syncTheme);
+    };
+  }, []);
 
   useEffect(() => {
     setVideoFailed(false);
@@ -105,10 +131,10 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     <div
       className={`ig-fox-stage ${compact ? "is-compact" : ""}`}
       data-fox-state={state}
+      data-fox-theme={isDark ? "dark" : "light"}
       aria-live="polite"
     >
       <div className="ig-fox-orb-wrap ig-fox-video-orb">
-        <span className="ig-fox-aura" aria-hidden="true" />
         {!videoFailed ? (
           <video
             ref={videoRef}

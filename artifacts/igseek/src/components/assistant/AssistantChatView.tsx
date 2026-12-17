@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowUp,
-  Bell,
+  Bot,
   Calendar,
+  Check,
+  Code2,
+  Copy,
   Globe,
   Mail,
+  RotateCcw,
   Settings,
   Sparkles,
-  Square,
   SquarePen,
   Terminal,
+  Users,
+  Zap,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
@@ -18,6 +22,7 @@ import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 import { SseDecoder } from "@/lib/sse-decoder";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
 import { ToolProgress } from "@/components/workspace/ToolProgress";
+import { Composer } from "@/components/workspace/WorkspaceShell";
 import { AssistantFoxMascot, type FoxActivityState } from "./AssistantFoxMascot";
 import { AssistantPanel } from "./AssistantPanel";
 import {
@@ -42,7 +47,7 @@ function detectWorkspaceSignInIntents(text: string): WorkspaceServiceKind[] {
   if (/(почт[ауыеой]|письм[аоеу]|входящ|разобр\w*\s+почт|отсортир\w*\s+(почт|письм)|gmail|inbox|e-?mail)/i.test(text)) {
     kinds.push("gmail");
   }
-  if (/(календар|постав\w*\s+дат|назнач\w*\s+встреч|запланир\w*\s+(встреч|событ)|расписани|google\s+calendar|calendar)/i.test(text)) {
+  if (/(календар|постав\w*\s+дат|назнач\w*\s+встреч|запланир\w*\s+(встреч|событ)|расписани|google\s+calendar|\bcalendar\b)/i.test(text)) {
     kinds.push("calendar");
   }
   if (/(google\s+tasks|спис\w*\s+(дел|задач)|в\s+задач[аи]|добав\w*\s+задач|созда\w*\s+задач|отмет\w*\s+задач)/i.test(text)) {
@@ -84,18 +89,75 @@ function mapToolToFoxState(tool?: string): FoxActivityState {
   return "thinking";
 }
 
-const QUICK_PROMPTS_RU = [
-  { icon: Terminal, label: "Проверить Debian терминал", prompt: "Выполни в терминале Debian uname -a и покажи содержимое /workspace" },
-  { icon: Globe, label: "Открыть сайт в браузере", prompt: "Открой в браузере агента https://example.com и выведи заголовок и краткое содержание" },
-  { icon: Calendar, label: "План дня и задачи", prompt: "Помоги составить чёткий план задач на сегодня с приоритетами и напоминаниями" },
-  { icon: Bell, label: "Поставить напоминание", prompt: "Поставь напоминание через 15 минут проверить задачи" },
+type QuickPlaybook = {
+  icon: typeof Terminal;
+  label: string;
+  hint: string;
+  prompt: string;
+  proBadge?: boolean;
+};
+
+const QUICK_PLAYBOOKS_RU: QuickPlaybook[] = [
+  {
+    icon: Terminal,
+    label: "Терминал Debian",
+    hint: "Реальный Linux-шелл и /workspace",
+    prompt: "Выполни в терминале Debian uname -a и покажи содержимое /workspace",
+  },
+  {
+    icon: Mail,
+    label: "Разобрать почту Gmail",
+    hint: "Сортировка входящих и важные письма",
+    prompt: "Отсортируй мою почту Gmail: выдели важные письма и предложи ответы",
+  },
+  {
+    icon: Calendar,
+    label: "Поставить встречу в Календарь",
+    hint: "Событие и напоминание в Google",
+    prompt: "Поставь встречу в Google Календаре на завтра в 11:00 — Планирование недели",
+  },
+  {
+    icon: Users,
+    label: "Запустить субагентов",
+    hint: "Делегировать подзадачи параллельно",
+    prompt: "Создай двух субагентов: Архитектора и QA-инженера, чтобы спроектировать и проверить план запуска мини-приложения",
+    proBadge: true,
+  },
 ];
 
-const QUICK_PROMPTS_EN = [
-  { icon: Terminal, label: "Check Debian terminal", prompt: "Run uname -a in the Debian terminal and list /workspace" },
-  { icon: Globe, label: "Browse a webpage", prompt: "Open https://example.com in the agent browser and summarize the page" },
-  { icon: Calendar, label: "Plan my day", prompt: "Help me organize my top priorities and schedule for today" },
-  { icon: Bell, label: "Set a reminder", prompt: "Set a reminder in 15 minutes to review my tasks" },
+const QUICK_PLAYBOOKS_EN: QuickPlaybook[] = [
+  {
+    icon: Terminal,
+    label: "Debian Terminal",
+    hint: "Real Linux shell & /workspace",
+    prompt: "Run uname -a in the Debian terminal and list /workspace",
+  },
+  {
+    icon: Mail,
+    label: "Sort Gmail Inbox",
+    hint: "Prioritize emails & draft replies",
+    prompt: "Sort my Gmail inbox: highlight urgent emails and suggest replies",
+  },
+  {
+    icon: Calendar,
+    label: "Schedule Calendar Event",
+    hint: "Add date & reminder in Google",
+    prompt: "Add a meeting in Google Calendar for tomorrow at 11:00 AM — Weekly Planning",
+  },
+  {
+    icon: Users,
+    label: "Spawn Subagents",
+    hint: "Delegate parallel specialist tasks",
+    prompt: "Spawn two subagents (Architect and QA Engineer) to design and audit a mini-app launch plan",
+    proBadge: true,
+  },
+];
+
+const PRO_EFFORT_PRESETS: Array<{ id: EffortLevel; label: string }> = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Med" },
+  { id: "high", label: "High" },
+  { id: "xhigh", label: "Max" },
 ];
 
 export function AssistantChatView({
@@ -107,6 +169,9 @@ export function AssistantChatView({
   effort,
   onOpenPro,
   onRequireAuth,
+  onOpenModel,
+  onSelectEffort,
+  onOpenEngine,
 }: {
   uid: string | null;
   isPro: boolean;
@@ -116,6 +181,9 @@ export function AssistantChatView({
   effort: EffortLevel;
   onOpenPro: () => void;
   onRequireAuth: () => void;
+  onOpenModel?: () => void;
+  onSelectEffort?: (next: EffortLevel) => void;
+  onOpenEngine?: () => void;
 }) {
   const isEn = lang === "en";
   const [mode, setMode] = useState<AssistantMode>("chat");
@@ -134,11 +202,13 @@ export function AssistantChatView({
   const [streaming, setStreaming] = useState(false);
   const [foxState, setFoxState] = useState<FoxActivityState>("idle");
   const [foxDetail, setFoxDetail] = useState<string>("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       const raw = window.localStorage.getItem(storageKey(uid));
       const parsed = raw ? JSON.parse(raw) : [];
@@ -149,6 +219,7 @@ export function AssistantChatView({
   }, [uid]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       window.localStorage.setItem(storageKey(uid), JSON.stringify(messages.slice(-40)));
     } catch {}
@@ -162,41 +233,42 @@ export function AssistantChatView({
     if (streaming) return;
     if (input.trim().length > 0) {
       setFoxState("listening");
-      setFoxDetail("");
     } else if (foxState === "listening") {
       setFoxState("idle");
-      setFoxDetail("");
     }
   }, [input, streaming, foxState]);
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+    setFoxState("idle");
+    setFoxDetail("");
   }, []);
 
   const resetChat = useCallback(() => {
-    abortRef.current?.abort();
-    setStreaming(false);
+    stopStreaming();
     setMessages([]);
     setFoxState("idle");
     setFoxDetail("");
     try {
       window.localStorage.removeItem(storageKey(uid));
     } catch {}
-  }, [uid]);
+  }, [stopStreaming, uid]);
 
   const sendMessage = useCallback(
-    async (overrideText?: string) => {
-      const text = (overrideText ?? input).trim();
+    async (overridePrompt?: string) => {
+      const text = (overridePrompt ?? input).trim();
       if (!text || streaming) return;
 
       const userMsg: AssistantChatMessage = {
-        id: `asst-u-${Date.now()}`,
+        id: `u_${Date.now()}`,
         role: "user",
         content: text,
         createdAt: new Date().toISOString(),
       };
-      const assistantId = `asst-a-${Date.now() + 1}`;
-      const assistantPlaceholder: AssistantChatMessage = {
+      const assistantId = `a_${Date.now() + 1}`;
+      const placeholder: AssistantChatMessage = {
         id: assistantId,
         role: "assistant",
         content: "",
@@ -204,13 +276,13 @@ export function AssistantChatView({
         createdAt: new Date().toISOString(),
       };
 
-      const historyPayload = [...messages.slice(-14), userMsg].map((m) => ({
+      const historyPayload = [...messages, userMsg].slice(-14).map((m) => ({
         role: m.role,
         content: m.content,
       }));
 
-      setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
-      if (!overrideText) setInput("");
+      setMessages((prev) => [...prev, userMsg, placeholder]);
+      if (!overridePrompt) setInput("");
       setStreaming(true);
       setFoxState("thinking");
       setFoxDetail("");
@@ -361,7 +433,6 @@ export function AssistantChatView({
           }
         }
 
-        // Guarantee contextual Google sign-in card if user asked for Gmail / Calendar / Tasks while not connected
         if (!getWorkspaceAccessToken()) {
           for (const kind of detectWorkspaceSignInIntents(text)) {
             if (!workspaceCards.some((c) => c.kind === kind)) {
@@ -427,12 +498,76 @@ export function AssistantChatView({
     [input, streaming, messages, uid, model, isPro, effort, isEn],
   );
 
-  const quickPrompts = isEn ? QUICK_PROMPTS_EN : QUICK_PROMPTS_RU;
+  const copyMessage = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+    } catch {}
+  }, []);
+
+  const [isRecording, setIsRecording] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  const toggleVoice = useCallback(() => {
+    if (isRecording && recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      setIsRecording(false);
+      return;
+    }
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      inputRef.current?.focus();
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = isEn ? "en-US" : "ru-RU";
+      rec.interimResults = false;
+      rec.onresult = (ev: any) => {
+        const transcript = ev?.results?.[0]?.[0]?.transcript;
+        if (transcript) {
+          setInput((prev) => (prev.trim() ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      rec.onend = () => setIsRecording(false);
+      rec.onerror = () => setIsRecording(false);
+      recognitionRef.current = rec;
+      setIsRecording(true);
+      setFoxState("listening");
+      rec.start();
+    } catch {
+      setIsRecording(false);
+    }
+  }, [isRecording, isEn]);
+
+  const retryLastUserMessage = useCallback(() => {
+    if (streaming) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser) void sendMessage(lastUser.content);
+  }, [messages, streaming, sendMessage]);
+
+  const quickPlaybooks = isEn ? QUICK_PLAYBOOKS_EN : QUICK_PLAYBOOKS_RU;
+  const activeEffort = isPro ? effort : "low";
+  const modelDisplayName =
+    (model === "f1" ? "F1" : model === "chat" ? "Chat" : "Instinct") +
+    " · " +
+    (activeEffort === "xhigh"
+      ? "Max"
+      : activeEffort === "high"
+        ? "High"
+        : activeEffort === "medium"
+          ? "Med"
+          : activeEffort === "minimal"
+            ? "Min"
+            : activeEffort === "none"
+              ? "Off"
+              : "Low");
 
   return (
-    <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-3 sm:px-5 pb-3">
-      {/* Compact top toolbar: Chat vs Pro Workspace Tools + New Chat */}
-      <div className="flex items-center justify-between gap-2 pt-2 pb-1">
+    <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-3 sm:px-5">
+      {/* Top toolbar: Chat vs Briefing/Autopilot + Pro quick effort + New Chat */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pb-1">
         <div className="inline-flex items-center rounded-full border border-border/80 bg-surface/70 p-0.5 text-xs">
           <button
             type="button"
@@ -463,6 +598,27 @@ export function AssistantChatView({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {isPro && onSelectEffort && (
+            <div
+              className="hidden sm:inline-flex items-center rounded-full border border-border/80 bg-surface/70 p-0.5 text-[11px]"
+              title={isEn ? "Reasoning effort level" : "Уровень глубины рассуждений"}
+            >
+              {PRO_EFFORT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onSelectEffort(preset.id)}
+                  className={`rounded-full px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                    effort === preset.id
+                      ? "bg-[var(--brand)] text-white"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          )}
           {messages.length > 0 && (
             <button
               type="button"
@@ -488,7 +644,7 @@ export function AssistantChatView({
         </div>
       </div>
 
-      {/* Top Brand Fox Mascot (Dot-inspired reactive companion) */}
+      {/* Theme-Adaptive Original Brand Fox Video Mascot */}
       <AssistantFoxMascot
         state={foxState}
         detail={foxDetail}
@@ -497,42 +653,70 @@ export function AssistantChatView({
         isPro={isPro}
       />
 
-      {/* Chat feed or quick-start cards */}
+      {/* Scrollable Chat Feed */}
       <div className="flex-1 min-h-0 overflow-y-auto py-2 space-y-3">
         {messages.length === 0 ? (
-          <div className="space-y-4 pt-1">
+          <div className="flex flex-col gap-3 pt-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {quickPrompts.map((item) => {
+              {quickPlaybooks.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
                     key={item.label}
                     type="button"
                     onClick={() => void sendMessage(item.prompt)}
-                    className="flex items-center gap-2.5 rounded-2xl border border-border/80 bg-surface/60 px-3.5 py-3 text-left text-xs font-medium text-foreground hover:border-[var(--brand)]/50 hover:bg-muted/40 transition-all cursor-pointer"
+                    className="group flex items-start gap-2.5 rounded-2xl border border-border/80 bg-surface/75 px-3.5 py-2.5 text-left transition-all hover:border-[var(--brand)]/50 hover:bg-surface cursor-pointer"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand)]">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] mt-0.5">
                       <Icon className="h-4 w-4" />
                     </span>
-                    <span className="leading-snug">{item.label}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                        <span className="truncate">{item.label}</span>
+                        {item.proBadge && (
+                          <span className="rounded-full bg-[var(--brand)]/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--brand)]">
+                            AGENT
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                        {item.hint}
+                      </div>
+                    </div>
                   </button>
                 );
               })}
             </div>
-            {!isPro && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-border/70 bg-surface/50 px-3.5 py-2.5 text-xs text-muted-foreground">
-                <span>
-                  {isEn
-                    ? "Debian Linux, browser & chat work on Free. Upgrade to Pro for Google Autopilot & custom effort."
-                    : "Терминал Debian, браузер и чат работают бесплатно. В Pro доступны Автопилот Google и выбор уровня effort."}
-                </span>
+
+            {/* Value-First Plan Bar for Free & Pro */}
+            {!isPro ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-surface/65 px-3.5 py-2.5 text-xs">
+                <div className="space-y-0.5">
+                  <div className="font-medium text-foreground flex items-center gap-1.5">
+                    <Zap className="h-3.5 w-3.5 text-[var(--brand)]" />
+                    {isEn ? "Free includes Debian Linux, Browser & Google Tools" : "Бесплатно уже доступны Debian Linux, браузер, субагенты и Google"}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {isEn
+                      ? "Upgrade to Pro for FLUX images, full Effort levels (Low→Max), AI Council & Google Autopilot."
+                      : "В Pro: генерация FLUX, все уровни Effort (Low→Max), AI Council и фоновый Автопилот Google."}
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={onOpenPro}
-                  className="shrink-0 rounded-full bg-[var(--brand)] px-3 py-1 font-semibold text-white cursor-pointer"
+                  className="shrink-0 self-start sm:self-center rounded-full bg-[var(--brand)] px-3.5 py-1.5 font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer"
                 >
-                  Pro
+                  {isEn ? "Unlock Pro" : "Открыть Pro"}
                 </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2 text-[11px] text-muted-foreground">
+                <span>
+                  {isEn
+                    ? "IGseek Pro active: FLUX, full Effort control, multi-subagents, Debian Linux & Autopilot unlocked."
+                    : "IGseek Pro активен: FLUX, полный выбор Effort, мульти-субагенты, Debian Linux и Автопилот Google."}
+                </span>
               </div>
             )}
           </div>
@@ -565,6 +749,38 @@ export function AssistantChatView({
                     {m.content}
                   </div>
                 )}
+                {m.role === "assistant" && !isMsgStreaming && m.content && (
+                  <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <button
+                      type="button"
+                      onClick={() => void copyMessage(m.id, m.content)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      {copiedId === m.id ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === m.id ? (isEn ? "Copied" : "Скопировано") : (isEn ? "Copy" : "Копировать")}
+                    </button>
+                    {isLast && (
+                      <button
+                        type="button"
+                        onClick={retryLastUserMessage}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {isEn ? "Retry" : "Повторить"}
+                      </button>
+                    )}
+                    {onOpenEngine && (
+                      <button
+                        type="button"
+                        onClick={onOpenEngine}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                      >
+                        <Code2 className="h-3 w-3" />
+                        {isEn ? "Engine" : "В Engine"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {m.role === "assistant" && m.workspaceCards && m.workspaceCards.length > 0 && (
                   <div className="w-full max-w-[88%]">
                     {m.workspaceCards.map((card) => (
@@ -585,61 +801,73 @@ export function AssistantChatView({
         <div ref={endRef} />
       </div>
 
-      {/* Chat Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void sendMessage();
-        }}
-        className="mt-2 flex items-end gap-2 rounded-2xl border border-border/80 bg-surface/90 p-2 shadow-xs"
-      >
-        <textarea
-          ref={inputRef}
-          rows={1}
+      {/* Exact Same Chat Composer as Main Chat */}
+      <div className="seek-foot px-0 pb-1">
+        <Composer
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void sendMessage();
-            }
+          change={setInput}
+          field={inputRef}
+          send={() => void sendMessage()}
+          mic={toggleVoice}
+          recording={isRecording}
+          busy={streaming}
+          stop={stopStreaming}
+          model={modelDisplayName}
+          choose={() => onOpenModel?.()}
+          attach={() => {
+            if (isGuest) onRequireAuth();
+            else setWorkspaceModalOpen(true);
           }}
-          placeholder={
-            isEn
-              ? "Ask IGseek Assistant (Debian, browser, tasks, mail)…"
-              : "Напишите ассистенту IGseek (Debian, браузер, задачи, почта)…"
-          }
-          className="max-h-32 min-h-[38px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          plugins={[
+            {
+              icon: Terminal,
+              label: isEn ? "Debian Terminal" : "Терминал Debian",
+              run: () => {
+                setInput((prev) => (prev.trim() ? prev : isEn ? "Run in Debian terminal: " : "Выполни в терминале Debian: "));
+                inputRef.current?.focus();
+              },
+            },
+            {
+              icon: Globe,
+              label: isEn ? "Agent Browser" : "Браузер агента",
+              run: () => {
+                setInput((prev) => (prev.trim() ? prev : isEn ? "Open in browser and summarize: " : "Открой в браузере и разбери: "));
+                inputRef.current?.focus();
+              },
+            },
+            {
+              icon: Users,
+              label: isEn ? "Spawn Subagent" : "Запустить субагента",
+              run: () => {
+                setInput((prev) => (prev.trim() ? prev : isEn ? "Spawn subagents to handle: " : "Запусти субагентов для задачи: "));
+                inputRef.current?.focus();
+              },
+            },
+            {
+              icon: Mail,
+              label: isEn ? "Gmail / Calendar" : "Почта / Календарь",
+              run: () => {
+                setInput((prev) => (prev.trim() ? prev : isEn ? "Check my Gmail and Calendar for today" : "Проверь мою почту Gmail и календарь на сегодня"));
+                inputRef.current?.focus();
+              },
+            },
+            {
+              icon: Bot,
+              label: isEn ? "Model & Effort" : "Модель и Effort",
+              run: () => onOpenModel?.(),
+            },
+          ]}
         />
-        {streaming ? (
-          <button
-            type="button"
-            onClick={stopStreaming}
-            aria-label={isEn ? "Stop" : "Остановить"}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-destructive text-white cursor-pointer"
-          >
-            <Square className="h-3.5 w-3.5 fill-current" />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            aria-label={isEn ? "Send" : "Отправить"}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--brand)] text-white disabled:opacity-40 cursor-pointer transition-opacity"
-          >
-            <ArrowUp className="h-4 w-4" />
-          </button>
-        )}
-      </form>
+      </div>
 
-      {/* Existing Briefing / Inbox Zero / Autopilot / Google Settings Panel */}
+      {/* Full Assistant Pro Modal (Briefing / Inbox Zero / Autopilot / Settings) */}
       {workspaceModalOpen && !isGuest && (
         <AssistantPanel
-          onClose={() => setWorkspaceModalOpen(false)}
           onSignIn={() => {
             setWorkspaceModalOpen(false);
             onRequireAuth();
           }}
+          onClose={() => setWorkspaceModalOpen(false)}
         />
       )}
     </div>

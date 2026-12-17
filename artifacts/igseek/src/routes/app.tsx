@@ -4022,6 +4022,9 @@ function Index() {
                           effort={subscriptionState.isPro ? effort : "low"}
                           onOpenPro={() => openProfileTab("subscription")}
                           onRequireAuth={() => setAuthOpen(true)}
+                          onOpenModel={showModel}
+                          onSelectEffort={setEffort}
+                          onOpenEngine={() => setTab("engine")}
                         />
                       </Suspense>
                     </TabWrap>
