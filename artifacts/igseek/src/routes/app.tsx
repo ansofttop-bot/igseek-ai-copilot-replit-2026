@@ -2,6 +2,7 @@ import { Switch } from "@/components/ui/switch";
 import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture";
 import { TrailerDialog } from "@/components/Trailer";
 import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
+import { HomeAssistOverlay } from "@/components/assistant/HomeAssistOverlay";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
@@ -687,6 +688,26 @@ function Index() {
   };
   const [agent, setAgent] = useState<AgentId>("universal");
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
+  const [homeAssistOpen, setHomeAssistOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get("assist") === "1" || params.get("overlay") === "1" || window.location.hash === "#assist";
+  });
+  useEffect(() => {
+    const openAssist = () => setHomeAssistOpen(true);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.code === "Space") {
+        e.preventDefault();
+        setHomeAssistOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("igseek:open-home-assist", openAssist);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("igseek:open-home-assist", openAssist);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [generatingChatIds, setGeneratingChatIds] = useState<Set<string>>(new Set());
@@ -4408,7 +4429,7 @@ function Index() {
           </>
         )}
         {(!apkRuntime || apkDockEnabled) && (
-          <Dock active={tab === "chat" || tab === "assistant" ? tab : "more"} go={go} />
+          <Dock active={tab === "chat" || tab === "assistant" ? tab : "more"} go={go} onHomeLongPress={() => setHomeAssistOpen(true)} />
         )}
       </main>
 
@@ -4434,6 +4455,36 @@ function Index() {
       {camera && <CameraCapture initial={camera} close={() => setCamera(null)}
         nativeCapture={() => pickFiles("camera", true)} attach={file => void attachFiles([file])} />}
       {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !profileOpen && !authOpen && <NotificationPermissionPrompt />}
+      <HomeAssistOverlay
+        open={homeAssistOpen}
+        onClose={() => setHomeAssistOpen(false)}
+        model={model}
+        ultraModel={ultraModel}
+        isUltra={Boolean(subscriptionState.isUltra)}
+        onOpenInChat={({ userText, assistantText, imageDataUrl }) => {
+          setTab("chat");
+          const now = Date.now();
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `assist_u_${now}`,
+              role: "user",
+              content: userText,
+              ...(imageDataUrl
+                ? {
+                    images: [imageDataUrl],
+                    attachments: [{ name: "screen-selection.png", dataUrl: imageDataUrl, kind: "image" as const, mimeType: "image/png" }],
+                  }
+                : {}),
+            },
+            {
+              id: `assist_a_${now + 1}`,
+              role: "assistant",
+              content: assistantText,
+            },
+          ]);
+        }}
+      />
       {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">{t("Loading assistant")}</div>}>
           <AssistantPanel onSignIn={() => { setAssistantOpen(false); setAuthOpen(true); }} key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />

@@ -168,8 +168,26 @@ function GridIcon({ active }: { active: boolean }) {
   );
 }
 
-export function Dock({ active, go }: { active: Area; go: Go }) {
+export function Dock({
+  active,
+  go,
+  onHomeLongPress,
+}: {
+  active: Area;
+  go: Go;
+  onHomeLongPress?: () => void;
+}) {
   const t = useT();
+  const holdTimerRef = useRef<number | null>(null);
+  const longPressedRef = useRef(false);
+
+  const clearHold = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
   return (
     <nav className="seek-dock" aria-label={t("Workspace navigation")}>
       {(["chat", "assistant", "more"] as const).map((id, i) => (
@@ -178,7 +196,38 @@ export function Dock({ active, go }: { active: Area; go: Go }) {
           title={t(["Home", "Assistant", "More"][i])}
           aria-label={t(["Home", "Assistant", "More"][i])}
           aria-current={active === id ? "page" : undefined}
-          onClick={() => go(id)}
+          onPointerDown={
+            id === "chat" && onHomeLongPress
+              ? () => {
+                  longPressedRef.current = false;
+                  clearHold();
+                  holdTimerRef.current = window.setTimeout(() => {
+                    longPressedRef.current = true;
+                    try {
+                      navigator.vibrate?.(35);
+                    } catch {}
+                    onHomeLongPress();
+                  }, 420);
+                }
+              : undefined
+          }
+          onPointerUp={id === "chat" ? clearHold : undefined}
+          onPointerLeave={id === "chat" ? clearHold : undefined}
+          onPointerCancel={id === "chat" ? clearHold : undefined}
+          onContextMenu={
+            id === "chat" && onHomeLongPress
+              ? (e) => {
+                  e.preventDefault();
+                }
+              : undefined
+          }
+          onClick={() => {
+            if (id === "chat" && longPressedRef.current) {
+              longPressedRef.current = false;
+              return;
+            }
+            go(id);
+          }}
         >
           {i === 0 ? (
             <House fill={active === id ? "currentColor" : "none"} />
