@@ -40,6 +40,7 @@ async function handleSubscription(request: Request): Promise<Response> {
         return Response.json({
           plan: "free",
           isPro: false,
+          isUltra: false,
           status: "free",
           startedAt: null,
           expiresAt: null,
@@ -56,7 +57,7 @@ async function handleSubscription(request: Request): Promise<Response> {
     if (request.method === "POST") {
       if (!authed || !authed.isJwt) {
         return Response.json(
-          { error: "Войдите в аккаунт IGseek (через Google), чтобы активировать ключ Pro." },
+          { error: "Войдите в аккаунт IGseek (через Google), чтобы активировать ключ Pro или Ultra." },
           { status: 401 },
         );
       }

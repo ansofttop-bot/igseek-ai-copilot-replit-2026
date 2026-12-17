@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 export { normalizeLicenseKey, isValidLicenseKeyFormat } from "./license-key-format";
 
+export type LicenseKeyTier = "pro" | "ultra";
+
 /**
  * SHA-256 hashes of the one-time IGseek Pro (30-day) license keys.
  * Plaintext keys are NEVER stored in source code or client bundles — only their
@@ -105,6 +107,7 @@ const DURATION_CODE_TO_DAYS: Record<string, number> = {
   D1: 1,
   D2: 2,
   D3: 3,
+  D4: 4,
   D5: 5,
   D7: 7,
   W2: 14,
@@ -118,6 +121,7 @@ const DAYS_TO_DURATION_CODE: Record<number, string> = {
   1: "D1",
   2: "D2",
   3: "D3",
+  4: "D4",
   5: "D5",
   7: "D7",
   14: "W2",
@@ -225,6 +229,35 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   ["410356e0f810e1b1f727d67f34ffba4e9e8619e5071511c5d51664a1a90104fe", 45],
   ["31b623ef882d332f36a264ee6cd7d43367ee8bb9dd653ff17e3a2d124c712eff", 45],
   ["7ac600c3d38d6ad25fdad02931dfa15ea685e9b9016306beea92c69d71ca7cc8", 45],
+  // 2026-12-16: 10 IGseek Pro keys (2x30d, 2x2d, 2x3d, 2x4d, 2x5d); SHA-256 only.
+  ["f9671ba6699828feb5dade320bcc8ab877ec2c931862bbdd9573d180236c612d", 30],
+  ["649e22b5716b89ef74806d7151ae053fcb27a423bee7e4e450fe1193904971a0", 30],
+  ["7e0304d530579d5d3aff2b2876d57c1dc957061faa3915f302ece3d46799fdbc", 2],
+  ["97babe1cf5a88b27985bff7a1f46a873cd43caf307fae7cb2ca6854d0d503fde", 2],
+  ["43f32b16a2d40f70094e5db3dfb6766672645530f70079d36acf983618d51195", 3],
+  ["ebe47107c3ead359e90e31dfb45c7cd4b046d0fa352382924000ba174a5e906f", 3],
+  ["2af13a77feeee311ca7ac15b9614569edd21d0d7c0326ac90fb50fb693b79537", 4],
+  ["d7a47cf56232319a0295e1e6c248ddda8117231966b1122482e2d757c71fe641", 4],
+  ["a0c27dd46a7921484566ea81008edbc261fc7b887a8b17f6b74921375b12f275", 5],
+  ["31c9e0014df2014f2451e9851de307ecd40b122b6ac802638880b28925b06e35", 5],
+]);
+
+/**
+ * Pre-registered SHA-256 hashes for IGseek Ultra license keys mapped to exact duration in days.
+ * Plaintext keys are never bundled in source code.
+ */
+export const ULTRA_LICENSE_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-16: 10 IGseek Ultra keys (2x30d, 2x2d, 2x3d, 2x4d, 2x5d); SHA-256 only.
+  ["47a35fc74a32325be1d459b29247778d0e14baa4db95dc0271b858906aeaba34", 30],
+  ["c74dcb11ba3269016f603081da6c74eb4ffaff2cf5d03a0590f6505d1c998c5c", 30],
+  ["44d1af7effcee6aae8377580b86d15bb2acc67ff2d088094c911ee3daaadf226", 2],
+  ["dee655e97cd55ab11759561a177f2908602b7aba2536fb03245951e131c89114", 2],
+  ["21f1c304ce1fc7b4e90363fb373fc6e3166082fbac4abe35f884574f8cb6dde3", 3],
+  ["04222b9efeecc59d08f7f346935494ec20fb7d2ee5b388b09fb780be7cf42c76", 3],
+  ["c5b0bbed2442e146cb71685cf09c5d2e153fb72775cc188faf02a302553e3d3a", 4],
+  ["e67c08d8cb0554f065264bb6c5d356edcc68e6f8848027d639e446358bf61f75", 4],
+  ["5bb392135a83adce9d617b636b0dd7e6e2b0fbfde530fe8fa91bf5b8a5d797fe", 5],
+  ["608e227f6e503fca6ed932e94fdbcf115136bd9f4750d6d978ee15cfdcddd4ea", 5],
 ]);
 
 function computeKeySignature16(prefix6: string, secret: string): string {
@@ -316,9 +349,11 @@ export function isKnownLicenseKeyHash(
   if (!/^[a-f0-9]{64}$/.test(clean)) return false;
   if (PRO_LICENSE_KEY_HASHES.has(clean) || COMPENSATION_45D_KEY_HASHES.has(clean)) return true;
   if (CUSTOM_DURATION_KEY_HASHES.has(clean)) return true;
+  if (ULTRA_LICENSE_KEY_HASHES.has(clean)) return true;
   if (extraAllowedHashes?.has(clean)) return true;
   if (normalizedKey && verifySignedLicenseKey(normalizedKey)?.valid) return true;
   if (parseEnvHashSet(process.env.EXTRA_PRO_KEY_HASHES).has(clean)) return true;
+  if (parseEnvHashSet(process.env.EXTRA_ULTRA_KEY_HASHES).has(clean)) return true;
   return parseEnvHashSet(process.env.EXTRA_PRO_45D_KEY_HASHES).has(clean);
 }
 
@@ -330,24 +365,38 @@ export function isKnownLicenseKeyHash(
  */
 export function findKnownLicenseHashesByPrefix(
   prefix: string,
-): Array<{ hash: string; durationDays: number }> {
+): Array<{ hash: string; durationDays: number; tier: LicenseKeyTier }> {
   const clean = String(prefix || "").trim().toLowerCase();
   if (!/^[a-f0-9]{1,64}$/.test(clean)) return [];
   const hashes = new Set<string>([
     ...PRO_LICENSE_KEY_HASHES,
     ...COMPENSATION_45D_KEY_HASHES,
     ...CUSTOM_DURATION_KEY_HASHES.keys(),
+    ...ULTRA_LICENSE_KEY_HASHES.keys(),
     ...parseEnvHashSet(process.env.EXTRA_PRO_KEY_HASHES),
+    ...parseEnvHashSet(process.env.EXTRA_ULTRA_KEY_HASHES),
     ...parseEnvHashSet(process.env.EXTRA_PRO_45D_KEY_HASHES),
   ]);
   return [...hashes]
     .filter((hash) => hash.startsWith(clean))
     .sort()
-    .map((hash) => ({ hash, durationDays: getLicenseKeyDurationDays(hash) }));
+    .map((hash) => ({ hash, durationDays: getLicenseKeyDurationDays(hash), tier: getLicenseKeyTier(hash) }));
+}
+
+export function getLicenseKeyTier(keyHash: string): LicenseKeyTier {
+  const clean = String(keyHash || "").trim().toLowerCase();
+  if (ULTRA_LICENSE_KEY_HASHES.has(clean) || parseEnvHashSet(process.env.EXTRA_ULTRA_KEY_HASHES).has(clean)) {
+    return "ultra";
+  }
+  return "pro";
 }
 
 export function getLicenseKeyDurationDays(keyHash: string, normalizedKey?: string): number {
   const clean = String(keyHash || "").trim().toLowerCase();
+  const ultraDays = ULTRA_LICENSE_KEY_HASHES.get(clean);
+  if (ultraDays && ultraDays >= 1) {
+    return ultraDays;
+  }
   const customDays = CUSTOM_DURATION_KEY_HASHES.get(clean);
   if (customDays && customDays >= 1) {
     return customDays;

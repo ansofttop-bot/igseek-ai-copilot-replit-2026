@@ -78,6 +78,8 @@ import {
   markKeyVault24ModelHealthy,
   markKeyVault24ModelUnhealthy,
   MODEL_PROFILES,
+  ULTRA_COUNCIL_MODELS,
+  isValidUltraModelId,
   resolveKeyVault24DeepSeekModel,
   resolveEffectiveTemperature,
   type ReasoningEffort,
@@ -98,6 +100,7 @@ const BodySchema = z.object({
   webSearch: z.boolean().optional().default(false),
   imageMode: z.boolean().optional().default(false),
   model: z.enum(["instinct", "chat", "f1"]).optional().default("instinct"),
+  ultraModel: z.string().max(80).optional(),
   agent: z.enum(["universal", "coder", "hacker", "mentor", "psy", "creative"]).optional().default("universal"),
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
   aiStyle: z.string().max(2000).optional(),
@@ -806,11 +809,11 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro"; effort?: ReasoningEffort; nonStreaming?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
-  const execProfile = getModelExecutionProfile(uiModel, tier, userEffort, reasoning);
+  const execProfile = getModelExecutionProfile(uiModel, tier === "ultra" ? "pro" : tier, userEffort, reasoning);
   const targetModel = modelOverride || resolveKeyVault24DeepSeekModel(uiModel, reasoning);
   const strippedMessages = stripImages
     ? messages.map((m) =>
@@ -830,7 +833,7 @@ async function callKeyVault24DeepSeek(
   const bodyPayload: Record<string, unknown> = {
     model: targetModel,
     stream: !options?.nonStreaming,
-    max_tokens: hasHeavyTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
+    max_tokens: tier === "ultra" ? Math.max(16_384, execProfile.maxTokens) : hasHeavyTool ? Math.max(8_192, execProfile.maxTokens) : Math.max(2_048, execProfile.maxTokens),
     temperature: execProfile.temperature,
     top_p: execProfile.top_p,
     ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
@@ -1034,7 +1037,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
           const subProofHeader = request.headers.get("x-igseek-sub-proof");
           const tierEnh = authedEnh
             ? await Promise.race([
-                resolveEffectiveUserTier(authedEnh, subProofHeader).catch(() => ({ tier: "free" as const, isPro: false, expiresAt: null })),
+                resolveEffectiveUserTier(authedEnh, subProofHeader).catch(() => ({ tier: "free" as const, isPro: false, isUltra: false, expiresAt: null })),
                 new Promise<{ tier: "pro" | "free"; isPro: boolean; expiresAt: string | null }>((resolve) =>
                   setTimeout(() => resolve({ tier: "free", isPro: false, expiresAt: null }), 1200),
                 ),
@@ -1307,7 +1310,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 : Promise.resolve([]),
               authed
                 ? Promise.race([
-                    resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => ({ tier: "free" as const, isPro: false, expiresAt: null })),
+                    resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => ({ tier: "free" as const, isPro: false, isUltra: false, expiresAt: null })),
                     new Promise<{ tier: "pro" | "free"; isPro: boolean; expiresAt: string | null }>((resolve) =>
                       setTimeout(() => resolve({ tier: "free", isPro: false, expiresAt: null }), 650),
                     ),
@@ -1315,6 +1318,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 : Promise.resolve({ tier: "free" as const, isPro: false, expiresAt: null }),
             ]);
             const isProUser = userTierInfo.isPro;
+            const isUltraUser = Boolean(userTierInfo.isUltra);
+            const activeUltraModel = isUltraUser && isValidUltraModelId(parsed.ultraModel) ? parsed.ultraModel.trim() : null;
+            const effectiveTierTag: "free" | "pro" | "ultra" = isUltraUser ? "ultra" : isProUser ? "pro" : "free";
             const useFreeModels = !isProUser;
 
             // Server-authoritative photo quota. The client hint is only used to
@@ -1410,7 +1416,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const useFallbackModel = await shouldUseProImageFallback();
                 const imgResult = await generateImageWithOpenRouter({
                   prompt: rawImgPrompt,
-                  tier: isProUser ? "pro" : "free",
+                  tier: effectiveTierTag,
                   referenceImages: isProUser ? refImages : [],
                   mode: isProUser && refImages.length > 0 ? "edit" : "generate",
                   signal: streamAbort.signal,
@@ -1765,64 +1771,95 @@ ${capabilityRules.join("\n")}\n`
               send(
                 "reasoning",
                 JSON.stringify(
-                  isRuPrompt
-                    ? "⚔️ Совет ИИ IGseek Pro: 2 эксперта независимо анализируют запрос…\n\n"
-                    : "⚔️ IGseek Pro AI Council: 2 independent experts analyzing your request…\n\n",
+                  isUltraUser
+                    ? isRuPrompt
+                      ? "👑 Супер-Совет ИИ IGseek Ultra: 3 флагманские модели (GPT-6.3 Astra · Grok 4.7 · DeepSeek V4 Pro) анализируют запрос…\n\n"
+                      : "👑 IGseek Ultra Super Council: 3 flagship models (GPT-6.3 Astra · Grok 4.7 · DeepSeek V4 Pro) analyzing in parallel…\n\n"
+                    : isRuPrompt
+                      ? "⚔️ Совет ИИ IGseek Pro: 2 эксперта независимо анализируют запрос…\n\n"
+                      : "⚔️ IGseek Pro AI Council: 2 independent experts analyzing your request…\n\n",
                 ),
               );
-              const compactQuestion = stripImageDataUrls(lastUserMessage).slice(0, 2200);
+              const compactQuestion = stripImageDataUrls(lastUserMessage).slice(0, isUltraUser ? 3200 : 2200);
               const councilContext = memoryBlock ? `${memoryBlock.slice(0, 1200)}\n\n` : "";
-              const [analystView, criticView] = await Promise.all([
+              const councilTasks: Array<Promise<string | null>> = [
                 callOpenRouterDeepSeekText({
                   tier: "pro",
                   uiModel: "instinct",
+                  modelOverride: isUltraUser ? ULTRA_COUNCIL_MODELS[0] : undefined,
                   messages: [
                     {
                       role: "system",
                       content: `${getCanonicalSystemPrompt()}\n\n` + (isRuPrompt
-                        ? "Ты — Эксперт №1 (Системный аналитик) в Совете ИИ IGseek Pro. Дай краткий, предельно точный и структурированный разбор запроса (3-5 пунктов, факты, алгоритм действий). Без воды."
-                        : "You are Expert #1 (Systems Analyst) in the IGseek Pro AI Council. Give a concise, high-precision structured analysis (3-5 crisp points, concrete steps). No fluff."),
+                        ? "Ты — Эксперт №1 (Системный аналитик) в Совете ИИ IGseek. Дай краткий, предельно точный и структурированный разбор запроса (3-5 пунктов, факты, алгоритм действий). Без воды."
+                        : "You are Expert #1 (Systems Analyst) in the IGseek AI Council. Give a concise, high-precision structured analysis (3-5 crisp points, concrete steps). No fluff."),
                     },
                     { role: "user", content: `${councilContext}${compactQuestion}` },
                   ],
-                  maxTokens: 420,
+                  maxTokens: isUltraUser ? 520 : 420,
                   temperature: 0.2,
                   signal: streamAbort.signal,
                 }).catch(() => null),
                 callOpenRouterDeepSeekText({
                   tier: "pro",
                   uiModel: "f1",
+                  modelOverride: isUltraUser ? ULTRA_COUNCIL_MODELS[1] : undefined,
                   messages: [
                     {
                       role: "system",
                       content: `${getCanonicalSystemPrompt()}\n\n` + (isRuPrompt
-                        ? "Ты — Эксперт №2 (Стратег-критик) в Совете ИИ IGseek Pro. Найди скрытые риски, частые ошибки, неочевидные лучшие альтернативы и сильные инсайты по запросу (3-5 кратких пунктов)."
-                        : "You are Expert #2 (Strategist & Critic) in the IGseek Pro AI Council. Spot hidden pitfalls, blind spots, and superior non-obvious alternatives (3-5 crisp points)."),
+                        ? "Ты — Эксперт №2 (Стратег-критик) в Совете ИИ IGseek. Найди скрытые риски, частые ошибки, неочевидные лучшие альтернативы и сильные инсайты по запросу (3-5 кратких пунктов)."
+                        : "You are Expert #2 (Strategist & Critic) in the IGseek AI Council. Spot hidden pitfalls, blind spots, and superior non-obvious alternatives (3-5 crisp points)."),
                     },
                     { role: "user", content: `${councilContext}${compactQuestion}` },
                   ],
-                  maxTokens: 420,
+                  maxTokens: isUltraUser ? 520 : 420,
                   temperature: 0.55,
                   signal: streamAbort.signal,
                 }).catch(() => null),
-              ]);
+              ];
+              if (isUltraUser) {
+                councilTasks.push(
+                  callOpenRouterDeepSeekText({
+                    tier: "pro",
+                    uiModel: "chat",
+                    modelOverride: ULTRA_COUNCIL_MODELS[2],
+                    messages: [
+                      {
+                        role: "system",
+                        content: `${getCanonicalSystemPrompt()}\n\n` + (isRuPrompt
+                          ? "Ты — Эксперт №3 (Главный архитектор) в Супер-Совете IGseek Ultra. Предложи оптимальную архитектуру, конкретный план внедрения и критерии проверки результата (3-5 сжатых пунктов)."
+                          : "You are Expert #3 (Chief Architect) in the IGseek Ultra Super Council. Propose the optimal architecture, concrete execution plan, and verification criteria (3-5 crisp points)."),
+                      },
+                      { role: "user", content: `${councilContext}${compactQuestion}` },
+                    ],
+                    maxTokens: 520,
+                    temperature: 0.3,
+                    signal: streamAbort.signal,
+                  }).catch(() => null),
+                );
+              }
+              const [analystView, criticView, architectView] = await Promise.all(councilTasks);
 
-              finishCouncil(Boolean(analystView || criticView));
-              if (analystView || criticView) {
+              finishCouncil(Boolean(analystView || criticView || architectView));
+              if (analystView || criticView || architectView) {
                 const analystSection = analystView
-                  ? `${isRuPrompt ? "📐 Эксперт 1 (Аналитик)" : "📐 Expert 1 (Analyst)"}:\n${analystView.trim()}\n\n`
+                  ? `${isRuPrompt ? (isUltraUser ? "📐 Эксперт 1 · GPT-6.3 Astra (Аналитик)" : "📐 Эксперт 1 (Аналитик)") : (isUltraUser ? "📐 Expert 1 · GPT-6.3 Astra (Analyst)" : "📐 Expert 1 (Analyst)")}:\n${analystView.trim()}\n\n`
                   : "";
                 const criticSection = criticView
-                  ? `${isRuPrompt ? "⚡ Эксперт 2 (Стратег-критик)" : "⚡ Expert 2 (Strategist & Critic)"}:\n${criticView.trim()}\n\n`
+                  ? `${isRuPrompt ? (isUltraUser ? "⚡ Эксперт 2 · Grok 4.7 (Стратег-критик)" : "⚡ Эксперт 2 (Стратег-критик)") : (isUltraUser ? "⚡ Expert 2 · Grok 4.7 (Strategist)" : "⚡ Expert 2 (Strategist & Critic)")}:\n${criticView.trim()}\n\n`
+                  : "";
+                const architectSection = architectView
+                  ? `${isRuPrompt ? "🏛️ Эксперт 3 · DeepSeek V4 Pro (Архитектор)" : "🏛️ Expert 3 · DeepSeek V4 Pro (Architect)"}:\n${architectView.trim()}\n\n`
                   : "";
                 send(
                   "reasoning",
                   JSON.stringify(
-                    `${analystSection}${criticSection}${isRuPrompt ? "🏆 Синтезирую итоговый выверенный ответ…" : "🏆 Synthesizing the verified master answer…"}`,
+                    `${analystSection}${criticSection}${architectSection}${isRuPrompt ? "🏆 Синтезирую итоговый выверенный ответ…" : "🏆 Synthesizing the verified master answer…"}`,
                   ),
                 );
                 councilSynthesisBlock = sanitizeTextForApi(
-                  `\n\nIGSEEK PRO AI COUNCIL — INTERNAL 2-EXPERT BRIEFINGS:\n${analystSection}${criticSection}Synthesize the strongest verified insights from both experts into ONE cohesive, decisive, crystal-clear master answer for the user (resolve any contradictions, include best ideas and key warnings, do not repeat boilerplate headers).`,
+                  `\n\nIGSEEK ${isUltraUser ? "ULTRA SUPER COUNCIL — INTERNAL 3-FLAGSHIP" : "PRO AI COUNCIL — INTERNAL 2-EXPERT"} BRIEFINGS:\n${analystSection}${criticSection}${architectSection}Synthesize the strongest verified insights from all experts into ONE cohesive, decisive, crystal-clear master answer for the user (resolve any contradictions, include best ideas and key warnings, do not repeat boilerplate headers).`,
                 );
               }
             }
@@ -2194,9 +2231,12 @@ ${capabilityRules.join("\n")}\n`
               if (!keyvault24Key) return { outcome: null };
               // No-tool non-reasoning chat is pinned to the selected V4 Flash model.
               // Cooldown state must never silently promote ordinary Instinct to V4 Pro.
-              const modelChain = !effectiveReasoning && !tools?.length
+              const baseModelChain = !effectiveReasoning && !tools?.length
                 ? [resolveKeyVault24DeepSeekModel(parsed.model, false)]
                 : getKeyVault24FallbackChain(parsed.model, effectiveReasoning, Boolean(tools?.length));
+              const modelChain = activeUltraModel
+                ? [activeUltraModel, ...baseModelChain.filter((m) => m !== activeUltraModel)]
+                : baseModelChain;
               const attempts: Array<{
                 msgs: ChatMessage[];
                 useTools: typeof activeTools | null;
@@ -2239,7 +2279,7 @@ ${capabilityRules.join("\n")}\n`
                       {
                         signal: streamAbort.signal,
                         fastTextOnly: fastTextOnlyRequest,
-                        tier: isProUser ? "pro" : "free",
+                        tier: effectiveTierTag,
                         effort: parsed.reasoningEffort,
                       },
                     );
@@ -2267,7 +2307,7 @@ ${capabilityRules.join("\n")}\n`
                         {
                           signal: streamAbort.signal,
                           fastTextOnly: fastTextOnlyRequest,
-                          tier: isProUser ? "pro" : "free",
+                          tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
                         },
                       );
@@ -2298,7 +2338,7 @@ ${capabilityRules.join("\n")}\n`
                         {
                           signal: streamAbort.signal,
                           fastTextOnly: fastTextOnlyRequest,
-                          tier: isProUser ? "pro" : "free",
+                          tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
                         },
                       );
@@ -2314,7 +2354,7 @@ ${capabilityRules.join("\n")}\n`
                     }
                     // Never substitute internal reasoning for the final answer. Try a JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, att.useTools, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,tier:isProUser?"pro":"free",effort:parsed.reasoningEffort,nonStreaming:true});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, att.useTools, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
@@ -3689,6 +3729,7 @@ ${capabilityRules.join("\n")}\n`
                         agent: parsed.agent as AgentId,
                         workspace: parsed.workspace,
                         uiModel: parsed.model,
+                        modelOverride: activeUltraModel || undefined,
                         signal: streamAbort.signal,
                       });
                       followupMessages.push({

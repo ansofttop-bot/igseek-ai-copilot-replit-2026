@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Crown, Gauge, Lock, X } from "lucide-react";
+import { Check, ChevronDown, Crown, Flame, Gauge, Lock, X } from "lucide-react";
+import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
 export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
@@ -18,13 +19,16 @@ export function ApkModelAgentSheet({
   open,
   lang,
   isPro,
+  isUltra = false,
   model,
+  ultraModel = "",
   effort = "low",
   agent,
   models,
   agents,
   onClose,
   onSelectModel,
+  onSelectUltraModel,
   onSelectEffort,
   onSelectAgent,
   onOpenPro,
@@ -32,13 +36,16 @@ export function ApkModelAgentSheet({
   open: boolean;
   lang: string;
   isPro: boolean;
+  isUltra?: boolean;
   model: string;
+  ultraModel?: string;
   effort?: EffortLevel;
   agent: string;
   models: Option[];
   agents: AgentOption[];
   onClose: () => void;
   onSelectModel: (id: string) => void;
+  onSelectUltraModel?: (id: string) => void;
   onSelectEffort?: (level: EffortLevel) => void;
   onSelectAgent: (id: string) => void;
   onOpenPro: () => void;
@@ -75,7 +82,7 @@ export function ApkModelAgentSheet({
               {isEn ? "Model & Effort" : "Модель и агент"}
             </h2>
             <p className="text-[11px] text-muted-foreground">
-              {isEn ? "Tune intelligence level, effort and persona" : "Выберите модель, глубину рассуждения и роль агента"}
+              {isEn ? "Tune intelligence level, flagship model and persona" : "Выберите модель, флагман Ultra, глубину рассуждения и роль"}
             </p>
           </div>
           <button
@@ -89,10 +96,10 @@ export function ApkModelAgentSheet({
         </header>
 
         <div className="apk-model-sheet-scroll max-h-[72vh] overflow-y-auto px-5 py-4 space-y-5">
-          {/* MODELS */}
+          {/* IGSEEK CORE MODES */}
           <div className="space-y-2">
             <div className="apk-model-sheet-label text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {isEn ? "MODEL" : "Модель"}
+              {isEn ? "IGSEEK ENGINE MODE" : "Режим IGseek"}
             </div>
             <div className="apk-model-sheet-options flex flex-col gap-2">
               {models.map((item) => {
@@ -118,7 +125,7 @@ export function ApkModelAgentSheet({
                       </span>
                     </span>
                     <span className="apk-model-sheet-plan rounded-full border border-border/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {isPro ? "Pro" : "Free"}
+                      {isUltra ? "Ultra" : isPro ? "Pro" : "Free"}
                     </span>
                     {selected && <Check className="h-4 w-4 shrink-0 text-[var(--brand)]" />}
                   </button>
@@ -126,6 +133,104 @@ export function ApkModelAgentSheet({
               })}
             </div>
           </div>
+
+          {/* IGSEEK ULTRA — FLAGSHIP MODEL PICKER */}
+          {onSelectUltraModel && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="apk-model-sheet-label inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-violet-400">
+                  <Flame className="h-3.5 w-3.5 text-violet-400" />
+                  {isEn ? "ULTRA FLAGSHIP MODEL" : "Флагманская модель Ultra"}
+                </span>
+                <span className="rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[9.5px] font-bold text-white">
+                  ULTRA
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isUltra) {
+                      onClose();
+                      onOpenPro();
+                    } else {
+                      onSelectUltraModel("");
+                    }
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
+                    !ultraModel
+                      ? "border-violet-500/70 bg-violet-500/12"
+                      : "border-border/75 bg-surface/50 hover:border-foreground/25"
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[12px] font-semibold text-foreground">
+                      {isEn ? "Auto · IGseek Core" : "Авто · Движок IGseek"}
+                    </span>
+                    <span className="block text-[10.5px] text-muted-foreground">
+                      {isEn ? "Default optimized DeepSeek V4 Flash routing" : "Стандартная быстрая маршрутизация IGseek"}
+                    </span>
+                  </span>
+                  {!ultraModel && <Check className="h-3.5 w-3.5 shrink-0 text-violet-400" />}
+                </button>
+
+                {ULTRA_FLAGSHIP_MODELS.map((m) => {
+                  const selected = isUltra && ultraModel === m.id;
+                  const locked = !isUltra;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        if (locked) {
+                          onClose();
+                          onOpenPro();
+                        } else {
+                          onSelectUltraModel(m.id);
+                        }
+                      }}
+                      className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
+                        selected
+                          ? "border-violet-500 bg-violet-500/15 shadow-xs"
+                          : locked
+                            ? "border-border/60 bg-surface/35 opacity-80 hover:border-violet-500/40"
+                            : "border-border/75 bg-surface/55 hover:border-violet-400/50"
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
+                          <span className="truncate">{m.name}</span>
+                          <span className="rounded-md bg-muted px-1.5 py-0.2 text-[9.5px] font-medium text-muted-foreground">
+                            {m.provider}
+                          </span>
+                        </span>
+                        <span className="block text-[10.5px] text-muted-foreground truncate">
+                          {isEn ? m.hintEn : m.hintRu}
+                        </span>
+                      </span>
+                      <span className="rounded-full border border-violet-500/35 bg-violet-500/10 px-2 py-0.5 text-[9.5px] font-semibold text-violet-400 shrink-0">
+                        {m.badge}
+                      </span>
+                      {locked ? (
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                      ) : (
+                        selected && <Check className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!isUltra && (
+                <p className="text-[11px] text-muted-foreground">
+                  {isEn
+                    ? "Activate IGseek Ultra to switch between GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro and more."
+                    : "Подключите IGseek Ultra, чтобы выбирать GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro и другие флагманы."}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* EFFORT SELECTOR RIGHT NEXT TO MODEL */}
           {onSelectEffort && (
@@ -182,8 +287,8 @@ export function ApkModelAgentSheet({
               {!isPro && (
                 <p className="text-[11px] text-muted-foreground">
                   {isEn
-                    ? "Free plan is fixed at Low effort. Upgrade to Pro to choose any level (None to Max)."
-                    : "На бесплатном плане зафиксирован уровень «Низкий». В Pro доступен любой уровень от «Выкл» до «Макс.»."}
+                    ? "Free plan is fixed at Low effort. Upgrade to Pro or Ultra to choose any level."
+                    : "На бесплатном плане зафиксирован уровень «Низкий». В Pro и Ultra доступен любой уровень от «Выкл» до «Макс.»."}
                 </p>
               )}
             </div>

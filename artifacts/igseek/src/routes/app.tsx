@@ -667,6 +667,13 @@ function Index() {
   const [lang, setLang] = useState<LangCode>(readStoredLang);
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
+  const [ultraModel, setUltraModelState] = useState<string>(() => {
+    try { return localStorage.getItem("igseek:ultra_model") || ""; } catch { return ""; }
+  });
+  const setUltraModel = (next: string) => {
+    setUltraModelState(next);
+    try { localStorage.setItem("igseek:ultra_model", next); } catch {}
+  };
   const [effort, setEffortState] = useState<EffortLevel>(() => {
     if (typeof window === "undefined") return "low";
     const saved = window.localStorage.getItem("igseek:effort");
@@ -2365,6 +2372,7 @@ function Index() {
           minute: "2-digit",
         }),
         reasoningEffort: subscriptionState.isPro ? effort : "low",
+        ...(subscriptionState.isUltra && ultraModel ? { ultraModel } : {}),
         clientTimezone,
         clientTzOffsetMinutes: nowClient.getTimezoneOffset(),
         userAttachments: sentAttachments.map((a) => {
@@ -4016,9 +4024,11 @@ function Index() {
                         <AssistantChatView
                           uid={user?.id ?? null}
                           isPro={subscriptionState.isPro}
+                          isUltra={Boolean(subscriptionState.isUltra)}
                           isGuest={isGuest}
                           lang={lang}
                           model={model}
+                          ultraModel={ultraModel}
                           effort={subscriptionState.isPro ? effort : "low"}
                           onOpenPro={() => openProfileTab("subscription")}
                           onRequireAuth={() => setAuthOpen(true)}
@@ -4406,13 +4416,16 @@ function Index() {
         open={modelSheetOpen}
         lang={lang}
         isPro={subscriptionState.isPro}
+        isUltra={Boolean(subscriptionState.isUltra)}
         model={model}
+        ultraModel={ultraModel}
         effort={subscriptionState.isPro ? effort : "low"}
         agent={agent}
         models={MODELS}
         agents={AGENTS}
         onClose={() => setModelSheetOpen(false)}
         onSelectModel={(next) => setModel(next as ModelId)}
+        onSelectUltraModel={setUltraModel}
         onSelectEffort={setEffort}
         onSelectAgent={(next) => setAgent(next as AgentId)}
         onOpenPro={() => openProfileTab("subscription")}

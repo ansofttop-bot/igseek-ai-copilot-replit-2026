@@ -2,9 +2,12 @@ import { doc, db, setDoc } from "./firebase";
 import { normalizeLicenseKey } from "./license-key-format";
 import { setUserProStatus } from "./prompt-limits";
 
+export type ClientSubscriptionPlan = "free" | "pro" | "ultra";
+
 export interface ClientSubscriptionState {
-  plan: "free" | "pro";
+  plan: ClientSubscriptionPlan;
   isPro: boolean;
+  isUltra: boolean;
   status: "active" | "expired" | "free";
   startedAt: string | null;
   expiresAt: string | null;
@@ -17,6 +20,7 @@ export interface ClientSubscriptionState {
 export const DEFAULT_FREE_SUBSCRIPTION: ClientSubscriptionState = {
   plan: "free",
   isPro: false,
+  isUltra: false,
   status: "free",
   startedAt: null,
   expiresAt: null,
@@ -31,6 +35,25 @@ const SUB_CACHE_PREFIX = "igseek:sub_cache_v1:";
 const SYNCED_PROOF_SESSION = new Map<string, string>();
 const IN_FLIGHT_PROFILE_SYNC = new Map<string, Promise<boolean>>();
 
+function normalizeClientSub(raw: Partial<ClientSubscriptionState> | null | undefined): ClientSubscriptionState {
+  const plan: ClientSubscriptionPlan =
+    raw?.plan === "ultra" ? "ultra" : raw?.plan === "pro" || raw?.isPro ? "pro" : "free";
+  const isPro = plan === "pro" || plan === "ultra";
+  const isUltra = plan === "ultra";
+  return {
+    plan,
+    isPro,
+    isUltra,
+    status: isPro ? "active" : raw?.status === "expired" ? "expired" : "free",
+    startedAt: raw?.startedAt ?? null,
+    expiresAt: raw?.expiresAt ?? null,
+    daysLeft: typeof raw?.daysLeft === "number" ? raw.daysLeft : 0,
+    lastKeyId: raw?.lastKeyId ?? null,
+    durationDays: typeof raw?.durationDays === "number" && raw.durationDays > 0 ? raw.durationDays : 30,
+    proof: raw?.proof ?? null,
+  };
+}
+
 export function saveCachedSubscription(
   uid: string | null | undefined,
   state: ClientSubscriptionState | null | undefined,
@@ -38,9 +61,10 @@ export function saveCachedSubscription(
 ): void {
   if (!uid || !state || typeof window === "undefined") return;
   try {
-    if (state.isPro) {
-      const expMs = state.expiresAt ? Date.parse(state.expiresAt) : 0;
-      if (expMs > Date.now() || state.daysLeft > 3650) {
+    const normalized = normalizeClientSub(state);
+    if (normalized.isPro) {
+      const expMs = normalized.expiresAt ? Date.parse(normalized.expiresAt) : 0;
+      if (expMs > Date.now() || normalized.daysLeft > 3650) {
         const existingRaw = window.localStorage.getItem(`${SUB_CACHE_PREFIX}${uid}`);
         const existingParsed = existingRaw
           ? (JSON.parse(existingRaw) as { needsProfileHeal?: boolean })
@@ -52,7 +76,7 @@ export function saveCachedSubscription(
         window.localStorage.setItem(
           `${SUB_CACHE_PREFIX}${uid}`,
           JSON.stringify({
-            subscription: state,
+            subscription: normalized,
             cachedAt: Date.now(),
             ...(needsProfileHeal ? { needsProfileHeal: true } : {}),
           }),
@@ -78,7 +102,7 @@ export function readCachedSubscription(
       needsProfileHeal?: boolean;
     };
     const sub = parsed?.subscription;
-    if (!sub || !sub.isPro) return null;
+    if (!sub || (!sub.isPro && sub.plan !== "pro" && sub.plan !== "ultra")) return null;
     const expMs = sub.expiresAt ? Date.parse(sub.expiresAt) : 0;
     const isLifetime = sub.daysLeft > 3650 || sub.lastKeyId === "pro_lifetime";
     if (!isLifetime && (!expMs || expMs <= Date.now())) {
@@ -88,10 +112,12 @@ export function readCachedSubscription(
     const daysLeft = isLifetime
       ? 9999
       : Math.max(1, Math.ceil((expMs - Date.now()) / (24 * 60 * 60 * 1000)));
+    const plan: ClientSubscriptionPlan = sub.plan === "ultra" || sub.isUltra ? "ultra" : "pro";
     return {
       ...sub,
-      plan: "pro",
+      plan,
       isPro: true,
+      isUltra: plan === "ultra",
       status: "active",
       daysLeft,
       ...(parsed?.needsProfileHeal ? { needsProfileHeal: true } : {}),
@@ -143,12 +169,13 @@ export async function syncSubscriptionProofToProfileFallback(
       sub.daysLeft > 3650 ||
       sub.lastKeyId === "pro_lifetime" ||
       (sub.durationDays || 0) >= 36500;
+    const planValue = sub.plan === "ultra" || sub.isUltra ? "ultra" : "pro";
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         await setDoc(
           doc(db, "profiles", uid),
           {
-            plan: "pro",
+            plan: planValue,
             ...(isLifetime ? { pro_lifetime: true, proLifetime: true } : {}),
             subscription_status: "active",
             ...(sub.startedAt ? { subscription_started_at: sub.startedAt } : {}),
@@ -183,7 +210,8 @@ export async function fetchSubscriptionStatus(
   token: string,
   uid?: string | null,
 ): Promise<ClientSubscriptionState> {
-  const cachedProof = getStoredSubscriptionProof(uid);
+  const cachedSub = readCachedSubscription(uid);
+  const cachedProof = cachedSub?.proof && cachedSub.proof.includes(".") ? cachedSub.proof : null;
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (cachedProof) headers["X-IGseek-Sub-Proof"] = cachedProof;
@@ -193,11 +221,29 @@ export async function fetchSubscriptionStatus(
     headers,
   });
   if (!res.ok) {
+    // Preserve valid non-expired local subscription on transient server error
+    if (cachedSub && cachedSub.isPro) {
+      return cachedSub;
+    }
     const err: any = new Error(`Subscription status error (${res.status})`);
     err.status = res.status;
     throw err;
   }
-  const data = (await res.json()) as ClientSubscriptionState;
+  const raw = (await res.json()) as Partial<ClientSubscriptionState>;
+  const data = normalizeClientSub(raw);
+
+  // Never let a transient cold-start "free" response wipe a valid, non-expired cached Pro/Ultra proof
+  if (!data.isPro && data.status !== "expired" && cachedSub?.isPro && cachedProof) {
+    const expMs = cachedSub.expiresAt ? Date.parse(cachedSub.expiresAt) : 0;
+    if (expMs > Date.now() || cachedSub.daysLeft > 3650) {
+      if (uid) {
+        setUserProStatus(uid, true);
+        void syncSubscriptionProofToProfileFallback(uid, cachedSub, { retries: 2 });
+      }
+      return cachedSub;
+    }
+  }
+
   if (uid) {
     setUserProStatus(uid, Boolean(data.isPro));
     saveCachedSubscription(uid, data);
@@ -230,11 +276,22 @@ export async function redeemLicenseKey(
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, any>;
   if (!res.ok) {
-    throw Object.assign(new Error(typeof data.error === "string" ? data.error : `Не удалось активировать ключ (${res.status})`), { status: res.status });
+    throw Object.assign(
+      new Error(typeof data.error === "string" ? data.error : `Не удалось активировать ключ (${res.status})`),
+      { status: res.status },
+    );
   }
-  const sub = data.subscription as ClientSubscriptionState | undefined;
-  if (data.redeemed !== true || !sub?.isPro || sub.plan !== "pro" || !sub.proof || !sub.expiresAt || !(Date.parse(sub.expiresAt) > Date.now())) {
-    throw new Error("Сервер не подтвердил активацию Pro. Синхронизируйте аккаунт и повторите попытку с тем же ключом.");
+  const rawSub = data.subscription as Partial<ClientSubscriptionState> | undefined;
+  const sub = normalizeClientSub(rawSub);
+  if (
+    data.redeemed !== true ||
+    !sub.isPro ||
+    (sub.plan !== "pro" && sub.plan !== "ultra") ||
+    !sub.proof ||
+    !sub.expiresAt ||
+    !(Date.parse(sub.expiresAt) > Date.now())
+  ) {
+    throw new Error("Сервер не подтвердил активацию подписки. Синхронизируйте аккаунт и повторите попытку с тем же ключом.");
   }
   if (uid) {
     setUserProStatus(uid, Boolean(sub.isPro));

@@ -214,7 +214,111 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
   }
 }
 
-export type ModelTier = "free" | "pro";
+export type ModelTier = "free" | "pro" | "ultra";
+export interface UltraModelOption {
+  id: string;
+  name: string;
+  provider: string;
+  badge: string;
+  hintRu: string;
+  hintEn: string;
+}
+
+/**
+ * Curated live flagship models available exclusively on IGseek Ultra via api.aikeysforyou.com.
+ */
+export const ULTRA_FLAGSHIP_MODELS: readonly UltraModelOption[] = [
+  {
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
+    provider: "OpenAI",
+    badge: "Flagship",
+    hintRu: "Максимум логики, кода и точности",
+    hintEn: "Peak coding, reasoning & precision",
+  },
+  {
+    id: "grok-4.7",
+    name: "Grok 4.7",
+    provider: "xAI",
+    badge: "Fast IQ",
+    hintRu: "Острый анализ и нестандартные решения",
+    hintEn: "Sharp analysis & bold reasoning",
+  },
+  {
+    id: "deepseek-v4-pro-0813",
+    name: "DeepSeek V4 Pro",
+    provider: "DeepSeek",
+    badge: "Architect",
+    hintRu: "Глубокая архитектура и математика",
+    hintEn: "Deep architecture & math mastery",
+  },
+  {
+    id: "qwen3.8-max",
+    name: "Qwen 3.8 Max",
+    provider: "Alibaba",
+    badge: "Multilingual",
+    hintRu: "Сильный флагман для русского и кода",
+    hintEn: "Top multilingual & code flagship",
+  },
+  {
+    id: "kimi-k3.1-pro",
+    name: "Kimi K3.1 Pro",
+    provider: "Moonshot",
+    badge: "LongCtx",
+    hintRu: "Сверхдлинный контекст и исследования",
+    hintEn: "Ultra-long context & research",
+  },
+  {
+    id: "glm-5.4",
+    name: "GLM 5.4",
+    provider: "Zhipu",
+    badge: "Agent",
+    hintRu: "Точный агент и работа с инструментами",
+    hintEn: "Precision agent & tool execution",
+  },
+  {
+    id: "nemotron-3-ultra",
+    name: "Nemotron 3 Ultra",
+    provider: "NVIDIA",
+    badge: "Systems",
+    hintRu: "Инженерные, системные и DevOps-задачи",
+    hintEn: "Engineering, systems & DevOps",
+  },
+  {
+    id: "minimax-m4",
+    name: "MiniMax M4",
+    provider: "MiniMax",
+    badge: "Creative",
+    hintRu: "Сильные тексты, сценарии и креатив",
+    hintEn: "Writing, storytelling & creative work",
+  },
+  {
+    id: "deepseek-v4.1-flash-1017-abliterated",
+    name: "DeepSeek V4.1 Unfiltered",
+    provider: "DeepSeek",
+    badge: "Direct",
+    hintRu: "Прямой режим без лишних отказов",
+    hintEn: "Direct mode with minimal refusals",
+  },
+] as const;
+
+export const ULTRA_COUNCIL_MODELS = [
+  "gpt-6.3-astra",
+  "grok-4.7",
+  "deepseek-v4-pro-0813",
+] as const;
+
+const ULTRA_MODEL_ID_SET = new Set<string>(ULTRA_FLAGSHIP_MODELS.map((m) => m.id));
+
+export function isValidUltraModelId(id: string | null | undefined): id is string {
+  return typeof id === "string" && ULTRA_MODEL_ID_SET.has(id.trim());
+}
+
+export function getUltraModelInfo(id: string | null | undefined): UltraModelOption | null {
+  if (!id) return null;
+  return ULTRA_FLAGSHIP_MODELS.find((m) => m.id === id.trim()) ?? null;
+}
+
 export const SUPPORTED_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
 export type ReasoningEffort = (typeof SUPPORTED_REASONING_EFFORTS)[number];
 

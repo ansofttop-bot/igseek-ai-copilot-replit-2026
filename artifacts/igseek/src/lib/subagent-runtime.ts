@@ -23,6 +23,7 @@ export type SubagentTaskInput = {
   agent: AgentId;
   workspace: GlobalPromptWorkspace;
   uiModel?: string;
+  modelOverride?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
 };
@@ -191,7 +192,7 @@ export async function runSubagentTask(input: SubagentTaskInput): Promise<Subagen
   }
 
   const baseUrl = getAiKeysBaseUrl();
-  const model = resolveKeyVault24DeepSeekModel(input.uiModel || "instinct", false);
+  const model = input.modelOverride || resolveKeyVault24DeepSeekModel(input.uiModel || "instinct", false);
   const timeoutMs = Math.max(10_000, Math.min(50_000, input.timeoutMs ?? 42_000));
 
   const controller = new AbortController();

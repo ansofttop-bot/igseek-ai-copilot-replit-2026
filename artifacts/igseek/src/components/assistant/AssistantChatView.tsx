@@ -163,9 +163,11 @@ const PRO_EFFORT_PRESETS: Array<{ id: EffortLevel; label: string }> = [
 export function AssistantChatView({
   uid,
   isPro,
+  isUltra = false,
   isGuest,
   lang,
   model,
+  ultraModel = "",
   effort,
   onOpenPro,
   onRequireAuth,
@@ -175,9 +177,11 @@ export function AssistantChatView({
 }: {
   uid: string | null;
   isPro: boolean;
+  isUltra?: boolean;
   isGuest: boolean;
   lang: string;
   model: string;
+  ultraModel?: string;
   effort: EffortLevel;
   onOpenPro: () => void;
   onRequireAuth: () => void;
@@ -318,6 +322,7 @@ export function AssistantChatView({
           body: JSON.stringify({
             messages: historyPayload,
             model: model === "chat" || model === "f1" ? model : "instinct",
+            ...(isUltra && ultraModel ? { ultraModel } : {}),
             reasoningEffort: isPro ? effort : "low",
             agent: "universal",
             workspace: "assistant",
@@ -651,6 +656,7 @@ export function AssistantChatView({
         lang={lang}
         compact={messages.length > 0}
         isPro={isPro}
+        isUltra={isUltra}
       />
 
       {/* Scrollable Chat Feed */}

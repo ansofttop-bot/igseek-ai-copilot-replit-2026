@@ -709,13 +709,15 @@ export async function callOpenRouterDeepSeekText(params: {
   temperature?: number;
   jsonMode?: boolean;
   timeoutMs?: number;
+  modelOverride?: string;
   signal?: AbortSignal;
 }): Promise<string | null> {
   const apiKey = getOpenRouterApiKey();
   if (!apiKey || params.signal?.aborted) return null;
 
   const baseUrl = getOpenRouterBaseUrl();
-  const rawCandidates = getOpenRouterFallbackChain(params.tier, params.uiModel ?? "instinct", false);
+  const baseCandidates = getOpenRouterFallbackChain(params.tier, params.uiModel ?? "instinct", false);
+  const rawCandidates = params.modelOverride ? [params.modelOverride, ...baseCandidates.filter((m) => m !== params.modelOverride)] : baseCandidates;
   const healthy = rawCandidates.filter((m) => !isOpenRouterModelCoolingDown(m));
   const candidates = healthy.length > 0 ? healthy : rawCandidates;
 
