@@ -44,7 +44,7 @@ const STATE_LABELS_EN: Record<FoxActivityState, string> = {
   error: "Needs attention",
 };
 
-interface FoxThemeVisuals {
+export interface FoxThemeVisuals {
   isDark: boolean;
   videoFilter: string;
 }
@@ -120,7 +120,7 @@ function computeRelativeLuminance([r, g, b]: [number, number, number]): number {
  * original IGseek fox adapts cleanly to ALL built-in themes, all accent presets,
  * and ANY arbitrary custom #RRGGBB theme color without opaque bounding boxes.
  */
-function detectFoxThemeVisuals(): FoxThemeVisuals {
+export function detectFoxThemeVisuals(): FoxThemeVisuals {
   if (typeof document === "undefined") {
     return { isDark: true, videoFilter: "none" };
   }

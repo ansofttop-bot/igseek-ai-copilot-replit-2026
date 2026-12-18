@@ -2010,3 +2010,32 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 .seek-drawer-fab-chat:active {
   transform: scale(0.97);
 }
+
+/* === Video-Inspired Sleek Composer Polish === */
+.seek-compose {
+  border: 1px solid color-mix(in srgb, var(--seek-ink) 11%, transparent);
+  background: color-mix(in srgb, var(--seek-ink) 5%, var(--seek-bg));
+  border-radius: 26px;
+  transition: border-color 180ms ease, border-radius 180ms ease, background-color 180ms ease;
+}
+.seek-compose[data-expanded="true"] {
+  border-radius: 22px;
+  border-color: color-mix(in srgb, var(--seek-ink) 15%, transparent);
+}
+.seek-compose > .seek-plus {
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--seek-ink) 6%, transparent);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.seek-compose > .seek-plus:hover {
+  background: color-mix(in srgb, var(--seek-ink) 11%, transparent);
+}
+.seek-compose > .seek-send {
+  border-radius: 9999px;
+  background: var(--seek-ink);
+  color: var(--seek-bg);
+  transition: opacity 150ms ease, transform 140ms ease;
+}
+.seek-compose > .seek-send:active {
+  transform: scale(0.94);
+}
