@@ -13,9 +13,9 @@ const DEBIAN_ROOT = path.resolve("/tmp/igseek_debian/home");
 const DEBIAN_SHELL = fsSync.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
 const MAX_OUTPUT_CHARS = 16_000;
 const MAX_FILE_READ_CHARS = 24_000;
-const MAX_DOWNLOAD_BYTES = 12 * 1024 * 1024; // 12 MB per downloaded file
-const DEFAULT_CMD_TIMEOUT_MS = 15_000;
-const MAX_CMD_TIMEOUT_MS = 25_000;
+const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024; // 50 MB per downloaded file
+const DEFAULT_CMD_TIMEOUT_MS = 20_000;
+const MAX_CMD_TIMEOUT_MS = 45_000;
 
 const FORBIDDEN_CMD_PATTERNS = [
   /\brm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+\/($|\s)/i,
@@ -48,6 +48,24 @@ function isInsideDir(candidate: string, base: string): boolean {
   return rCand.startsWith(prefix);
 }
 
+async function pruneStaleDebianScopes(currentSafe: string): Promise<void> {
+  try {
+    const entries = await fs.readdir(DEBIAN_ROOT, { withFileTypes: true });
+    const now = Date.now();
+    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === currentSafe) continue;
+      const full = path.join(DEBIAN_ROOT, entry.name);
+      const st = await fs.stat(full).catch(() => null);
+      if (st && now - st.mtimeMs > TWO_HOURS) {
+        await fs.rm(full, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export async function ensureDebianWorkspace(scope?: string | null): Promise<{
   homeDir: string;
   workspaceDir: string;
@@ -60,6 +78,7 @@ export async function ensureDebianWorkspace(scope?: string | null): Promise<{
   await fs.mkdir(downloadsDir, { recursive: true });
   await fs.mkdir(path.join(workspaceDir, "scripts"), { recursive: true });
   await fs.mkdir(path.join(workspaceDir, "tmp"), { recursive: true });
+  void pruneStaleDebianScopes(safe);
   return { homeDir, workspaceDir, downloadsDir };
 }
 
@@ -91,6 +110,14 @@ function buildDebianEnv(homeDir: string, workspaceDir: string): Record<string, s
   env.PAGER = "cat";
   env.DEBIAN_FRONTEND = "noninteractive";
   env.CI = "true";
+  const tmpDir = path.join(workspaceDir, "tmp");
+  env.TMPDIR = tmpDir;
+  env.TEMP = tmpDir;
+  env.TMP = tmpDir;
+  env.XDG_CACHE_HOME = path.join(tmpDir, "cache");
+  env.PIP_CACHE_DIR = path.join(tmpDir, "pip-cache");
+  env.NPM_CONFIG_CACHE = path.join(tmpDir, "npm-cache");
+  env.npm_config_cache = path.join(tmpDir, "npm-cache");
   env.IGSEEK_OS = "Debian GNU/Linux 12 (bookworm)";
   env.IGSEEK_WORKSPACE = workspaceDir;
   return env;
@@ -145,8 +172,15 @@ export async function runDebianTerminal(params: {
   const relCwd = path.relative(workspaceDir, workDir) || ".";
   const osInfo = `Debian GNU/Linux (${os.platform()} ${os.release()} ${os.arch()})`;
 
+  // Serverless root '/' is a read-only container image that always reports 100% full in df;
+  // redirect bare `df` / `df -h` / `df -h /` to the actual writable workspace volume ($IGSEEK_WORKSPACE).
+  const effectiveCommand = command
+    .replace(/(^|[;&|]\s*)df(\s+-[a-zA-Z]+)*(\s+\/)?(?=\s*($|[;&|]))/g, (_m, pre, flags) => {
+      return `${pre}df${flags || " -h"} "$IGSEEK_WORKSPACE"`;
+    });
+
   try {
-    const { stdout, stderr } = await execAsync(command, {
+    const { stdout, stderr } = await execAsync(effectiveCommand, {
       cwd: workDir,
       shell: DEBIAN_SHELL,
       timeout,

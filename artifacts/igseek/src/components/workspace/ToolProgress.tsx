@@ -156,11 +156,18 @@ const statusLabels = {
  * Miniature theme-adaptive IGseek Fox with real tail-wagging animation.
  * Shown ONLY while the assistant is actively executing a real tool/task (not simple chat greetings).
  */
-const MiniWaggingFox = memo(function MiniWaggingFox() {
+const MiniFox = memo(function MiniFox({ mode }: { mode: "task" | "idle" }) {
   const [visuals, setVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
   const [failed, setFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const src = visuals.isDark ? "/fox/fox-tail-wag.mp4" : "/fox/fox-light-tail-wag.mp4";
+  const src =
+    mode === "task"
+      ? visuals.isDark
+        ? "/fox/fox-tail-wag.mp4"
+        : "/fox/fox-light-tail-wag.mp4"
+      : visuals.isDark
+        ? "/fox/fox-ear-blink.mp4"
+        : "/fox/fox-light-ear-blink.mp4";
 
   useEffect(() => {
     const sync = () => {
@@ -357,11 +364,7 @@ export const ToolProgress = memo(function ToolProgress({
             className="ig-exec-trigger is-live"
             onClick={() => setSummaryOpen(true)}
           >
-            {hasRealTask ? (
-              <MiniWaggingFox />
-            ) : (
-              <span className="ig-exec-orb" aria-hidden="true" />
-            )}
+            <MiniFox mode={hasRealTask ? "task" : "idle"} />
             <span className="ig-exec-label is-shimmer">
               {formatRunningHeadline(active, last, language, isRu, reasoning)}
             </span>
@@ -426,11 +429,7 @@ export const ToolProgress = memo(function ToolProgress({
             <div className="ig-summary-body">
               <div className="ig-summary-meta-row">
                 {live ? (
-                  hasRealTask ? (
-                    <MiniWaggingFox />
-                  ) : (
-                    <Clock size={16} strokeWidth={1.6} className="ig-summary-meta-ico" />
-                  )
+                  <MiniFox mode={hasRealTask ? "task" : "idle"} />
                 ) : (
                   <Lightbulb size={16} strokeWidth={1.6} className="ig-summary-meta-ico" />
                 )}

@@ -2049,10 +2049,12 @@ function Index() {
   };
 
   const loadChat = async (chatId: string) => {
-    if (!user || chatId === activeChatId) return;
+    if (!user) return;
+    if (chatId === activeChatId && messages.length > 0 && tab === "chat") return;
     setActiveChatId(chatId);
     activeChatIdRef.current = chatId;
     setAttachments([]);
+    setTab("chat");
 
     const activeJob = backgroundJobsRef.current.get(chatId);
     if (activeJob) {
@@ -2097,9 +2099,17 @@ function Index() {
     if (loadErr) {
       console.error("Failed to load chat messages from cloud:", loadErr);
     }
-    if (data) {
+    let rows: any[] = Array.isArray(data) ? data : [];
+    if (rows.length === 0) {
+      // Fallback to guest/local store if messages were written before cloud sync completed
+      const guestMsgs = readGuestStore().messages[chatId];
+      if (Array.isArray(guestMsgs) && guestMsgs.length > 0) {
+        rows = guestMsgs;
+      }
+    }
+    if (rows.length > 0) {
       setMessages(
-        data.map((r: any) => ({
+        rows.map((r: any) => ({
           id: r.id,
           role: r.role as "user" | "assistant",
           content: r.content ?? "",
@@ -2107,13 +2117,13 @@ function Index() {
           reasoning: r.reasoning ?? undefined,
           artifacts: (r.artifacts as Artifact[] | null) ?? undefined,
           images: (r.images as GeneratedImage[] | null) ?? undefined,
-          webImages: (r.web_images as WebImagePayload[] | null) ?? undefined,
-          calendarEvents: (r.calendar_events as CalendarEventPayload[] | null) ?? undefined,
-          taskEvents: (r.task_events as ChatMessage["taskEvents"] | null) ?? undefined,
-          gmailEvents: (r.gmail_events as ChatMessage["gmailEvents"] | null) ?? undefined,
+          webImages: (r.web_images ?? r.webImages ?? undefined) as WebImagePayload[] | undefined,
+          calendarEvents: (r.calendar_events ?? r.calendarEvents ?? undefined) as CalendarEventPayload[] | undefined,
+          taskEvents: (r.task_events ?? r.taskEvents ?? undefined) as ChatMessage["taskEvents"] | undefined,
+          gmailEvents: (r.gmail_events ?? r.gmailEvents ?? undefined) as ChatMessage["gmailEvents"] | undefined,
           refusals: (r.refusals as ChatMessage["refusals"] | null) ?? undefined,
-          tabTransitions: (r.tab_transitions as ChatMessage["tabTransitions"] | null) ?? undefined,
-          memorySaved: Boolean(r.memory_saved) || undefined,
+          tabTransitions: (r.tab_transitions ?? r.tabTransitions ?? undefined) as ChatMessage["tabTransitions"] | undefined,
+          memorySaved: Boolean(r.memory_saved ?? r.memorySaved) || undefined,
           variants: Array.isArray(r.variants) ? (r.variants as ChatMessageVariant[]) : undefined,
           activeVariantIndex: typeof (r.active_variant_index ?? r.activeVariantIndex) === "number" ? (r.active_variant_index ?? r.activeVariantIndex) : undefined,
         })),

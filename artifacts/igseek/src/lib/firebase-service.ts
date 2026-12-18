@@ -1225,18 +1225,48 @@ class FirestoreQueryBuilder<T = any> {
         items = snap.docs.map((d: any) => normalizeDocData<T>(d.id, d.data()));
       }
 
+      // Merge locally cached items (e.g. saved offline or before Firestore sync finished)
+      if (this.collectionName === 'chat_messages' || this.collectionName === 'chats') {
+        const localStore = readLocalCollection(this.collectionName);
+        const existingIds = new Set(items.map((x: any) => String(x?.id || '')));
+        for (const [id, raw] of Object.entries(localStore)) {
+          if (!existingIds.has(id)) {
+            items.push(normalizeDocData<T>(id, raw));
+          }
+        }
+      }
+
+      const activeUidForMatch = auth.currentUser?.uid || getLocalFallbackUser()?.uid;
       for (const f of effectiveFilters) {
-        if (f === primaryFilter) continue;
-        if (f.op === '==') items = items.filter((i: any) => i[f.field] === f.value);
+        if (f === primaryFilter && this.collectionName !== 'chat_messages' && this.collectionName !== 'chats') continue;
+        if (f.op === '==') {
+          items = items.filter((i: any) => {
+            if (f.field === 'user_id' || f.field === 'userId') {
+              return i.user_id === f.value || i.userId === f.value || (!i.user_id && !i.userId && activeUidForMatch === f.value);
+            }
+            if (f.field === 'chat_id' || f.field === 'chatId') {
+              return i.chat_id === f.value || i.chatId === f.value;
+            }
+            return i[f.field] === f.value;
+          });
+        }
         if (f.op === '!=') items = items.filter((i: any) => i[f.field] !== f.value);
         if (f.op === '>') items = items.filter((i: any) => i[f.field] > f.value);
         if (f.op === 'in') items = items.filter((i: any) => Array.isArray(f.value) && f.value.includes(i[f.field]));
       }
 
+      // If Firestore + local store returned empty for a specific chat_messages query, try server API fallback
+      if (items.length === 0 && this.collectionName === 'chat_messages') {
+        const fallback = await this.readFallbackCollectionItems();
+        if (fallback.length > 0) {
+          items = fallback as any[];
+        }
+      }
+
       for (const o of this.orderBys) {
         items.sort((a: any, b: any) => {
-          const av = a[o.field] ?? '';
-          const bv = b[o.field] ?? '';
+          const av = a[o.field] ?? (o.field === 'position' ? (a.created_at || a.createdAt || 0) : '');
+          const bv = b[o.field] ?? (o.field === 'position' ? (b.created_at || b.createdAt || 0) : '');
           if (av < bv) return o.direction === 'asc' ? -1 : 1;
           if (av > bv) return o.direction === 'asc' ? 1 : -1;
           return 0;

@@ -57,7 +57,7 @@ const SUBAGENT_DEBIAN_TOOLS = [
     function: {
       name: "debian_terminal",
       description:
-        "Execute a real shell command in the Debian Linux /workspace environment. Returns stdout, stderr, and exitCode.",
+        "Execute a real shell command in the writable Debian Linux /workspace environment ($IGSEEK_WORKSPACE, $TMPDIR on ephemeral storage; root / is a read-only OS layer). Returns stdout, stderr, and exitCode.",
       parameters: {
         type: "object",
         properties: {
