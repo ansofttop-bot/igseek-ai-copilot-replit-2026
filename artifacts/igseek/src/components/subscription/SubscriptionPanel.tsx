@@ -2,13 +2,11 @@ import { useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Check,
-  Crown,
-  Flame,
+  ClipboardPaste,
   KeyRound,
   Loader2,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -21,9 +19,9 @@ import { normalizeLicenseKey, isValidLicenseKeyFormat } from "@/lib/license-key-
 import { localeFor, type LangCode } from "@/lib/i18n";
 
 /**
- * Subscription settings tab rendered inside ProfileModal ("Subscription" tab).
- * Displays Free vs Pro vs Ultra tier capabilities and provides one-time license key activation
- * for both IGseek Pro and IGseek Ultra keys (exact duration encoded in server registry).
+ * Subscription & License Key desk rendered inside ProfileModal and APK settings.
+ * Redesigned with quiet chrome, 4px rhythm, tactile key activation focus,
+ * and clean Free / Pro / Ultra capability breakdown.
  */
 interface SubscriptionPanelProps {
   uid: string;
@@ -52,9 +50,29 @@ export function SubscriptionPanel({
   const activationLock = useRef(false);
   const [syncing, setSyncing] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
   const isRu = lang === "ru";
   const isUltra = Boolean(subscription.isUltra || subscription.plan === "ultra");
-  const activePlanName = isUltra ? "IGseek Ultra" : subscription.isPro ? "IGseek Pro" : t("Free plan");
+  const isPro = Boolean(subscription.isPro);
+  const activePlanName = isUltra ? "IGseek Ultra" : isPro ? "IGseek Pro" : t("Free plan");
+
+  const normalizedKey = normalizeLicenseKey(licenseKey);
+  const keyLooksValid = normalizedKey.length > 0 && isValidLicenseKeyFormat(normalizedKey);
+  const keyGroupCount = normalizedKey ? normalizedKey.split("-").filter(Boolean).length : 0;
+
+  const handlePaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        setLicenseKey(text.trim());
+        if (errorText) setErrorText(null);
+        inputRef.current?.focus();
+      }
+    } catch {
+      inputRef.current?.focus();
+    }
+  };
 
   const handleSyncAccount = async () => {
     if (isGuest) {
@@ -78,16 +96,16 @@ export function SubscriptionPanel({
       toast.success(
         next.isPro
           ? isRu
-            ? `Подписка ${nextName} синхронизирована с аккаунтом!`
-            : `${nextName} synced with your account!`
+            ? `Подписка ${nextName} синхронизирована с аккаунтом`
+            : `${nextName} synced with your account`
           : isRu
-            ? "Аккаунт проверен: активен план Free."
-            : "Account checked: Free plan active.",
+            ? "Аккаунт проверен: активен тариф Free"
+            : "Account checked: Free plan active",
       );
     } catch (err: any) {
       toast.error(
         err?.message ||
-          (isRu ? "Не удалось синхронизировать подписку." : "Failed to sync subscription."),
+          (isRu ? "Не удалось синхронизировать подписку" : "Failed to sync subscription"),
       );
     } finally {
       setSyncing(false);
@@ -105,8 +123,8 @@ export function SubscriptionPanel({
     if (!isValidLicenseKeyFormat(clean)) {
       setErrorText(
         isRu
-          ? "Проверьте полный ключ IGSK: 3 или 5 групп после префикса."
-          : "Enter a complete IGSK key (3 or 5 groups after the prefix).",
+          ? "Введите полный ключ IGSK: 3 или 5 групп после префикса"
+          : "Enter a complete IGSK key (3 or 5 groups after the prefix)",
       );
       return;
     }
@@ -117,8 +135,8 @@ export function SubscriptionPanel({
       const token = await getToken();
       if (!token) {
         const msg = isRu
-          ? "Войдите в аккаунт IGseek (через Google), чтобы активировать ключ Pro или Ultra."
-          : "Sign in to your IGseek account to activate a Pro or Ultra key.";
+          ? "Войдите в аккаунт IGseek, чтобы активировать ключ Pro или Ultra"
+          : "Sign in to your IGseek account to activate a Pro or Ultra key";
         setErrorText(msg);
         toast.error(msg);
         onRequestAuth?.();
@@ -134,20 +152,23 @@ export function SubscriptionPanel({
       setLicenseKey("");
       setErrorText(null);
       const grantedDays = res.subscription.durationDays || 30;
-      const tierLabel = res.subscription.isUltra || res.subscription.plan === "ultra" ? "IGseek Ultra" : "IGseek Pro";
+      const tierLabel =
+        res.subscription.isUltra || res.subscription.plan === "ultra"
+          ? "IGseek Ultra"
+          : "IGseek Pro";
       toast.success(
         res.recovered
           ? isRu
-            ? `Подписка ${tierLabel} по этому ключу успешно восстановлена!`
-            : `Your ${tierLabel} subscription for this key has been restored!`
+            ? `Подписка ${tierLabel} по этому ключу восстановлена`
+            : `${tierLabel} subscription for this key restored`
           : isRu
-            ? `Ключ активирован — ${tierLabel} подключён на ${grantedDays} дн.!`
-            : `Key redeemed — ${tierLabel} is active for ${grantedDays} days!`,
+            ? `Ключ активирован — ${tierLabel} на ${grantedDays} дн.`
+            : `Key activated — ${tierLabel} active for ${grantedDays} days`,
       );
     } catch (err: any) {
       const msg =
         err?.message ||
-        (isRu ? "Не удалось активировать ключ." : "Failed to activate license key.");
+        (isRu ? "Не удалось активировать ключ" : "Failed to activate license key");
       setErrorText(msg);
       toast.error(msg);
     } finally {
@@ -156,245 +177,241 @@ export function SubscriptionPanel({
     }
   };
 
-  const isLifetime = subscription.isPro && subscription.daysLeft > 3650;
+  const isLifetime = isPro && subscription.daysLeft > 3650;
+  const isExpired = !isPro && subscription.status === "expired";
   const formattedExpiry = subscription.expiresAt
     ? new Date(subscription.expiresAt).toLocaleDateString(localeFor(lang), {
         day: "numeric",
-        month: "long",
+        month: "short",
         year: "numeric",
       })
     : null;
 
+  const tiers = [
+    {
+      id: "ultra" as const,
+      name: "IGseek Ultra",
+      meta: isRu ? "9 моделей · 16K" : "9 models · 16K",
+      active: isUltra,
+      accent: true,
+      features: isRu
+        ? [
+            "Выбор из 9 флагманских моделей: GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro, GLM 5.4, Nemotron 3 Ultra",
+            "Супер-Совет ИИ из 3 моделей параллельно (GPT-6.3, Grok 4.7, DeepSeek V4 Pro)",
+            "Лимит генерации 16K токенов, субагенты на выбранной модели и все возможности Pro",
+          ]
+        : [
+            "Choose from 9 flagship models: GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro, GLM 5.4, Nemotron 3 Ultra",
+            "3-model Super Council running GPT-6.3, Grok 4.7, and DeepSeek V4 Pro in parallel",
+            "Extended 16K output budget, subagents on your chosen model, and all Pro capabilities",
+          ],
+    },
+    {
+      id: "pro" as const,
+      name: "IGseek Pro",
+      meta: isRu ? "2–30 дней" : "2–30 days",
+      active: isPro && !isUltra,
+      accent: false,
+      features: isRu
+        ? [
+            "Совет ИИ из 2 экспертов и глубокое рассуждение до уровня Max",
+            "Безлимитные Фото, Flow, Engine и облачная память",
+            "Озвучка ответов, экспорт в Markdown и фоновый Автопилот Google",
+          ]
+        : [
+            "2-expert AI Council and Deep Reasoning up to Max effort",
+            "Unlimited Photos, Flow, Engine, and Cloud Memory",
+            "Voice playback, Markdown export, and Google Autopilot",
+          ],
+    },
+    {
+      id: "free" as const,
+      name: t("Free"),
+      meta: isRu ? "Базовый" : "Base",
+      active: !isPro,
+      accent: false,
+      features: isRu
+        ? [
+            "Безлимитный чат, веб-поиск и терминал Debian Linux",
+            "5 фото в сутки, 4 запуска Flow и 4 запуска Engine",
+            "До 12 фактов в облачной памяти",
+          ]
+        : [
+            "Unlimited chat, web search, and Debian Linux terminal",
+            "5 photos per day, 4 Flow runs, and 4 Engine runs",
+            "Up to 12 saved facts in Cloud Memory",
+          ],
+    },
+  ];
+
   return (
-    <div className="ig-plan-panel space-y-4">
-      {/* Current Plan Status Card */}
-      <div
-        className={`rounded-2xl border p-4 space-y-3 ${
-          isUltra
-            ? "border-violet-500/50 bg-gradient-to-br from-violet-500/15 via-fuchsia-500/10 to-amber-500/10"
-            : subscription.isPro
-              ? "border-brand/40 bg-brand/10"
-              : "border-border/80 bg-surface-elevated/40"
-        }`}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-0.5">
+    <div className="ig-plan-panel space-y-5">
+      {/* 1. Active Plan Status Bar */}
+      <section className="rounded-xl border border-border bg-surface p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
-              {isUltra ? (
-                <Flame className="h-4 w-4 text-violet-400" />
-              ) : (
-                <Crown
-                  className={`h-4 w-4 ${subscription.isPro ? "text-brand" : "text-muted-foreground"}`}
-                />
-              )}
-              <span className="text-sm font-semibold text-foreground">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  isPro
+                    ? "bg-[var(--brand)]"
+                    : isExpired
+                      ? "bg-amber-500/80"
+                      : "bg-muted-foreground/45"
+                }`}
+              />
+              <h2 className="text-[15px] font-medium tracking-[-0.01em] text-foreground truncate">
                 {activePlanName}
-              </span>
-              {isUltra ? (
-                <span className="rounded-md bg-gradient-to-r from-violet-600 via-fuchsia-600 to-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                  ULTRA
-                </span>
-              ) : (
-                subscription.isPro && (
-                  <span className="rounded-md bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    {t("Active plan")}
-                  </span>
-                )
-              )}
-              {!subscription.isPro && subscription.status === "expired" && (
-                <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+              </h2>
+              {isExpired && (
+                <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                   {t("Expired")}
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              {subscription.isPro
+            <p className="text-xs text-muted-foreground leading-relaxed tabular-nums">
+              {isPro
                 ? isLifetime
                   ? isRu
                     ? "Активна бессрочно · синхронизирована с аккаунтом"
                     : "Active permanently · synced with account"
-                  : `${t("Valid until")} ${formattedExpiry || "—"} · ${subscription.daysLeft} ${t("d. left")}`
-                : t("Unlimited Chat, Engine, Flow & Photos on standard models.")}
+                  : isRu
+                    ? `Осталось ${subscription.daysLeft} дн. · действует до ${formattedExpiry || "—"}`
+                    : `${subscription.daysLeft} days left · valid until ${formattedExpiry || "—"}`
+                : isRu
+                  ? "Базовый доступ к чату, поиску и стандартным моделям"
+                  : "Standard access to chat, search, and base models"}
             </p>
           </div>
-          <div className="text-right shrink-0">
-            <div className="text-sm font-bold text-foreground">
-              {isLifetime
-                ? isRu
-                  ? "Бессрочно"
-                  : "Lifetime"
+
+          <div className="shrink-0 text-right tabular-nums">
+            <div className="text-sm font-medium text-foreground">
+              {isPro
+                ? isLifetime
+                  ? isRu
+                    ? "Бессрочно"
+                    : "Lifetime"
+                  : isRu
+                    ? `${subscription.durationDays || 30} дн.`
+                    : `${subscription.durationDays || 30} days`
                 : isRu
-                  ? `${subscription.durationDays || 30} дн.`
-                  : `${subscription.durationDays || 30} days`}
+                  ? "Free"
+                  : "Free"}
             </div>
-            <div className="text-[10px] text-muted-foreground">
-              {isLifetime ? (isUltra ? "Ultra" : "Pro") : isRu ? "по ключу" : "by key"}
+            <div className="text-[11px] font-mono text-muted-foreground">
+              {isPro && subscription.lastKeyId
+                ? `#${subscription.lastKeyId.slice(0, 10)}`
+                : isRu
+                  ? "по ключу"
+                  : "license key"}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
-          {subscription.isPro && subscription.lastKeyId ? (
-            <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium truncate">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                #{subscription.lastKeyId.slice(0, 14)}
-              </span>
-            </span>
-          ) : (
-            <span className="truncate">
-              {isRu ? "Облачная синхронизация аккаунта" : "Cloud account sync"}
-            </span>
-          )}
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="text-xs text-muted-foreground truncate">
+            {isRu ? "Синхронизация статуса с аккаунтом" : "Account status sync"}
+          </span>
           <button
             type="button"
             onClick={() => void handleSyncAccount()}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 hover:bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
-            {isRu ? "Синхронизировать" : "Sync"}
+            <RefreshCw className={`h-3.5 w-3.5 text-muted-foreground ${syncing ? "animate-spin" : ""}`} strokeWidth={1.5} />
+            {isRu ? "Обновить" : "Sync"}
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* Plan Comparison: Free / Pro / Ultra */}
-      <div className="ig-plan-comparison grid grid-cols-1 gap-2.5">
-        {/* ULTRA Tier Card */}
-        <div className="rounded-xl border border-violet-500/50 bg-gradient-to-br from-violet-500/12 via-fuchsia-500/8 to-amber-500/8 p-3.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-              <Flame className="h-3.5 w-3.5 text-violet-400" />
-              IGseek Ultra
-            </span>
-            <span className="rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[10px] font-bold text-white">
-              {isRu ? "ФЛАГМАН" : "FLAGSHIP"}
-            </span>
-          </div>
-          <ul className="space-y-1.5 text-[11px] text-foreground/90">
-            <li className="flex items-start gap-1.5">
-              <Check className="h-3.5 w-3.5 text-violet-400 shrink-0 mt-0.5" />
-              <span>
-                {isRu
-                  ? "Выбор из 9 флагманских моделей: GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro, GLM 5.4, Nemotron 3 Ultra"
-                  : "Pick from 9 flagship models: GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro, GLM 5.4, Nemotron 3 Ultra"}
-              </span>
-            </li>
-            <li className="flex items-start gap-1.5">
-              <Check className="h-3.5 w-3.5 text-violet-400 shrink-0 mt-0.5" />
-              <span>
-                {isRu
-                  ? "👑 Супер-Совет ИИ из 3 разных флагманов одновременно (GPT-6.3 + Grok 4.7 + DeepSeek V4 Pro)"
-                  : "👑 3-Model Super Council running GPT-6.3 + Grok 4.7 + DeepSeek V4 Pro in parallel"}
-              </span>
-            </li>
-            <li className="flex items-start gap-1.5">
-              <Check className="h-3.5 w-3.5 text-violet-400 shrink-0 mt-0.5" />
-              <span>
-                {isRu
-                  ? "Увеличенный лимит генерации (16K токенов) + субагенты на выбранной флагманской модели + все функции Pro"
-                  : "Extended 16K output budget + subagents on your flagship model + all Pro features"}
-              </span>
-            </li>
-          </ul>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div className="rounded-xl border border-brand/45 bg-brand/5 p-3.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-                <Sparkles className="h-3.5 w-3.5 text-brand" />
-                Pro
-              </span>
-              <span className="text-[11px] font-mono font-semibold text-brand">
-                {isRu ? "2–30 дней" : "2–30 days"}
-              </span>
-            </div>
-            <ul className="space-y-1.5 text-[11px] text-foreground/90">
-              <li className="flex items-start gap-1.5">
-                <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
-                <span>{isRu ? "⚔️ Совет ИИ (2 эксперта)" : "⚔️ AI Council (2 experts)"}</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
-                <span>{isRu ? "Безлимит Фото, Flow, Engine, Память" : "Unlimited Photos, Flow, Engine, Memory"}</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <Check className="h-3.5 w-3.5 text-brand shrink-0 mt-0.5" />
-                <span>{isRu ? "Deep Reasoning (до Макс.), озвучка, экспорт .md" : "Deep Reasoning (up to Max), Voice, .md export"}</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="rounded-xl border border-border/70 bg-surface-elevated/30 p-3.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">{t("Free")}</span>
-              <span className="text-[11px] font-mono text-muted-foreground">
-                {isRu ? "Базовый" : "Base"}
-              </span>
-            </div>
-            <ul className="space-y-1.5 text-[11px] text-muted-foreground">
-              <li className="flex items-start gap-1.5">
-                <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>{isRu ? "Безлимитный чат и веб-поиск" : "Unlimited Chat & web search"}</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>{isRu ? "5 фото / сутки · 4 Flow & 4 Engine" : "5 photos / day · 4 Flow & 4 Engine"}</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>{isRu ? "До 12 фактов в памяти" : "Up to 12 Cloud Memories"}</span>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
-      {/* License Key Redemption Form */}
+      {/* 2. License Key Activation Deck (Primary Action) */}
       <form
         onSubmit={(e) => void handleRedeem(e)}
-        className="rounded-xl border border-border/80 bg-surface-elevated/40 p-3.5 space-y-3"
+        className="rounded-xl border border-border bg-surface p-4 sm:p-5 space-y-4"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-            <KeyRound className="h-3.5 w-3.5 text-brand" />
-            <span>
-              {subscription.isPro
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+            <h3 className="text-sm font-medium text-foreground truncate">
+              {isPro
                 ? isRu
-                  ? "Продлить или улучшить подписку ключом"
+                  ? "Продлить или обновить ключ"
                   : "Extend or upgrade with a key"
                 : isRu
-                  ? "Активация ключа Pro / Ultra"
-                  : "Activate Pro / Ultra license key"}
-            </span>
+                  ? "Активация лицензионного ключа"
+                  : "Activate license key"}
+            </h3>
           </div>
-          <span className="text-[10px] font-mono text-muted-foreground">
-            {isRu ? "Pro & Ultra" : "Pro & Ultra"}
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+            {keyLooksValid
+              ? isRu
+                ? "Формат верный"
+                : "Valid format"
+              : normalizedKey
+                ? `${keyGroupCount}/4`
+                : "IGSK"}
           </span>
         </div>
 
         <div className="space-y-2">
-          <input
-            type="text"
-            value={licenseKey}
-            onChange={(e) => {
-              setLicenseKey(e.target.value);
-              if (errorText) setErrorText(null);
-            }}
-            placeholder="IGSK-XXXX-XXXX-XXXX"
-            aria-label={isRu ? "Ключ активации" : "License key"}
-            maxLength={128}
-            autoCapitalize="characters"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={activating}
-            className="w-full rounded-xl border border-border/80 bg-background/80 px-3.5 py-2.5 text-xs font-mono tracking-wider text-foreground placeholder:text-muted-foreground/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-all"
-          />
+          <div className="relative flex items-center">
+            <input
+              ref={inputRef}
+              type="text"
+              value={licenseKey}
+              onChange={(e) => {
+                setLicenseKey(e.target.value);
+                if (errorText) setErrorText(null);
+              }}
+              placeholder="IGSK-XXXX-XXXX-XXXX"
+              aria-label={isRu ? "Ключ активации" : "License key"}
+              maxLength={128}
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={activating}
+              className={`h-11 w-full rounded-lg border bg-background pl-3.5 pr-20 font-mono text-[13px] tracking-[0.06em] text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 transition-[border-color,box-shadow] ${
+                errorText
+                  ? "border-destructive/60 focus:border-destructive focus:ring-destructive/15"
+                  : keyLooksValid
+                    ? "border-[var(--brand)]/70 focus:border-[var(--brand)] focus:ring-[var(--brand)]/15"
+                    : "border-border focus:border-[var(--brand)] focus:ring-[var(--brand)]/15"
+              }`}
+            />
+            <div className="absolute right-1.5 flex items-center gap-1">
+              {licenseKey && !activating && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLicenseKey("");
+                    setErrorText(null);
+                    inputRef.current?.focus();
+                  }}
+                  aria-label={isRu ? "Очистить поле" : "Clear key"}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handlePaste()}
+                disabled={activating}
+                title={isRu ? "Вставить из буфера" : "Paste from clipboard"}
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface px-2 text-[11px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span className="hidden sm:inline">{isRu ? "Вставить" : "Paste"}</span>
+              </button>
+            </div>
+          </div>
 
           {errorText && (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500 dark:text-red-400">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.5} />
               <span>{errorText}</span>
             </div>
           )}
@@ -403,28 +420,93 @@ export function SubscriptionPanel({
         <button
           type="submit"
           disabled={activating}
-          className="w-full rounded-xl bg-[var(--brand)] hover:brightness-110 text-white py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 shadow-sm"
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand)] px-4 text-[13px] font-medium text-white hover:opacity-92 active:scale-[0.99] transition-[opacity,transform] cursor-pointer disabled:opacity-55"
         >
           {activating ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
               {isRu ? "Активация ключа…" : "Activating key…"}
             </>
           ) : isGuest ? (
             isRu ? "Войти для активации ключа" : "Sign in to activate key"
-          ) : subscription.isPro ? (
-            isRu ? "Активировать / продлить ключ" : "Redeem / extend key"
+          ) : isPro ? (
+            isRu ? "Активировать или продлить ключ" : "Redeem or extend key"
           ) : (
             isRu ? "Активировать ключ" : "Activate key"
           )}
         </button>
 
-        <p className="text-[10px] text-center text-muted-foreground leading-relaxed">
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
           {isRu
-            ? "Поддерживаются ключи IGseek Pro и IGseek Ultra (2, 3, 4, 5, 30 дней). Подписка автоматически привязывается к вашему аккаунту."
-            : "Supports IGseek Pro and IGseek Ultra keys (2, 3, 4, 5, 30 days). Subscriptions sync automatically with your account."}
+            ? "Поддерживаются ключи IGseek Pro и IGseek Ultra на 2, 3, 4, 5 и 30 дней. Подписка привязывается к аккаунту автоматически."
+            : "Supports IGseek Pro and IGseek Ultra keys for 2, 3, 4, 5, and 30 days. Subscriptions sync to your account automatically."}
         </p>
       </form>
+
+      {/* 3. Structured Tier Specification */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs font-medium text-muted-foreground">
+            {isRu ? "Сравнение тарифов" : "Plan breakdown"}
+          </span>
+          <span className="font-mono text-[11px] text-muted-foreground">
+            Ultra · Pro · Free
+          </span>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-border bg-surface divide-y divide-border">
+          {tiers.map((tier) => (
+            <div
+              key={tier.id}
+              className={`p-4 space-y-2.5 ${tier.active ? "bg-muted/35" : ""}`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      tier.active
+                        ? "bg-[var(--brand)]"
+                        : tier.accent
+                          ? "bg-foreground/70"
+                          : "bg-muted-foreground/35"
+                    }`}
+                  />
+                  <span className="text-[13px] font-medium text-foreground">
+                    {tier.name}
+                  </span>
+                  {tier.active && (
+                    <span className="font-mono text-[11px] text-[var(--brand)]">
+                      {isRu ? "текущий" : "current"}
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {tier.meta}
+                </span>
+              </div>
+
+              <ul className="space-y-1.5">
+                {tier.features.map((feat) => (
+                  <li
+                    key={feat}
+                    className="flex items-start gap-2.5 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    <Check
+                      className={`h-4 w-4 shrink-0 mt-0.5 ${
+                        tier.id === "free" ? "text-muted-foreground/60" : "text-[var(--brand)]"
+                      }`}
+                      strokeWidth={1.5}
+                    />
+                    <span className={tier.id === "free" ? "text-muted-foreground" : "text-foreground/90"}>
+                      {feat}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

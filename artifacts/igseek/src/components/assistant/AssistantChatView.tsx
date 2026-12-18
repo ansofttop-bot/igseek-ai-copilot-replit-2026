@@ -7,13 +7,13 @@ import {
   Copy,
   Globe,
   Mail,
+  ArrowUpRight,
+  MessageSquare,
   RotateCcw,
   Settings,
-  Sparkles,
   SquarePen,
   Terminal,
   Users,
-  Zap,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
@@ -501,7 +501,7 @@ export function AssistantChatView({
                   ...m,
                   content: aborted
                     ? m.content || (isEn ? "Stopped." : "Остановлено.")
-                    : m.content || `⚠️ ${err?.message || (isEn ? "Assistant error" : "Ошибка ассистента")}`,
+                    : m.content || (err?.message || (isEn ? "Assistant error" : "Ошибка ассистента")),
                   activities: settleActivities(m.activities, aborted),
                   stopped: aborted,
                 }
@@ -590,20 +590,20 @@ export function AssistantChatView({
               : "Low");
 
   return (
-    <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-3 sm:px-5">
-      {/* Top toolbar: Chat vs Briefing/Autopilot + Pro quick effort + New Chat */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pb-1">
-        <div className="inline-flex items-center rounded-full border border-border/80 bg-surface/70 p-0.5 text-xs">
+    <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-4 sm:px-6">
+      {/* Quiet Chrome Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 pb-1">
+        <div className="inline-flex items-center rounded-lg border border-border bg-surface p-1 text-xs">
           <button
             type="button"
             onClick={() => setMode("chat")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors cursor-pointer ${
+            className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors cursor-pointer ${
               mode === "chat"
-                ? "bg-[var(--brand)] text-white"
+                ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <MessageSquare className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} />
             {isEn ? "Chat" : "Чат"}
           </button>
           <button
@@ -615,17 +615,17 @@ export function AssistantChatView({
               }
               setWorkspaceModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
-            <Mail className="h-3.5 w-3.5" />
+            <Mail className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} />
             {isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           {isPro && onSelectEffort && (
             <div
-              className="hidden sm:inline-flex items-center rounded-full border border-border/80 bg-surface/70 p-0.5 text-[11px]"
+              className="hidden sm:inline-flex items-center rounded-lg border border-border bg-surface p-1 text-[11px]"
               title={isEn ? "Reasoning effort level" : "Уровень глубины рассуждений"}
             >
               {PRO_EFFORT_PRESETS.map((preset) => (
@@ -633,9 +633,9 @@ export function AssistantChatView({
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectEffort(preset.id)}
-                  className={`rounded-full px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                  className={`h-6 rounded-md px-2 font-mono transition-colors cursor-pointer ${
                     effort === preset.id
-                      ? "bg-[var(--brand)] text-white"
+                      ? "bg-muted font-medium text-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -649,9 +649,9 @@ export function AssistantChatView({
               type="button"
               onClick={resetChat}
               title={isEn ? "New assistant chat" : "Новый диалог ассистента"}
-              className="inline-flex h-8 items-center gap-1 rounded-full border border-border/80 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
             >
-              <SquarePen className="h-3.5 w-3.5" />
+              <SquarePen className="h-4 w-4" strokeWidth={1.5} />
               <span className="hidden sm:inline">{isEn ? "New" : "Новый"}</span>
             </button>
           )}
@@ -662,9 +662,9 @@ export function AssistantChatView({
               else setWorkspaceModalOpen(true);
             }}
             title={isEn ? "Assistant settings" : "Настройки ассистента"}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border/80 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
           >
-            <Settings className="h-3.5 w-3.5" />
+            <Settings className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </div>
       </div>
@@ -680,10 +680,11 @@ export function AssistantChatView({
       />
 
       {/* Scrollable Chat Feed */}
-      <div className="flex-1 min-h-0 overflow-y-auto py-2 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto py-3 space-y-4">
         {messages.length === 0 ? (
-          <div className="flex flex-col gap-3 pt-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="flex flex-col gap-4 pt-2">
+            {/* Structured Playbook Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {quickPlaybooks.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -691,60 +692,80 @@ export function AssistantChatView({
                     key={item.label}
                     type="button"
                     onClick={() => void sendMessage(item.prompt)}
-                    className="group flex items-start gap-2.5 rounded-2xl border border-border/80 bg-surface/75 px-3.5 py-2.5 text-left transition-all hover:border-[var(--brand)]/50 hover:bg-surface cursor-pointer"
+                    className="group flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-left hover:bg-muted/40 hover:border-foreground/20 transition-colors cursor-pointer"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] mt-0.5">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                        <span className="truncate">{item.label}</span>
+                    <Icon
+                      className="h-4 w-4 shrink-0 mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors"
+                      strokeWidth={1.5}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-medium text-foreground truncate">
+                          {item.label}
+                        </span>
                         {item.proBadge && (
-                          <span className="rounded-full bg-[var(--brand)]/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--brand)]">
-                            AGENT
+                          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                            {isEn ? "Multi" : "Агенты"}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                      <p className="text-xs text-muted-foreground leading-relaxed">
                         {item.hint}
-                      </div>
+                      </p>
                     </div>
                   </button>
                 );
               })}
             </div>
 
-            {/* Value-First Plan Bar for Free & Pro */}
-            {!isPro ? (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-surface/65 px-3.5 py-2.5 text-xs">
-                <div className="space-y-0.5">
-                  <div className="font-medium text-foreground flex items-center gap-1.5">
-                    <Zap className="h-3.5 w-3.5 text-[var(--brand)]" />
-                    {isEn ? "Free includes Debian Linux, Browser & Google Tools" : "Бесплатно уже доступны Debian Linux, браузер, субагенты и Google"}
+            {/* Quiet Capabilities & Plan Strip */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <span
+                  className={`mt-1.5 sm:mt-0 h-1.5 w-1.5 shrink-0 rounded-full ${
+                    isPro ? "bg-[var(--brand)]" : "bg-muted-foreground/45"
+                  }`}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-foreground">
+                    {isUltra
+                      ? isEn
+                        ? "IGseek Ultra active"
+                        : "IGseek Ultra активен"
+                      : isPro
+                        ? isEn
+                          ? "IGseek Pro active"
+                          : "IGseek Pro активен"
+                        : isEn
+                          ? "Debian Linux, browser, and Google tools ready"
+                          : "Терминал Debian, браузер, субагенты и Google готовы"}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {isEn
-                      ? "Upgrade to Pro for FLUX images, full Effort levels (Low→Max), AI Council & Google Autopilot."
-                      : "В Pro: генерация FLUX, все уровни Effort (Low→Max), AI Council и фоновый Автопилот Google."}
+                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                    {isUltra
+                      ? isEn
+                        ? "9 flagship models, 16K output, Super Council, Debian Linux, and Autopilot"
+                        : "9 флагманских моделей, 16K токенов, Супер-Совет, Debian Linux и Автопилот"
+                      : isPro
+                        ? isEn
+                          ? "FLUX images, full Effort levels, multi-subagents, Debian Linux, and Autopilot"
+                          : "Генерация FLUX, полный выбор Effort, мульти-субагенты, Debian Linux и Автопилот"
+                        : isEn
+                          ? "Pro adds FLUX images, full Effort control, AI Council, and Google Autopilot"
+                          : "В Pro и Ultra — FLUX, уровни Effort до Max, Совет ИИ и фоновый Автопилот"}
                   </div>
                 </div>
+              </div>
+              {!isPro && (
                 <button
                   type="button"
                   onClick={onOpenPro}
-                  className="shrink-0 self-start sm:self-center rounded-full bg-[var(--brand)] px-3.5 py-1.5 font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer"
+                  className="inline-flex h-8 shrink-0 self-start sm:self-center items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
                 >
-                  {isEn ? "Unlock Pro" : "Открыть Pro"}
+                  {isEn ? "Plans & key" : "Тариф и ключ"}
+                  <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.5} />
                 </button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2 text-[11px] text-muted-foreground">
-                <span>
-                  {isEn
-                    ? "IGseek Pro active: FLUX, full Effort control, multi-subagents, Debian Linux & Autopilot unlocked."
-                    : "IGseek Pro активен: FLUX, полный выбор Effort, мульти-субагенты, Debian Linux и Автопилот Google."}
-                </span>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         ) : (
           messages.map((m, idx) => {
@@ -766,32 +787,36 @@ export function AssistantChatView({
                 )}
                 {(m.content || m.role === "user") && (
                   <div
-                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                    className={`max-w-[88%] rounded-xl px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
                       m.role === "user"
-                        ? "bg-[var(--brand)] text-white rounded-br-md"
-                        : "border border-border/70 bg-surface/80 text-foreground rounded-bl-md"
+                        ? "bg-[var(--brand)] text-white"
+                        : "border border-border bg-surface text-foreground"
                     }`}
                   >
                     {m.content}
                   </div>
                 )}
                 {m.role === "assistant" && !isMsgStreaming && m.content && (
-                  <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
                     <button
                       type="button"
                       onClick={() => void copyMessage(m.id, m.content)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                     >
-                      {copiedId === m.id ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === m.id ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.5} />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      )}
                       {copiedId === m.id ? (isEn ? "Copied" : "Скопировано") : (isEn ? "Copy" : "Копировать")}
                     </button>
                     {isLast && (
                       <button
                         type="button"
                         onClick={retryLastUserMessage}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                       >
-                        <RotateCcw className="h-3 w-3" />
+                        <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
                         {isEn ? "Retry" : "Повторить"}
                       </button>
                     )}
@@ -799,9 +824,9 @@ export function AssistantChatView({
                       <button
                         type="button"
                         onClick={onOpenEngine}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                       >
-                        <Code2 className="h-3 w-3" />
+                        <Code2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                         {isEn ? "Engine" : "В Engine"}
                       </button>
                     )}
@@ -828,7 +853,7 @@ export function AssistantChatView({
       </div>
 
       {/* Exact Same Chat Composer as Main Chat */}
-      <div className="seek-foot px-0 pb-1">
+      <div className="seek-foot px-0 pb-2">
         <Composer
           value={input}
           change={setInput}

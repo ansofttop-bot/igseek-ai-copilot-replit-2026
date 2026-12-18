@@ -189,7 +189,7 @@ export function AssistantWorkspaceCard({
   const [ghErr, setGhErr] = useState<string | null>(null);
 
   if (card.kind === "github") {
-    const isRu = lang === "ru";
+    const isRu = !isEn;
     const handleConnectGh = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!ghToken.trim()) return;
@@ -219,11 +219,11 @@ export function AssistantWorkspaceCard({
       }
     };
     return (
-      <div className="mt-2 rounded-2xl border border-border/80 bg-muted/30 p-3.5 text-left">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-foreground" />
-            <span className="text-xs font-semibold text-foreground">
+      <div className="mt-3 rounded-xl border border-border bg-surface p-4 text-left">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+            <span className="text-[13px] font-medium text-foreground truncate">
               {ghConn ? `GitHub · @${ghConn.login}` : isRu ? meta.ruSignInTitle : meta.enSignInTitle}
             </span>
           </div>
@@ -232,7 +232,7 @@ export function AssistantWorkspaceCard({
               type="button"
               onClick={() => void handleLoadGhRepos()}
               disabled={ghLoading}
-              className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
             >
               {isRu ? meta.ruRunBtn : meta.enRunBtn}
             </button>
@@ -240,40 +240,40 @@ export function AssistantWorkspaceCard({
         </div>
         {!ghConn ? (
           <>
-            <p className="mt-1.5 text-xs text-muted-foreground">
+            <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
               {isRu ? meta.ruSignInDesc : meta.enSignInDesc}
             </p>
-            <form onSubmit={(e) => void handleConnectGh(e)} className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+            <form onSubmit={(e) => void handleConnectGh(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">
               <input
                 type="password"
                 value={ghToken}
                 onChange={(e) => setGhToken(e.target.value)}
                 placeholder={isRu ? "GitHub токен (ghp_...)" : "GitHub token (ghp_...)"}
-                className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground outline-none"
+                className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 font-mono text-xs text-foreground placeholder:text-muted-foreground/55 focus:border-[var(--brand)] focus:outline-none transition-colors"
               />
               <button
                 type="submit"
                 disabled={ghLoading || !ghToken.trim()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background disabled:opacity-45"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[var(--brand)] px-3.5 text-xs font-medium text-white hover:opacity-92 transition-opacity disabled:opacity-45 cursor-pointer"
               >
-                {ghLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+                {ghLoading ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} /> : <LogIn className="h-4 w-4" strokeWidth={1.5} />}
                 {isRu ? meta.ruSignInBtn : meta.enSignInBtn}
               </button>
             </form>
           </>
         ) : (
           ghRepos.length > 0 && (
-            <div className="mt-2.5 space-y-1.5">
+            <div className="mt-3 space-y-1.5">
               {ghRepos.map((r) => (
                 <a
                   key={r.id}
                   href={r.htmlUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs hover:bg-background"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                 >
-                  <span className="truncate font-medium text-foreground">{r.fullName}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate font-mono text-foreground">{r.fullName}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
                 </a>
               ))}
             </div>
@@ -407,11 +407,11 @@ export function AssistantWorkspaceCard({
   };
 
   return (
-    <div className="mt-2.5 rounded-2xl border border-border/80 bg-surface/95 p-3.5 text-xs shadow-sm">
+    <div className="mt-3 rounded-xl border border-border bg-surface p-4 text-xs">
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-muted/70 ${meta.accent}`}>
-            <Icon className="h-4 w-4" />
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground">
+            <Icon className="h-4 w-4" strokeWidth={1.5} />
           </span>
           <div className="min-w-0">
             <div className="font-semibold text-foreground truncate">
@@ -545,7 +545,7 @@ export function AssistantWorkspaceCard({
           type="button"
           onClick={() => void executeAction()}
           disabled={status === "running"}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3.5 text-xs font-medium text-white hover:opacity-92 disabled:opacity-50 transition-opacity cursor-pointer"
         >
           {status === "running" ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

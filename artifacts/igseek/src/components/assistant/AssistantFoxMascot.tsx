@@ -15,29 +15,29 @@ export type FoxActivityState =
   | "error";
 
 const STATE_LABELS_RU: Record<FoxActivityState, string> = {
-  idle: "Готов помочь",
+  idle: "Готов к работе",
   listening: "Слушаю запрос…",
   thinking: "Анализирую задачу…",
-  terminal: "Работаю в терминале Debian…",
-  files: "Работаю с файлами Debian…",
-  browser: "Открываю страницу в браузере…",
-  search: "Ищу актуальную информацию…",
-  workspace: "Работаю с Google Workspace…",
+  terminal: "Терминал Debian…",
+  files: "Файлы Debian…",
+  browser: "Открываю страницу…",
+  search: "Ищу в сети…",
+  workspace: "Google Workspace…",
   subagent: "Запускаю субагента…",
   speaking: "Формирую ответ…",
-  success: "Готово",
-  error: "Нужна проверка",
+  success: "Выполнено",
+  error: "Требуется проверка",
 };
 
 const STATE_LABELS_EN: Record<FoxActivityState, string> = {
-  idle: "Ready to help",
+  idle: "Ready",
   listening: "Listening…",
   thinking: "Thinking…",
-  terminal: "Running Debian terminal…",
-  files: "Managing Debian files…",
-  browser: "Browsing the web…",
-  search: "Searching the web…",
-  workspace: "Working with Google Workspace…",
+  terminal: "Debian terminal…",
+  files: "Debian files…",
+  browser: "Browsing…",
+  search: "Searching web…",
+  workspace: "Google Workspace…",
   subagent: "Running subagent…",
   speaking: "Responding…",
   success: "Done",
@@ -127,7 +127,6 @@ function detectFoxThemeVisuals(): FoxThemeVisuals {
   const root = document.documentElement;
   const styles = window.getComputedStyle(root);
 
-  // 1. Determine true surface darkness from computed background luminance first, then classes
   let isDark = true;
   const bgRaw =
     styles.getPropertyValue("--seek-bg").trim() ||
@@ -145,7 +144,6 @@ function detectFoxThemeVisuals(): FoxThemeVisuals {
     isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   }
 
-  // 2. Read active accent / custom color from --brand (set by applyAccent / custom picker)
   const brandRaw =
     styles.getPropertyValue("--brand").trim() ||
     styles.getPropertyValue("--primary").trim();
@@ -156,15 +154,11 @@ function detectFoxThemeVisuals(): FoxThemeVisuals {
     return { isDark, videoFilter: "none" };
   }
 
-  // Signature red (#e52430) on dark theme is the fox's native color — zero distortion
   const [h, s, l] = rgbToHsl(brandRgb[0], brandRgb[1], brandRgb[2]);
   if (accentId === "default" && isDark) {
     return { isDark, videoFilter: "none" };
   }
 
-  // Achromatic / black / white / monochrome themes
-  // Important: keep pure black (#000) invariant on dark (for mix-blend-mode: screen)
-  // and pure white (#fff) invariant on light (for mix-blend-mode: multiply).
   if (s < 0.12 || accentId === "black" || (accentId === "default" && !isDark)) {
     if (isDark) {
       return {
@@ -172,15 +166,12 @@ function detectFoxThemeVisuals(): FoxThemeVisuals {
         videoFilter: "grayscale(1) brightness(1.85) contrast(1.15)",
       };
     }
-    // On light mode: pure white stays #fff (invisible under multiply), red fox turns obsidian black
     return {
       isDark,
       videoFilter: "grayscale(1) contrast(3.2) brightness(1.06)",
     };
   }
 
-  // Chromatic presets & arbitrary custom #RRGGBB themes:
-  // Native fox logo is vibrant red (hue ~356°, saturation ~0.85).
   const hueShift = Math.round(((h - 356 + 540) % 360) - 180);
   const satFactor = Math.max(0.65, Math.min(1.5, s / 0.82));
 
@@ -192,8 +183,6 @@ function detectFoxThemeVisuals(): FoxThemeVisuals {
     };
   }
 
-  // On light mode, never drop brightness below 1.0 so the pure white video backdrop stays #ffffff
-  // and disappears completely with mix-blend-mode: multiply.
   const lightSat = Math.max(0.75, Math.min(1.6, satFactor * 1.05));
   return {
     isDark,
@@ -248,6 +237,15 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   const videoSrc = resolveFoxVideoSrc(state, themeVisuals.isDark);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
+
+  const dotClass =
+    state === "error"
+      ? "bg-destructive"
+      : state === "success"
+        ? "bg-emerald-500/80"
+        : state === "idle"
+          ? "bg-muted-foreground/45"
+          : "bg-[var(--brand)]";
 
   useEffect(() => {
     const syncTheme = () => {
@@ -327,17 +325,20 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       </div>
 
       <div className="ig-fox-caption">
-        <span className="ig-fox-name">
-          IGseek Assistant
+        <div className="ig-fox-name">
+          <span>IGseek Assistant</span>
           {isUltra ? (
-            <span className="ig-fox-ultra-pill">ULTRA</span>
+            <span className="ig-fox-tier-tag">Ultra</span>
           ) : (
-            isPro && <span className="ig-fox-pro-pill">PRO</span>
+            isPro && <span className="ig-fox-tier-tag">Pro</span>
           )}
-        </span>
-        <span className="ig-fox-status" title={label}>
-          {label}
-        </span>
+        </div>
+        <div className="ig-fox-status-row">
+          <span className={`ig-fox-status-dot ${dotClass}`} />
+          <span className="ig-fox-status" title={label}>
+            {label}
+          </span>
+        </div>
       </div>
     </div>
   );

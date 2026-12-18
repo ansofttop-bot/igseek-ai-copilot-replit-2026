@@ -545,15 +545,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 14px 0 10px;
-  transition: padding 0.25s ease;
+  gap: 12px;
+  padding: 20px 0 12px;
+  transition: padding 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .ig-fox-stage.is-compact {
   flex-direction: row;
   justify-content: center;
   gap: 12px;
-  padding: 6px 0 8px;
+  padding: 8px 0;
 }
 .ig-fox-orb-wrap {
   position: relative;
@@ -624,25 +624,39 @@
 .ig-fox-name {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
   color: var(--seek-ink, currentColor);
   letter-spacing: -0.01em;
 }
-.ig-fox-pro-pill {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--brand, #f2541b);
-  color: #fff;
+.ig-fox-tier-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.24));
+  color: var(--seek-muted, #888);
+  background: transparent;
+}
+.ig-fox-status-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ig-fox-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  transition: background-color 180ms ease;
 }
 .ig-fox-status {
   font-size: 12px;
   color: var(--seek-muted, #888);
-  max-width: 240px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -814,16 +828,7 @@
 .ig-fox-stage[data-fox-theme="light"] .ig-fox-video {
   mix-blend-mode: multiply;
 }
-.ig-fox-ultra-pill {
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  padding: 2px 7px;
-  border-radius: 9999px;
-  background: linear-gradient(135deg, #8b5cf6 0%, #ec4899 55%, #f59e0b 100%);
-  color: #ffffff;
-  box-shadow: 0 2px 10px rgba(139, 92, 246, 0.35);
-}
 .ig-fox-stage[data-fox-state="error"] .ig-fox-video-orb {
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.65), 0 8px 22px rgba(239, 68, 68, 0.25);
+  outline: 1px solid rgba(239, 68, 68, 0.45);
+  outline-offset: 4px;
 }
