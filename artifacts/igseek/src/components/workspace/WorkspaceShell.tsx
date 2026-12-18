@@ -285,30 +285,28 @@ export function Drawer({
           <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
           <div className="seek-drawer-head">
             <Brand />
-            <Dialog.Close className="seek-dismiss" aria-label={t("Close")}>
-              <X size={21} />
-            </Dialog.Close>
+            <div className="seek-drawer-head-actions">
+              <button
+                type="button"
+                className="seek-drawer-head-btn"
+                aria-label={t("Search chats")}
+                aria-pressed={search}
+                onClick={() => {
+                  setSearch((prev) => {
+                    if (prev) setQuery("");
+                    return !prev;
+                  });
+                }}
+              >
+                <Search size={20} strokeWidth={1.7} />
+              </button>
+              <Dialog.Close className="seek-drawer-head-btn seek-dismiss" aria-label={t("Close")}>
+                <X size={21} strokeWidth={1.7} />
+              </Dialog.Close>
+            </div>
           </div>
-          <div className="seek-drawer-body">
-            <nav>
-              {(["chat", "assistant", "plugins", "more"] as const).map((id, i) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    leave();
-                    go(id);
-                  }}
-                >
-                  {i === 0 ? <House /> : i === 1 ? <Bot /> : i === 2 ? <Plug /> : <GridIcon active={false} />}
-                  {t(["Home", "Assistant", "Plugins", "More"][i])}
-                </button>
-              ))}
-            </nav>
-            <h2>{t("Chats")}</h2>
-            {children}
-          </div>
-          <div className="seek-drawer-foot">
-            {search ? (
+          {search && (
+            <div className="seek-drawer-search-wrap">
               <SearchField
                 autoFocus
                 value={query}
@@ -319,34 +317,57 @@ export function Drawer({
                   setQuery("");
                 }}
               />
-            ) : (
-              <>
+            </div>
+          )}
+          <div className="seek-drawer-body">
+            <nav>
+              {(["chat", "assistant", "plugins", "more"] as const).map((id, i) => (
                 <button
-                  className="seek-primary"
+                  key={id}
                   onClick={() => {
                     leave();
-                    newChat();
+                    go(id);
                   }}
                 >
-                  <SquarePen />
-                  {t("New chat")}
+                  {i === 0 ? (
+                    <House strokeWidth={1.65} />
+                  ) : i === 1 ? (
+                    <Bot strokeWidth={1.65} />
+                  ) : i === 2 ? (
+                    <Plug strokeWidth={1.65} />
+                  ) : (
+                    <GridIcon active={false} />
+                  )}
+                  {t(["Home", "Assistant", "Plugins", "More"][i])}
                 </button>
-                <div className="seek-actions">
-                  <button aria-label={t("Search chats")} onClick={() => setSearch(true)}>
-                    <Search />
-                  </button>
-                  <button
-                    aria-label={t("Settings")}
-                    onClick={() => {
-                      leave();
-                      go("settings");
-                    }}
-                  >
-                    <Settings />
-                  </button>
-                </div>
-              </>
-            )}
+              ))}
+            </nav>
+            <h2>{t("Chats")}</h2>
+            {children}
+          </div>
+          <div className="seek-drawer-foot">
+            <button
+              type="button"
+              className="seek-drawer-fab-settings"
+              aria-label={t("Settings")}
+              onClick={() => {
+                leave();
+                go("settings");
+              }}
+            >
+              <Settings size={20} strokeWidth={1.7} />
+            </button>
+            <button
+              type="button"
+              className="seek-primary seek-drawer-fab-chat"
+              onClick={() => {
+                leave();
+                newChat();
+              }}
+            >
+              <SquarePen size={18} strokeWidth={1.85} />
+              {t("New chat")}
+            </button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
