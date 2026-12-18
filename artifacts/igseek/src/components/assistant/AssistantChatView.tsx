@@ -20,6 +20,8 @@ import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 import { triggerOrSchedulePushNotification } from "@/lib/notifications";
+import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
+import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { SseDecoder } from "@/lib/sse-decoder";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
 import { ToolProgress } from "@/components/workspace/ToolProgress";
@@ -53,6 +55,9 @@ function detectWorkspaceSignInIntents(text: string): WorkspaceServiceKind[] {
   }
   if (/(google\s+tasks|спис\w*\s+(дел|задач)|в\s+задач[аи]|добав\w*\s+задач|созда\w*\s+задач|отмет\w*\s+задач)/i.test(text)) {
     kinds.push("tasks");
+  }
+  if (/(github|гитхаб|репозитор|коммит|pull\s*request|\bpr\b|issue)/i.test(text)) {
+    kinds.push("github");
   }
   return kinds;
 }

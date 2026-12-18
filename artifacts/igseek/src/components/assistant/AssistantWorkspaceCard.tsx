@@ -10,6 +10,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  connectGitHubByToken,
+  connectGooglePluginsBundle,
+  getGitHubConnection,
+  listGitHubRepos,
+  type GitHubRepoSummary,
+} from "@/lib/plugins-store";
+import {
   connectGoogleWorkspace,
   getWorkspaceAccessToken,
   getWorkspaceUserEmail,
@@ -34,7 +41,7 @@ import {
   type GoogleTask,
 } from "@/lib/google-tasks";
 
-export type WorkspaceServiceKind = "gmail" | "calendar" | "tasks";
+export type WorkspaceServiceKind = "gmail" | "calendar" | "tasks" | "github";
 
 export type WorkspaceActionCardData = {
   id: string;
@@ -115,6 +122,19 @@ const SERVICE_META: Record<
     enRunBtn: "Run in Google Tasks",
     accent: "text-emerald-500",
   },
+  github: {
+    ruTitle: "GitHub (Плагин)",
+    enTitle: "GitHub (Plugin)",
+    ruSignInTitle: "Вход в плагин GitHub",
+    enSignInTitle: "Sign in to GitHub Plugin",
+    ruSignInDesc: "Введите GitHub Personal Access Token, чтобы ассистент мог работать с вашими репозиториями, коммитами и задачами.",
+    enSignInDesc: "Enter a GitHub Personal Access Token so Assistant can inspect repositories, commits, and issues.",
+    ruSignInBtn: "Подключить GitHub",
+    enSignInBtn: "Connect GitHub",
+    ruRunBtn: "Показать репозитории",
+    enRunBtn: "Load repositories",
+    accent: "text-foreground",
+  },
 };
 
 function formatDateTime(iso?: string, isEn?: boolean): string {
@@ -162,6 +182,107 @@ export function AssistantWorkspaceCard({
   }, []);
 
   const meta = SERVICE_META[card.kind];
+  const [ghToken, setGhToken] = useState("");
+  const [ghConn, setGhConn] = useState(() => getGitHubConnection());
+  const [ghRepos, setGhRepos] = useState<GitHubRepoSummary[]>([]);
+  const [ghLoading, setGhLoading] = useState(false);
+  const [ghErr, setGhErr] = useState<string | null>(null);
+
+  if (card.kind === "github") {
+    const isRu = lang === "ru";
+    const handleConnectGh = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!ghToken.trim()) return;
+      setGhLoading(true);
+      setGhErr(null);
+      try {
+        const conn = await connectGitHubByToken(ghToken);
+        setGhConn(conn);
+        setGhToken("");
+        const repos = await listGitHubRepos(5).catch(() => []);
+        setGhRepos(repos);
+      } catch (err: any) {
+        setGhErr(err?.message || (isRu ? "Ошибка подключения GitHub" : "GitHub connection failed"));
+      } finally {
+        setGhLoading(false);
+      }
+    };
+    const handleLoadGhRepos = async () => {
+      setGhLoading(true);
+      setGhErr(null);
+      try {
+        setGhRepos(await listGitHubRepos(5));
+      } catch (err: any) {
+        setGhErr(err?.message || (isRu ? "Не удалось загрузить репозитории" : "Failed to load repos"));
+      } finally {
+        setGhLoading(false);
+      }
+    };
+    return (
+      <div className="mt-2 rounded-2xl border border-border/80 bg-muted/30 p-3.5 text-left">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-foreground" />
+            <span className="text-xs font-semibold text-foreground">
+              {ghConn ? `GitHub · @${ghConn.login}` : isRu ? meta.ruSignInTitle : meta.enSignInTitle}
+            </span>
+          </div>
+          {ghConn && (
+            <button
+              type="button"
+              onClick={() => void handleLoadGhRepos()}
+              disabled={ghLoading}
+              className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+            >
+              {isRu ? meta.ruRunBtn : meta.enRunBtn}
+            </button>
+          )}
+        </div>
+        {!ghConn ? (
+          <>
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {isRu ? meta.ruSignInDesc : meta.enSignInDesc}
+            </p>
+            <form onSubmit={(e) => void handleConnectGh(e)} className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="password"
+                value={ghToken}
+                onChange={(e) => setGhToken(e.target.value)}
+                placeholder={isRu ? "GitHub токен (ghp_...)" : "GitHub token (ghp_...)"}
+                className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground outline-none"
+              />
+              <button
+                type="submit"
+                disabled={ghLoading || !ghToken.trim()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background disabled:opacity-45"
+              >
+                {ghLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+                {isRu ? meta.ruSignInBtn : meta.enSignInBtn}
+              </button>
+            </form>
+          </>
+        ) : (
+          ghRepos.length > 0 && (
+            <div className="mt-2.5 space-y-1.5">
+              {ghRepos.map((r) => (
+                <a
+                  key={r.id}
+                  href={r.htmlUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs hover:bg-background"
+                >
+                  <span className="truncate font-medium text-foreground">{r.fullName}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
+                </a>
+              ))}
+            </div>
+          )
+        )}
+        {ghErr && <p className="mt-2 text-xs text-destructive">{ghErr}</p>}
+      </div>
+    );
+  }
   const Icon = card.kind === "gmail" ? Mail : card.kind === "calendar" ? Calendar : CheckSquare;
 
   const executeAction = async () => {
@@ -175,7 +296,7 @@ export function AssistantWorkspaceCard({
 
     try {
       if (!getWorkspaceAccessToken()) {
-        const res = await connectGoogleWorkspace();
+        const res = await connectGooglePluginsBundle();
         setConnected(true);
         setEmail(res.userEmail ?? getWorkspaceUserEmail());
         onConnected?.(card.kind, res.userEmail ?? null);

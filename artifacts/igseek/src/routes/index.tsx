@@ -41,6 +41,23 @@ import { useTheme } from "@/lib/theme";
 import { firebaseClient } from "@/lib/firebase-service";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { HeroChatPreview } from "@/components/landing/HeroChatPreview";
+import {
+  LandingCoderIcon,
+  LandingCreativeIcon,
+  LandingExportIcon,
+  LandingFilesIcon,
+  LandingHackerIcon,
+  LandingLayersIcon,
+  LandingMentorIcon,
+  LandingPhoneWaveIcon,
+  LandingPsyIcon,
+  LandingRealtimeIcon,
+  LandingSpectrumIcon,
+  LandingUniversalIcon,
+  LandingVoiceReplyIcon,
+  LandingWandIcon,
+  LandingWaveMicIcon,
+} from "@/components/icons/CustomIcons";
 
 const LANDING_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -114,16 +131,16 @@ const NAV: { label: string; key: TabKey }[] = [
 
 const AGENTS = [
   {
-    icon: Sparkles,
+    icon: LandingUniversalIcon,
     name: "Universal",
     desc: "Universal IGseek without specialization — a base for any task.",
   },
-  { icon: Code2, name: "Coder", desc: "Hardcore engineer: code, architecture, debugging, refactoring." },
-  { icon: ShieldAlert, name: "Hacker", desc: "Red-team bias: reverse, offsec, low-level and vuln analysis." },
-  { icon: GraduationCap, name: "Mentor", desc: "Explains complex things simply, in layers, with examples." },
-  { icon: Brain, name: "Psy", desc: "Cold psychoanalysis and blunt situation breakdown." },
+  { icon: LandingCoderIcon, name: "Coder", desc: "Hardcore engineer: code, architecture, debugging, refactoring." },
+  { icon: LandingHackerIcon, name: "Hacker", desc: "Red-team bias: reverse, offsec, low-level and vuln analysis." },
+  { icon: LandingMentorIcon, name: "Mentor", desc: "Explains complex things simply, in layers, with examples." },
+  { icon: LandingPsyIcon, name: "Psy", desc: "Cold psychoanalysis and blunt situation breakdown." },
   {
-    icon: MessageSquare,
+    icon: LandingCreativeIcon,
     name: "Creative",
     desc: "Storytelling, ideas, copy, concepts and creative formats.",
   },
@@ -157,36 +174,62 @@ const MODELS = [
 ];
 
 const ENGINE_FEATURES = [
-  { icon: FileCode2, title: "Real files", desc: "AI writes real project files, not snippets." },
-  { icon: Layers, title: "Full project", desc: "Multi-file structure, dependencies, configs." },
-  { icon: Wand2, title: "Vibe-code", desc: "Describe an idea in words — get a working prototype." },
-  { icon: ArrowUpRight, title: "Export", desc: "Download the archive and continue locally." },
+  { icon: LandingFilesIcon, title: "Real files", desc: "AI writes real project files, not snippets." },
+  { icon: LandingLayersIcon, title: "Full project", desc: "Multi-file structure, dependencies, configs." },
+  { icon: LandingWandIcon, title: "Vibe-code", desc: "Describe an idea in words — get a working prototype." },
+  { icon: LandingExportIcon, title: "Export", desc: "Download the archive and continue locally." },
 ];
 
 const WAVE_FEATURES = [
-  { icon: Mic, title: "Voice without typing", desc: "Talk to AI by voice without having to type messages." },
-  { icon: Volume2, title: "AI voice replies", desc: "Receive live spoken responses directly from the AI." },
-  { icon: Radio, title: "Real-time dialogues", desc: "Have full two-way conversations in real time." },
+  { icon: LandingWaveMicIcon, title: "Voice without typing", desc: "Talk to AI by voice without having to type messages." },
+  { icon: LandingVoiceReplyIcon, title: "AI voice replies", desc: "Receive live spoken responses directly from the AI." },
+  { icon: LandingRealtimeIcon, title: "Real-time dialogues", desc: "Have full two-way conversations in real time." },
   {
-    icon: AudioLines,
+    icon: LandingSpectrumIcon,
     title: "Natural interruptions",
     desc: "Interrupt the AI and continue the conversation naturally.",
   },
   {
-    icon: Sparkles,
+    icon: LandingWaveMicIcon,
     title: "Microphone access",
     desc: "Use your microphone to talk directly with the assistant.",
   },
   {
-    icon: PhoneCall,
+    icon: LandingPhoneWaveIcon,
     title: "Like a phone call",
     desc: "Communicate more naturally, almost like on a regular phone call.",
   },
 ];
 
 function PanelShell({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -30px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   return (
-    <div className="ig-spot landing-panel-shell relative w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface/95 p-6 shadow-xl sm:p-10">
+    <div
+      ref={ref}
+      data-reveal={visible ? "in" : "out"}
+      className="ig-spot landing-panel-shell landing-scroll-reveal relative w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface/95 p-6 shadow-xl sm:p-10"
+    >
       <div className="relative">{children}</div>
     </div>
   );
@@ -235,7 +278,7 @@ function AgentsPanel() {
             className="landing-feature-card group relative overflow-hidden rounded-2xl border border-border bg-surface-elevated/40 p-4 transition-colors hover:border-foreground/30 hover:bg-surface-elevated/80"
           >
             <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
+              <span className="landing-icon-orb grid h-11 w-11 place-items-center rounded-2xl border border-foreground/10 bg-foreground/[0.07] text-foreground transition-all duration-300 group-hover:scale-105 group-hover:border-foreground/25 group-hover:bg-foreground/[0.12]">
                 <a.icon size={18} />
               </span>
               <span className="text-base font-semibold text-foreground">{a.name}</span>
@@ -270,7 +313,7 @@ function EnginePanel() {
             key={f.title}
             className="landing-feature-card rounded-2xl border border-border bg-surface-elevated/40 p-4 transition-colors hover:border-foreground/30"
           >
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
+            <span className="landing-icon-orb grid h-11 w-11 place-items-center rounded-2xl border border-foreground/10 bg-foreground/[0.07] text-foreground transition-all duration-300 group-hover:scale-105 group-hover:border-foreground/25 group-hover:bg-foreground/[0.12]">
               <f.icon size={18} />
             </span>
             <div className="mt-3 text-base font-semibold text-foreground">{t(f.title)}</div>
@@ -311,7 +354,7 @@ function WavePanel() {
             key={f.title}
             className="landing-feature-card rounded-2xl border border-border bg-surface-elevated/40 p-4 text-left transition-colors hover:border-foreground/30"
           >
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-foreground/10 text-foreground">
+            <span className="landing-icon-orb grid h-11 w-11 place-items-center rounded-2xl border border-foreground/10 bg-foreground/[0.07] text-foreground transition-all duration-300 group-hover:scale-105 group-hover:border-foreground/25 group-hover:bg-foreground/[0.12]">
               <f.icon size={18} />
             </span>
             <div className="mt-3 text-base font-semibold text-foreground">{t(f.title)}</div>

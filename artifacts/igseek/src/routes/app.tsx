@@ -3,6 +3,14 @@ import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture"
 import { TrailerDialog } from "@/components/Trailer";
 import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
 import { HomeAssistOverlay } from "@/components/assistant/HomeAssistOverlay";
+import { PluginsView } from "@/components/plugins/PluginsView";
+import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
+import { countInstalledPlugins, isPluginInstalled } from "@/lib/plugins-store";
+import {
+  SidebarChatIcon,
+  SidebarEngineChatIcon,
+  SidebarSavedChatIcon,
+} from "@/components/icons/CustomIcons";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
@@ -688,6 +696,12 @@ function Index() {
   };
   const [agent, setAgent] = useState<AgentId>("universal");
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
+  const [installedPluginsCount, setInstalledPluginsCount] = useState(() => countInstalledPlugins());
+  useEffect(() => {
+    const syncPlugins = () => setInstalledPluginsCount(countInstalledPlugins());
+    window.addEventListener("igseek:plugins-changed", syncPlugins);
+    return () => window.removeEventListener("igseek:plugins-changed", syncPlugins);
+  }, []);
   const [homeAssistOpen, setHomeAssistOpen] = useState(() => {
     if (typeof window === "undefined") return false;
     const params = new URLSearchParams(window.location.search);
@@ -2382,7 +2396,8 @@ function Index() {
         aiStyle: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_style") || "") : "",
         aiCreativity: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_creativity") || "balance") : "balance",
         aiLength: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_length") || "medium") : "medium",
-        gmailConnected: !!getCachedGmailToken(),
+        gmailConnected: !!getCachedGmailToken() && isPluginInstalled("google_gmail"),
+        customSkillPrompt: buildCustomSkillsPromptForMessage(payloadMessages[payloadMessages.length - 1]?.content || "") || undefined,
         clientTimeIso: nowClient.toISOString(),
         clientLocalTime: nowClient.toLocaleString(localeFor(lang), {
           weekday: "long",
@@ -3433,6 +3448,9 @@ function Index() {
       case "assistant":
         setTab("assistant");
         break;
+      case "plugins":
+        setTab("plugins" as any);
+        break;
       default:
         setTab(target);
     }
@@ -3721,6 +3739,9 @@ function Index() {
         query={chatSearch}
         setQuery={setChatSearch}
         newChat={startChat}
+        activeDestination={tab as any}
+        chatCount={filteredChats.length}
+        installedPluginsCount={installedPluginsCount}
       >
         {projects.length > 0 && (
           <select
@@ -3772,7 +3793,16 @@ function Index() {
                     }
                   }}
                 >
-                  {c.title || t("New chat")}
+                  <span className="seek-history-ico" aria-hidden="true">
+                    {engine ? (
+                      <SidebarEngineChatIcon size={15} />
+                    ) : c.is_saved ? (
+                      <SidebarSavedChatIcon size={15} />
+                    ) : (
+                      <SidebarChatIcon size={15} />
+                    )}
+                  </span>
+                  <span className="seek-history-title">{c.title || t("New chat")}</span>
                 </button>
               )}
               {(generatingChatIds.has(c.id) || engineGeneratingChatIds.has(c.id)) && (
@@ -4039,6 +4069,14 @@ function Index() {
                         <div ref={messagesEndRef} />
                       </div>
                     ))}
+                  {(tab as string) === "plugins" && (
+                    <TabWrap key="plugins">
+                      <PluginsView
+                        isGuest={isGuest}
+                        onRequireAuth={() => setAuthOpen(true)}
+                      />
+                    </TabWrap>
+                  )}
                   {tab === "assistant" && (
                     <TabWrap key="assistant" className="flex h-full min-h-0 flex-1 flex-col">
                       <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>

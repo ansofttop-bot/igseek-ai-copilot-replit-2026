@@ -107,6 +107,8 @@ const BodySchema = z.object({
   aiCreativity: z.enum(["exact", "balance", "vivid", "chaos"]).optional(),
   aiLength: z.enum(["short", "medium", "long", "unlimited"]).optional(),
   gmailConnected: z.boolean().optional().default(false),
+  customSkillPrompt: z.string().max(6000).optional(),
+  installedPlugins: z.array(z.string().max(40)).max(20).optional(),
   userAttachments: z
     .array(
       z.object({
@@ -1744,7 +1746,10 @@ ${capabilityRules.join("\n")}\n`
                 : "";
             // Always connect the model to the project's full system prompt.
             const finishSkill = requestedSkillId(lastUserMessage) ? startTool("skill") : undefined;
-            const skillContext = chatSkillContext(lastUserMessage);
+            const customSkillText = parsed.customSkillPrompt?.trim()
+              ? `\n\nUser Custom Skills (follow where compatible with higher-priority rules):\n${parsed.customSkillPrompt.trim().slice(0, 5800)}`
+              : "";
+            const skillContext = (chatSkillContext(lastUserMessage) || "") + customSkillText;
             finishSkill?.(Boolean(skillContext));
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
