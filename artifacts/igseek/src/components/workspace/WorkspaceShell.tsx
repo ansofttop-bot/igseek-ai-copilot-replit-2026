@@ -42,15 +42,6 @@ import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT, useLang, localeFor } from "@/lib/i18n";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { SkillDraftChip } from "./SkillDraftChip";
-import {
-  SidebarAssistantIcon,
-  SidebarHomeIcon,
-  SidebarMoreIcon,
-  SidebarNewChatIcon,
-  SidebarPluginsIcon,
-  SidebarSearchIcon,
-  SidebarSettingsIcon,
-} from "@/components/icons/CustomIcons";
 import { Plug } from "lucide-react";
 import logo from "@/assets/igseek-logo.png";
 
@@ -262,9 +253,6 @@ export function Drawer({
   children,
   query,
   setQuery,
-  activeDestination,
-  chatCount,
-  installedPluginsCount,
 }: {
   open: boolean;
   close: () => void;
@@ -273,9 +261,6 @@ export function Drawer({
   children: ReactNode;
   query: string;
   setQuery: (s: string) => void;
-  activeDestination?: Destination;
-  chatCount?: number;
-  installedPluginsCount?: number;
 }) {
   const t = useT();
   const [search, setSearch] = useState(false);
@@ -287,14 +272,6 @@ export function Drawer({
   useEffect(() => {
     if (!open) setSearch(false);
   }, [open]);
-
-  const navItems: Array<{ id: Destination; label: string; badge?: number }> = [
-    { id: "chat", label: t("Home") },
-    { id: "assistant", label: t("Assistant") },
-    { id: "plugins", label: t("Plugins"), badge: installedPluginsCount },
-    { id: "more", label: t("More") },
-  ];
-
   return (
     <Dialog.Root
       open={open}
@@ -307,54 +284,27 @@ export function Drawer({
         <Dialog.Content className="seek-drawer" aria-describedby={undefined}>
           <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
           <div className="seek-drawer-head">
-            <div className="seek-drawer-brand-wrap">
-              <Brand />
-              <span className="seek-drawer-pill">WORKSPACE</span>
-            </div>
+            <Brand />
             <Dialog.Close className="seek-dismiss" aria-label={t("Close")}>
-              <X size={19} />
+              <X size={21} />
             </Dialog.Close>
           </div>
           <div className="seek-drawer-body">
             <nav>
-              {navItems.map(({ id, label, badge }) => {
-                const isActive = activeDestination === id;
-                return (
-                  <button
-                    key={id}
-                    data-active={isActive}
-                    onClick={() => {
-                      leave();
-                      go(id);
-                    }}
-                  >
-                    <span className="seek-drawer-nav-ico">
-                      {id === "chat" ? (
-                        <SidebarHomeIcon active={isActive} />
-                      ) : id === "assistant" ? (
-                        <SidebarAssistantIcon active={isActive} />
-                      ) : id === "plugins" ? (
-                        <SidebarPluginsIcon active={isActive} />
-                      ) : (
-                        <SidebarMoreIcon active={isActive} />
-                      )}
-                    </span>
-                    <span className="seek-drawer-nav-label">{label}</span>
-                    {typeof badge === "number" && badge > 0 ? (
-                      <span className="seek-drawer-nav-badge">{badge}</span>
-                    ) : (
-                      <ChevronRight className="seek-drawer-nav-arrow" size={15} aria-hidden="true" />
-                    )}
-                  </button>
-                );
-              })}
+              {(["chat", "assistant", "plugins", "more"] as const).map((id, i) => (
+                <button
+                  key={id}
+                  onClick={() => {
+                    leave();
+                    go(id);
+                  }}
+                >
+                  {i === 0 ? <House /> : i === 1 ? <Bot /> : i === 2 ? <Plug /> : <GridIcon active={false} />}
+                  {t(["Home", "Assistant", "Plugins", "More"][i])}
+                </button>
+              ))}
             </nav>
-            <div className="seek-drawer-section-head">
-              <h2>{t("Chats")}</h2>
-              {typeof chatCount === "number" && chatCount > 0 && (
-                <span className="seek-drawer-count">{chatCount}</span>
-              )}
-            </div>
+            <h2>{t("Chats")}</h2>
             {children}
           </div>
           <div className="seek-drawer-foot">
@@ -378,12 +328,12 @@ export function Drawer({
                     newChat();
                   }}
                 >
-                  <SidebarNewChatIcon />
+                  <SquarePen />
                   {t("New chat")}
                 </button>
                 <div className="seek-actions">
                   <button aria-label={t("Search chats")} onClick={() => setSearch(true)}>
-                    <SidebarSearchIcon />
+                    <Search />
                   </button>
                   <button
                     aria-label={t("Settings")}
@@ -392,7 +342,7 @@ export function Drawer({
                       go("settings");
                     }}
                   >
-                    <SidebarSettingsIcon />
+                    <Settings />
                   </button>
                 </div>
               </>

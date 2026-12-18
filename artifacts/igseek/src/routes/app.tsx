@@ -5,12 +5,7 @@ import { NotificationPermissionPrompt } from "@/components/NotificationPermissio
 import { HomeAssistOverlay } from "@/components/assistant/HomeAssistOverlay";
 import { PluginsView } from "@/components/plugins/PluginsView";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
-import { countInstalledPlugins, isPluginInstalled } from "@/lib/plugins-store";
-import {
-  SidebarChatIcon,
-  SidebarEngineChatIcon,
-  SidebarSavedChatIcon,
-} from "@/components/icons/CustomIcons";
+import { isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
@@ -696,12 +691,6 @@ function Index() {
   };
   const [agent, setAgent] = useState<AgentId>("universal");
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
-  const [installedPluginsCount, setInstalledPluginsCount] = useState(() => countInstalledPlugins());
-  useEffect(() => {
-    const syncPlugins = () => setInstalledPluginsCount(countInstalledPlugins());
-    window.addEventListener("igseek:plugins-changed", syncPlugins);
-    return () => window.removeEventListener("igseek:plugins-changed", syncPlugins);
-  }, []);
   const [homeAssistOpen, setHomeAssistOpen] = useState(() => {
     if (typeof window === "undefined") return false;
     const params = new URLSearchParams(window.location.search);
@@ -3739,9 +3728,6 @@ function Index() {
         query={chatSearch}
         setQuery={setChatSearch}
         newChat={startChat}
-        activeDestination={tab as any}
-        chatCount={filteredChats.length}
-        installedPluginsCount={installedPluginsCount}
       >
         {projects.length > 0 && (
           <select
@@ -3793,16 +3779,7 @@ function Index() {
                     }
                   }}
                 >
-                  <span className="seek-history-ico" aria-hidden="true">
-                    {engine ? (
-                      <SidebarEngineChatIcon size={15} />
-                    ) : c.is_saved ? (
-                      <SidebarSavedChatIcon size={15} />
-                    ) : (
-                      <SidebarChatIcon size={15} />
-                    )}
-                  </span>
-                  <span className="seek-history-title">{c.title || t("New chat")}</span>
+                  {c.title || t("New chat")}
                 </button>
               )}
               {(generatingChatIds.has(c.id) || engineGeneratingChatIds.has(c.id)) && (
