@@ -78,7 +78,7 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
       JSON.stringify({
         url: authUrl,
         redirectUri,
-        hasClientId: Boolean(clientId),
+        hasClientId: Boolean(clientId && process.env.GITHUB_CLIENT_SECRET?.trim()),
         clientId: clientId ? `${clientId.slice(0, 4)}...` : null,
       }),
       {
@@ -193,6 +193,13 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
       }
     }
 
+    if (!token || !userProfile?.login) {
+      return new Response(`<!DOCTYPE html><title>GitHub</title><p>GitHub sign-in failed. Please reconnect or use a personal access token.</p>
+        <script>window.opener?.postMessage({type:'GITHUB_OAUTH_ERROR',error:'authorization_failed'},window.location.origin)</script>`, {
+        status: 502, headers: { ...CALLBACK_SECURITY_HEADERS, "set-cookie": clearCookie },
+      });
+    }
+
     const html = `
       <!DOCTYPE html>
       <html>
@@ -234,7 +241,6 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
               if (window.opener) {
                 window.opener.postMessage({
                   type: 'GITHUB_OAUTH_SUCCESS',
-                  code: ${safeInlineJson(code)},
                   token: ${safeInlineJson(token || "")},
                   user: ${userProfile ? safeInlineJson(userProfile) : "null"}
                 }, window.location.origin);

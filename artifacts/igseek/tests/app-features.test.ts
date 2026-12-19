@@ -650,3 +650,35 @@ test("signed short-term Pro keys round trip every duration from one to seven day
 });
 
 import "./sync-client.test";
+
+test("GitHub OAuth only reports success after both exchange and identity are confirmed", async t => {
+  const { handleGitHubAuth } = await import("../src/routes/api/auth-github");
+  const original = { ...process.env };
+  t.after(() => {
+    for (const key of ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  });
+  const base = "https://example.invalid/api/auth/github/";
+  process.env.GITHUB_CLIENT_ID = "fixture";
+  delete process.env.GITHUB_CLIENT_SECRET;
+  assert.equal((await (await handleGitHubAuth(new Request(base+"url"))).json()).hasClientId, false);
+  process.env.GITHUB_CLIENT_SECRET = "test";
+  let stage = 0;
+  t.mock.method(globalThis, "fetch", async (url: string) => url.endsWith("/user")
+    ? Response.json(stage === 2 ? {login:"fixture"} : {}, {status:stage === 2 ? 200 : 403})
+    : Response.json(stage ? {access_token:"test-only"} : {}));
+  for (stage = 0; stage <= 2; stage++) {
+    const start = await handleGitHubAuth(new Request(base+"url"));
+    const state = new URL((await start.json()).url).searchParams.get("state");
+    const headers = {cookie:start.headers.get("set-cookie")!.split(";")[0]};
+    const finish = await handleGitHubAuth(new Request(base+"callback?code=example-code&state="+state, {headers}));
+    const html = await finish.text();
+    assert.equal(html.includes("GITHUB_OAUTH_SUCCESS"), stage === 2);
+    assert.equal(html.includes("GITHUB_OAUTH_ERROR"), stage !== 2);
+    assert.equal(html.includes("example-code"), false);
+    if (stage !== 2) assert.doesNotMatch(html, /test-only/);
+  }
+  assert.equal((await handleGitHubAuth(new Request(base+"callback?code=example-code"))).status, 400);
+});

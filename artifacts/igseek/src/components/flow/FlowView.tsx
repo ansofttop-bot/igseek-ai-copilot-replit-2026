@@ -373,9 +373,7 @@ export function FlowView({
   });
   const [isConnectingGithub, setIsConnectingGithub] = useState(false);
   const [patInput, setPatInput] = useState("");
-  const [customClientId, setCustomClientId] = useState(() => {
-    return localStorage.getItem("igseek:github_client_id") || "";
-  });
+  const oauthPopup = useRef<Window | null>(null);
   const [showConfig, setShowConfig] = useState(false);
 
   const [integrations, setIntegrations] = useState<FlowIntegration[]>(() => {
@@ -401,19 +399,18 @@ export function FlowView({
 
   useEffect(() => {
     const handleMessage = async (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return;
+      if (e.origin !== window.location.origin || !oauthPopup.current || e.source !== oauthPopup.current) return;
       if (e.data?.type === "GITHUB_OAUTH_SUCCESS") {
         const { token, user: userProfile } = e.data;
-        if (token) {
-          setGithubToken(token);
-          localStorage.setItem("igseek:github_token", token);
+        oauthPopup.current = null;
+        if (!token || !userProfile?.login) {
+          toast.error(t("GitHub authorization error:"));
+          return;
         }
-        if (userProfile) {
-          setGithubUser(userProfile);
-          localStorage.setItem("igseek:github_user", JSON.stringify(userProfile));
-        } else if (token) {
-          await verifyAndSaveToken(token);
-        }
+        setGithubToken(token);
+        localStorage.setItem("igseek:github_token", token);
+        setGithubUser(userProfile);
+        localStorage.setItem("igseek:github_user", JSON.stringify(userProfile));
         const updated = integrations.map((it) => (it.id === "github" ? { ...it, connected: true } : it));
         saveIntegrations(updated);
         toast.success(`${t("GitHub account connected:")} ${userProfile?.login ? `@${userProfile.login}` : ""}`.trim());
@@ -436,10 +433,6 @@ export function FlowView({
     try {
       const scopes = integrations[0]?.scopes.filter((s: any) => s.granted).map((s: any) => s.id).join(",") || "repo,read:user";
       const params = new URLSearchParams({ scopes });
-      if (customClientId.trim()) {
-        params.set("client_id", customClientId.trim());
-        localStorage.setItem("igseek:github_client_id", customClientId.trim());
-      }
       const res = await fetch(`/api/auth/github/url?${params.toString()}`);
       if (!res.ok) throw new Error(t("Failed to get OAuth link from server"));
       const resText = await res.text();
@@ -447,8 +440,8 @@ export function FlowView({
       try { resJson = JSON.parse(resText); } catch { throw new Error(t("Invalid OAuth response from server")); }
       const { url: authUrl, hasClientId } = resJson;
 
-      if (!hasClientId && !customClientId.trim()) {
-        toast.info(t("OAuth requires your GitHub App Client ID, or connect using a Personal Access Token (PAT)"));
+      if (!hasClientId) {
+        toast.info(lang === "ru" ? "OAuth не настроен. Подключите GitHub через токен." : "OAuth is unavailable. Use a personal access token.");
         setShowConfig(true);
         return;
       }
@@ -458,6 +451,7 @@ export function FlowView({
         "github_oauth_popup",
         "width=600,height=720,menubar=no,toolbar=no,status=no"
       );
+      oauthPopup.current = popup;
       if (!popup) {
         toast.error(t("Popup blocked by browser. Please allow popups."));
       }
