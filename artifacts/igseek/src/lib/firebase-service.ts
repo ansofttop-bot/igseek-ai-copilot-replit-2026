@@ -575,9 +575,16 @@ function clearLocalFallbackSession() {
   }
 }
 
+// A large conversation can exceed localStorage. Keep the current version in
+// memory for this account, so listeners and the next edit see the same rows.
+const volatileChats = new Map<string,{ owner: string; data: Record<string,any> }>();
+if (typeof window !== "undefined") window.addEventListener("igseek:cloud-cache-cleared", () => volatileChats.clear());
+
 export function readLocalCollection(collectionName: string): Record<string, any> {
   if (typeof window === 'undefined') return {};
   try {
+    const cache = volatileChats.get(collectionName);
+    if (cache && cache.owner === syncOwner()) return { ...cache.data };
     const key = `${LOCAL_DB_PREFIX}${collectionName}`;
     const raw = collectionName === 'profiles' ? nativePersistGet(key) : window.localStorage.getItem(key);
     if (!raw) return {};
@@ -660,7 +667,12 @@ export function writeLocalCollection(collectionName: string, data: Record<string
     } else {
       try {
         window.localStorage.setItem(key, serialized);
+        volatileChats.delete(collectionName);
       } catch {
+        const owner = syncOwner();
+        if (owner && (collectionName === 'chats' || collectionName === 'chat_messages')) {
+          volatileChats.set(collectionName,{owner,data:{...data}});
+        }
         if (collectionName === 'chat_messages' && data && typeof data === 'object') {
           const entries = Object.entries(data);
           const latestIds = new Set(entries.slice(-6).map(([id]) => id));
@@ -682,7 +694,7 @@ export function writeLocalCollection(collectionName: string, data: Record<string
                 : docVal.images,
             };
           }
-          window.localStorage.setItem(key, JSON.stringify(compact));
+          try { window.localStorage.setItem(key, JSON.stringify(compact)); } catch { /* use the in-memory copy */ }
         }
       }
     }

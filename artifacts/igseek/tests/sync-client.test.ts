@@ -9,7 +9,7 @@ const { build } = createRequire(new URL("../../api-server/package.json", import.
 const bundle = build({
   stdin: {
     resolveDir: new URL("../src/lib/", import.meta.url).pathname,
-    contents: 'export * from "./cloud-sync"; export * from "./firebase-service"; export * from "./sync-repair"; export * from "./subscription-client";',
+    contents: 'export * from "./assistant-history"; export * from "./cloud-sync"; export * from "./firebase-service"; export * from "./sync-repair"; export * from "./subscription-client";',
   },
   format: "iife", globalName: "client", bundle: true, write: false,
   plugins: [{
@@ -103,6 +103,67 @@ async function device(server: ReturnType<typeof cloud>, backup = false) {
   return { api: context.client, values, window, auth, block: (value: boolean) => { blocked = value; } };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test("an open conversation receives both naming conventions and live changes from a second device", async () => {
+  const server = cloud(), a = await device(server), b = await device(server);
+  server.data.set("chats/old",{userId:owner,title:"Old"});
+  server.data.set("chats/new",{user_id:owner,title:"New"});
+  server.data.set("chat_messages/old",{userId:owner,chatId:"new",content:"one",position:0});
+  server.data.set("chat_messages/new",{user_id:owner,chat_id:"new",content:"two",position:1});
+  server.data.set("chat_messages/private",{user_id:"another",chat_id:"new",content:"private"});
+  server.data.set("chat_messages/other",{userId:owner,chatId:"other",content:"different"});
+  const chats: string[] = [], texts: string[] = [];
+  const stop = b.api.subscribeCloudChats(owner,(rows:Row[])=>chats.splice(0,chats.length,...rows.map(r=>r.id)));
+  const stopMessages = b.api.subscribeCloudChatMessages(owner,"new",(rows:Row[])=>texts.splice(0,texts.length,...rows.map(r=>r.content)));
+  await tick();
+  assert.deepEqual(chats.sort(),["new","old"]);
+  assert.deepEqual(texts,["one","two"]);
+  await a.api.firebaseClient.from("chat_messages").insert({id:"third",user_id:owner,chat_id:"new",content:"three",position:2});
+  await a.api.firebaseClient.from("chat_messages").update({content:"3"}).eq("id","third");
+  await tick();
+  assert.deepEqual(texts,["one","two","3"]);
+  const c = await device(server);
+  assert.equal((await c.api.forceCloudSync(owner)).ok,true);
+  assert.equal(c.api.readLocalCollection("chat_messages").old.content,"one");
+  stop(); stopMessages();
+  assert.equal(server.listeners.size,0);
+});
+
+test("chat backup remains visible when Firestore pauses and browser storage is full",async()=>{
+  const server = cloud(), a = await device(server,true), b = await device(server,true);
+  a.api.tripClientFirestoreQuota();
+  b.api.tripClientFirestoreQuota();
+  b.window.localStorage.setItem=()=>{throw new Error("storage full")};
+  let text="";
+  const stop=b.api.subscribeCloudChatMessages(owner,"c",(rows:Row[])=>{text=rows[0]?.content || ""});
+  await tick();
+  await a.api.firebaseClient.from("chat_messages").insert({id:"m",user_id:owner,chat_id:"c",content:"from phone"});
+  await tick();
+  b.window.dispatchEvent(new Event("online"));
+  await tick();
+  assert.equal(text,"from phone");
+  assert.equal(b.api.readLocalCollection("chat_messages").m.content,"from phone");
+  stop();
+});
+
+test("Assistant syncs text only and starts a fresh conversation on both devices",async()=>{
+  const server = cloud(), a = await device(server), b = await device(server);
+  let rows:Row[]=[];
+  const stop = b.api.watchAssistantHistory(owner,(merge:any)=>{rows=merge(rows)});
+  await tick();
+  for(const [id,role,content] of [["user1","user","Привет"],["reply1","assistant","Здравствуйте"]]) {
+    await a.api.saveAssistantTurn(owner,{id,role,content,createdAt:role==="user"?"2026-01-01T10:00:00Z":"2026-01-01T10:00:01Z",
+      workspaceCards:[{action:"execute"}]});
+  }
+  assert.equal(rows.length,2);
+  assert.equal(rows[1].content,"Здравствуйте");
+  assert.equal(server.data.get("chat_messages/reply1")?.workspaceCards,undefined);
+  await a.api.startNewAssistantThread(owner);
+  assert.equal(rows.length,0);
+  await a.api.saveAssistantTurn("other",{id:"no",role:"user",content:"unrelated",createdAt:new Date().toISOString()});
+  assert.equal(server.data.has("chat_messages/no"),false);
+  stop();
+});
 
 test("manual sync does not acknowledge local-only data or discard guest buffers on failure", async () => {
   const a = await device(cloud());

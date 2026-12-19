@@ -1,3 +1,4 @@
+import { saveAssistantTurn, startNewAssistantThread, watchAssistantHistory } from "@/lib/assistant-history";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { getGitHubConnection } from "@/lib/plugins-store";
@@ -214,6 +215,7 @@ export function AssistantChatView({
     }
   });
   const [input, setInput] = useState("");
+  const resetEpoch = useRef(0);
   const [streaming, setStreaming] = useState(false);
   const [foxState, setFoxState] = useState<FoxActivityState>("idle");
   const [foxDetail, setFoxDetail] = useState<string>("");
@@ -222,16 +224,7 @@ export function AssistantChatView({
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = window.localStorage.getItem(storageKey(uid));
-      const parsed = raw ? JSON.parse(raw) : [];
-      setMessages(Array.isArray(parsed) ? parsed.slice(-40) : []);
-    } catch {
-      setMessages([]);
-    }
-  }, [uid]);
+  useEffect(() => watchAssistantHistory(uid, merge => setMessages(previous=>merge(previous))), [uid]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -262,7 +255,9 @@ export function AssistantChatView({
   }, []);
 
   const resetChat = useCallback(() => {
+    resetEpoch.current++;
     stopStreaming();
+    void startNewAssistantThread(uid);
     setMessages([]);
     setFoxState("idle");
     setFoxDetail("");
@@ -285,19 +280,21 @@ export function AssistantChatView({
         return;
       }
 
+      const epoch = resetEpoch.current;
+      const started = Date.now();
       const userMsg: AssistantChatMessage = {
-        id: `u_${Date.now()}`,
+        id: crypto.randomUUID(),
         role: "user",
         content: text,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(started).toISOString(),
       };
-      const assistantId = `a_${Date.now() + 1}`;
+      const assistantId = crypto.randomUUID();
       const placeholder: AssistantChatMessage = {
         id: assistantId,
         role: "assistant",
         content: "",
         activities: [],
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(started+1).toISOString(),
       };
 
       const historyPayload = [...messages, userMsg].slice(-14).map((m) => ({
@@ -306,6 +303,7 @@ export function AssistantChatView({
       }));
 
       setMessages((prev) => [...prev, userMsg, placeholder]);
+      void saveAssistantTurn(uid,userMsg);
       if (!overridePrompt) setInput("");
       setStreaming(true);
       setFoxState("thinking");
@@ -313,6 +311,7 @@ export function AssistantChatView({
 
       const controller = new AbortController();
       abortRef.current = controller;
+      let fullText = "";
 
       try {
         let token = "";
@@ -367,7 +366,6 @@ export function AssistantChatView({
 
         const reader = res.body.getReader();
         const decoder = new SseDecoder();
-        let fullText = "";
         let activities: ToolActivity[] = [];
         let workspaceCards: WorkspaceActionCardData[] = [];
         let streamDone = false;
@@ -477,7 +475,9 @@ export function AssistantChatView({
           }
         }
 
+        if (resetEpoch.current !== epoch) return;
         activities = settleActivities(activities, false) ?? activities;
+        void saveAssistantTurn(uid,{...placeholder, content:fullText.trim() || (isEn ? "Done." : "Готово.")});
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -496,7 +496,9 @@ export function AssistantChatView({
           setFoxState((cur) => (cur === "success" ? "idle" : cur));
         }, 2200);
       } catch (err: any) {
+        if (resetEpoch.current !== epoch) return;
         const aborted = err?.name === "AbortError";
+        if (fullText.trim()) void saveAssistantTurn(uid,{...placeholder,content:fullText.trim()});
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -519,8 +521,10 @@ export function AssistantChatView({
           }, 3000);
         }
       } finally {
-        abortRef.current = null;
-        setStreaming(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setStreaming(false);
+        }
       }
     },
     [input, streaming, messages, uid, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel],

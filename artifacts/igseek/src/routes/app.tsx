@@ -800,6 +800,7 @@ function Index() {
   const [chatsLoading, setChatsLoading] = useState(false);
   const [prefsHydrated, setPrefsHydrated] = useState(false);
   const savingChatIdRef = useRef<string | null>(null);
+  const replayMessagesRef = useRef<((id: string) => void) | null>(null);
   /**
    * Ids of messages that exist in the UI but are not (fully) persisted yet. The cloud/local
    * subscription must never drop them, otherwise the assistant bubble disappears mid-stream and the
@@ -1150,15 +1151,18 @@ function Index() {
   useEffect(() => {
     if (!user || isGuest || user.id === GUEST_ID || user.id.startsWith("local_") || !activeChatId) return;
     const chatId = activeChatId;
-    const unsub = subscribeCloudChatMessages(user.id, chatId, (rows: SyncedChatMessageRow[]) => {
-      if (activeChatIdRef.current !== chatId) return;
+    let deferred: SyncedChatMessageRow[] | undefined;
+    const apply = (rows: SyncedChatMessageRow[]) => {
+      if (activeChatIdRef.current !== chatId || subscriptionFirebaseAuth.currentUser?.uid !== user.id) return;
       if (
         savingChatIdRef.current === chatId ||
         backgroundJobsRef.current.has(chatId) ||
         generatingChatIdsRef.current.has(chatId)
       ) {
+        deferred = rows;
         return;
       }
+      deferred = undefined;
       setMessages((prev) => {
         const prevById = new Map(prev.map((m) => [m.id, m]));
         const mergeImagesWithPrev = (
@@ -1240,11 +1244,19 @@ function Index() {
         });
         return unsyncedTail.length > 0 ? [...reconciled, ...unsyncedTail] : reconciled;
       });
-    });
+    };
+    const replay = (id: string) => { if (id === chatId && deferred) apply(deferred); };
+    replayMessagesRef.current = replay;
+    const unsub = subscribeCloudChatMessages(user.id, chatId, apply);
     return () => {
+      if (replayMessagesRef.current === replay) replayMessagesRef.current = null;
       unsub();
     };
   }, [user?.id, activeChatId, isGuest]);
+
+  useEffect(() => {
+    if (activeChatId && !generatingChatIds.has(activeChatId)) replayMessagesRef.current?.(activeChatId);
+  }, [generatingChatIds, activeChatId]);
 
   const loadProfileRef = useRef<((authUser: { id: string; email?: string | null; user_metadata?: Record<string, unknown> }) => Promise<void>) | null>(null);
 
@@ -2939,6 +2951,8 @@ function Index() {
                 if (preSavePromise) {
                   await preSavePromise.catch(() => {});
                 }
+                if (!user.id.startsWith("local_") && subscriptionFirebaseAuth.currentUser?.uid !== user.id) return;
+                if (deletedChatIdsRef.current.has(chatId) || discardedMsgIdsRef.current.has(asst.id)) return;
                 if (chatEnsureMeta?.title) {
                   await supabase.from("chats").insert({
                     id: chatId,
@@ -2982,7 +2996,7 @@ function Index() {
                   console.error("Cloud save assistant message error:", saveErr);
                 }
                 await supabase.from("chats").update({ updated_at: nowIso }).eq("id", chatId);
-                void refreshChats();
+                if (user.id.startsWith("local_")) void refreshChats();
               } catch (e) {
                 console.error("Cloud save chat error:", e);
               } finally {
@@ -2991,6 +3005,7 @@ function Index() {
                 }
                 pendingLocalMsgIdsRef.current.delete(asst.id);
                 if (chatEnsureMeta?.userMsg) pendingLocalMsgIdsRef.current.delete(chatEnsureMeta.userMsg.id);
+                replayMessagesRef.current?.(chatId);
               }
             })();
           }
@@ -3111,25 +3126,14 @@ function Index() {
       if (isNewChat) {
         setChats((prev) => [{ id: targetChatId, title, updated_at: nowIso, is_saved: false, project_id: null }, ...prev]);
       }
-      // Fire Firestore persistence concurrently in background so /api/chat starts in <5ms!
+      // Queue both rows locally before waiting for either network acknowledgement.
       const ensureState: { title: string; userMsg?: ChatMessage; userPosition?: number } = { title };
       chatEnsureMeta = ensureState;
       preSavePromise = (async () => {
-        if (isNewChat) {
-          const { error: createErr } = await supabase
-            .from("chats")
-            .insert({ id: targetChatId, user_id: targetUserId, title, chat_type: "chat", updated_at: nowIso });
-          if (createErr) {
-            console.error("Initial cloud chat create failed (will retry on assistant save):", createErr);
-            ensureState.userMsg = userMsg;
-            ensureState.userPosition = positionBase;
-          } else {
-            ensureState.title = "";
-          }
-        } else {
-          ensureState.title = "";
-        }
-        const { error: userMsgErr } = await supabase.from("chat_messages").insert({
+        const header = isNewChat
+          ? supabase.from("chats").insert({ id:targetChatId, user_id:targetUserId, title, chat_type:"chat", updated_at:nowIso })
+          : Promise.resolve({error:null});
+        const entry = supabase.from("chat_messages").insert({
           id: userMsg.id,
           chat_id: targetChatId,
           user_id: targetUserId,
@@ -3137,6 +3141,9 @@ function Index() {
           content: userMsg.content,
           position: positionBase,
         });
+        const [{error:createErr}, {error:userMsgErr}] = await Promise.all([header,entry]);
+        if (!createErr) ensureState.title = "";
+        if (!userMsgErr) pendingLocalMsgIdsRef.current.delete(userMsg.id);
         if (userMsgErr) {
           console.error("Cloud user message insert failed (will retry on assistant save):", userMsgErr);
           ensureState.userMsg = userMsg;
@@ -4024,6 +4031,7 @@ function Index() {
                     <TabWrap key="assistant" className="flex h-full min-h-0 flex-1 flex-col">
                       <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
                         <AssistantChatView
+                          key={user?.id ?? "guest"}
                           uid={user?.id ?? null}
                           isPro={subscriptionState.isPro}
                           isUltra={Boolean(subscriptionState.isUltra)}

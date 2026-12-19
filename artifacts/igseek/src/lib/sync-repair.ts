@@ -49,9 +49,27 @@ async function primaryRows(uid: string, name: string): Promise<Row[] | null> {
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return null;
       return snap.exists() ? [{ ...snap.data(), id: uid }] : [];
     }
-    const snap = await bounded(getDocsFromServer(query(collection(db, name), where("user_id", "==", uid))));
-    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return null;
-    return snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    const fields = name === "chats" || name === "chat_messages" ? ["user_id", "userId"] : ["user_id"];
+    const results = await Promise.allSettled(fields.map(field =>
+      bounded(getDocsFromServer(query(collection(db, name), where(field, "==", uid))))));
+    const rows = new Map<string,Row>();
+    let confirmed = false;
+    for (const result of results) {
+      if (result.status === "rejected") {
+        if (isFirestoreQuotaError(result.reason)) tripClientFirestoreQuota();
+        continue;
+      }
+      const snap = result.value;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) continue;
+      confirmed = true;
+      for (const d of snap.docs) {
+        const data = d.data();
+        if (ownedBy(data, uid) && (!rows.has(d.id) || syncTimestamp(rows.get(d.id)) < syncTimestamp(data))) {
+          rows.set(d.id,{...data,id:d.id});
+        }
+      }
+    }
+    return confirmed ? [...rows.values()] : null;
   } catch (err) {
     if (isFirestoreQuotaError(err)) tripClientFirestoreQuota();
     return null;
@@ -205,11 +223,15 @@ export function recoverCloudWrites(uid: string) {
     }
   };
   window.addEventListener("online", recover);
+  window.addEventListener("focus", recover);
+  document.addEventListener("visibilitychange", recover);
   const timer = window.setInterval(recover, 45000);
   void recover();
   return () => {
     stopped = true;
     window.removeEventListener("online", recover);
+    window.removeEventListener("focus", recover);
+    document.removeEventListener("visibilitychange", recover);
     window.clearInterval(timer);
   };
 }

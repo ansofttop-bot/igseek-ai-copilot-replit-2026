@@ -311,6 +311,7 @@ function subscribeDualOwnerCollection(
     return () => {};
   }
 
+  const chatCollection = collectionName === "chats" || collectionName === "chat_messages";
   const scopeChatId = opts?.chatId ? String(opts.chatId) : "";
   const matchesScope = (data: Record<string, any> | undefined | null) => {
     if (!scopeChatId) return true;
@@ -324,6 +325,8 @@ function subscribeDualOwnerCollection(
   const snakeMap = new Map<string, Record<string, any>>();
   const camelMap = new Map<string, Record<string, any>>();
   const fallbackMap = new Map<string, Record<string, any>>();
+  const backupMap = new Map<string, Record<string, any>>();
+  let camelSynced = false;
   let snakeReady = false;
   let camelReady = false;
   let fallbackReady = false;
@@ -357,7 +360,7 @@ function subscribeDualOwnerCollection(
   };
 
   const isFirestoreLive = () =>
-    firestoreServerSynced && !snakeFailed && !isClientFirestoreQuotaExceeded();
+    ((firestoreServerSynced && !snakeFailed) || (camelSynced && !camelFailed)) && !isClientFirestoreQuotaExceeded();
 
   const emit = () => {
     if (disposed || getActiveCloudUid() !== uid) return;
@@ -378,7 +381,7 @@ function subscribeDualOwnerCollection(
       }
       merged.set(id, data);
     }
-    for (const source of [camelMap, snakeMap]) {
+    for (const source of [backupMap, camelMap, snakeMap]) {
       for (const [id, data] of source) {
         if (!keepLocal(merged.get(id), data, pendingIds.has(id))) merged.set(id, data);
       }
@@ -400,6 +403,7 @@ function subscribeDualOwnerCollection(
   let reconcileInFlight = false;
   const reconcile = async () => {
     if (reconciled || reconcileInFlight || disposed || !serverIds || !isFirestoreLive()) return;
+    if (chatCollection && ((!firestoreServerSynced && !snakeFailed) || (!camelSynced && !camelFailed))) return;
     reconcileInFlight = true;
     const deletedIds = getDeletedDocIds(collectionName);
     const pushTasks: Array<() => Promise<unknown>> = [];
@@ -410,7 +414,7 @@ function subscribeDualOwnerCollection(
       pushTasks.push(() => setDoc(doc(db, collectionName, id), payload, { merge: true }));
     }
     const mirrorTasks: Array<() => Promise<unknown>> = [];
-    for (const [id, data] of snakeMap.entries()) {
+    for (const [id, data] of new Map([...camelMap, ...snakeMap])) {
       if (serverIds.has(id) || deletedIds.has(id)) continue;
       mirrorTasks.push(async () => {
         const ok = await syncDocToServerApi(collectionName, id, { id, ...data });
@@ -461,7 +465,7 @@ function subscribeDualOwnerCollection(
     for (const change of changes) {
       const id = change.doc.id;
       if (change.type === "removed") {
-        if (!snap.metadata?.fromCache) {
+        if (!snap.metadata?.fromCache && !pending.has(id) && !snakeMap.has(id) && !camelMap.has(id)) {
           if (id in store) {
             delete store[id];
             updatedLocal = true;
@@ -503,31 +507,46 @@ function subscribeDualOwnerCollection(
 
   // 3. Pull latest documents from `/api/sync` server database
   let lastServerPull = 0;
+  let pulling = false;
   const pullFromServer = () => {
+    if (pulling || disposed || getActiveCloudUid() !== uid) return;
+    pulling = true;
     lastServerPull = Date.now();
     void fetchDocsFromServerApiWithStatus(collectionName, scopeChatId ? { chatId: scopeChatId } : undefined).then(({ docs: serverDocs, durable }) => {
       if (disposed || getActiveCloudUid() !== uid) return;
-      serverIds = durable ? new Set(serverDocs.map((d) => String(d?.id || "")).filter(Boolean)) : null;
+      if (durable) {
+        // A full browser cache must not swallow a successful remote read.
+        backupMap.clear();
+        for (const data of serverDocs) {
+          if (data.id && ownedBy(data, uid) && matchesScope(data)) backupMap.set(String(data.id), data);
+        }
+        serverIds = new Set(backupMap.keys());
+      } else {
+        serverIds = null;
+      }
       refreshLocalFallback();
       emit();
-      reconcile();
-    });
+      void reconcile();
+    }).finally(() => { pulling = false; });
   };
   pullFromServer();
-  // While Firestore is unavailable (quota) the server is the only cross-device
-  // channel, so re-pull when the tab regains focus and every 45s while visible.
-  const maybePull = () => {
+  const maybePull = (event?: Event) => {
     if (disposed || typeof document === "undefined" || document.visibilityState !== "visible") return;
-    if (snakeFailed && !isClientFirestoreQuotaExceeded()) connect();
-    if (isFirestoreLive() && Date.now() - lastServerPull < 5 * 60_000) return;
-    if (Date.now() - lastServerPull < 20_000) return;
-    pullFromServer();
+    if ((snakeFailed || (!unsubSnake && !unsubCamel)) && !isClientFirestoreQuotaExceeded()) connect();
+    const interval = chatCollection ? (event ? 750 : isFirestoreLive() ? 45000 : 12000)
+      : isFirestoreLive() ? 300000 : 20000;
+    if (Date.now() - lastServerPull >= interval) pullFromServer();
   };
-  const pullTimer = typeof window !== "undefined" ? window.setInterval(maybePull, 45_000) : 0;
-  if (typeof window !== "undefined") {
-    window.addEventListener("focus", maybePull);
-    document.addEventListener("visibilitychange", maybePull);
-  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === "igseek:local_db:" + collectionName) {
+      refreshLocalFallback();
+      emit();
+    }
+  };
+  const pullTimer = window.setInterval(maybePull, chatCollection ? 15000 : 45000);
+  window.addEventListener("focus", maybePull);
+  window.addEventListener("storage", onStorage);
+  document.addEventListener("visibilitychange", maybePull);
 
   let generation = 0;
   const connect = () => {
@@ -539,7 +558,7 @@ function subscribeDualOwnerCollection(
       unsubCamel?.();
       unsubSnake = unsubCamel = null;
       snakeFailed = camelFailed = false;
-      firestoreServerSynced = false;
+      firestoreServerSynced = camelSynced = false;
 
       if (isClientFirestoreQuotaExceeded()) {
         snakeFailed = true;
@@ -563,13 +582,16 @@ function subscribeDualOwnerCollection(
           { includeMetadataChanges: true },
           (snap) => {
             if (stale()) return;
+            camelSynced = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
             applySnapshotToLocal(snap, camelMap);
             camelReady = true;
             emit();
+            void reconcile();
           },
           (err) => {
             if (stale()) return;
             camelFailed = true;
+            void reconcile();
             if (isFirestoreQuotaError(err)) {
               tripClientFirestoreQuota();
               refreshLocalFallback();
@@ -583,6 +605,9 @@ function subscribeDualOwnerCollection(
         );
       };
 
+      // Legacy and current rows coexist. An existing user_id row does not
+      // imply that every conversation or message has been migrated.
+      if (chatCollection) attachCamelFallback();
       unsubSnake = onSnapshot(
         qSnake,
         { includeMetadataChanges: true },
@@ -591,7 +616,7 @@ function subscribeDualOwnerCollection(
           firestoreServerSynced = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
           applySnapshotToLocal(snap, snakeMap);
           snakeReady = true;
-          // Only open legacy userId listener if primary user_id returned zero docs
+          // Other collections still use the legacy listener only as a fallback.
           if (snap.empty && !unsubCamel && !isClientFirestoreQuotaExceeded()) {
             attachCamelFallback();
           }
@@ -634,6 +659,7 @@ function subscribeDualOwnerCollection(
     if (typeof window !== "undefined") {
       window.removeEventListener("igseek:local-db-updated", onLocalDbUpdated);
       window.removeEventListener("focus", maybePull);
+      window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", maybePull);
       window.clearInterval(pullTimer);
     }
@@ -1234,8 +1260,9 @@ export async function deleteCloudAndLocalChat(
     const seenMsgIds = new Set<string>();
     for (const ownerField of ["user_id", "userId"] as const) {
       try {
+        const chatField = ownerField === "user_id" ? "chat_id" : "chatId";
         const snap = await getDocs(
-          query(collection(db, "chat_messages"), where(ownerField, "==", activeUid))
+          query(collection(db, "chat_messages"), where(ownerField, "==", activeUid), where(chatField, "==", chatId))
         );
         for (const d of snap.docs) {
           if (seenMsgIds.has(d.id)) continue;
