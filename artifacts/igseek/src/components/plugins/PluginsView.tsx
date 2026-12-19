@@ -214,7 +214,7 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
             </div>
             <div>
               <h2 className="text-base font-semibold tracking-tight text-foreground">
-                {ru ? "Плагины чата и ассистента" : "Chat & Assistant Plugins"}
+                {ru ? "Плагины" : "Plugins"}
               </h2>
               <p className="text-xs text-muted-foreground">
                 {ru
@@ -377,8 +377,8 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 {ru
-                  ? "Подключение по Personal Access Token: доступ к репозиториям, задачам и коду в чате и ассистенте."
-                  : "Sign in with a Personal Access Token to access repositories, issues, and code in Chat & Assistant."}
+                  ? "Один токен для чата, ассистента, Wave, Engine и Flow. Для записи дайте нужным репозиториям права Read and write на Contents, Issues или Pull requests."
+                  : "One token for Chat, Assistant, Wave, Engine and Flow. Grant Read and write for Contents, Issues or Pull requests only where needed."}
               </p>
             </div>
           </div>
@@ -395,12 +395,18 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
           )}
         </div>
 
+        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+          {ru
+            ? "Токен хранится в этой вкладке до выхода и передаётся только GitHub. По запросу модель получает данные репозитория. Перед записью вы увидите изменения."
+            : "Your token stays in this tab until sign-out and goes only to GitHub. The model receives requested repository data. Review changes before writing."}
+        </p>
+        <a className="mt-2 inline-block text-xs underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">{ru ? "Создать токен GitHub" : "Create GitHub token"}</a>
         {!state.installed.github || !state.github ? (
           <form onSubmit={(e) => void handleConnectGitHub(e)} className="mt-4 flex flex-col gap-2 sm:flex-row">
             <div className="flex flex-1 items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
               <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
               <input
-                type="password"
+                type="password" autoComplete="off" spellCheck={false}
                 value={ghTokenInput}
                 onChange={(e) => setGhTokenInput(e.target.value)}
                 placeholder={ru ? "Вставьте GitHub токен (ghp_... или github_pat_...)" : "Paste GitHub token (ghp_... or github_pat_...)"}

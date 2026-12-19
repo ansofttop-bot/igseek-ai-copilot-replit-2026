@@ -1,3 +1,4 @@
+import { runGitHub, wantsGitHub } from "@/lib/github-agent";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Calendar, CheckCircle2, CircleDashed, ExternalLink, Loader2, Mail, RefreshCw, Save, ShieldCheck, XCircle, HelpCircle, ListTodo, Bell } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -104,7 +105,14 @@ export function AssistantPanel({ onClose, onSignIn, nativeLayout = false }: { on
   const genBriefing = () => run("briefing", async () => { setBriefing(await assistantRequest<Briefing>("briefing", { timezone: tz() })); });
   const loadInbox = () => run("inbox", async () => { setInbox(await assistantRequest<InboxData>("inbox", { timezone: tz() })); });
   const draft = (sourceId: string) => run("draft:" + sourceId, async () => openPlan(await assistantRequest<RPlan>("draft", { sourceId, style })));
-  const makePlan = () => run("plan", async () => openPlan(await assistantRequest<RPlan>("plan", { prompt, timezone: tz() })));
+  const gitTask = useRef<AbortController | null>(null);
+  useEffect(() => () => gitTask.current?.abort(), []);
+  const makePlan = () => run("plan", async () => {
+    if (!wantsGitHub(prompt)) return openPlan(await assistantRequest<RPlan>("plan", { prompt, timezone: tz() }));
+    gitTask.current?.abort();
+    gitTask.current = new AbortController();
+    setNotice(await runGitHub({workspace:"assistant",goal:prompt,signal:gitTask.current.signal}));
+  });
   const quick = (src: AssistantSource, kind: "move_event" | "complete_task") => run(kind + src.id, async () => openPlan(await assistantRequest<RPlan>("plan", {
     prompt: kind === "complete_task" ? `Отметить задачу выполненной: ${src.title}` : `Предложить перенос события: ${src.title}`,
     timezone: tz(), sourceId: src.id, kind, ...(kind === "move_event" ? { start: src.start, end: src.end } : {}) })));
@@ -229,7 +237,7 @@ export function AssistantPanel({ onClose, onSignIn, nativeLayout = false }: { on
   const autopilotView = <div className="space-y-3">
     <label className="block text-xs font-medium">Что сделать?
       <Textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={3} placeholder="Например: назначь созвон с Мариной в четверг в 15:00 и отправь ей приглашение" className="mt-1" data-testid="input-prompt" /></label>
-    <Button size="sm" onClick={makePlan} disabled={!!busy || !prompt.trim()} data-testid="button-make-plan">{busy === "plan" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Составить план</Button>
+    <Button size="sm" onClick={makePlan} disabled={!!busy || !prompt.trim()} data-testid="button-make-plan">{busy === "plan" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{wantsGitHub(prompt) ? "GitHub" : "Составить план"}</Button>
     {plan && <div className="space-y-3 rounded-xl border p-3" data-testid="card-plan">
       <Input disabled={locked} value={plan.title} onChange={e => { setPlan({ ...plan, title: e.target.value }); setDirty(true); setConfirming(false); }} className="font-medium" aria-label="Название плана" data-testid="input-plan-title" />
       {plan.steps.map((s, i) => <div key={s.id} className="space-y-2 rounded-lg bg-muted/40 p-2.5">
@@ -314,7 +322,7 @@ export function AssistantPanel({ onClose, onSignIn, nativeLayout = false }: { on
           <Button size="sm" variant="link" onClick={loadStatus}>Обновить статус</Button>
         </p>}
         {oauthLink && <a className="block rounded-xl border p-3 text-sm underline" target="_blank" rel="noopener noreferrer" href={oauthLink}>Продолжить вход в Google в браузере</a>}
-        {notice && <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary" data-testid="status-notice">{notice}</p>}
+        {notice && <p role="status" className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary" data-testid="status-notice">{notice}</p>}
         {tab === "briefing" && gate(briefingView)}
         {tab === "inbox" && gate(inboxView)}
         {tab === "autopilot" && gate(autopilotView)}

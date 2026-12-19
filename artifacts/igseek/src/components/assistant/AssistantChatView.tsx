@@ -1,4 +1,6 @@
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
+import { chatWithGitHub } from "@/lib/github-agent";
+import { getGitHubConnection } from "@/lib/plugins-store";
 import { githubLookup } from "@/lib/github-read";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -276,7 +278,7 @@ export function AssistantChatView({
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming) return;
 
-      if (githubLookup(text)) {
+      if (!getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         setGithubRequest(text);
         setInput("");
@@ -329,7 +331,7 @@ export function AssistantChatView({
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const now = new Date();
 
-        const res = await fetch("/api/chat", {
+        const res = await chatWithGitHub({
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -351,7 +353,7 @@ export function AssistantChatView({
             clientLocalTime: now.toLocaleString(isEn ? "en-US" : "ru-RU"),
           }),
           signal: controller.signal,
-        });
+        }, {workspace:"assistant"});
 
         if (!res.ok || !res.body) {
           const errText = await res.text().catch(() => "");
@@ -460,7 +462,7 @@ export function AssistantChatView({
 
         {
           for (const kind of detectWorkspaceSignInIntents(text)) {
-            if (kind !== "github" && getWorkspaceAccessToken()) continue;
+            if (kind === "github" ? getGitHubConnection() : getWorkspaceAccessToken()) continue;
             if (!workspaceCards.some((c) => c.kind === kind)) {
               workspaceCards = [
                 ...workspaceCards,

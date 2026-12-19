@@ -7,6 +7,7 @@ import {
   deleteLibraryFileOnDisk,
   renameLibraryFileOnDisk,
 } from "../../lib/flow-terminal";
+import { planGitHubTurn } from "../../lib/github-planner";
 import { planFlowTask, executeFlowStep } from "../../lib/flow-engine";
 import { getUserFromToken } from "../../lib/memory-server";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
@@ -77,7 +78,7 @@ const RunStepSchema = z
             })
           )
           .optional(),
-        githubToken: z.string().optional(),
+        githubToken: z.never().optional(),
         gmailToken: z.string().optional(),
         calendarToken: z.string().optional(),
       })
@@ -155,6 +156,18 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
   if (request.method === "POST") {
     try {
       const body = await request.json();
+
+      if (body.action === "github_turn") {
+        if (!authed?.isJwt) return Response.json({ error: "Authentication required" }, {status:401});
+        const tier = await resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => null);
+        // Only a proposed action is returned. The user's PAT never enters this route.
+        try {
+          const action = await planGitHubTurn(body, Boolean(tier?.isPro));
+          return Response.json(action, {headers:{"Cache-Control":"no-store"}});
+        } catch {
+          return Response.json({ error: "GitHub planning failed" }, {status:502});
+        }
+      }
 
       if (body.action === "terminal") {
         if (!authed || !authed.isJwt) {

@@ -1,3 +1,4 @@
+import { chatWithGitHub } from "@/lib/github-agent";
 import { SpeechLanguage } from "@/components/SpeechLanguage";
 import { useSpeechLocale } from "@/hooks/useSpeechLocale";
 import { recognitionText } from "@/lib/speech-locale";
@@ -296,7 +297,7 @@ export function WaveLiveCall({
         })),
       ];
 
-      const res = await fetch("/api/chat", {
+      const res = await chatWithGitHub({
         method: "POST",
         headers: await getWaveAuthHeaders({ "content-type": "application/json" }),
         signal: controller.signal,
@@ -307,7 +308,7 @@ export function WaveLiveCall({
           workspace: "chat",
           aiLength: "short",
         }),
-      });
+      }, {workspace:"wave"});
 
       if (!res.ok) throw await readApiError(res);
       if (!res.body || !res.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Unexpected voice response");

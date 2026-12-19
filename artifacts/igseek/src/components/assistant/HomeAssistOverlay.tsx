@@ -1,3 +1,4 @@
+import { chatWithGitHub } from "@/lib/github-agent";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -342,7 +343,7 @@ export function HomeAssistOverlay({
       try {
         const token = await auth.currentUser?.getIdToken().catch(() => null);
         const subProof = getStoredSubscriptionProof(auth.currentUser?.uid);
-        const res = await fetch("/api/chat", {
+        const res = await chatWithGitHub({
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -369,7 +370,7 @@ export function HomeAssistOverlay({
               : {}),
           }),
           signal: controller.signal,
-        });
+        }, {workspace:"assistant"});
 
         if (!res.ok || !res.body) {
           throw new Error(ru ? "Не удалось получить ответ от IGseek." : "Failed to get a response from IGseek.");

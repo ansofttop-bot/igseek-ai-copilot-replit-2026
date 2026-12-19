@@ -1,3 +1,5 @@
+import { connectGitHubByToken, disconnectGitHubPlugin, getGitHubConnection } from "@/lib/plugins-store";
+import { runGitHub } from "@/lib/github-agent";
 import React, { useState, useEffect, useRef } from "react";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
@@ -97,7 +99,6 @@ import type {
   FlowStep,
   FlowAutonomyLevel,
   FlowScenario,
-  FlowIntegration,
   FlowLogEntry,
   TerminalExecutionResult,
 } from "@/types/flow";
@@ -207,19 +208,6 @@ const ALL_FLOW_SCENARIOS: FlowScenarioChip[] = [
   },
 ];
 
-const INITIAL_INTEGRATIONS: FlowIntegration[] = [
-  {
-    id: "github",
-    name: "GitHub",
-    description: "Access repositories, file trees, commits, Issues, and Pull Requests for autonomous Flow tasks.",
-    connected: false,
-    scopes: [
-      { id: "repo:read", label: "Read repositories & source trees", granted: true },
-      { id: "repo:issues", label: "Create and comment on Issues", granted: true },
-      { id: "repo:write", label: "Create branches and Pull Requests", granted: false, critical: true },
-    ],
-  },
-];
 
 function cleanForFirestore(obj: any): any {
   if (obj === undefined) return null;
@@ -360,42 +348,16 @@ export function FlowView({
     toast.success(t("Scenarios shuffled!"));
   };
 
-  const [githubUser, setGithubUser] = useState<any>(() => {
-    try {
-      const u = localStorage.getItem("igseek:github_user");
-      return u ? JSON.parse(u) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [githubToken, setGithubToken] = useState<string>(() => {
-    return localStorage.getItem("igseek:github_token") || "";
-  });
+  const [githubUser, setGithubUser] = useState(getGitHubConnection);
+  useEffect(() => {
+    const refresh = () => setGithubUser(getGitHubConnection());
+    window.addEventListener("igseek:plugins-changed",refresh);
+    return () => window.removeEventListener("igseek:plugins-changed",refresh);
+  }, []);
   const [isConnectingGithub, setIsConnectingGithub] = useState(false);
   const [patInput, setPatInput] = useState("");
   const oauthPopup = useRef<Window | null>(null);
   const [showConfig, setShowConfig] = useState(false);
-
-  const [integrations, setIntegrations] = useState<FlowIntegration[]>(() => {
-    try {
-      const stored = localStorage.getItem("igseek:flow_integrations");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const filtered = parsed.filter((i: any) => i.id === "github");
-        if (filtered.length > 0) return filtered;
-      }
-    } catch {
-    }
-    return INITIAL_INTEGRATIONS;
-  });
-
-  const saveIntegrations = (list: FlowIntegration[]) => {
-    setIntegrations(list);
-    try {
-      localStorage.setItem("igseek:flow_integrations", JSON.stringify(list));
-    } catch {
-    }
-  };
 
   useEffect(() => {
     const handleMessage = async (e: MessageEvent) => {
@@ -407,26 +369,14 @@ export function FlowView({
           toast.error(t("GitHub authorization error:"));
           return;
         }
-        setGithubToken(token);
-        localStorage.setItem("igseek:github_token", token);
-        setGithubUser(userProfile);
-        localStorage.setItem("igseek:github_user", JSON.stringify(userProfile));
-        const updated = integrations.map((it) => (it.id === "github" ? { ...it, connected: true } : it));
-        saveIntegrations(updated);
-        toast.success(`${t("GitHub account connected:")} ${userProfile?.login ? `@${userProfile.login}` : ""}`.trim());
+        await verifyAndSaveToken(token);
       } else if (e.data?.type === "GITHUB_OAUTH_ERROR") {
         toast.error(`${t("GitHub authorization error:")} ${e.data.error}`);
       }
     };
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [integrations, lang]);
-
-  useEffect(() => {
-    if (githubToken && !githubUser) {
-      void verifyAndSaveToken(githubToken);
-    }
-  }, []);
+  }, [lang]);
 
   const [oauthAvailable, setOauthAvailable] = useState(false);
   useEffect(() => {
@@ -493,21 +443,7 @@ export function FlowView({
 
   const verifyAndSaveToken = async (tokenStr: string) => {
     try {
-      const res = await fetch("https://api.github.com/user", {
-        headers: { Authorization: `Bearer ${tokenStr}` },
-      });
-      if (!res.ok) throw new Error(t("Invalid GitHub token"));
-      const text = await res.text();
-      let profile: any = {};
-      try { profile = JSON.parse(text); } catch { throw new Error(t("GitHub profile error")); }
-      if (!profile?.login) throw new Error(t("GitHub profile error"));
-      setGithubUser(profile);
-      setGithubToken(tokenStr);
-      localStorage.setItem("igseek:github_user", JSON.stringify(profile));
-      localStorage.setItem("igseek:github_token", tokenStr);
-
-      const updated = integrations.map((it) => (it.id === "github" ? { ...it, connected: true } : it));
-      saveIntegrations(updated);
+      const profile = await connectGitHubByToken(tokenStr);
       toast.success(`${t("GitHub account connected:")} @${profile.login}`);
       return true;
     } catch (err: any) {
@@ -517,12 +453,7 @@ export function FlowView({
   };
 
   const handleDisconnectGithub = () => {
-    setGithubUser(null);
-    setGithubToken("");
-    localStorage.removeItem("igseek:github_token");
-    localStorage.removeItem("igseek:github_user");
-    const updated = integrations.map((it) => (it.id === "github" ? { ...it, connected: false } : it));
-    saveIntegrations(updated);
+    disconnectGitHubPlugin();
     toast.success(t("GitHub account disconnected"));
   };
 
@@ -809,7 +740,7 @@ export function FlowView({
           model,
           projectId: selectedProjectId || null,
           availableFiles: syncedFiles.map((f) => ({ name: f.name, type: f.type })),
-          hasGithub: Boolean(githubToken),
+          hasGithub: Boolean(getGitHubConnection()),
           hasGmail: Boolean(getCachedGmailToken()),
           hasCalendar: Boolean(getCachedCalendarToken()),
         }),
@@ -972,7 +903,7 @@ export function FlowView({
     abortControllerRef.current = controller;
     const timeoutId = setTimeout(() => {
       controller.abort();
-    }, 60000);
+    }, step.tool === "github" ? 300000 : 60000);
 
     try {
       const previousSteps = currentTask.steps
@@ -986,7 +917,13 @@ export function FlowView({
         }));
 
       const headers = await getFlowHeaders();
-      const res = await fetch("/api/flow", {
+      const res = step.tool === "github" && getGitHubConnection()
+        ? Response.json({ stepResult: { output: await runGitHub({
+            workspace:"flow", model, signal:controller.signal,
+            goal: currentTask.goal + "\nCurrent step: " + step.title + "\n" + step.description + "\n" + JSON.stringify(step.toolParams),
+            history:previousSteps.map(p=>({role:"assistant",content:p.output || ""})),
+          }) } })
+        : await fetch("/api/flow", {
         method: "POST",
         signal: controller.signal,
         headers,
@@ -1001,7 +938,6 @@ export function FlowView({
             projectId: activeProjectId,
             previousSteps,
             availableFiles: syncedFiles.map((f) => ({ name: f.name, type: f.type })),
-            githubToken: step.tool === "github" ? githubToken || undefined : undefined,
             gmailToken: step.tool === "email" ? getCachedGmailToken() || undefined : undefined,
             calendarToken: step.tool === "calendar" ? getCachedCalendarToken() || undefined : undefined,
           },
@@ -1299,8 +1235,8 @@ export function FlowView({
 
             <p className="text-xs text-muted-foreground leading-relaxed">
               {lang === "ru"
-                ? "Flow показывает файлы, коммиты, Issues и PR. Для закрытых репозиториев и создания Issues нужен персональный токен с соответствующими правами."
-                : "Flow shows files, commits, issues and PRs. Private repositories and issue creation require a personal token with the appropriate permissions."}
+                ? "GitHub подключается сразу для всех разделов в этой вкладке. По запросу модель читает данные репозитория. Запись файлов, изменения Issues и PR требуют вашего подтверждения."
+                : "One connection for all tools in this tab. The model can read requested repository data. File changes, issues and pull requests require your confirmation."}
             </p>
 
             <div className="rounded-xl border border-border/60 bg-surface/60 p-4 space-y-3">

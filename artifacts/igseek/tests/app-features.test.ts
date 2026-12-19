@@ -693,6 +693,7 @@ test("GitHub OAuth only reports success after both exchange and identity are con
   assert.equal((await handleGitHubAuth(new Request(base+"callback?code=example-code"))).status, 400);
 });
 import "./workspace-client.test";
+import "./github-client.test";
 
 test("Flow distinguishes private lists, search, open issues and PRs", async t => {
   const request = t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {

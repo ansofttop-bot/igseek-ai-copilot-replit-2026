@@ -131,8 +131,8 @@ const SERVICE_META: Record<
     enTitle: "GitHub (Plugin)",
     ruSignInTitle: "Вход в плагин GitHub",
     enSignInTitle: "Sign in to GitHub Plugin",
-    ruSignInDesc: "Введите GitHub Personal Access Token, чтобы ассистент мог работать с вашими репозиториями, коммитами и задачами.",
-    enSignInDesc: "Enter a GitHub Personal Access Token so Assistant can inspect repositories, commits, and issues.",
+    ruSignInDesc: "Токен подключит GitHub во всех разделах этой вкладки. Модель получит запрошенные данные, а вы сможете проверить каждую запись.",
+    enSignInDesc: "Connect GitHub for all tools in this tab. The model receives requested data and you review every change.",
     ruSignInBtn: "Подключить GitHub",
     enSignInBtn: "Connect GitHub",
     ruRunBtn: "Показать репозитории",
@@ -249,7 +249,7 @@ export function AssistantWorkspaceCard({
             </p>
             <form onSubmit={(e) => void handleConnectGh(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">
               <input
-                type="password"
+                type="password" autoComplete="off" spellCheck={false}
                 value={ghToken}
                 onChange={(e) => setGhToken(e.target.value)}
                 placeholder={isRu ? "GitHub токен (ghp_...)" : "GitHub token (ghp_...)"}

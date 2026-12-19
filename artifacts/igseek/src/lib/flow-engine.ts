@@ -266,7 +266,7 @@ Available tools & required toolParams:
 - "web_search": Google Search grounding across live web (toolParams: { "query": "specific search query" })
 - "web_monitor": Live HTTP fetch & inspect specific URL (ONLY use if a real https:// URL is known or requested; toolParams: { "url": "https://...", "selector": "optional css/keyword" })
 - "terminal": Execute real bash/python3/node commands inside isolated sandbox (toolParams: { "command": "exact bash command operating in . or ./library" })
-- "github": Real GitHub REST API inspection (toolParams: { "action": "inspect_repo" | "list_repos" | "search" | "create_issue", "repo": "owner/repo if applicable", "query": "optional search" })
+- "github": Use this for all GitHub reads, repository search, code changes, commits, branches, issues, comments, pull requests and merges. Put the exact requested operation and target into the step description and toolParams {action,repo,path,branch,number}. Keep related GitHub actions in a single step. Writes require approval, even under autopilot. Never perform GitHub operations through the terminal or web monitor.
 - "library": Create/save a real file into Library OR inspect/verify existing Library files (toolParams: { "action": "create" | "check", "filename": "report_name.md", "title": "Document Title", "type": "report" | "code" | "data" })
 - "email": Send email via Gmail or create real email draft file in Library (toolParams: { "to": "recipient or empty", "subject": "...", "body": "..." })
 - "calendar": Create event in Google Calendar or .ics reminder (toolParams: { "title": "...", "start_time": "ISO string" })
@@ -316,6 +316,9 @@ Rules:
     console.warn("Flow routed planning failed, using goal-aware fallback:", (e as Error)?.message || e);
   }
 
+  if (context.hasGithub && /github|гитхаб|репозитор|коммит|pull request|\bpr\b/i.test(goal)) {
+    return {title:goal.slice(0,50),steps:[{tool:"github",title:"GitHub",description:goal,requiresApproval:false}]};
+  }
   return buildHeuristicFlowPlan(goal, autonomy, combinedFileNames);
 }
 

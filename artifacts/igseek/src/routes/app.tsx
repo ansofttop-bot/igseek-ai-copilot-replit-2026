@@ -1,5 +1,6 @@
 import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
+import { chatWithGitHub } from "@/lib/github-agent";
 import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
 import { takeWelcomeDraft } from "@/lib/launch";
@@ -10,7 +11,7 @@ import { NotificationPermissionPrompt } from "@/components/NotificationPermissio
 import { HomeAssistOverlay } from "@/components/assistant/HomeAssistOverlay";
 import { PluginsView } from "@/components/plugins/PluginsView";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
-import { isPluginInstalled } from "@/lib/plugins-store";
+import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
@@ -2458,7 +2459,7 @@ function Index() {
 
       const subProof = getStoredSubscriptionProof(user?.id);
       const runStreamAttempt = async () => {
-        const res = await fetch("/api/chat", {
+        const res = await chatWithGitHub({
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -2468,7 +2469,7 @@ function Index() {
           },
           body: requestPayload,
           signal: controller.signal,
-        });
+        }, {workspace:"chat"});
 
         if (!res.ok) throw await readApiError(res);
         if (!res.body) {
@@ -3008,7 +3009,7 @@ function Index() {
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
 
-    if (!attachments.length && githubLookup(trimmed)) {
+    if (!attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
       if (!user || isGuest) { setAuthOpen(true); return; }
       setGithubRequest(trimmed);
       setInput("");
@@ -9462,7 +9463,8 @@ Engine Studio automatically parses these blocks and writes files directly into t
       const accessToken = fbToken || sessionRes?.data?.session?.access_token || "";
 
       const subProof = getStoredSubscriptionProof(cloudUid || usageUid);
-      const res = await fetch("/api/chat", {
+      const githubImports = new Map<string,string>();
+      const res = await chatWithGitHub({
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -9486,7 +9488,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           }),
         }),
         signal: controller.signal,
-      });
+      }, {workspace:"engine",engineFiles:filesRef.current, imports:githubImports});
 
       if (!res.ok) throw await readApiError(res);
       if (!res.body) throw new Error(t("Failed to get a response from the server. Please try again."));
@@ -9617,7 +9619,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
-      const parsedEngine = parseEngineFileBlocks(fullText, collectedArtifacts);
+      const parsedEngine = res.headers.has("x-igseek-github")
+        ? { filesMap: Object.fromEntries(githubImports), updatedList: [...githubImports.keys()], cleanChatText: fullText }
+        : parseEngineFileBlocks(fullText, collectedArtifacts);
       const updatedFilesList = parsedEngine.updatedList;
       const newFilesMap = parsedEngine.filesMap;
       const nextFiles = { ...filesRef.current, ...newFilesMap };
