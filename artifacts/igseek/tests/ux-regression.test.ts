@@ -228,3 +228,29 @@ test("a successful HTTP status without a sync receipt never removes the edit", a
   assert.equal(await queue.enqueue({ action: "upsert", collection: "chats", docId: "c", data: { user_id: "a" } }), false);
   assert.deepEqual([...queue.pending("chats")], ["c"]);
 });
+
+test("Chat and Assistant GitHub reads stay on GitHub and separate issues from PRs", async t => {
+  const { githubLookup, readGitHub } = await import("../src/lib/github-read.ts");
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    assert.equal(new Headers(options.headers).get("authorization"), "Bearer fixture");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.method ?? "GET", "GET");
+    assert.ok(url.startsWith("https://api.github.com/"));
+    calls.push(url);
+    if (url.endsWith("README.md")) return Response.json({type:"file",encoding:"base64",content:Buffer.from("Привет").toString("base64")});
+    if (url.includes("/issues?")) return Response.json([{number:1,title:"Bug"},{number:2,title:"PR",pull_request:{}}]);
+    if (url.includes("/commits?")) return Response.json([{sha:"12345678",commit:{message:"Fix"}}]);
+    if (url.includes("/pulls?")) return Response.json([{number:2,title:"PR"}]);
+    return Response.json([{full_name:"team/project"}]);
+  });
+  const run = (text: string) => readGitHub(githubLookup(text)!, "fixture", new AbortController().signal);
+  assert.equal(await run("Покажи мои репозитории GitHub"),"team/project");
+  assert.equal(await run("GitHub team/project issues"),"#1 Bug");
+  assert.equal(await run("GitHub team/project PR"),"#2 PR");
+  assert.equal(await run("Коммиты https://github.com/team/project"),"1234567 Fix");
+  assert.equal(await run("GitHub team/project файл README.md"),"Привет");
+  assert.equal(githubLookup("merge PR GitHub team/project"),null);
+  assert.equal(githubLookup("GitHub team/project file ../x"),null);
+  assert.equal(calls.length,5);
+});

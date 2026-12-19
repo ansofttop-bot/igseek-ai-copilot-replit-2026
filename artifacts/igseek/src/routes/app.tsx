@@ -1,3 +1,5 @@
+import { GitHubLookup } from "@/components/plugins/GitHubLookup";
+import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
 import { takeWelcomeDraft } from "@/lib/launch";
 import { Switch } from "@/components/ui/switch";
@@ -2993,6 +2995,8 @@ function Index() {
     }
   };
 
+  const [githubRequest, setGithubRequest] = useState("");
+  useEffect(() => setGithubRequest(""), [user?.id, activeChatId]);
   const sendChat = async (text: string) => {
     if (chatVoice.isRecording) chatVoice.stop();
     const trimmed = text.trim();
@@ -3000,6 +3004,13 @@ function Index() {
     if (attachments.some((a) => a.parsing)) return;
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
+
+    if (!attachments.length && githubLookup(trimmed)) {
+      if (!user || isGuest) { setAuthOpen(true); return; }
+      setGithubRequest(trimmed);
+      setInput("");
+      return;
+    }
 
     const currentAttachments = [...attachments];
     const imageMd = currentAttachments
@@ -4334,6 +4345,7 @@ function Index() {
                     {lang === "ru" ? "Скопировать в Engine" : "Copy to Engine"}
                   </button>
                 )}
+                {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
                 <Composer
                   field={composerRef}
                   value={input}
@@ -4374,6 +4386,7 @@ function Index() {
                   choose={showModel}
                   research
                   plugins={[
+                    { icon: Globe, label: "GitHub", run: () => void sendChat("GitHub") },
                     {
                       icon: ImageIcon,
                       label: t("Create image"),
