@@ -279,12 +279,12 @@ export function SearchField({
         }}
         placeholder={label}
       />
-      {value || onClose ? (
+      {(value || onClose) && !audio.isRecording && !audio.isTranscribing ? (
         <button type="button" aria-label={t(value ? "Clear" : "Close")} onClick={() => (value ? setValue("") : onClose?.())}>
           <X />
         </button>
       ) : voice ? (
-        <button aria-label={t("Voice input")} onClick={() => audio.toggle()} disabled={audio.isTranscribing}>
+        <button aria-label={t(audio.isRecording ? "Stop recording" : "Voice input")} onClick={() => audio.toggle()} disabled={audio.isTranscribing}>
           {audio.isTranscribing ? (
             <Loader2 className="animate-spin" />
           ) : audio.isRecording ? (

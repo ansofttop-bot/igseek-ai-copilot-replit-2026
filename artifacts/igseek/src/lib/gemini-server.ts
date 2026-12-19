@@ -19,7 +19,7 @@ export async function transcribeAudioWithGemini(params: {
   const apiKey = getGeminiApiKey();
   if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
   const instruction = params.langHint
-    ? `Transcribe the speech accurately verbatim (language hint: ${params.langHint}). Output ONLY the transcript text.`
+    ? `Transcribe verbatim in the original language and script (language hint: ${params.langHint}). Do not translate or transliterate. Use Cyrillic for Russian. Output only the transcript.`
     : "Transcribe the speech accurately verbatim. Output ONLY the transcript text.";
 
   const res = await fetch(`${GEMINI_API_BASE}/${GEMINI_TRANSCRIBE_MODEL}:generateContent`, {

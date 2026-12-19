@@ -1,5 +1,8 @@
 import { auth } from "@/lib/firebase";
-import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
+import { recognitionText } from "@/lib/speech-locale";
+import { hasDeviceBridge } from "@/lib/device";
+import { useSpeechLocale } from "./useSpeechLocale";
+import { getSpeechRecognitionCtor, microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -86,8 +89,9 @@ export function useVoiceInput({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const localeRef = useRef(locale);
-  localeRef.current = locale;
+  const { locale: voiceLocale } = useSpeechLocale(locale);
+  const localeRef = useRef(voiceLocale);
+  localeRef.current = voiceLocale;
 
   const tRef = useRef(t);
   tRef.current = t;
@@ -133,8 +137,6 @@ export function useVoiceInput({
 
     if (modeRef.current === "speech" && recognitionRef.current) {
       const rec = recognitionRef.current;
-      recognitionRef.current = null;
-      modeRef.current = null;
       // Commit any pending interim text cleanly so nothing spoken is lost on stop
       const committed = joinText(
         joinText(baseTextRef.current, finalTextRef.current),
@@ -150,7 +152,17 @@ export function useVoiceInput({
           rec.abort();
         } catch {}
       }
-      setIsRecording(false);
+      // stop() can emit the final transcript asynchronously, especially in the APK.
+      // Keep listening for that result but do not let an unresponsive engine hang the UI.
+      if (recognitionRef.current === rec) {
+        maxTimerRef.current = window.setTimeout(() => {
+          if (recognitionRef.current !== rec) return;
+          recognitionRef.current = null;
+          modeRef.current = null;
+          try { rec.abort(); } catch {}
+          setIsRecording(false);
+        }, 3000);
+      }
       return;
     }
 
@@ -212,6 +224,7 @@ export function useVoiceInput({
     }
 
     try {
+      const recordingLocale = localeRef.current;
       const stream = existing ?? await requestMicrophone();
       if (!mountedRef.current) {
         stream.getTracks().forEach((tr) => tr.stop());
@@ -281,7 +294,7 @@ export function useVoiceInput({
               body: JSON.stringify({
                 audioBase64,
                 mimeType: recordedMime,
-                lang: localeRef.current,
+                lang: recordingLocale,
               }),
             });
             const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
@@ -329,10 +342,7 @@ export function useVoiceInput({
     if (isTranscribing || startingRef.current || modeRef.current) return;
     if (onBeforeStartRef.current && !onBeforeStartRef.current()) return;
 
-    const SpeechRecCtor: (new () => SpeechRecognitionLike) | undefined =
-      typeof window !== "undefined"
-        ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
-        : undefined;
+    const SpeechRecCtor = getSpeechRecognitionCtor();
 
     startingRef.current = true;
     try {
@@ -364,11 +374,11 @@ export function useVoiceInput({
     }
 
     try {
-      const rec = new SpeechRecCtor();
-      rec.lang = localeRef.current || "ru-RU";
+      const rec: SpeechRecognitionLike = new SpeechRecCtor();
+      rec.lang = localeRef.current;
       rec.continuous = true;
       rec.interimResults = true;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 3;
 
       baseTextRef.current = valueRef.current;
       finalTextRef.current = "";
@@ -377,8 +387,6 @@ export function useVoiceInput({
       manualStopRef.current = false;
       recognitionRef.current = rec;
       modeRef.current = "speech";
-
-      let fellBackToRecorder = false;
 
       rec.onstart = () => {
         if (!mountedRef.current) return;
@@ -392,7 +400,7 @@ export function useVoiceInput({
         let interimJoined = "";
         for (let i = 0; i < ev.results.length; i++) {
           const result = ev.results[i];
-          const transcript = result?.[0]?.transcript ?? "";
+          const transcript = recognitionText(result, rec.lang);
           if (!transcript) continue;
           if (result.isFinal) {
             finalJoined = joinText(finalJoined, transcript);
@@ -408,18 +416,18 @@ export function useVoiceInput({
 
       rec.onerror = (ev: any) => {
         if (!mountedRef.current || recognitionRef.current !== rec) return;
+        clearMaxTimer();
         const code = String(ev?.error || "");
 
         // Seamless fallback to MediaRecorder + /api/transcribe when Web Speech service fails
         if (
-          !hasAnySpeechResultRef.current &&
+          !manualStopRef.current && !hasAnySpeechResultRef.current &&
           (code === "network" ||
             code === "service-not-allowed" ||
-            (code === "not-allowed" && !!navigator.mediaDevices) ||
+            (code === "not-allowed" && !hasDeviceBridge() && !!navigator.mediaDevices) ||
             code === "language-not-supported" ||
-            code === "aborted")
+            (code === "aborted" && !hasDeviceBridge()))
         ) {
-          fellBackToRecorder = true;
           recognitionRef.current = null;
           modeRef.current = null;
           try {
@@ -446,11 +454,10 @@ export function useVoiceInput({
       };
 
       rec.onend = () => {
-        if (fellBackToRecorder) return;
-        if (recognitionRef.current === rec) {
-          recognitionRef.current = null;
-          modeRef.current = null;
-        }
+        if (recognitionRef.current !== rec) return;
+        clearMaxTimer();
+        recognitionRef.current = null;
+        modeRef.current = null;
         if (mountedRef.current) {
           if (!manualStopRef.current && interimTextRef.current) {
             const committed = joinText(
@@ -471,7 +478,7 @@ export function useVoiceInput({
       setIsRecording(false);
       void startRecorderFallback();
     }
-  }, [isTranscribing, startRecorderFallback]);
+  }, [isTranscribing, startRecorderFallback, clearMaxTimer]);
 
   const toggle = useCallback(() => {
     if (isRecording) {

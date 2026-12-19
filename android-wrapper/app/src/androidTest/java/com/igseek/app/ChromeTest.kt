@@ -76,6 +76,16 @@ class ChromeTest {
                 }
                 view.loadUrl("https://igseekai.vercel.app/app?workspaceTest=1")
             }
+            // Check the Android message round trip without requesting permission or sending user data.
+            waitFor("window.testWorkspace && window.IGseekDevice")
+            evaluate("""
+                window.IGseekDevice.addEventListener('message', e => {
+                    const reply = JSON.parse(e.data);
+                    if (reply.id === 'permission-test') window.bridgeStatus = reply.status;
+                });
+                window.IGseekDevice.postMessage(JSON.stringify({id:'permission-test',action:'permission'}));
+            """.trimIndent())
+            waitFor("['default','granted','denied'].includes(window.bridgeStatus)")
             // Keep the installed frontend running for the whole test. A second
             // navigation might be served by a service worker outside this test client.
             for (mode in listOf("light", "dark")) {

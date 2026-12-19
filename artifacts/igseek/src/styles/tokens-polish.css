@@ -186,7 +186,7 @@ html.dark .igseek-app-layer .ig-bubble--user { box-shadow: inset 0 1px 0 rgba(25
 .ig-ux-demo-controls span { margin-inline-end:auto; }
 .ig-ux-demo-controls button { border:1px solid var(--border); border-radius:8px; padding:5px 10px; color:var(--foreground); }
 @media (pointer:coarse) { .ig-ux-quick-trigger { width:44px; height:44px; } .ig-ux-demo-controls button { min-height:44px; } }
-@media (prefers-reduced-motion:reduce) { .ig-ux-waveform span { transition:none !important; height:16px !important; } .ig-ux-wave .animate-pulse,.ig-ux-wave .animate-spin { animation:none !important; } }
+@media (prefers-reduced-motion:reduce) { .ig-ux-waveform span { transition:none !important; } .ig-ux-wave .animate-pulse,.ig-ux-wave .animate-spin { animation:none !important; } }
 
 .ig-ux-footer { width:100%; max-width:920px; display:flex; flex-wrap:wrap; gap:1rem; justify-content:center; padding:1rem 0 2rem; color:var(--muted-foreground); font-size:.8rem; }
 .ig-ux-footer a:hover { color:var(--foreground); text-decoration:underline; }
