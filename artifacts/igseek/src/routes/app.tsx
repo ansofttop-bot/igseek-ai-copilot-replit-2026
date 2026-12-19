@@ -1,3 +1,4 @@
+import { takeWelcomeDraft } from "@/lib/launch";
 import { Switch } from "@/components/ui/switch";
 import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture";
 import { TrailerDialog } from "@/components/Trailer";
@@ -878,11 +879,8 @@ function Index() {
   useEffect(() => {
     if (!user) return;
     try {
-      const draft = sessionStorage.getItem("igseek:welcome-draft");
-      if (draft) {
-        setInput(draft);
-        sessionStorage.removeItem("igseek:welcome-draft");
-      }
+      const draft = takeWelcomeDraft();
+      if (draft) setInput((prev) => prev.trim() ? prev + "\n" + draft : draft);
     } catch {}
   }, [user?.id]);
 

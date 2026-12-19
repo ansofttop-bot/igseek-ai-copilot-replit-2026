@@ -1,3 +1,4 @@
+import { validTerm } from "./launch";
 import { doc, db, setDoc } from "./firebase";
 import { normalizeLicenseKey } from "./license-key-format";
 import { setUserProStatus } from "./prompt-limits";
@@ -38,6 +39,9 @@ const IN_FLIGHT_PROFILE_SYNC = new Map<string, Promise<boolean>>();
 function normalizeClientSub(raw: Partial<ClientSubscriptionState> | null | undefined): ClientSubscriptionState {
   const plan: ClientSubscriptionPlan =
     raw?.plan === "ultra" ? "ultra" : raw?.plan === "pro" || raw?.isPro ? "pro" : "free";
+  if (raw && (raw.status === "expired" || (plan !== "free" && !validTerm(raw)))) {
+    return { ...DEFAULT_FREE_SUBSCRIPTION, status: "expired", expiresAt: raw.expiresAt ?? null };
+  }
   const isPro = plan === "pro" || plan === "ultra";
   const isUltra = plan === "ultra";
   return {
@@ -63,8 +67,7 @@ export function saveCachedSubscription(
   try {
     const normalized = normalizeClientSub(state);
     if (normalized.isPro) {
-      const expMs = normalized.expiresAt ? Date.parse(normalized.expiresAt) : 0;
-      if (expMs > Date.now() || normalized.daysLeft > 3650) {
+      if (validTerm(normalized)) {
         const existingRaw = window.localStorage.getItem(`${SUB_CACHE_PREFIX}${uid}`);
         const existingParsed = existingRaw
           ? (JSON.parse(existingRaw) as { needsProfileHeal?: boolean })
@@ -105,7 +108,7 @@ export function readCachedSubscription(
     if (!sub || (!sub.isPro && sub.plan !== "pro" && sub.plan !== "ultra")) return null;
     const expMs = sub.expiresAt ? Date.parse(sub.expiresAt) : 0;
     const isLifetime = sub.daysLeft > 3650 || sub.lastKeyId === "pro_lifetime";
-    if (!isLifetime && (!expMs || expMs <= Date.now())) {
+    if (!validTerm(sub)) {
       window.localStorage.removeItem(`${SUB_CACHE_PREFIX}${uid}`);
       return null;
     }
@@ -222,7 +225,7 @@ export async function fetchSubscriptionStatus(
   });
   if (!res.ok) {
     // Preserve valid non-expired local subscription on transient server error
-    if (cachedSub && cachedSub.isPro) {
+    if (cachedSub?.isPro && validTerm(cachedSub)) {
       return cachedSub;
     }
     const err: any = new Error(`Subscription status error (${res.status})`);
@@ -234,8 +237,7 @@ export async function fetchSubscriptionStatus(
 
   // Never let a transient cold-start "free" response wipe a valid, non-expired cached Pro/Ultra proof
   if (!data.isPro && data.status !== "expired" && cachedSub?.isPro && cachedProof) {
-    const expMs = cachedSub.expiresAt ? Date.parse(cachedSub.expiresAt) : 0;
-    if (expMs > Date.now() || cachedSub.daysLeft > 3650) {
+    if (validTerm(cachedSub)) {
       if (uid) {
         setUserProStatus(uid, true);
         void syncSubscriptionProofToProfileFallback(uid, cachedSub, { retries: 2 });

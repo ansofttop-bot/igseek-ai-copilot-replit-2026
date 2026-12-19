@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { motion } from "motion/react";
 import { AlertCircle, Check, Crown, KeyRound, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -32,17 +32,19 @@ export function RegistrationProOfferModal({
 }: RegistrationProOfferModalProps) {
   const isRu = useLang() === "ru";
   const [licenseKey, setLicenseKey] = useState("");
+  const submitting = useRef(false);
   const [loading, setLoading] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const handleActivate = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (loading) return;
+    if (submitting.current) return;
     const clean = normalizeLicenseKey(licenseKey);
     if (!isValidLicenseKeyFormat(clean)) {
       setErrorText(isRu ? "Введите полный ключ IGSK." : "Enter a complete IGSK key.");
       return;
     }
+    submitting.current = true;
     setLoading(true);
     setErrorText(null);
     try {
@@ -51,7 +53,6 @@ export function RegistrationProOfferModal({
         const msg = isRu ? "Войдите в IGseek, чтобы активировать ключ." : "Sign in to IGseek to activate your key.";
         setErrorText(msg);
         toast.error(msg);
-        setLoading(false);
         return;
       }
       const res = await redeemLicenseKey(token, clean, uid);
@@ -62,6 +63,8 @@ export function RegistrationProOfferModal({
       const msg = err?.message || (isRu ? "Не удалось активировать ключ." : "Could not activate key.");
       setErrorText(msg);
       toast.error(msg);
+    } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -79,12 +82,12 @@ export function RegistrationProOfferModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
         transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        className="glass-card relative w-full max-w-md rounded-2xl border border-white/15 bg-surface/95 p-6 backdrop-blur-2xl shadow-[0_24px_70px_rgba(0,0,0,0.65)] my-auto space-y-5"
+        className="glass-card relative w-full max-w-md rounded-2xl border border-white/15 bg-surface/95 p-4 sm:p-6 backdrop-blur-2xl shadow-[0_24px_70px_rgba(0,0,0,0.65)] my-auto space-y-5"
       >
         <button
           type="button"
           onClick={onDismiss}
-          className="glass-button absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
+          className="glass-button absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
           aria-label={t("Close")}
         >
           <X className="h-4 w-4" />
@@ -114,7 +117,7 @@ export function RegistrationProOfferModal({
               t("AI Council mode: 2 parallel experts synthesize a verified master answer"),
               t("1-click Magic Prompt Enhancer & AI Voice Read-Aloud on every reply"),
               t("Long-press Retry to switch back to past reply versions"),
-              t("Unlimited Photos, Flow, Engine, Cloud Memory & Deep Reasoning"),
+              isRu ? "Фото с часовым лимитом студийного режима, Flow и Engine" : "Photos with hourly studio limits, Flow and Engine",
               t("Reference photo editing, Flow Autopilot, Pro Agents & .md export"),
             ].map((feature) => (
               <li key={feature} className="flex items-start gap-2">
@@ -131,6 +134,7 @@ export function RegistrationProOfferModal({
               <KeyRound className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input
                 type="text"
+                aria-invalid={Boolean(errorText)}
                 value={licenseKey}
                 onChange={(e) => {
                   setLicenseKey(e.target.value);
@@ -147,7 +151,7 @@ export function RegistrationProOfferModal({
               />
             </div>
             {errorText && (
-              <div className="flex items-start gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-500 dark:text-red-400">
+              <div role="alert" className="flex items-start gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-500 dark:text-red-400">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                 <span>{errorText}</span>
               </div>
@@ -158,7 +162,7 @@ export function RegistrationProOfferModal({
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-[var(--brand)] hover:brightness-110 text-white py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 shadow-sm"
+              className="w-full rounded-xl bg-[var(--brand)] hover:brightness-110 text-white py-2.5 px-4 min-h-11 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 shadow-sm"
             >
               {loading ? (
                 <>
