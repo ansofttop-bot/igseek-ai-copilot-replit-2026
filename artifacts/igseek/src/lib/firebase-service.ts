@@ -2374,7 +2374,7 @@ export const firebaseClient = {
                 k === 'igseek:flow_library' ||
                 k === 'igseek:flow_tasks' ||
                 k === 'igseek:engine_chat_ids' ||
-                k === 'igseek:github_token' ||
+                k === 'igseek:installed_plugins_v1' || k === 'igseek:github_token' ||
                 k === 'igseek:github_user')
             ) {
               toClear.push(k);

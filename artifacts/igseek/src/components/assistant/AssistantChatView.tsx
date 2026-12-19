@@ -1,3 +1,5 @@
+import { GitHubLookup } from "@/components/plugins/GitHubLookup";
+import { githubLookup } from "@/lib/github-read";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
@@ -21,7 +23,6 @@ import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 import { triggerOrSchedulePushNotification } from "@/lib/notifications";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
-import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { SseDecoder } from "@/lib/sse-decoder";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
 import { ToolProgress } from "@/components/workspace/ToolProgress";
@@ -266,10 +267,19 @@ export function AssistantChatView({
     } catch {}
   }, [stopStreaming, uid]);
 
+  const [githubRequest, setGithubRequest] = useState("");
+  useEffect(() => setGithubRequest(""), [uid]);
   const sendMessage = useCallback(
     async (overridePrompt?: string) => {
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming) return;
+
+      if (githubLookup(text)) {
+        if (isGuest || !uid) { onRequireAuth(); return; }
+        setGithubRequest(text);
+        setInput("");
+        return;
+      }
 
       const userMsg: AssistantChatMessage = {
         id: `u_${Date.now()}`,
@@ -458,8 +468,9 @@ export function AssistantChatView({
           }
         }
 
-        if (!getWorkspaceAccessToken()) {
+        {
           for (const kind of detectWorkspaceSignInIntents(text)) {
+            if (kind !== "github" && getWorkspaceAccessToken()) continue;
             if (!workspaceCards.some((c) => c.kind === kind)) {
               workspaceCards = [
                 ...workspaceCards,
@@ -520,7 +531,7 @@ export function AssistantChatView({
         setStreaming(false);
       }
     },
-    [input, streaming, messages, uid, model, isPro, effort, isEn],
+    [input, streaming, messages, uid, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -854,6 +865,7 @@ export function AssistantChatView({
 
       {/* Exact Same Chat Composer as Main Chat */}
       <div className="seek-foot px-0 pb-2">
+        {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
         <Composer
           value={input}
           change={setInput}
@@ -870,6 +882,7 @@ export function AssistantChatView({
             else setWorkspaceModalOpen(true);
           }}
           plugins={[
+            { icon: Globe, label: "GitHub", run: () => void sendMessage("GitHub") },
             {
               icon: Terminal,
               label: isEn ? "Debian Terminal" : "Терминал Debian",
