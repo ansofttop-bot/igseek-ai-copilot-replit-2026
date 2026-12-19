@@ -8,7 +8,8 @@ import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
 import { isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
-import { ActionMenu, Composer, Dock, Drawer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
+import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
+import { ActionMenu, Composer, Dock, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
   CircleUserRound,
   SlidersHorizontal,
@@ -287,7 +288,7 @@ export const Route = createFileRoute("/app")({
   component: Index,
 });
 
-type TabId = "chat" | "assistant" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs" | "projects" | "more";
+type TabId = "chat" | "assistant" | "plugins" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs" | "projects" | "more";
 
 const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string }[] = [
   { id: "chat", icon: MessageSquare, label: "Chat" },
@@ -611,9 +612,6 @@ function Index() {
   const [memoryPulse, setMemoryPulse] = useState(0);
   const [tab, setTab] = useState<TabId>(()=>{if(typeof window==="undefined")return "chat";const params=new URLSearchParams(window.location.search);const target=params.get("tab");if(target==="engine"||target==="wave"||target==="assistant"||target==="flow")return target;if(params.get("assistant")==="1")return "assistant";return "chat";});
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  useEffect(() => {
-    if (!mobileNavOpen) setChatSearch("");
-  }, [mobileNavOpen]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeCards, setWelcomeCards] = useState(() => {
     try { return localStorage.getItem("igseek:apk:welcomeCards") !== "0"; } catch { return true; }
@@ -783,25 +781,12 @@ function Index() {
     });
   };
 
-  const [chats, setChats] = useState<Array<{ id: string; title: string; updated_at: string; is_saved: boolean; project_id: string | null }>>([]);
+  const [chats, setChats] = useState<ChatRow[]>([]);
   const activeChatTitle = useMemo(
     () => chats.find((c) => c.id === activeChatId)?.title || "",
     [chats, activeChatId],
   );
   const [chatsLoading, setChatsLoading] = useState(false);
-  const [editingChatId, setEditingChatId] = useState<string | null>(null);
-  const [editingTitle, setEditingTitle] = useState("");
-  const [chatSearch, setChatSearch] = useState("");
-  const [activeDrawerProjectId, setActiveDrawerProjectId] = useState<string | null>(null);
-  const filteredChats = useMemo(() => {
-    const q = chatSearch.trim().toLowerCase();
-    return chats.filter((chat) => {
-      const matchesSearch = !q || chat.title.toLowerCase().includes(q);
-      const matchesProject = !activeDrawerProjectId || chat.project_id === activeDrawerProjectId;
-      return matchesSearch && matchesProject;
-    });
-  }, [chats, chatSearch, activeDrawerProjectId]);
-
   const [prefsHydrated, setPrefsHydrated] = useState(false);
   const savingChatIdRef = useRef<string | null>(null);
   /**
@@ -812,7 +797,7 @@ function Index() {
   const pendingLocalMsgIdsRef = useRef<Set<string>>(new Set());
   /** Messages removed by the user (edit-rewind / delete): an aborted stream must not re-save them. */
   const discardedMsgIdsRef = useRef<Set<string>>(new Set());
-  const [projects, setProjects] = useState<Array<{ id: string; name: string; updated_at: string }>>([]);
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
 
   const [gmailAuthOpen, setGmailAuthOpen] = useState(false);
   const [pendingGmailAction, setPendingGmailAction] = useState<{
@@ -1610,7 +1595,15 @@ function Index() {
       writeGuestStore(store);
       return;
     }
-    await supabase.from("chats").update({ is_saved: next }).eq("id", chatId);
+    try {
+      const { error } = await supabase.from("chats").update({ is_saved: next }).eq("id", chatId);
+      if (error) throw error;
+    } catch {
+      setChats((prev) => prev.map((c) =>
+        c.id === chatId && c.is_saved === next ? { ...c, is_saved: !next } : c,
+      ));
+      toast.error(t("Failed to save changes"));
+    }
   };
 
   const assignChatToProject = async (chatId: string, projectId: string | null) => {
@@ -3447,9 +3440,6 @@ function Index() {
       case "assistant":
         setTab("assistant");
         break;
-      case "plugins":
-        setTab("plugins" as any);
-        break;
       default:
         setTab(target);
     }
@@ -3731,114 +3721,44 @@ function Index() {
         }
       }}
     >
-      <Drawer
+      <WorkspaceDrawer
         open={mobileNavOpen}
         close={() => setMobileNavOpen(false)}
         go={go}
-        query={chatSearch}
-        setQuery={setChatSearch}
         newChat={startChat}
-      >
-        {projects.length > 0 && (
-          <select
-            className="seek-project-filter"
-            aria-label={t("Projects")}
-            value={activeDrawerProjectId || ""}
-            onChange={(e) => setActiveDrawerProjectId(e.target.value || null)}
-          >
-            <option value="">{t("All")}</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
-        {filteredChats.map((c) => {
-          const engine = engineChatIds.has(c.id);
-          const active = engine
-            ? activeEngineChatId === c.id && tab === "engine"
-            : activeChatId === c.id && tab === "chat";
-          return (
-            <div key={c.id} className="seek-history" data-active={active}>
-              {editingChatId === c.id ? (
-                <input
-                  autoFocus
-                  value={editingTitle}
-                  onChange={(e) => setEditingTitle(e.target.value)}
-                  onBlur={() => {
-                    void renameChat(c.id, editingTitle);
-                    setEditingChatId(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                    if (e.key === "Escape") setEditingChatId(null);
-                  }}
-                />
-              ) : (
-                <button
-                  onClick={() => {
-                    setMobileNavOpen(false);
-                    setChatSearch("");
-                    if (engine) {
-                      setActiveEngineChatId(c.id);
-                      setTab("engine");
-                    } else {
-                      setTab("chat");
-                      void loadChat(c.id);
-                    }
-                  }}
-                >
-                  {c.title || t("New chat")}
-                </button>
-              )}
-              {(generatingChatIds.has(c.id) || engineGeneratingChatIds.has(c.id)) && (
-                <Loader2 className="animate-spin" size={16} />
-              )}
-              <ActionMenu
-                actions={[
-                  {
-                    label: t("Rename"),
-                    icon: Pencil,
-                    run: () => {
-                      setEditingChatId(c.id);
-                      setEditingTitle(c.title);
-                    },
-                  },
-                  {
-                    label: t(c.is_saved ? "Unsave chat" : "Save chat"),
-                    icon: Bookmark,
-                    run: () => void toggleSaveChat(c.id, !c.is_saved),
-                  },
-                  {
-                    label: t("Delete"),
-                    icon: Trash2,
-                    run: () => {
-                      setMobileNavOpen(false);
-                      setConfirmConfig({
-                        title: t("Delete chat"),
-                        itemLabel: c.title || t("New chat"),
-                        description: t(
-                          "Chat and all messages will be deleted from this device and IGseek cloud.",
-                        ),
-                        confirmLabel: t("Delete"),
-                        cancelLabel: t("Cancel"),
-                        variant: "danger",
-                        onConfirm: () => deleteChat(c.id),
-                      });
-                    },
-                  },
-                ]}
-              />
-            </div>
-          );
-        })}
-        {!filteredChats.length && (
-          <p className="seek-muted">
-            {t(chatsLoading ? "Loading…" : chatSearch ? "No matching chats" : "No chats yet")}
-          </p>
-        )}
-      </Drawer>
+        active={tab}
+        history={{
+          activeChatId: tab === "engine" ? activeEngineChatId : tab === "chat" ? activeChatId : null,
+          chats,
+          projects,
+          loading: chatsLoading,
+          engineChatIds,
+          isGenerating: (id) => generatingChatIds.has(id) || engineGeneratingChatIds.has(id),
+          onSelect: (id, engine) => {
+            setMobileNavOpen(false);
+            if (engine) {
+              setActiveEngineChatId(id);
+              setTab("engine");
+            } else {
+              void loadChat(id);
+            }
+          },
+          onRename: renameChat,
+          onSave: toggleSaveChat,
+          onDelete: (chat) => {
+            setMobileNavOpen(false);
+            setConfirmConfig({
+              title: t("Delete chat"),
+              itemLabel: chat.title || t("New chat"),
+              description: t("Chat and all messages will be deleted from this device and IGseek cloud."),
+              confirmLabel: t("Delete"),
+              cancelLabel: t("Cancel"),
+              variant: "danger",
+              onConfirm: () => deleteChat(chat.id),
+            });
+          },
+        }}
+      />
       {settingsOpen && (
         <SettingsView
           key={String(langOpen)}
@@ -4056,7 +3976,7 @@ function Index() {
                         <div ref={messagesEndRef} />
                       </div>
                     ))}
-                  {(tab as string) === "plugins" && (
+                  {tab === "plugins" && (
                     <TabWrap key="plugins">
                       <PluginsView
                         isGuest={isGuest}
@@ -4494,13 +4414,7 @@ function Index() {
             {
               id: `assist_u_${now}`,
               role: "user",
-              content: userText,
-              ...(imageDataUrl
-                ? {
-                    images: [imageDataUrl],
-                    attachments: [{ name: "screen-selection.png", dataUrl: imageDataUrl, kind: "image" as const, mimeType: "image/png" }],
-                  }
-                : {}),
+              content: imageDataUrl ? `![screen-selection.png](${imageDataUrl})\n\n${userText}` : userText,
             },
             {
               id: `assist_a_${now + 1}`,

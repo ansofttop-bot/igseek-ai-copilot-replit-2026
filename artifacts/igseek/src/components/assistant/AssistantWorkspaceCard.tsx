@@ -298,8 +298,8 @@ export function AssistantWorkspaceCard({
       if (!getWorkspaceAccessToken()) {
         const res = await connectGooglePluginsBundle();
         setConnected(true);
-        setEmail(res.userEmail ?? getWorkspaceUserEmail());
-        onConnected?.(card.kind, res.userEmail ?? null);
+        setEmail(res.email);
+        onConnected?.(card.kind, res.email);
       }
 
       if (card.kind === "gmail") {

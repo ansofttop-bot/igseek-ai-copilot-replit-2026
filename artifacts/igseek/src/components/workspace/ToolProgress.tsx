@@ -329,6 +329,7 @@ export const ToolProgress = memo(function ToolProgress({
     if (!streaming && startedAtRef.current !== null) {
       setElapsedSec(Math.max(1, Math.floor((Date.now() - startedAtRef.current) / 1000)));
     }
+    return undefined;
   }, [live, streaming]);
 
   // Reset timer if a brand-new message starts

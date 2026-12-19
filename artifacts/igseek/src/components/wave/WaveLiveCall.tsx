@@ -484,7 +484,7 @@ export function WaveLiveCall({
 
   const recordTurn = () => {
     const stream = mediaStreamRef.current;
-    if (!stream && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+    if (!stream && typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder !== "undefined") {
       void requestMicrophone()
         .then((freshStream) => {
           if (!callActiveRef.current || mutedRef.current) {
