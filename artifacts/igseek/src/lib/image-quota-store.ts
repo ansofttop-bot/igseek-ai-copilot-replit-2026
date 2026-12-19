@@ -32,14 +32,19 @@ async function init() {
 }
 const unavailable =
   "Не удалось проверить лимит изображений. Проверьте подключение хранилища квот на сервере.";
+function redisConfig() {
+  for (const prefix of ["KV_REST_API", "UPSTASH_REDIS_REST"]) {
+    const url = process.env[prefix + "_URL"]?.trim();
+    const token = process.env[prefix + "_TOKEN"]?.trim();
+    if (url && token) return { url, token };
+  }
+  return null;
+}
+
 function remoteStore() {
   if (isPostgresConfigured()) return "postgres";
   if (getSupabaseRestConfig()) return "supabase";
-  if (
-    (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) ||
-    (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)
-  )
-    return "redis";
+  if (redisConfig()) return "redis";
   // No durable quota store configured (typical for a fresh Vercel deploy): fall back to the
   // per-instance in-memory counter instead of failing every image request.
   if ((process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) && !warnedNoStore) {
@@ -61,13 +66,11 @@ function normalize(state: State, kind: Kind, now: number) {
 // fresh read. Never retry an ambiguous network failure or switch stores mid-call.
 async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: number) => T): Promise<T> {
   const supabase = getSupabaseRestConfig();
-  const url = supabase
-    ? supabase.url + "/rest/v1/rpc/igseek_image_quota_cas"
-    : (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL)!;
-  const token =
-    supabase?.key ||
-    (process.env.KV_REST_API_URL ? process.env.KV_REST_API_TOKEN : process.env.UPSTASH_REDIS_REST_TOKEN);
-  if (!token || new URL(url).protocol !== "https:") throw new Error(unavailable);
+  const config = supabase
+    ? { url: supabase.url + "/rest/v1/rpc/igseek_image_quota_cas", token: supabase.key }
+    : redisConfig();
+  if (!config || new URL(config.url).protocol !== "https:") throw new Error(unavailable);
+  const { url, token } = config;
   const key = "igseek:image:v2:" + kind + ":" + crypto.createHash("sha256").update(actor).digest("hex");
   async function send(command: unknown) {
     const response = await fetch(url, {
@@ -151,12 +154,13 @@ export async function reserveImageSlot(actor: string, kind: Kind): Promise<Reser
       localReservations.set(id, { actor, kind, at: now });
       return { ...next, allowed: true, id };
     }
-    const route = evaluateProHourlyImageRoute(actor);
+    const route = evaluateProHourlyImageRoute(actor, now);
     if (route.usePollinationsFallback)
       return { id: null, allowed: false, used: route.countInLastHour, limit, resetAt: route.resetAt || 0 };
-    const used = recordProHourlyImageGeneration(actor);
-    localReservations.set(id, { actor, kind, at: now });
-    return { id, allowed: true, used, limit, resetAt: 0 };
+    const used = recordProHourlyImageGeneration(actor, now);
+    const resetAt = used >= limit ? evaluateProHourlyImageRoute(actor, now).resetAt ?? 0 : 0;
+    // Pro attempts count even on provider failure. Only Free needs a refundable reservation.
+    return { id, allowed: true, used, limit, resetAt };
   }
   return mutate(actor, kind, (s, now) => {
     const allowed = s.slots.length < limit;

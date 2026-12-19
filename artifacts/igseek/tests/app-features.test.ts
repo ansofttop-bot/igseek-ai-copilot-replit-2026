@@ -483,15 +483,65 @@ test("Image tools: local limits, atomic REST reservations and replay-safe refund
   assert.equal((await reserveImageSlot("other","free")).used,1);
 });
 
+test("Image quota uses one complete Redis provider pair even with partial KV settings", async t => {
+  const { reserveImageSlot } = await import("../src/lib/image-quota-store");
+  const saved = process.env;
+  process.env = {
+    VERCEL: "1",
+    KV_REST_API_URL: "https://partial.invalid",
+    UPSTASH_REDIS_REST_URL: "https://complete.invalid",
+    UPSTASH_REDIS_REST_TOKEN: "test-only",
+  };
+  t.after(() => { process.env = saved; });
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: unknown, init: RequestInit) => {
+    calls.push(String(input));
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-only");
+    const [cmd] = JSON.parse(String(init.body));
+    return Response.json({ result: cmd === "GET" ? null : 1 });
+  });
+  assert.equal((await reserveImageSlot("actor", "free")).allowed, true);
+  assert.deepEqual(calls, ["https://complete.invalid", "https://complete.invalid"]);
+});
+
+test("Image quota on Vercel without a store enforces per-instance Free and Pro windows", async t => {
+  const { reserveImageSlot, completeImageSlot, refundImageSlot } = await import("../src/lib/image-quota-store");
+  const saved = process.env;
+  process.env = { VERCEL: "1" };
+  t.after(() => { process.env = saved; });
+  const actor = crypto.randomUUID();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (const [tier, limit, windowMs] of [["free", 5, 86400000], ["pro", 4, 3600000]] as const) {
+    for (let i = 1; i <= limit; i++) {
+      const slot = await reserveImageSlot(actor, tier);
+      assert.ok(slot.allowed && slot.id);
+      assert.equal(slot.used, i);
+      assert.equal(slot.resetAt, i === limit ? now + windowMs : 0);
+      completeImageSlot(slot.id);
+      await refundImageSlot(actor, tier, slot.id);
+    }
+    now += windowMs - 1;
+    assert.equal((await reserveImageSlot(actor, tier)).allowed, false);
+    now++;
+    const next = await reserveImageSlot(actor, tier);
+    assert.ok(next.allowed);
+    assert.equal(next.used, 1);
+    completeImageSlot(next.id);
+  }
+});
+
 test("Russian direct image requests do not depend on chat model tool calls", async t => {
   const { handleChatPost } = await import("../src/routes/api/chat");
   const saved = process.env;
   process.env = { VERCEL:"1", SUPABASE_URL:"https://test.invalid", SUPABASE_SECRET_KEY:"fixture",
-    POLLINATIONS_API_KEY:"fixture" };
+    POLLINATIONS_API_KEY:"unused-pollinations-test-secret" };
   t.after(()=>{process.env=saved;});
   let state: unknown = null;
   let providerCalls = 0;
-  let badImage = false;
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  let imageBody = png;
+  const externalRequests: string[] = [];
   const queries: string[] = [];
   t.mock.method(globalThis,"fetch",async (input: unknown,init:RequestInit) => {
     const url = new URL(String(input));
@@ -502,11 +552,12 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
       state = p_next;
       return Response.json(true);
     }
+    externalRequests.push(JSON.stringify([url.href, [...new Headers(init?.headers)], init?.body]));
     if(url.hostname==="image.pollinations.ai"){
       providerCalls++;
       assert.ok(url.pathname.startsWith("/prompt/"));
       assert.equal(new Headers(init.headers).has("authorization"), false);
-      return badImage ? new Response("html, not image") : new Response(new Uint8Array([0x89,0x50,0x4e,0x47,13,10,26,10]));
+      return new Response(new Uint8Array(imageBody));
     }
     queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
     return Response.json({});
@@ -523,11 +574,22 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
   assert.match(generated,/event: image\n/);
   assert.match(generated,/event: photo_usage/);
   assert.equal(providerCalls,1);
-  badImage = true;
+  assert.ok(generated.includes(png.toString("base64")));
+  assert.equal((state as {slots:unknown[]}).slots.length, 1);
+  imageBody = Buffer.from("html, not image");
   const rejected=await ask("Сгенерируй фото кота");
   assert.match(rejected,/event: image_error/);
   assert.doesNotMatch(rejected,/event: image\n/);
   assert.equal((state as {slots:unknown[]}).slots.length,1);
+  for (const partial of [png.subarray(0, 8), png.subarray(0, -12)]) {
+    imageBody = partial;
+    const broken = await ask("Сгенерируй фото дома");
+    assert.match(broken, /event: image_error/);
+    assert.doesNotMatch(broken, /event: (?:image|photo_usage)\n/);
+    assert.equal((state as {slots:unknown[]}).slots.length, 1);
+  }
+  assert.equal(providerCalls, 4);
+  assert.doesNotMatch(externalRequests.join(" "), /unused-pollinations-test-secret|gen\.pollinations\.ai/);
 });
 
 test("Provider URLs follow the configured API key and explicit server override", async t => {
