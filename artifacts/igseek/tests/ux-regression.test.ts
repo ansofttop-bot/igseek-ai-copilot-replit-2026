@@ -274,3 +274,19 @@ test("Calendar API errors are not an empty schedule", () => {
   assert.throws(() => busySlots({calendars:{primary:{errors:[{}],busy:[]}}}));
   assert.deepEqual(busySlots({calendars:{primary:{busy:[]}}}), []);
 });
+
+import { recentDriveFiles } from "../src/lib/google-drive.ts";
+test("Drive reads metadata only after consent and surfaces a denied scope", async t => {
+  const request = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const target = new URL(url);
+    assert.equal(target.origin, "https://www.googleapis.com");
+    assert.equal(target.searchParams.get("fields"), "files(id,name)");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer fixture");
+    return Response.json({files:[{id:"1",name:"Plan",extra:true}]});
+  });
+  await assert.rejects(recentDriveFiles(""));
+  assert.equal(request.mock.callCount(), 0);
+  assert.deepEqual(await recentDriveFiles("fixture"), [{id:"1",name:"Plan"}]);
+  request.mock.mockImplementation(async () => new Response(null, {status:403}));
+  await assert.rejects(recentDriveFiles("fixture"), /403/);
+});

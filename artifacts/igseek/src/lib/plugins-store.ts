@@ -73,6 +73,7 @@ export function loadPluginsState(): PluginsState {
     const installed: Record<PluginId, boolean> = {
       ...DEFAULT_INSTALLED,
       ...(parsed.installed || {}),
+      google_drive: false, // Drive uses one-time authorization, never a persisted connection.
     };
     return {
       installed,
@@ -109,8 +110,7 @@ export function setPluginInstalled(id: PluginId, value: boolean): PluginsState {
 }
 
 /**
- * Authorize via Google account and immediately unlock & install all available Google plugins
- * (Gmail, Calendar, Tasks, Drive) in one step.
+ * Connect Gmail, Calendar and Tasks. Drive authorization is separate.
  */
 export async function connectGooglePluginsBundle(): Promise<{
   email: string | null;
@@ -119,7 +119,7 @@ export async function connectGooglePluginsBundle(): Promise<{
   const res = await connectGoogleWorkspace();
   const state = loadPluginsState();
   for (const id of GOOGLE_PLUGIN_IDS) {
-    state.installed[id] = true;
+    state.installed[id] = id !== "google_drive";
   }
   state.googleAccountEmail = res.userEmail || getWorkspaceUserEmail();
   savePluginsState(state);

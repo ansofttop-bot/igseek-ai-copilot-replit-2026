@@ -4387,7 +4387,7 @@ function Index() {
                   choose={showModel}
                   research
                   plugins={[
-                    { icon: Globe, label: "GitHub", run: () => void sendChat("GitHub") },
+                    { icon: Globe, label: "GitHub", run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
                     {
                       icon: ImageIcon,
                       label: t("Create image"),
