@@ -2060,3 +2060,82 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 .seek-compose > .seek-send:active {
   transform: scale(0.94);
 }
+
+.seek-intro .seek-signal {
+  height: clamp(72px, 12dvh, 118px);
+  margin-bottom: 10px;
+}
+.seek-intro > p, .seek-intro > small {
+  max-width: 46ch;
+}
+.seek-intro > small {
+  margin: 12px 20px 0;
+  color: var(--seek-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.seek-start {
+  width: min(510px, calc(100% - 28px));
+  margin-top: 20px;
+  padding: 6px;
+  border-radius: 22px;
+  background: var(--seek-secondary);
+  text-align: start;
+}
+.seek-start > div, .seek-start footer {
+  display: flex;
+  gap: 4px;
+}
+.seek-start button, .seek-engine-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.seek-start button {
+  flex: 1;
+}
+.seek-start button:hover, .seek-engine-copy:hover {
+  background: var(--seek-raised);
+}
+.seek-start button[aria-pressed=true] {
+  background: var(--seek-bg);
+  box-shadow: 0 1px 5px #0001;
+}
+.seek-start article {
+  display: grid;
+  gap: 6px;
+  margin: 14px 12px 18px;
+  font-size: 15px;
+  line-height: 1.42;
+}
+.seek-start article small {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--seek-muted);
+}
+.seek-start footer button:first-child {
+  flex: 1.45;
+  color: var(--seek-on-accent);
+  background: var(--seek-accent);
+}
+.seek-engine-copy {
+  margin-inline-start: auto;
+  padding: 0 12px;
+  color: var(--seek-muted);
+}
+@media (max-width: 359px) {
+  .seek-start button { font-size: 13px; gap: 3px; }
+}
+@media (max-height: 710px) {
+  .seek-intro .seek-signal { display: none; }
+  .seek-intro > p { font-size: 15px; }
+  .seek-start { margin-top: 12px; }
+  .seek-start article { font-size: 14px; margin-block: 10px; }
+}

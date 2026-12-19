@@ -203,3 +203,16 @@ test("welcome draft survives sign-in exactly once and clearing cancels pending t
   saveWelcomeDraft("  ", storage);
   assert.equal(takeWelcomeDraft(storage), "");
 });
+
+import { examples } from "../src/lib/start-examples.ts";
+
+test("both landing languages have three distinct editable prompts with offline sample responses", () => {
+  for (const items of Object.values(examples)) {
+    assert.equal(items.length, 3);
+    for (const field of [0, 1, 2] as const) {
+      assert.equal(new Set(items.map(item => item[field].trim())).size, 3);
+      assert.ok(items.every(item => item[field].trim().length > 0));
+    }
+    assert.ok(items.every(([, prompt, answer]) => !answer.includes(prompt)));
+  }
+});
