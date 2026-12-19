@@ -46,16 +46,26 @@ function normalizePrompt(prompt: string): string {
     .slice(0, 4000);
 }
 
-function detectImageFormat(buffer: Buffer): { mimeType: string; ext: string } | null {
-  if (
-    buffer.length >= 8 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47
-  ) {
-    return { mimeType: "image/png", ext: "png" };
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+const PNG_END = Buffer.from("0000000049454e44ae426082", "hex");
+
+// Check chunk boundaries before reporting success and charging a generation.
+function hasCompletePng(buffer: Buffer): boolean {
+  if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return false;
+  let hasPixels = false;
+  for (let offset = 8; offset + 12 <= buffer.length; ) {
+    const size = buffer.readUInt32BE(offset);
+    const type = buffer.toString("latin1", offset + 4, offset + 8);
+    if (offset === 8 && (type !== "IHDR" || size !== 13)) return false;
+    if (type === "IDAT" && size > 0) hasPixels = true;
+    if (type === "IEND") return hasPixels && buffer.subarray(offset, offset + 12).equals(PNG_END);
+    offset += size + 12;
   }
+  return false;
+}
+
+function detectImageFormat(buffer: Buffer): { mimeType: string; ext: string } | null {
+  if (hasCompletePng(buffer)) return { mimeType: "image/png", ext: "png" };
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return { mimeType: "image/jpeg", ext: "jpg" };
   }
@@ -156,8 +166,9 @@ function throwIfAborted(signal?: AbortSignal) {
 }
 
 function toResult(bytes: Buffer, modelUsed: string, tier: "free" | "pro"): OpenRouterImageResult {
+  if (bytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid generated image");
   const detected = detectImageFormat(bytes);
-  if (!detected || bytes.length > MAX_IMAGE_BYTES) throw new Error("Invalid generated image");
+  if (!detected) throw new Error("Invalid generated image");
   const optimized = detected.mimeType === "image/jpeg" ? stripJpegBloatSegments(bytes) : bytes;
   return {
     dataUrl: `data:${detected.mimeType};base64,${optimized.toString("base64")}`,
