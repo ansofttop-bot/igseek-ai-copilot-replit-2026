@@ -126,6 +126,16 @@ const DAYS_TO_DURATION_CODE: Record<number, string> = Object.fromEntries(
  * Pre-registered Pro key hashes mapped to their exact duration in days.
  */
 export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-19: eight weekly Pro keys and one three-day key.
+  ["44ebffc1650568ac2c3a433e19f3619f578260ccc1861d8af9acc974dd9f5345", 7],
+  ["1c33a5ad82f94314a1fd75cbad5ebf38fd46ee2d36abb9665742aea1605b2904", 7],
+  ["0e63742af80f86f01e427d0df825ddd4fcba47f6ba315cf5e585e29274bcdc8f", 7],
+  ["dae2375017a64cae86184791894b71e3e8ce70a19865e0cef325b8b49428b4d1", 7],
+  ["44273c8185e654d76b603a3cc454749050d44285777ac7f3e06542a11676bba7", 7],
+  ["3ee5a89462a1e33a3534803dcdedb3c7a8e3c50c18e7f1095128d1db9da363f1", 7],
+  ["673f1ff6a91a1e85b3295c50fa85548b70ff8538bbdc65b00f02329810128ca1", 7],
+  ["6af7d8ad73dbd1161b8a71203a1470a2489e11c52a31c4febda49c665ee83efc", 7],
+  ["4936eea4ea23deac913477dba73e6ed4c2bf95fdeee7ab556c41249936cd9546", 3],
   // 2026-12-13: 15 monthly and five short-trial keys; SHA-256 only.
   ["8977b5108e06dce957c6ab23f02734e5252fc4bdbdf2d6c9349fe97fc37a983e", 30],
   ["4c4aa1522426a094446d15726172083736eb8c18a8cb4c86a8df2b2f3e6215cc", 30],
@@ -256,6 +266,16 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
  * Plaintext keys are never bundled in source code.
  */
 export const ULTRA_LICENSE_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-19: eight weekly Ultra keys and one two-day key.
+  ["9e6b340055c406e3b93459754465e58b70da251e0f9b9715c68b9dd7db637ec7", 7],
+  ["3abf3154a169a2c5b847cba928a134c3e2db13f04325f5ba16c85281dafbefd3", 7],
+  ["51b4e58b6884df1f450b30972ee69615bef88fbd4d2d0d1aa46a5beacbd104dd", 7],
+  ["9ae22963b25a58898a35faad1ecd3bee1a7c889b2c117db126ddb0cf0c87fdd5", 7],
+  ["422ba2061303a6fcc91d9fb8e5e5d78304df36616d10b53af00dfdc196cc1c4f", 7],
+  ["8160531c17f340f800c6376d797f986397b4522a931bb80138670c59f48e2ffa", 7],
+  ["e76c2596470f3ee5b96ef00915608745c8b9fbfc78e7d69cf2f9ae9ee77e18ac", 7],
+  ["73f107fa8f5244e3b30d9c25e89664ebcddd0cf436bd01edc9ae039840706678", 7],
+  ["c028ce95a6f5016bb235a045de54283dd7497e82da7723dbfc85cd3d3f886748", 2],
   // 2026-12-16: 10 IGseek Ultra keys (2x30d, 2x2d, 2x3d, 2x4d, 2x5d); SHA-256 only.
   ["47a35fc74a32325be1d459b29247778d0e14baa4db95dc0271b858906aeaba34", 30],
   ["c74dcb11ba3269016f603081da6c74eb4ffaff2cf5d03a0590f6505d1c998c5c", 30],
