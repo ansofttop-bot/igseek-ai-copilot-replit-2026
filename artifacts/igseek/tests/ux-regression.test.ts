@@ -142,3 +142,35 @@ test("An older cloud receipt cannot clear a later edit or use a different accoun
   await queue.flush();
   assert.equal(queue.pending("chats").size, 0);
 });
+
+test("drawer search combines project and title, falling back when a project disappears", async () => {
+  const { drawerHistory } = await import("../src/lib/drawer-history.ts");
+  const chats = [
+    { id: "a", title: "План запуска", project_id: "work", is_saved: false },
+    { id: "b", title: "План поездки", project_id: null, is_saved: true },
+    { id: "c", title: "", project_id: null, is_saved: false },
+  ];
+  const projects = [{ id: "work" }, { id: "empty" }];
+  const untitled = "Новый чат";
+  const selected = drawerHistory(chats, projects, "work", " ПЛАН ", untitled);
+  assert.deepEqual(selected.matches, [chats[0]]);
+  assert.equal(selected.filtered, true);
+  assert.deepEqual(drawerHistory(chats, [], "work", "  ", untitled), {
+    projectId: "", filtered: false, matches: chats,
+  });
+  assert.deepEqual(drawerHistory(chats, projects, "", "новый", untitled).matches, [chats[2]]);
+  assert.deepEqual(drawerHistory(chats, projects, "empty", "", untitled).matches, []);
+});
+
+test("Ultra has a paid execution profile for every model and keeps its tier", async () => {
+  const { getModelExecutionProfile } = await import("../src/lib/deepseek-models.ts");
+  for (const model of ["f1", "chat", "instinct"] as const) {
+    const ultra = getModelExecutionProfile(model, "ultra", "high");
+    const pro = getModelExecutionProfile(model, "pro", "high");
+    assert.equal(ultra.tier, "ultra");
+    assert.equal(ultra.reasoningEffort, "high");
+    assert.ok(ultra.maxTokens >= pro.maxTokens);
+    assert.ok(ultra.maxHistoryMessages >= pro.maxHistoryMessages);
+    assert.equal(getModelExecutionProfile(model, "free", "high").reasoningEffort, "low");
+  }
+});
