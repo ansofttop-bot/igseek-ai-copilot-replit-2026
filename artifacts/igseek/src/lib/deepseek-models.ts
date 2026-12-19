@@ -366,7 +366,7 @@ export interface ModelExecutionProfile {
   headerTimeoutMs: number;
 }
 
-const EXECUTION_MATRIX: Record<UiModel, Record<ModelTier, Omit<ModelExecutionProfile, "uiModel" | "tier" | "reasoningEffort">>> = {
+const EXECUTION_MATRIX: Record<UiModel, Record<"free" | "pro", Omit<ModelExecutionProfile, "uiModel" | "tier" | "reasoningEffort">>> = {
   // Level 1: IGseek Flash — Fast, single-pass, lightweight context
   f1: {
     free: {
@@ -459,7 +459,8 @@ export function getModelExecutionProfile(
   explicitReasoning = false,
 ): ModelExecutionProfile {
   const safeModel: UiModel = uiModel === "chat" || uiModel === "f1" ? uiModel : "instinct";
-  const base = EXECUTION_MATRIX[safeModel][tier];
+  // Ultra shares the paid decoding and context settings. Providers cap output separately.
+  const base = EXECUTION_MATRIX[safeModel][tier === "ultra" ? "pro" : tier];
   // Free plan is strictly locked to "low" effort.
   // Pro plan defaults to "low" and allows any supported effort level (none..xhigh).
   const normalized = normalizeReasoningEffort(userEffort);
@@ -479,7 +480,7 @@ export function getModelExecutionProfile(
     ...base,
     maxTokens:
       explicitReasoning || effort === "high" || effort === "xhigh"
-        ? Math.max(base.maxTokens, tier === "pro" ? 6144 : 4200)
+        ? Math.max(base.maxTokens, tier === "free" ? 4200 : 6144)
         : base.maxTokens,
     headerTimeoutMs:
       explicitReasoning || effort === "high" || effort === "xhigh"

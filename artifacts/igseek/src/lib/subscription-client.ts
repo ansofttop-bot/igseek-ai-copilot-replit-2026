@@ -251,6 +251,20 @@ export async function fetchSubscriptionStatus(
   return data;
 }
 
+export function redemptionMessage(
+  { subscription, recovered }: { subscription: ClientSubscriptionState; recovered?: boolean },
+  isRu: boolean,
+): string {
+  const tier = subscription.isUltra || subscription.plan === "ultra" ? "IGseek Ultra" : "IGseek Pro";
+  const days = subscription.durationDays;
+  if (recovered) {
+    return isRu ? `Подписка ${tier} по этому ключу восстановлена` : `${tier} subscription restored`;
+  }
+  return isRu
+    ? `Ключ активирован — ${tier} на ${days} дн.`
+    : `Key activated — ${tier} for ${days} ${days === 1 ? "day" : "days"}`;
+}
+
 export async function redeemLicenseKey(
   token: string,
   key: string,

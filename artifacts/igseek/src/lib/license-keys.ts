@@ -109,6 +109,7 @@ const DURATION_CODE_TO_DAYS: Record<string, number> = {
   D3: 3,
   D4: 4,
   D5: 5,
+  D6: 6,
   D7: 7,
   W2: 14,
   M1: 30,
@@ -117,25 +118,12 @@ const DURATION_CODE_TO_DAYS: Record<string, number> = {
   Y1: 365,
 };
 
-const DAYS_TO_DURATION_CODE: Record<number, string> = {
-  1: "D1",
-  2: "D2",
-  3: "D3",
-  4: "D4",
-  5: "D5",
-  7: "D7",
-  14: "W2",
-  30: "M1",
-  45: "M4",
-  90: "M9",
-  365: "Y1",
-};
+const DAYS_TO_DURATION_CODE: Record<number, string> = Object.fromEntries(
+  Object.entries(DURATION_CODE_TO_DAYS).map(([code, days]) => [days, code]),
+);
 
 /**
- * Pre-registered SHA-256 hashes mapped to their exact duration in days:
- * - Community gift keys (2 days & 3 days)
- * - Active 30-day Pro batch (20 keys)
- * - Active 45-day Pro compensation batch (4 keys)
+ * Pre-registered Pro key hashes mapped to their exact duration in days.
  */
 export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   // 2026-12-13: 15 monthly and five short-trial keys; SHA-256 only.
@@ -240,6 +228,27 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   ["d7a47cf56232319a0295e1e6c248ddda8117231966b1122482e2d757c71fe641", 4],
   ["a0c27dd46a7921484566ea81008edbc261fc7b887a8b17f6b74921375b12f275", 5],
   ["31c9e0014df2014f2451e9851de307ecd40b122b6ac802638880b28925b06e35", 5],
+  // 2026-12-19: 15 monthly and 5 short-term Pro keys (SHA-256 only).
+  ["3f0d18c4771a6d7eef35e4cf995c21e93a681ac3b53438c3bbbd0ab46b0e7683", 30],
+  ["833d30181a7476f01a2e21df4dcbb2a438faae5dc7fb60b69fc622be1fac4cd4", 30],
+  ["2fbb1f7fa377819029631ad7918226ac87ca89c98461e0dd468a17a71626df71", 30],
+  ["359b7a23b77524b20c6f56f7693197dae835c86400920a9a6bb5b18501b9dd9e", 30],
+  ["020892d95a54656fb9af905cf5d22004f2270fe9a1d11bc9dddf088cbcba3aec", 30],
+  ["60bdac13daee2bfa7a31981bb8b9c49b2efcb3a2d739db45ad131ee1536e9de0", 30],
+  ["4b6128f5c5df49c2a3dea47c604cf54cbc0d62d685fa0d27f2faa2a95c3f1e17", 30],
+  ["53bf0482a4b0911493543103edf338cedcbf8aa732c08435fd0c5e5da1d5ac12", 30],
+  ["8026b7bdb184e20d6ed9e9b527d97c462b41de02e1dddaceee56cce5ce896659", 30],
+  ["6398aaaa46470ba4dc5760012498946f15429f0de7fa2a7473d7940e614fbd54", 30],
+  ["b1a9ea151e9f1c24368231bcedf13c492b83c57903bd1cdfa26fb0a09b9c7a79", 30],
+  ["de6d77d6a0b1992db3922f5c64342ac990b5826f99f22dbd679efcd36eb60e9b", 30],
+  ["57b3025e0bb852a40c108ee2fd907bb7a668add2abc359d1638028a54c4e7866", 30],
+  ["30ccbd207e77c7aa0c0d3cdeb17851518a4370e50c2c3f8aef0dcadfa8973ae2", 30],
+  ["4180a56881680e40955f56f1fec14457e0aef56e55ccc10a968ef7df97bdd559", 30],
+  ["91459cfe1fa3dc1e2fce6809a6b3575e90ca865022e2e86fa9849eda535ea73c", 1],
+  ["6aaa44aeb12fece37fd97fa6a2fa8b959e4460160c0aafe6fb234c8dee381d01", 2],
+  ["6773b6d4de2b30ec2b321f3d67d1d9ebf50922434f5378dbcf0d74c374b514ee", 3],
+  ["810ebe0f7ffcce2cfca480d9bea1392859240659c3f0fccefcac2d041e32e170", 4],
+  ["6f6c14a65234ccebb9be8bb297da8898596fc17f744d047d4ae788bb981c7a7e", 5],
 ]);
 
 /**
@@ -258,6 +267,27 @@ export const ULTRA_LICENSE_KEY_HASHES: ReadonlyMap<string, number> = new Map([
   ["e67c08d8cb0554f065264bb6c5d356edcc68e6f8848027d639e446358bf61f75", 4],
   ["5bb392135a83adce9d617b636b0dd7e6e2b0fbfde530fe8fa91bf5b8a5d797fe", 5],
   ["608e227f6e503fca6ed932e94fdbcf115136bd9f4750d6d978ee15cfdcddd4ea", 5],
+  // 2026-12-19: 15 monthly and 5 short-term Ultra keys (SHA-256 only).
+  ["b2e0c57b0a3caaea5993cc2916b3bb709f6b633aec16fcb62ef925589912c33e", 30],
+  ["3e382fbafd86159c077ce2f58e6a9913b48f3594baf22c5a4ed1ad26e17cefa2", 30],
+  ["0d88fa4fbfac24fd9fbe1a3c987c840c033a92c98904c5f2dc1d8aafdabba2a8", 30],
+  ["59e9f425c8ac0f81e7dd3b91a8bad7e92809b1e20bd059ccf87332e3dc609888", 30],
+  ["2ee1c2fe5377969360ee4542df513264efc1e7b16956902c999ae69b17c6fe74", 30],
+  ["48ea77b440dc3fed897c86a11851b7ced502fcefa1eb963c9ea790dae6d51e6c", 30],
+  ["23c27bb8023a17911941fdb07585a8a3853125fb1a5fa5fc90c98197da13a44b", 30],
+  ["ea10a51ad661bdf84a4273c76f531f3aff9665932d9c797b5b21b505264c009d", 30],
+  ["22493853f01d7e805cbdcd02fa24fc65ad664c06cce3e02853820bbba7662d38", 30],
+  ["ef5392e6cd0aa759088d2ab725bf707adbd4d45bbe9bd0f492a35944bb0508e8", 30],
+  ["1cd6e0a3709e829ad7ea9da4e612a7fea1d2c415cab98148374256f44c4e46cc", 30],
+  ["bb5fa84dfd68f7f767cf8974385e697992e4fbb88085c73af007a8fb23232a70", 30],
+  ["4a5b906e593fc5cefc3c2f451e9c412743299a86a980372b11e5ad4a56c03714", 30],
+  ["946f0cac819730f61e142c70821bdd3ede4f24f78957e7e655f39a016466b36d", 30],
+  ["1348c535e32606dfa34285f79a2a88077b9aa63de7c47852fa942145829a3e3c", 30],
+  ["843f32eb79952702fced8d2ad670099293714f4e55dc01fbe27777abe75523d3", 1],
+  ["e32359ead9f97a854e4034acef788c67840f723dc208994f3e56942323be271c", 2],
+  ["9dbd58b451133f670ddabc4cf4c70529cba7c4adc25c4a2a9f80e0cd9494718a", 4],
+  ["be9de2b36dfbe8f9756e59dd6adac07bf113827a740fb7141b5127dfda63a0c3", 6],
+  ["db0cd5cd4a5eab150d58a2ba68c92ae875aa42f34ff6857c925ff64a44a30ca8", 7],
 ]);
 
 function computeKeySignature16(prefix6: string, secret: string): string {

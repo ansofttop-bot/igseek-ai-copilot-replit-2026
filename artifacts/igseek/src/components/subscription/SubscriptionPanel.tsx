@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import {
   fetchSubscriptionStatus,
   redeemLicenseKey,
+  redemptionMessage,
   syncSubscriptionProofToProfileFallback,
   type ClientSubscriptionState,
 } from "@/lib/subscription-client";
@@ -59,7 +60,6 @@ export function SubscriptionPanel({
 
   const normalizedKey = normalizeLicenseKey(licenseKey);
   const keyLooksValid = normalizedKey.length > 0 && isValidLicenseKeyFormat(normalizedKey);
-  const keyGroupCount = normalizedKey ? normalizedKey.split("-").filter(Boolean).length : 0;
 
   const handlePaste = async () => {
     try {
@@ -151,20 +151,7 @@ export function SubscriptionPanel({
       onSubscriptionChange(res.subscription);
       setLicenseKey("");
       setErrorText(null);
-      const grantedDays = res.subscription.durationDays || 30;
-      const tierLabel =
-        res.subscription.isUltra || res.subscription.plan === "ultra"
-          ? "IGseek Ultra"
-          : "IGseek Pro";
-      toast.success(
-        res.recovered
-          ? isRu
-            ? `Подписка ${tierLabel} по этому ключу восстановлена`
-            : `${tierLabel} subscription for this key restored`
-          : isRu
-            ? `Ключ активирован — ${tierLabel} на ${grantedDays} дн.`
-            : `Key activated — ${tierLabel} active for ${grantedDays} days`,
-      );
+      toast.success(redemptionMessage(res, isRu));
     } catch (err: any) {
       const msg =
         err?.message ||
@@ -209,7 +196,7 @@ export function SubscriptionPanel({
     {
       id: "pro" as const,
       name: "IGseek Pro",
-      meta: isRu ? "2–30 дней" : "2–30 days",
+      meta: isRu ? "от 1 дня" : "From 1 day",
       active: isPro && !isUltra,
       accent: false,
       features: isRu
@@ -347,9 +334,7 @@ export function SubscriptionPanel({
               ? isRu
                 ? "Формат верный"
                 : "Valid format"
-              : normalizedKey
-                ? `${keyGroupCount}/4`
-                : "IGSK"}
+              : "IGSK"}
           </span>
         </div>
 
@@ -438,8 +423,8 @@ export function SubscriptionPanel({
 
         <p className="text-[11px] text-muted-foreground leading-relaxed">
           {isRu
-            ? "Поддерживаются ключи IGseek Pro и IGseek Ultra на 2, 3, 4, 5 и 30 дней. Подписка привязывается к аккаунту автоматически."
-            : "Supports IGseek Pro and IGseek Ultra keys for 2, 3, 4, 5, and 30 days. Subscriptions sync to your account automatically."}
+            ? "Срок подписки Pro или Ultra указан для каждого ключа. Отсчёт начинается с момента активации."
+            : "Each Pro or Ultra key has its own duration, starting at activation."}
         </p>
       </form>
 
