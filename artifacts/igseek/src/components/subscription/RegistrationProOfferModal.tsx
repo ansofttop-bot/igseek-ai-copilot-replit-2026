@@ -2,14 +2,17 @@ import { useState, type FormEvent } from "react";
 import { motion } from "motion/react";
 import { AlertCircle, Check, Crown, KeyRound, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
+import { useLang } from "@/lib/i18n";
+import { normalizeLicenseKey, isValidLicenseKeyFormat } from "@/lib/license-key-format";
 import {
   redeemLicenseKey,
+  redemptionMessage,
   type ClientSubscriptionState,
 } from "@/lib/subscription-client";
 
 /**
  * Post-registration Pro offer modal shown once right after signup.
- * Allows instant activation via a one-time IGseek Pro license key or continuing on Free.
+ * Allows instant activation via a one-time IGseek Pro or Ultra license key or continuing on Free.
  */
 interface RegistrationProOfferModalProps {
   uid: string;
@@ -27,6 +30,7 @@ export function RegistrationProOfferModal({
   onDismiss,
   onSubscriptionChange,
 }: RegistrationProOfferModalProps) {
+  const isRu = useLang() === "ru";
   const [licenseKey, setLicenseKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -34,9 +38,9 @@ export function RegistrationProOfferModal({
   const handleActivate = async (e?: FormEvent) => {
     e?.preventDefault();
     if (loading) return;
-    const clean = licenseKey.trim();
-    if (!clean) {
-      setErrorText("Введите ключ формата IGSK-XXXX-XXXX-XXXX.");
+    const clean = normalizeLicenseKey(licenseKey);
+    if (!isValidLicenseKeyFormat(clean)) {
+      setErrorText(isRu ? "Введите полный ключ IGSK." : "Enter a complete IGSK key.");
       return;
     }
     setLoading(true);
@@ -44,7 +48,7 @@ export function RegistrationProOfferModal({
     try {
       const token = await getToken();
       if (!token) {
-        const msg = "Войдите в аккаунт IGseek, чтобы активировать ключ Pro.";
+        const msg = isRu ? "Войдите в IGseek, чтобы активировать ключ." : "Sign in to IGseek to activate your key.";
         setErrorText(msg);
         toast.error(msg);
         setLoading(false);
@@ -52,15 +56,10 @@ export function RegistrationProOfferModal({
       }
       const res = await redeemLicenseKey(token, clean, uid);
       onSubscriptionChange?.(res.subscription);
-      const grantedDays = res.subscription.durationDays || 30;
-      toast.success(
-        res.recovered
-          ? "Подписка IGseek Pro по этому ключу успешно восстановлена!"
-          : `Ключ активирован — IGseek Pro подключён на ${grantedDays} дней!`,
-      );
+      toast.success(redemptionMessage(res, isRu));
       onDismiss();
     } catch (err: any) {
-      const msg = err?.message || "Не удалось активировать ключ.";
+      const msg = err?.message || (isRu ? "Не удалось активировать ключ." : "Could not activate key.");
       setErrorText(msg);
       toast.error(msg);
       setLoading(false);
@@ -94,23 +93,22 @@ export function RegistrationProOfferModal({
         <div className="space-y-2 pr-8">
           <div className="inline-flex items-center gap-1.5 rounded-lg bg-brand/15 px-2.5 py-1 text-[11px] font-semibold text-brand">
             <Crown className="h-3.5 w-3.5" />
-            IGseek Pro
+            IGseek Pro · Ultra
           </div>
           <h2 className="text-lg font-bold tracking-tight text-foreground">
-            {t("Unlock full power with Pro")}
+            {isRu ? "Активировать подписку" : "Activate your subscription"}
           </h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Есть ключ активации IGseek Pro? Введите его ниже, чтобы мгновенно открыть продвинутые модели и генерацию изображений на 30 дней.
+            {isRu
+              ? "Введите ключ IGseek Pro или Ultra. Тариф и срок подписки зависят от ключа."
+              : "Enter your IGseek Pro or Ultra key. Your key determines the plan and duration."}
           </p>
         </div>
 
         <div className="rounded-xl border border-brand/30 bg-brand/5 p-4 space-y-2.5">
-          <div className="flex items-baseline justify-between">
-            <span className="text-xs font-semibold text-foreground">{t("IGseek Pro · 30 days")}</span>
-            <span className="text-xs font-mono font-semibold text-brand">
-              1 key = 30d
-            </span>
-          </div>
+          <span className="text-xs font-semibold text-foreground">
+            {isRu ? "В обоих тарифах" : "Included in both plans"}
+          </span>
           <ul className="space-y-1.5 text-xs text-foreground/90">
             {[
               t("AI Council mode: 2 parallel experts synthesize a verified master answer"),
@@ -135,15 +133,13 @@ export function RegistrationProOfferModal({
                 type="text"
                 value={licenseKey}
                 onChange={(e) => {
-                  setLicenseKey(
-                    e.target.value
-                      .toUpperCase()
-                      .replace(/[^A-Z0-9-]/g, "")
-                      .slice(0, 24),
-                  );
+                  setLicenseKey(e.target.value);
                   if (errorText) setErrorText(null);
                 }}
                 placeholder="IGSK-XXXX-XXXX-XXXX"
+                maxLength={128}
+                aria-label={isRu ? "Ключ активации" : "License key"}
+                autoCapitalize="characters"
                 autoComplete="off"
                 spellCheck={false}
                 disabled={loading}
@@ -167,10 +163,10 @@ export function RegistrationProOfferModal({
               {loading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Активация ключа…
+                  {isRu ? "Активация ключа…" : "Activating key…"}
                 </>
               ) : (
-                "Активировать ключ Pro"
+                isRu ? "Активировать ключ" : "Activate key"
               )}
             </button>
             <button

@@ -444,17 +444,25 @@ test("Chat tools: fragmented names, final snapshots, mixed text and calls, inter
   assert.ok(!requests[1].tools?.some((tool: any) => tool.function.name === "manage_memory"));
 });
 
-test("Image tools: atomic REST reservations, replay-safe refund and no local serverless fallback", async t => {
+test("Image tools: local limits, atomic REST reservations and replay-safe refunds", async t => {
   const { reserveImageSlot, refundImageSlot } = await import("../src/lib/image-quota-store");
   const saved = process.env;
   process.env = { VERCEL: "1" };
   t.after(() => { process.env = saved; });
   const actor = "test:" + crypto.randomUUID();
-  await assert.rejects(() => reserveImageSlot(actor,"free"), /лимит/);
+  // A fresh deployment without a store uses a per-instance limit.
+  const local = await Promise.all(Array.from({ length: 6 }, () => reserveImageSlot(actor, "free")));
+  assert.equal(local.filter((slot) => slot.allowed).length, 5);
+  await refundImageSlot(actor, "free", local[0].id!);
+  await refundImageSlot(actor, "free", local[0].id!);
+  assert.equal((await reserveImageSlot(actor, "free")).allowed, true);
+  assert.equal((await reserveImageSlot(actor, "free")).allowed, false);
   process.env.KV_REST_API_URL = "https://kv.example.invalid";
   process.env.KV_REST_API_TOKEN = "test";
   const values = new Map<string,string>();
+  let unavailable = true;
   t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    if (unavailable) return new Response(null, { status: 503 });
     const cmd = JSON.parse(String(init.body));
     if (cmd[0] === "GET") return Response.json({result:values.get(cmd[1]) ?? null});
     assert.equal(cmd[0], "EVAL");
@@ -463,6 +471,9 @@ test("Image tools: atomic REST reservations, replay-safe refund and no local ser
     values.set(key,next);
     return Response.json({result:1});
   });
+  // Once a store is configured, a failure must never silently switch to a local counter.
+  await assert.rejects(() => reserveImageSlot(actor, "free"), /лимит/);
+  unavailable = false;
   const slots = await Promise.all(Array.from({length:10},()=>reserveImageSlot(actor,"free")));
   const accepted = slots.filter(slot=>slot.allowed);
   assert.equal(accepted.length,5);
@@ -491,9 +502,10 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
       state = p_next;
       return Response.json(true);
     }
-    if(url.hostname==="gen.pollinations.ai"){
+    if(url.hostname==="image.pollinations.ai"){
       providerCalls++;
-      assert.equal(new Headers(init.headers).get("authorization"),"Bearer fixture");
+      assert.ok(url.pathname.startsWith("/prompt/"));
+      assert.equal(new Headers(init.headers).has("authorization"), false);
       return badImage ? new Response("html, not image") : new Response(new Uint8Array([0x89,0x50,0x4e,0x47,13,10,26,10]));
     }
     queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
@@ -558,4 +570,19 @@ test("Russian photo search returns the verified Wikipedia image when other sourc
   const photos = await searchWebImages("осла");
   assert.deepEqual(checked,[thumbnail, original]);
   assert.deepEqual(photos, [{title:"Домашний осёл", url:original, thumbnail:original, source:"ru.wikipedia.org"}]);
+});
+
+test("signed short-term Pro keys round trip every duration from one to seven days", async (t) => {
+  const { generateSignedLicenseKey, verifySignedLicenseKey, isValidLicenseKeyFormat } = await import("../src/lib/license-keys");
+  const previous = process.env.LICENSE_KEY_SIGNING_SECRET;
+  process.env.LICENSE_KEY_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
+  t.after(() => {
+    if (previous === undefined) delete process.env.LICENSE_KEY_SIGNING_SECRET;
+    else process.env.LICENSE_KEY_SIGNING_SECRET = previous;
+  });
+  for (const days of [1, 2, 3, 4, 5, 6, 7, 30]) {
+    const key = generateSignedLicenseKey(days);
+    assert.ok(isValidLicenseKeyFormat(key));
+    assert.deepEqual(verifySignedLicenseKey(key), { valid: true, durationDays: days });
+  }
 });

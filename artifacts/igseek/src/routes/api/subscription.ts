@@ -79,7 +79,7 @@ async function handleSubscription(request: Request): Promise<Response> {
       const rawKey = candidate.trim();
       if (!rawKey) {
         return Response.json(
-          { error: "Введите ключ активации формата IGSK-XXXX-XXXX-XXXX." },
+          { error: "Введите полный ключ IGSK." },
           { status: 400 },
         );
       }

@@ -815,7 +815,7 @@ async function callKeyVault24DeepSeek(
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
-  const execProfile = getModelExecutionProfile(uiModel, tier === "ultra" ? "pro" : tier, userEffort, reasoning);
+  const execProfile = getModelExecutionProfile(uiModel, tier, userEffort, reasoning);
   const targetModel = modelOverride || resolveKeyVault24DeepSeekModel(uiModel, reasoning);
   const strippedMessages = stripImages
     ? messages.map((m) =>

@@ -1576,8 +1576,7 @@ export async function resolveEffectiveUserTier(
 }
 
 /**
- * Redeems a single-use IGseek Pro license key for 30 or 45 days (or extends active Pro)
- * and permanently burns the key so it can never be reused.
+ * Redeem a Pro or Ultra key for its registered term, or restore it for its owner.
  */
 export async function redeemLicenseKey(
   authed: AuthedUser,
@@ -1601,7 +1600,7 @@ export async function redeemLicenseKey(
   if (!isValidLicenseKeyFormat(normalized)) {
     recordFailedAttempt(actorKey);
     throw new LicenseKeyError(
-      "Неверный формат ключа. Ожидается формат IGSK-XXXX-XXXX-XXXX.",
+      "Введите полный ключ IGSK из 3 или 5 групп после префикса.",
       400,
     );
   }

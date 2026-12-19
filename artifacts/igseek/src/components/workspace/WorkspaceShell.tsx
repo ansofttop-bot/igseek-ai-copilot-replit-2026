@@ -32,7 +32,6 @@ import {
   Settings,
   Shapes,
   Square,
-  SquarePen,
   Video,
   Workflow,
   X,
@@ -72,7 +71,7 @@ type Action = {
 };
 type Area = "chat" | "assistant" | "more";
 
-function Brand() {
+export function Brand() {
   return (
     <span className="seek-brand">
       <i style={{ maskImage: "url(" + logo + ")" }} />
@@ -140,11 +139,11 @@ export function Header({
   );
 }
 
-export function ActionMenu({ actions }: { actions: Action[] }) {
+export function ActionMenu({ actions, label }: { actions: Action[]; label?: string }) {
   const t = useT();
   return (
     <Popover.Root>
-      <Popover.Trigger aria-label={t("More")}>
+      <Popover.Trigger aria-label={label ?? t("More")}>
         <EllipsisVertical />
       </Popover.Trigger>
       <Popover.Portal>
@@ -245,136 +244,6 @@ export function Dock({
   );
 }
 
-export function Drawer({
-  open,
-  close,
-  go,
-  newChat,
-  children,
-  query,
-  setQuery,
-}: {
-  open: boolean;
-  close: () => void;
-  go: Go;
-  newChat: () => void;
-  children: ReactNode;
-  query: string;
-  setQuery: (s: string) => void;
-}) {
-  const t = useT();
-  const [search, setSearch] = useState(false);
-  const leave = () => {
-    setSearch(false);
-    setQuery("");
-    close();
-  };
-  useEffect(() => {
-    if (!open) setSearch(false);
-  }, [open]);
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) leave();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="seek-shade" />
-        <Dialog.Content className="seek-drawer" aria-describedby={undefined}>
-          <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
-          <div className="seek-drawer-head">
-            <Brand />
-            <div className="seek-drawer-head-actions">
-              <button
-                type="button"
-                className="seek-drawer-head-btn"
-                aria-label={t("Search chats")}
-                aria-pressed={search}
-                onClick={() => {
-                  setSearch((prev) => {
-                    if (prev) setQuery("");
-                    return !prev;
-                  });
-                }}
-              >
-                <Search size={20} strokeWidth={1.7} />
-              </button>
-              <Dialog.Close className="seek-drawer-head-btn seek-dismiss" aria-label={t("Close")}>
-                <X size={21} strokeWidth={1.7} />
-              </Dialog.Close>
-            </div>
-          </div>
-          {search && (
-            <div className="seek-drawer-search-wrap">
-              <SearchField
-                autoFocus
-                value={query}
-                setValue={setQuery}
-                label={t("Search chats")}
-                onClose={() => {
-                  setSearch(false);
-                  setQuery("");
-                }}
-              />
-            </div>
-          )}
-          <div className="seek-drawer-body">
-            <nav>
-              {(["chat", "assistant", "plugins", "more"] as const).map((id, i) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    leave();
-                    go(id);
-                  }}
-                >
-                  {i === 0 ? (
-                    <House strokeWidth={1.65} />
-                  ) : i === 1 ? (
-                    <Bot strokeWidth={1.65} />
-                  ) : i === 2 ? (
-                    <Plug strokeWidth={1.65} />
-                  ) : (
-                    <GridIcon active={false} />
-                  )}
-                  {t(["Home", "Assistant", "Plugins", "More"][i])}
-                </button>
-              ))}
-            </nav>
-            <h2>{t("Chats")}</h2>
-            {children}
-          </div>
-          <div className="seek-drawer-foot">
-            <button
-              type="button"
-              className="seek-drawer-fab-settings"
-              aria-label={t("Settings")}
-              onClick={() => {
-                leave();
-                go("settings");
-              }}
-            >
-              <Settings size={20} strokeWidth={1.7} />
-            </button>
-            <button
-              type="button"
-              className="seek-primary seek-drawer-fab-chat"
-              onClick={() => {
-                leave();
-                newChat();
-              }}
-            >
-              <SquarePen size={18} strokeWidth={1.85} />
-              {t("New chat")}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
 export function SearchField({
   value,
   setValue,
@@ -401,7 +270,7 @@ export function SearchField({
         onChange={(e) => setValue(e.target.value)}
         aria-label={label}
         onKeyDown={(e) => {
-          if (e.key === "Escape" && (value || onClose)) {
+          if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && (value || onClose)) {
             e.preventDefault();
             e.stopPropagation();
             if (value) setValue("");
@@ -411,7 +280,7 @@ export function SearchField({
         placeholder={label}
       />
       {value || onClose ? (
-        <button type="button" aria-label={t("Close")} onClick={() => (value ? setValue("") : onClose?.())}>
+        <button type="button" aria-label={t(value ? "Clear" : "Close")} onClick={() => (value ? setValue("") : onClose?.())}>
           <X />
         </button>
       ) : voice ? (

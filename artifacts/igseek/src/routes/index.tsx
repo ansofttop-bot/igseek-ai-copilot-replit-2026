@@ -1,6 +1,5 @@
 import {
   Composer,
-  Drawer,
   Header,
   Dock,
   More,
@@ -8,6 +7,7 @@ import {
   Welcome,
   type Destination,
 } from "@/components/workspace/WorkspaceShell";
+import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
 import { CircleUserRound, Languages, Image as ImageIcon, Globe, Library, BookOpen } from "lucide-react";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
@@ -428,7 +428,6 @@ function Landing() {
   const [tab, setTab] = useState<TabKey>("agents");
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState(false);
-  const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   useKeyboardViewport();
@@ -562,12 +561,11 @@ function Landing() {
         )}
         <Dock go={go} active={page === "more" || page === "about" ? "more" : "chat"} />
       </main>
-      <Drawer
+      <WorkspaceDrawer
         open={menu}
         close={() => setMenu(false)}
         go={go}
-        query={query}
-        setQuery={setQuery}
+        active={page === "more" || page === "about" ? "more" : "chat"}
         newChat={() => {
           setPage("home");
           setDraft("");
@@ -585,7 +583,7 @@ function Landing() {
         >
           {t("About IGseek")}
         </button>
-      </Drawer>
+      </WorkspaceDrawer>
       {settings && (
         <SettingsView
           close={() => setSettings(false)}
