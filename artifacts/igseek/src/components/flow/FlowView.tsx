@@ -428,12 +428,25 @@ export function FlowView({
     }
   }, []);
 
+  const [oauthAvailable, setOauthAvailable] = useState(false);
+  useEffect(() => {
+    if (!showIntegrationsModal || githubUser) return;
+    const controller = new AbortController();
+    fetch("/api/auth/github/status", { signal: controller.signal, cache: "no-store" })
+      .then(async res => res.ok && (await res.json()).hasClientId === true)
+      .catch(() => false)
+      .then(available => {
+        if (controller.signal.aborted) return;
+        setOauthAvailable(available);
+        if (!available) setShowConfig(true);
+      });
+    return () => controller.abort();
+  }, [showIntegrationsModal, githubUser]);
+
   const handleConnectGitHubOAuth = async () => {
     setIsConnectingGithub(true);
     try {
-      const scopes = integrations[0]?.scopes.filter((s: any) => s.granted).map((s: any) => s.id).join(",") || "repo,read:user";
-      const params = new URLSearchParams({ scopes });
-      const res = await fetch(`/api/auth/github/url?${params.toString()}`);
+      const res = await fetch("/api/auth/github/url");
       if (!res.ok) throw new Error(t("Failed to get OAuth link from server"));
       const resText = await res.text();
       let resJson: any = {};
@@ -470,7 +483,7 @@ export function FlowView({
     }
     setIsConnectingGithub(true);
     try {
-      await verifyAndSaveToken(clean);
+      if (!await verifyAndSaveToken(clean)) return;
       setPatInput("");
       setShowConfig(false);
     } finally {
@@ -487,6 +500,7 @@ export function FlowView({
       const text = await res.text();
       let profile: any = {};
       try { profile = JSON.parse(text); } catch { throw new Error(t("GitHub profile error")); }
+      if (!profile?.login) throw new Error(t("GitHub profile error"));
       setGithubUser(profile);
       setGithubToken(tokenStr);
       localStorage.setItem("igseek:github_user", JSON.stringify(profile));
@@ -495,8 +509,10 @@ export function FlowView({
       const updated = integrations.map((it) => (it.id === "github" ? { ...it, connected: true } : it));
       saveIntegrations(updated);
       toast.success(`${t("GitHub account connected:")} @${profile.login}`);
+      return true;
     } catch (err: any) {
       toast.error(err.message || t("Token verification failed"));
+      return false;
     }
   };
 
@@ -1271,7 +1287,7 @@ export function FlowView({
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
                 <Github className="h-5 w-5 text-foreground" />
-                <h2 className="text-base font-bold text-foreground">GitHub Integration (OAuth / PAT)</h2>
+                <h2 className="text-base font-bold text-foreground">GitHub</h2>
               </div>
               <button
                 onClick={() => setShowIntegrationsModal(false)}
@@ -1282,7 +1298,9 @@ export function FlowView({
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed">
-              {t("Connect your GitHub account to run automated repository audits, create branches, make commits, and manage Issues in Flow.")}
+              {lang === "ru"
+                ? "Flow показывает файлы, коммиты, Issues и PR. Для закрытых репозиториев и создания Issues нужен персональный токен с соответствующими правами."
+                : "Flow shows files, commits, issues and PRs. Private repositories and issue creation require a personal token with the appropriate permissions."}
             </p>
 
             <div className="rounded-xl border border-border/60 bg-surface/60 p-4 space-y-3">
@@ -1306,7 +1324,7 @@ export function FlowView({
                 </button>
               ) : (
                 <div className="space-y-2 pt-1">
-                  <button
+                  {oauthAvailable && <button
                     onClick={handleConnectGitHubOAuth}
                     disabled={isConnectingGithub}
                     className="w-full glass-button-brand flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
@@ -1317,7 +1335,7 @@ export function FlowView({
                       <Github className="h-4 w-4 fill-current" />
                     )}
                     <span>{t("Sign in with GitHub (OAuth 2.0)")}</span>
-                  </button>
+                  </button>}
 
                   <button
                     onClick={() => setShowConfig((v) => !v)}
