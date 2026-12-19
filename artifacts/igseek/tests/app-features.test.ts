@@ -664,7 +664,17 @@ test("GitHub OAuth only reports success after both exchange and identity are con
   process.env.GITHUB_CLIENT_ID = "fixture";
   delete process.env.GITHUB_CLIENT_SECRET;
   assert.equal((await (await handleGitHubAuth(new Request(base+"url"))).json()).hasClientId, false);
+  for (const endpoint of ["status","url"]) {
+    const response = await handleGitHubAuth(new Request(base+endpoint));
+    assert.deepEqual(await response.json(), {hasClientId:false});
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
   process.env.GITHUB_CLIENT_SECRET = "test";
+  const status = await handleGitHubAuth(new Request(base+"status"));
+  assert.deepEqual(await status.json(), {hasClientId:true});
+  assert.equal(status.headers.has("set-cookie"), false);
+  const auth = await handleGitHubAuth(new Request(base+"url?scopes=repo:issues,repo:read,repo"));
+  assert.equal(new URL((await auth.json()).url).searchParams.get("scope"), "read:user");
   let stage = 0;
   t.mock.method(globalThis, "fetch", async (url: string) => url.endsWith("/user")
     ? Response.json(stage === 2 ? {login:"fixture"} : {}, {status:stage === 2 ? 200 : 403})

@@ -47,19 +47,21 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
   const path = url.pathname;
   const isSecure = url.protocol === "https:";
 
+  const configured = Boolean(process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim());
+  if (request.method === "GET" && (path.endsWith("/status") || (path.endsWith("/url") && !configured))) {
+    return Response.json({ hasClientId: configured }, { headers: { "cache-control": "no-store" } });
+  }
   if (path.endsWith("/url") && request.method === "GET") {
-    // Never accept client_id from untrusted query parameters
     const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
-    const rawScopes = (url.searchParams.get("scopes") || "repo,read:user,user:email").slice(0, 120);
-    const requestedScopes = rawScopes.replace(/[^a-zA-Z0-9_:,\s-]/g, "");
-
+    // Flow's internal permission names are not GitHub OAuth scopes.
+    // Use a repository-specific PAT for private data or issue creation.
     const redirectUri = `${url.origin}/api/auth/github/callback`;
     const state = crypto.randomBytes(24).toString("hex");
 
     const authParams = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: requestedScopes || "read:user",
+      scope: "read:user",
       state,
       allow_signup: "true",
     });
@@ -78,7 +80,7 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
       JSON.stringify({
         url: authUrl,
         redirectUri,
-        hasClientId: Boolean(clientId && process.env.GITHUB_CLIENT_SECRET?.trim()),
+        hasClientId: configured,
         clientId: clientId ? `${clientId.slice(0, 4)}...` : null,
       }),
       {
