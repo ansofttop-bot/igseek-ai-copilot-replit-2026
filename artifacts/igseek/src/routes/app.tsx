@@ -1,3 +1,4 @@
+import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
@@ -2663,11 +2664,11 @@ function Index() {
                       : undefined;
                   const normalizedEvt: CalendarEventPayload & { id?: string; action?: string; eventId?: string; query?: string } = {
                     id: rawEvt?.id,
-                    summary: rawEvt?.summary || "Calendar Event",
+                    summary: rawEvt?.summary || (rawEvt?.action === "update" ? "" : "Calendar Event"),
                     description: rawEvt?.description,
                     location: rawEvt?.location,
-                    start: rawEvt?.start?.dateTime || rawEvt?.start?.date ? rawEvt.start : { dateTime: safeStart },
-                    end: rawEvt?.end?.dateTime || rawEvt?.end?.date ? rawEvt.end : { dateTime: safeEnd },
+                    start: rawEvt?.start?.dateTime || rawEvt?.start?.date ? rawEvt.start : rawEvt?.action === "update" && !rawEvt?.startTime ? {} : { dateTime: safeStart },
+                    end: rawEvt?.end?.dateTime || rawEvt?.end?.date ? rawEvt.end : rawEvt?.action === "update" && !rawEvt?.endTime ? {} : { dateTime: safeEnd },
                     reminderMinutes: remList,
                     action: rawEvt?.action || "create",
                     eventId: rawEvt?.eventId,
@@ -5155,15 +5156,7 @@ function CalendarEventCard({
     }
   };
 
-  const resolveTargetEventId = async (): Promise<string> => {
-    if (event.eventId && !event.eventId.startsWith("local_")) return event.eventId;
-    const matches = await listCalendarEvents({
-      q: event.summary || event.query || undefined,
-      maxResults: 10,
-    });
-    if (matches[0]?.id) return matches[0].id;
-    throw new Error(t("No upcoming events found"));
-  };
+
 
   const toGoogleCalStamp = (iso?: string) => {
     if (!iso) return "";
@@ -5209,6 +5202,7 @@ function CalendarEventCard({
     setStatus("running");
     setErrorMsg(null);
     try {
+      validateWorkspaceAction("calendar", action, event.eventId);
       if (!getWorkspaceAccessToken()) {
         await connectGoogleWorkspace();
       }
@@ -5228,7 +5222,7 @@ function CalendarEventCard({
         const timeMin = event.start?.dateTime || new Date().toISOString();
         const timeMax = event.end?.dateTime || new Date(Date.parse(timeMin) + 2 * 3600_000).toISOString();
         const fb = await checkCalendarFreeBusy({ timeMin, timeMax });
-        const busyBlocks: Array<{ start: string; end: string }> = fb?.calendars?.primary?.busy || [];
+        const busyBlocks: Array<{ start: string; end: string }> = busySlots(fb);
         setListedEvents(
           busyBlocks.map((b, idx) => ({
             id: `busy_${idx}`,
@@ -5243,7 +5237,7 @@ function CalendarEventCard({
       }
 
       if (action === "delete") {
-        const targetId = await resolveTargetEventId();
+        const targetId = event.eventId!;
         await deleteCalendarEvent(targetId);
         window.dispatchEvent(new CustomEvent("igseek:local-reminders-updated"));
         setStatus("done");
@@ -5252,13 +5246,13 @@ function CalendarEventCard({
       }
 
       if (action === "update") {
-        const targetId = await resolveTargetEventId();
+        const targetId = event.eventId!;
         const updated = await updateCalendarEvent(targetId, {
-          summary: event.summary,
+          summary: event.summary || undefined,
           description: event.description,
           location: event.location,
-          start: event.start,
-          end: event.end,
+          start: event.start?.dateTime || event.start?.date ? event.start : undefined,
+          end: event.end?.dateTime || event.end?.date ? event.end : undefined,
           reminderMinutes: event.reminderMinutes,
         });
         if (updated.htmlLink) setResultLink(updated.htmlLink);
@@ -5275,7 +5269,7 @@ function CalendarEventCard({
       setStatus("done");
       toast.success(t("Saved to Google Calendar"));
     } catch (err: any) {
-      if (action === "create" || action === "update") {
+      if (action === "create") {
         const saved = saveLocalReminder({
           summary: event.summary || t("Reminder"),
           description: event.description,
@@ -5470,19 +5464,13 @@ function TaskEventCard({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [listedTasks, setListedTasks] = useState<GoogleTask[] | null>(null);
 
-  const resolveTargetTaskId = async (): Promise<string> => {
-    if (task.taskId && !String(task.taskId).startsWith("local_")) return task.taskId;
-    const all = await listGoogleTasks(listId, true);
-    const needle = (task.title || "").trim().toLowerCase();
-    const match = all.find((item) => item.title.trim().toLowerCase().includes(needle));
-    if (match?.id) return match.id;
-    throw new Error(t("No tasks found"));
-  };
+
 
   const handleConfirm = async () => {
     setStatus("running");
     setErrorMsg(null);
     try {
+      validateWorkspaceAction("tasks", action, task.taskId);
       if (!getWorkspaceAccessToken()) {
         await connectGoogleWorkspace();
       }
@@ -5495,7 +5483,7 @@ function TaskEventCard({
       }
 
       if (action === "delete") {
-        const targetId = await resolveTargetTaskId();
+        const targetId = task.taskId!;
         await deleteGoogleTask(targetId, listId);
         setStatus("done");
         toast.success(t("Deleted from Google Tasks"));
@@ -5503,7 +5491,7 @@ function TaskEventCard({
       }
 
       if (action === "complete") {
-        const targetId = await resolveTargetTaskId();
+        const targetId = task.taskId!;
         await updateGoogleTask(targetId, { status: "completed" }, listId);
         setStatus("done");
         toast.success(t("Task updated in Google Tasks"));
@@ -5511,7 +5499,7 @@ function TaskEventCard({
       }
 
       if (action === "update") {
-        const targetId = await resolveTargetTaskId();
+        const targetId = task.taskId!;
         await updateGoogleTask(
           targetId,
           { title: task.title, notes: task.notes, due: task.due },
@@ -5542,7 +5530,7 @@ function TaskEventCard({
       setStatus("done");
       toast.success(t("Saved to Google Tasks"));
     } catch (err: any) {
-      if (action === "create" || action === "update") {
+      if (action === "create") {
         const localSaved = saveLocalTask({
           title: task.title || t("Task"),
           notes: task.notes,
@@ -5756,6 +5744,7 @@ function GmailEventCard({
     setStatus("running");
     setErrorMsg(null);
     try {
+      validateWorkspaceAction("gmail", action, email.messageId, email.to);
       if (!getWorkspaceAccessToken()) {
         await connectGoogleWorkspace();
       }
