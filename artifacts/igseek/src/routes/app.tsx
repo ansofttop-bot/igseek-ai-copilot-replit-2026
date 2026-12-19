@@ -1,3 +1,4 @@
+import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
 import { takeWelcomeDraft } from "@/lib/launch";
 import { Switch } from "@/components/ui/switch";
 import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture";
@@ -989,7 +990,7 @@ function Index() {
         } catch (err: any) {
           if (err?.status === 401 || String(err?.message || "").includes("(401)")) {
             accessTokenRef.current = { token: "", fetchedAt: 0 };
-            token = await getSubscriptionAuthToken();
+            token = await getSubscriptionAuthToken(true);
             if (!token || cancelled) return;
             status = await fetchSubscriptionStatus(token, uid);
           } else {
@@ -1031,6 +1032,9 @@ function Index() {
         if (updated?.isPro) applySubscriptionState(updated, uid);
       }
     };
+    const revalidate = () => { void syncSubscription(true); };
+    window.addEventListener("igseek:subscription-refresh", revalidate);
+    window.addEventListener("online", revalidate);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     window.addEventListener("igseek:subscription-updated", onSubUpdated);
@@ -1042,6 +1046,8 @@ function Index() {
     return () => {
       cancelled = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.removeEventListener("igseek:subscription-refresh", revalidate);
+      window.removeEventListener("online", revalidate);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
       window.removeEventListener("igseek:subscription-updated", onSubUpdated);
@@ -1061,6 +1067,7 @@ function Index() {
     // Automatically migrate any pre-existing guest/local Projects, Chats, Messages,
     // Engine Projects, and Library Files into the signed-in Firebase account once.
     void migrateLocalDataToCloud(uid);
+    const stopRecovery = recoverCloudWrites(uid);
 
     const unsubLibrary = subscribeCloudLibraryFiles(uid, replaceFlowLibraryFilesFromCloud);
     const unsubChats = subscribeCloudChats(uid, (rows) => {
@@ -1123,6 +1130,7 @@ function Index() {
     });
     return () => {
       cloudMemoriesRef.current = [];
+      stopRecovery();
       unsubLibrary();
       unsubChats();
       unsubProjects();
@@ -1341,7 +1349,7 @@ function Index() {
             profile = retryRes?.data ?? null;
             profileErrored = Boolean(retryRes?.error);
           }
-          if (cancelled) return;
+          if (cancelled || inFlightUid !== authUser.id) return;
 
           const meta = (authUser.user_metadata ?? {}) as Record<string, string | undefined>;
           const fallbackName =
@@ -1365,36 +1373,12 @@ function Index() {
             });
           }
           const cachedSubForUser = readCachedSubscription(authUser.id);
-          const isLifetimeProfile = Boolean(profile?.pro_lifetime || profile?.proLifetime);
           const profileProof = profile?.subscription_proof || profile?.subscriptionProof || null;
-          const profileExpIso = profile?.subscription_expires_at || profile?.subscriptionExpiresAt || null;
-          const profileExpMs = profileExpIso ? Date.parse(profileExpIso) : 0;
-          const hasUnexpiredProfileProof =
-            typeof profileProof === "string" &&
-            profileProof.includes(".") &&
-            (!profileExpMs || profileExpMs > Date.now());
-          const hasValidProfilePlan =
-            isLifetimeProfile ||
-            (profile?.plan === "pro" && (!profileExpMs || profileExpMs > Date.now()));
-          if (
-            !profileTimedOut &&
-            !profileErrored &&
-            cachedSubForUser?.isPro &&
-            cachedSubForUser.proof &&
-            (!profile ||
-              profile.plan !== "pro" ||
-              !profileProof ||
-              profileProof !== cachedSubForUser.proof)
-          ) {
-            void syncSubscriptionProofToProfileFallback(authUser.id, cachedSubForUser, {
-              force: true,
-              retries: 2,
-            });
+          // Never overwrite another device's newer subscription proof with the local cache.
+          if (!profileTimedOut && !profileErrored && cachedSubForUser?.proof && !profileProof) {
+            void syncSubscriptionProofToProfileFallback(authUser.id, cachedSubForUser, { retries: 2 });
           }
-          const resolvedPlan: Plan =
-            hasValidProfilePlan || hasUnexpiredProfileProof || cachedSubForUser?.isPro
-              ? "pro"
-              : "free";
+          const resolvedPlan: Plan = cachedSubForUser?.isPro ? "pro" : "free";
           setUser({
             id: authUser.id,
             name: fallbackName,
@@ -1440,6 +1424,8 @@ function Index() {
             syncPromptUsageFromCloud(authUser.id, profile.prompt_usage || profile.promptUsage);
           }
           setPrefsHydrated(true);
+          // Firebase accounts already have live, owner-scoped listeners.
+          if (subscriptionFirebaseAuth.currentUser?.uid === authUser.id) return;
           void refreshChats(authUser.id);
           void refreshProjects(authUser.id);
           void listCloudEngineProjectIds(authUser.id).then((ids) => {
@@ -1484,6 +1470,8 @@ function Index() {
         return;
       }
       if (event === "SIGNED_OUT") {
+        inFlightUid = null;
+        inFlightPromise = null;
         accessTokenRef.current = { token: "", fetchedAt: 0 };
         clearLocalUserCaches();
         try {
@@ -1774,6 +1762,36 @@ function Index() {
   }, [agent, hydrated]);
 
   const syncedPrefsSignatureRef = useRef<string | null>(null);
+  const latestPrefs = useRef({ theme, accent, lang, model, agent });
+  latestPrefs.current = { theme, accent, lang, model, agent };
+  useEffect(() => {
+    if (!prefsHydrated || !user || isGuest || user.id.startsWith("local_")) return;
+    const uid = user.id;
+    return subscribeCloudProfile(uid, prefs => {
+      const current = latestPrefs.current;
+      // Do not race a local change still waiting for the debounce below.
+      const signature = (p: typeof current) => [uid, p.theme, p.accent, p.lang, p.model, p.agent].join("|");
+      if (syncedPrefsSignatureRef.current && syncedPrefsSignatureRef.current !== signature(current)) return;
+      const next = { ...current };
+      if (prefs.theme === "light" || prefs.theme === "dark") next.theme = prefs.theme;
+      if (prefs.accent === "custom" || ACCENT_PRESETS.some(p => p.id === prefs.accent)) next.accent = prefs.accent;
+      if (LANGUAGES.some(l => l.code === prefs.lang)) next.lang = prefs.lang;
+      if (MODELS.some(m => m.id === prefs.model)) next.model = prefs.model;
+      if (AGENTS.some(a => a.id === prefs.agent)) next.agent = prefs.agent;
+      syncedPrefsSignatureRef.current = signature(next);
+      if (next.theme !== current.theme) setTheme(next.theme);
+      if (next.accent !== current.accent) setAccent(next.accent);
+      setLang(next.lang);
+      setModel(next.model);
+      setAgent(next.agent);
+      if (prefs.display_name) setUser(prev => prev?.id === uid ? { ...prev, name: prefs.display_name } : prev);
+      try {
+        for (const key of ["ai_style", "ai_length", "ai_creativity"]) {
+          if (typeof prefs[key] === "string") window.localStorage.setItem("igseek:" + key, prefs[key]);
+        }
+      } catch {}
+    }, () => window.dispatchEvent(new Event("igseek:subscription-refresh")));
+  }, [user?.id, prefsHydrated, isGuest]);
   useEffect(() => {
     if (!user || !prefsHydrated || isGuest) {
       syncedPrefsSignatureRef.current = null;
@@ -1781,7 +1799,7 @@ function Index() {
     }
     const uid = user.id;
     const signature = `${uid}|${theme}|${accent}|${lang}|${model}|${agent}`;
-    if (syncedPrefsSignatureRef.current === null) {
+    if (!syncedPrefsSignatureRef.current?.startsWith(uid + "|")) {
       // Seed signature right after hydration so initial load does not burn a Firestore write
       syncedPrefsSignatureRef.current = signature;
       return;
@@ -2082,6 +2100,9 @@ function Index() {
       setTab("chat");
       return;
     }
+    // The active chat listener reads only this conversation and also serves
+    // the local cache. A parallel account-wide query could overwrite newer rows.
+    if (subscriptionFirebaseAuth.currentUser?.uid === user.id) return;
     const { data, error: loadErr } = await supabase
       .from("chat_messages")
       .select("id, role, content, reasoning, artifacts, images, web_images, calendar_events, task_events, gmail_events, refusals, tab_transitions, memory_saved, variants, active_variant_index, created_at, position")
@@ -10991,7 +11012,7 @@ function ProfileModal({
   usageUid?: string;
   initialTab?: "settings" | "personalization" | "subscription" | "account";
   subscription?: ClientSubscriptionState;
-  getToken?: () => Promise<string>;
+  getToken?: (forceRefresh?: boolean) => Promise<string>;
   onSubscriptionChange?: (next: ClientSubscriptionState) => void;
   onRequestAuth?: () => void;
   onClose: () => void;
@@ -11046,11 +11067,16 @@ function ProfileModal({
     if (!isFirebaseCloudAccount || manualSyncing) return;
     setManualSyncing(true);
     try {
-      const res = await forceCloudSync(user.id);
+      const res = await forceCloudSync(user.id, async () => {
+        const token = await getToken?.(true);
+        if (!token) throw new Error(t("Cloud sync failed"));
+        const latest = await fetchSubscriptionStatus(token, user.id, { requireServer: true });
+        if (subscriptionFirebaseAuth.currentUser?.uid === user.id) onSubscriptionChange?.(latest);
+      });
       if (res.ok) {
         toast.success(t("Cloud sync complete"));
       } else {
-        toast.error(res.error || t("Cloud sync failed"));
+        toast.error(lang === "ru" ? "Синхронизация не завершена. Проверьте подключение и повторите попытку." : t("Cloud sync failed"));
       }
     } finally {
       setManualSyncing(false);
@@ -11673,9 +11699,13 @@ function ProfileModal({
                       ))}
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                        <Check className="h-3 w-3" />
-                        {t("Synced with Firebase")}
+                      <span role="status" className="flex items-center gap-1.5 font-medium">
+                        {cloudSync.status === "synced" ? (
+                          <><Check className="h-3 w-3 text-emerald-600" />{t("Cloud sync complete")}</>
+                        ) : cloudSync.status === "syncing" ? t("Syncing…")
+                          : cloudSync.status === "error" ? t("Cloud sync failed")
+                          : cloudSync.status === "offline" ? (lang === "ru" ? "Ожидает подключения" : "Waiting for connection")
+                          : t("Cloud sync")}
                       </span>
                       {cloudSync.lastSyncedAt && (
                         <span>

@@ -1633,7 +1633,7 @@ const DICT: Record<string, Dict> = {
   "Syncing…": { ru: "Синхронизация…", es: "Sincronizando…", fr: "Synchronisation…", ar: "جاري المزامنة…" },
   "Sync now": { ru: "Синхронизировать", es: "Sincronizar ahora", fr: "Synchroniser", ar: "مزامنة الآن" },
   "Last synced": { ru: "Последняя синхронизация", es: "Última sincronización", fr: "Dernière synchronisation", ar: "آخر مزامنة" },
-  "Cloud sync complete": { ru: "Данные синхронизированы с Firebase", es: "Sincronización completada", fr: "Synchronisation terminée", ar: "اكتملت المزامنة السحابية" },
+  "Cloud sync complete": { ru: "Данные синхронизированы", es: "Datos sincronizados", fr: "Données synchronisées", ar: "تمت مزامنة البيانات" },
   "Cloud sync failed": { ru: "Ошибка облачной синхронизации", es: "Error de sincronización", fr: "Échec de la synchronisation", ar: "فشلت المزامنة السحابية" },
   "Local-only mode": { ru: "Только локальный режим", es: "Solo modo local", fr: "Mode local uniquement", ar: "الوضع المحلي فقط" },
   "Sign in with Firebase to sync Projects, Library, Memory, and Chats across devices.": {

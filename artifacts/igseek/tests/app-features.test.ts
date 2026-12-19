@@ -648,3 +648,5 @@ test("signed short-term Pro keys round trip every duration from one to seven day
     assert.deepEqual(verifySignedLicenseKey(key), { valid: true, durationDays: days });
   }
 });
+
+import "./sync-client.test";

@@ -1,3 +1,5 @@
+import { refreshCollection, requireOwner, uploadConfirmed } from "./sync-repair";
+import { keepLocal, ownedBy } from "./sync-merge";
 import {
   auth,
   db,
@@ -17,6 +19,7 @@ import {
   type Unsubscribe,
 } from "./firebase";
 import {
+  confirmPrimary,
   readLocalCollection,
   writeLocalCollection,
   isFirestoreQuotaError,
@@ -104,7 +107,10 @@ export function subscribeCloudSyncState(listener: (state: CloudSyncState) => voi
   };
 }
 
+const confirmedDomains = new Set<keyof CloudSyncState["counts"]>();
+
 export function resetCloudSyncState(): void {
+  confirmedDomains.clear();
   cloudSyncState = {
     uid: null,
     status: "idle",
@@ -119,15 +125,20 @@ function patchCloudSyncDomain(
   uid: string,
   domain: keyof CloudSyncState["counts"],
   count: number,
-  status: CloudSyncStatus = "synced",
-  error: string | null = null,
+  confirmed: boolean,
 ) {
   const isSameUid = cloudSyncState.uid === uid;
+  if (!isSameUid) confirmedDomains.clear();
+  if (confirmed) confirmedDomains.add(domain);
+  else confirmedDomains.delete(domain);
+  const previous = isSameUid ? cloudSyncState.status : "idle";
+  const status = previous === "syncing" || previous === "error" ? previous
+    : confirmedDomains.size === 4 ? "synced" : confirmed ? "idle" : "offline";
   cloudSyncState = {
     uid,
     status,
-    lastSyncedAt: status === "synced" ? new Date().toISOString() : cloudSyncState.lastSyncedAt,
-    error,
+    lastSyncedAt: status === "synced" ? new Date().toISOString() : isSameUid ? cloudSyncState.lastSyncedAt : null,
+    error: status === "error" ? cloudSyncState.error : null,
     counts: {
       ...(isSameUid ? cloudSyncState.counts : { projects: 0, chats: 0, library: 0, memories: 0 }),
       [domain]: count,
@@ -292,7 +303,7 @@ function parseIsoMs(val: unknown): number {
 function subscribeDualOwnerCollection(
   collectionName: string,
   uid: string,
-  onDocs: (docs: Array<{ id: string; data: Record<string, any> }>) => void,
+  onDocs: (docs: Array<{ id: string; data: Record<string, any> }>, confirmed: boolean) => void,
   onError?: (err: unknown) => void,
   opts?: { chatId?: string },
 ): Unsubscribe {
@@ -338,8 +349,7 @@ function subscribeDualOwnerCollection(
     fallbackMap.clear();
     for (const [id, raw] of Object.entries(store)) {
       if (!raw || typeof raw !== "object") continue;
-      const docOwner = raw.user_id || raw.userId;
-      if ((!docOwner || docOwner === uid) && matchesScope(raw)) {
+      if (ownedBy(raw, uid) && matchesScope(raw)) {
         fallbackMap.set(id, raw);
       }
     }
@@ -350,7 +360,7 @@ function subscribeDualOwnerCollection(
     firestoreServerSynced && !snakeFailed && !isClientFirestoreQuotaExceeded();
 
   const emit = () => {
-    if (disposed) return;
+    if (disposed || getActiveCloudUid() !== uid) return;
     if (!snakeReady && !snakeFailed && !camelReady && !camelFailed && !fallbackReady) return;
     const deletedIds = getDeletedDocIds(collectionName);
     const pendingIds = getPendingSyncDocIds(collectionName);
@@ -358,7 +368,7 @@ function subscribeDualOwnerCollection(
     const now = Date.now();
     const merged = new Map<string, Record<string, any>>();
     for (const [id, data] of fallbackMap.entries()) {
-      if (live && serverIds && !snakeMap.has(id) && !camelMap.has(id)) {
+      if (live && serverIds?.size && !snakeMap.has(id) && !camelMap.has(id)) {
         // Hide a cached doc only when BOTH Firestore and the durable server store
         // answered and neither knows it (i.e. it was deleted on another device).
         // If the server store is unavailable or not durable, serverIds stays null
@@ -368,14 +378,17 @@ function subscribeDualOwnerCollection(
       }
       merged.set(id, data);
     }
-    for (const [id, data] of camelMap.entries()) merged.set(id, data);
-    for (const [id, data] of snakeMap.entries()) merged.set(id, data);
+    for (const source of [camelMap, snakeMap]) {
+      for (const [id, data] of source) {
+        if (!keepLocal(merged.get(id), data, pendingIds.has(id))) merged.set(id, data);
+      }
+    }
     for (const id of deletedIds) merged.delete(id);
     const list = Array.from(merged.entries()).map(([id, data]) => ({
       id,
       data: restoreSessionImagesForDoc(id, { ...data }),
     }));
-    onDocs(list);
+    onDocs(list, (live || serverIds !== null) && pendingIds.size === 0);
   };
 
   /**
@@ -410,6 +423,7 @@ function subscribeDualOwnerCollection(
       // flooding Firestore while ensuring large chat histories eventually converge.
       for (const tasks of [pushTasks, mirrorTasks]) {
         for (let i = 0; i < tasks.length; i += 20) {
+          if (disposed || getActiveCloudUid() !== uid) return;
           const results = await Promise.allSettled(tasks.slice(i, i + 20).map((task) => task()));
           for (const result of results) {
             if (result.status === "rejected") {
@@ -433,11 +447,15 @@ function subscribeDualOwnerCollection(
   const applySnapshotToLocal = (snap: any, target: Map<string, Record<string, any>>) => {
     target.clear();
     for (const d of snap.docs) {
-      target.set(d.id, d.data() as Record<string, any>);
+      const data = d.data();
+      if (ownedBy(data, uid) && matchesScope(data)) target.set(d.id, data);
     }
+    if (!snap.metadata?.fromCache && !snap.metadata?.hasPendingWrites) confirmPrimary(uid, collectionName, target);
     const changes = typeof snap.docChanges === "function" ? snap.docChanges() : [];
     if (changes.length === 0) return;
     const store = readLocalCollection(collectionName);
+    const pending = getPendingSyncDocIds(collectionName);
+    const deleted = getDeletedDocIds(collectionName);
     let updatedLocal = false;
     const removedIds: string[] = [];
     for (const change of changes) {
@@ -452,7 +470,9 @@ function subscribeDualOwnerCollection(
         }
         continue;
       }
-      store[id] = { ...(store[id] || {}), id, ...(change.doc.data() as Record<string, any>) };
+      const data = target.get(id);
+      if (!data || deleted.has(id) || keepLocal(store[id], data, pending.has(id))) continue;
+      store[id] = { ...(store[id] || {}), ...data, id };
       updatedLocal = true;
     }
     if (removedIds.length > 0) markDocsDeleted(collectionName, removedIds);
@@ -486,7 +506,7 @@ function subscribeDualOwnerCollection(
   const pullFromServer = () => {
     lastServerPull = Date.now();
     void fetchDocsFromServerApiWithStatus(collectionName, scopeChatId ? { chatId: scopeChatId } : undefined).then(({ docs: serverDocs, durable }) => {
-      if (disposed) return;
+      if (disposed || getActiveCloudUid() !== uid) return;
       serverIds = durable ? new Set(serverDocs.map((d) => String(d?.id || "")).filter(Boolean)) : null;
       refreshLocalFallback();
       emit();
@@ -498,6 +518,7 @@ function subscribeDualOwnerCollection(
   // channel, so re-pull when the tab regains focus and every 45s while visible.
   const maybePull = () => {
     if (disposed || typeof document === "undefined" || document.visibilityState !== "visible") return;
+    if (snakeFailed && !isClientFirestoreQuotaExceeded()) connect();
     if (isFirestoreLive() && Date.now() - lastServerPull < 5 * 60_000) return;
     if (Date.now() - lastServerPull < 20_000) return;
     pullFromServer();
@@ -508,83 +529,107 @@ function subscribeDualOwnerCollection(
     document.addEventListener("visibilitychange", maybePull);
   }
 
-  void waitForCloudAuth(uid).then((activeUid) => {
-    if (disposed || !activeUid) return;
+  let generation = 0;
+  const connect = () => {
+    const attempt = ++generation;
+    const stale = () => disposed || attempt !== generation || getActiveCloudUid() !== uid;
+    void waitForCloudAuth(uid).then((activeUid) => {
+      if (stale() || !activeUid) return;
+      unsubSnake?.();
+      unsubCamel?.();
+      unsubSnake = unsubCamel = null;
+      snakeFailed = camelFailed = false;
+      firestoreServerSynced = false;
 
-    if (isClientFirestoreQuotaExceeded()) {
-      snakeFailed = true;
-      camelFailed = true;
-      refreshLocalFallback();
-      emit();
-      return;
-    }
+      if (isClientFirestoreQuotaExceeded()) {
+        snakeFailed = true;
+        camelFailed = true;
+        refreshLocalFallback();
+        emit();
+        return;
+      }
 
-    const scopeConstraints = (ownerField: string, chatField: string) =>
-      scopeChatId
-        ? [where(ownerField, "==", activeUid), where(chatField, "==", scopeChatId)]
-        : [where(ownerField, "==", activeUid)];
+      const scopeConstraints = (ownerField: string, chatField: string) =>
+        scopeChatId
+          ? [where(ownerField, "==", activeUid), where(chatField, "==", scopeChatId)]
+          : [where(ownerField, "==", activeUid)];
 
-    const qSnake = query(collection(db, collectionName), ...scopeConstraints("user_id", "chat_id"));
-    const attachCamelFallback = () => {
-      if (disposed || unsubCamel || isClientFirestoreQuotaExceeded()) return;
-      const qCamel = query(collection(db, collectionName), ...scopeConstraints("userId", "chatId"));
-      unsubCamel = onSnapshot(
-        qCamel,
+      const qSnake = query(collection(db, collectionName), ...scopeConstraints("user_id", "chat_id"));
+      const attachCamelFallback = () => {
+        if (disposed || unsubCamel || isClientFirestoreQuotaExceeded()) return;
+        const qCamel = query(collection(db, collectionName), ...scopeConstraints("userId", "chatId"));
+        unsubCamel = onSnapshot(
+          qCamel,
+          { includeMetadataChanges: true },
+          (snap) => {
+            if (stale()) return;
+            applySnapshotToLocal(snap, camelMap);
+            camelReady = true;
+            emit();
+          },
+          (err) => {
+            if (stale()) return;
+            camelFailed = true;
+            if (isFirestoreQuotaError(err)) {
+              tripClientFirestoreQuota();
+              refreshLocalFallback();
+              emit();
+              return;
+            }
+            if (snakeFailed && onError) {
+              onError(err);
+            }
+          },
+        );
+      };
+
+      unsubSnake = onSnapshot(
+        qSnake,
+        { includeMetadataChanges: true },
         (snap) => {
-          applySnapshotToLocal(snap, camelMap);
-          camelReady = true;
+          if (stale()) return;
+          firestoreServerSynced = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+          applySnapshotToLocal(snap, snakeMap);
+          snakeReady = true;
+          // Only open legacy userId listener if primary user_id returned zero docs
+          if (snap.empty && !unsubCamel && !isClientFirestoreQuotaExceeded()) {
+            attachCamelFallback();
+          }
           emit();
+          reconcile();
         },
         (err) => {
-          camelFailed = true;
+          if (stale()) return;
+          snakeFailed = true;
           if (isFirestoreQuotaError(err)) {
             tripClientFirestoreQuota();
             refreshLocalFallback();
             emit();
             return;
           }
-          if (snakeFailed && onError) {
+          attachCamelFallback();
+          if (camelFailed && onError) {
             onError(err);
+          } else {
+            try {
+              handleFirestoreError(err, OperationType.LIST, collectionName);
+            } catch {
+            }
           }
         },
       );
-    };
-
-    unsubSnake = onSnapshot(
-      qSnake,
-      (snap) => {
-        applySnapshotToLocal(snap, snakeMap);
-        snakeReady = true;
-        if (!snap.metadata.fromCache) firestoreServerSynced = true;
-        // Only open legacy userId listener if primary user_id returned zero docs
-        if (snap.empty && !unsubCamel && !isClientFirestoreQuotaExceeded()) {
-          attachCamelFallback();
-        }
-        emit();
-        reconcile();
-      },
-      (err) => {
-        snakeFailed = true;
-        if (isFirestoreQuotaError(err)) {
-          tripClientFirestoreQuota();
-          refreshLocalFallback();
-          emit();
-          return;
-        }
-        attachCamelFallback();
-        if (camelFailed && onError) {
-          onError(err);
-        } else {
-          try {
-            handleFirestoreError(err, OperationType.LIST, collectionName);
-          } catch {
-          }
-        }
-      },
-    );
-  });
+    });
+  };
+  const reconnect = () => {
+    if (disposed || getActiveCloudUid() !== uid) return;
+    if (snakeFailed && !isClientFirestoreQuotaExceeded()) connect();
+    pullFromServer();
+  };
+  window.addEventListener("online", reconnect);
+  connect();
 
   return () => {
+    window.removeEventListener("online", reconnect);
     disposed = true;
     if (typeof window !== "undefined") {
       window.removeEventListener("igseek:local-db-updated", onLocalDbUpdated);
@@ -660,7 +705,7 @@ export function subscribeCloudChats(
   return subscribeDualOwnerCollection(
     "chats",
     uid,
-    (docs) => {
+    (docs, confirmed) => {
       const list: SyncedChatRow[] = docs
         .map(({ id, data }) => ({
           id,
@@ -672,7 +717,7 @@ export function subscribeCloudChats(
         }))
         .sort((a, b) => parseIsoMs(b.updated_at) - parseIsoMs(a.updated_at))
         .slice(0, 1000);
-      patchCloudSyncDomain(uid, "chats", list.length);
+      patchCloudSyncDomain(uid, "chats", list.length, confirmed);
       onChats(list);
     },
     (err) => {
@@ -688,7 +733,7 @@ export function subscribeCloudProjects(
   return subscribeDualOwnerCollection(
     "projects",
     uid,
-    (docs) => {
+    (docs, confirmed) => {
       const list: SyncedProjectRow[] = docs
         .map(({ id, data }) => ({
           id,
@@ -696,7 +741,7 @@ export function subscribeCloudProjects(
           updated_at: String(data.updated_at || data.updatedAt || data.created_at || data.createdAt || new Date().toISOString()),
         }))
         .sort((a, b) => parseIsoMs(b.updated_at) - parseIsoMs(a.updated_at));
-      patchCloudSyncDomain(uid, "projects", list.length);
+      patchCloudSyncDomain(uid, "projects", list.length, confirmed);
       onProjects(list);
     },
     (err) => {
@@ -760,7 +805,7 @@ export function subscribeCloudMemories(
   return subscribeDualOwnerCollection(
     "memories",
     uid,
-    (docs) => {
+    (docs, confirmed) => {
       const list: SyncedMemoryRow[] = docs
         .map(({ id, data }) => {
           const att =
@@ -782,7 +827,7 @@ export function subscribeCloudMemories(
           };
         })
         .sort((a, b) => parseIsoMs(b.created_at) - parseIsoMs(a.created_at));
-      patchCloudSyncDomain(uid, "memories", list.length);
+      patchCloudSyncDomain(uid, "memories", list.length, confirmed);
       onMemories(list);
     },
     (err) => {
@@ -1038,9 +1083,9 @@ export async function saveCloudEngineProject(
     files: Record<string, string>;
     chatMessages: CloudEngineMessage[];
   }
-): Promise<void> {
+): Promise<boolean> {
   const activeUid = await waitForCloudAuth(uid);
-  if (!activeUid || !input.id) return;
+  if (!activeUid || !input.id) return false;
   const docId = sanitizeDocId(input.id);
   const now = new Date().toISOString();
 
@@ -1090,23 +1135,7 @@ export async function saveCloudEngineProject(
   if (prevCreated) payload.createdAt = prevCreated;
   store[docId] = payload;
   writeLocalCollection("engine_projects", store);
-  void syncDocToServerApi("engine_projects", docId, payload);
-
-  if (isClientFirestoreQuotaExceeded()) return;
-
-  try {
-    const ref = doc(db, "engine_projects", docId);
-    await setDoc(ref, payload, { merge: true });
-  } catch (err) {
-    if (isFirestoreQuotaError(err)) {
-      tripClientFirestoreQuota();
-      return;
-    }
-    try {
-      handleFirestoreError(err, OperationType.WRITE, `engine_projects/${docId}`);
-    } catch {
-    }
-  }
+  return uploadConfirmed(activeUid, "engine_projects", docId, payload);
 }
 
 export async function deleteCloudEngineProject(uid: string, chatId: string): Promise<void> {
@@ -1282,7 +1311,7 @@ export function subscribeCloudLibraryFiles(
   return subscribeDualOwnerCollection(
     "library_files",
     uid,
-    (docs) => {
+    (docs, confirmed) => {
       const list: SyncedLibraryFile[] = docs
         .map(({ id, data }) => {
           const rawSrc = String(data.source || "flow");
@@ -1302,7 +1331,7 @@ export function subscribeCloudLibraryFiles(
           };
         })
         .sort((a, b) => parseIsoMs(b.updatedAt) - parseIsoMs(a.updatedAt));
-      patchCloudSyncDomain(uid, "library", list.length);
+      patchCloudSyncDomain(uid, "library", list.length, confirmed);
       onFiles(list);
     },
     (err) => {
@@ -1315,8 +1344,8 @@ export async function upsertCloudLibraryFiles(
   uid: string,
   files: SyncedLibraryFile[]
 ): Promise<{ synced: number; failed: number }> {
-  const activeUid = (await waitForCloudAuth(uid)) || uid;
-  if (!activeUid || !files.length) return { synced: 0, failed: 0 };
+  const activeUid = await waitForCloudAuth(uid);
+  if (!activeUid || !files.length) return { synced: 0, failed: files.length };
 
   let synced = 0;
   let failed = 0;
@@ -1348,32 +1377,21 @@ export async function upsertCloudLibraryFiles(
       });
 
       store[docId] = payload;
-      void syncDocToServerApi("library_files", docId, payload);
-
-      if (isClientFirestoreQuotaExceeded()) {
-        synced += 1;
-        return;
-      }
-
-      try {
-        await setDoc(doc(db, "library_files", docId), payload, { merge: true });
-        synced += 1;
-      } catch (err) {
-        if (isFirestoreQuotaError(err)) {
-          tripClientFirestoreQuota();
-          synced += 1;
-          return;
-        }
-        failed += 1;
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `library_files/${docId}`);
-        } catch {
-        }
-      }
+      if (await uploadConfirmed(activeUid, "library_files", docId, payload)) synced++;
+      else failed++;
     }),
   );
 
-  writeLocalCollection("library_files", store);
+  if (getActiveCloudUid() === activeUid) {
+    const current = readLocalCollection("library_files");
+    const deleted = getDeletedDocIds("library_files");
+    for (const file of files) {
+      if (!file.id) continue;
+      const id = sanitizeDocId(file.id);
+      if (store[id] && !deleted.has(id) && !keepLocal(current[id], store[id], false)) current[id] = store[id];
+    }
+    writeLocalCollection("library_files", current);
+  }
   return { synced, failed };
 }
 
@@ -1678,30 +1696,6 @@ export interface MigrationSummary {
   memories: number;
 }
 
-async function fetchExistingIdsForOwner(colName: string, uid: string): Promise<Set<string>> {
-  const ids = new Set<string>();
-  const localStore = readLocalCollection(colName);
-  for (const [id, raw] of Object.entries(localStore)) {
-    const owner = raw?.user_id || raw?.userId;
-    if (!owner || owner === uid) ids.add(id);
-  }
-  const serverDocs = await fetchDocsFromServerApi(colName).catch(() => []);
-  for (const d of serverDocs) {
-    if (d?.id) ids.add(String(d.id));
-  }
-  if (!isClientFirestoreQuotaExceeded()) {
-    try {
-      const snakeSnap = await getDocs(query(collection(db, colName), where("user_id", "==", uid)));
-      snakeSnap.docs.forEach((d) => ids.add(d.id));
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        tripClientFirestoreQuota();
-      }
-    }
-  }
-  return ids;
-}
-
 /**
  * Idempotently migrates any pre-existing local/guest Projects, Chats, Messages,
  * Engine Projects, and Library Files into Firebase Firestore bound to `uid`.
@@ -1733,7 +1727,7 @@ export async function migrateLocalDataToCloud(
   }
 
   const existingPromise = migrationInFlight.get(uid);
-  if (existingPromise) return existingPromise;
+  if (existingPromise) return opts?.force ? existingPromise : existingPromise.catch(() => empty);
 
   // Fast-path: inspect localStorage BEFORE touching Firestore so new/clean devices perform 0 scans
   if (!opts?.force) {
@@ -1782,19 +1776,24 @@ export async function migrateLocalDataToCloud(
     const now = new Date().toISOString();
 
     try {
-      const [existingProjects, existingChats, existingMsgs, existingEngine, existingLib] = await Promise.all([
-        fetchExistingIdsForOwner("projects", activeUid),
-        fetchExistingIdsForOwner("chats", activeUid),
-        fetchExistingIdsForOwner("chat_messages", activeUid),
-        fetchExistingIdsForOwner("engine_projects", activeUid),
-        fetchExistingIdsForOwner("library_files", activeUid),
-      ]);
-
-      if(auth.currentUser?.uid!==activeUid) return summary;
-      // 1. Collect local Projects (guest + local_db fallback)
+      const [existingProjects, existingChats, existingMsgs, existingEngine, existingLib, existingMemories] =
+        await Promise.all(["projects", "chats", "chat_messages", "engine_projects", "library_files", "memories", "profiles"]
+          .map(name => refreshCollection(activeUid, name)));
+      requireOwner(activeUid);
+      const guestProjects = window.localStorage.getItem("igseek:guest-projects");
+      const guestStore = window.localStorage.getItem("igseek:guest-store");
+      const save = async (name: string, id: string, data: Record<string, any>) => {
+        if (!await uploadConfirmed(activeUid, name, id, data)) throw new Error("Upload pending: " + name);
+        requireOwner(activeUid);
+        const store = readLocalCollection(name);
+        store[id] = data;
+        writeLocalCollection(name, store);
+      };
+      // The signed-in cache was already reconciled by refreshCollection.
+      // Only import explicitly guest data here, never another account's cache.
       const localProjects: Array<{ id: string; name: string; created_at?: string; updated_at?: string }> = [];
       try {
-        const guestProjsRaw = window.localStorage.getItem("igseek:guest-projects");
+        const guestProjsRaw = guestProjects;
         if (guestProjsRaw) {
           const parsed = JSON.parse(guestProjsRaw);
           if (Array.isArray(parsed)) {
@@ -1804,25 +1803,14 @@ export async function migrateLocalDataToCloud(
           }
         }
       } catch {}
-      try {
-        const localDbProjsRaw = window.localStorage.getItem("igseek:local_db:projects");
-        if (localDbProjsRaw) {
-          const parsed = JSON.parse(localDbProjsRaw);
-          if (parsed && typeof parsed === "object") {
-            for (const [id, p] of Object.entries<any>(parsed)) {
-              if (p?.name) localProjects.push({ id, ...p });
-            }
-          }
-        }
-      } catch {}
-
-      const isForeignOwner = (rec: any): boolean => {
-        const owner = String(rec?.ownerUid || rec?.user_id || rec?.userId || "").trim();
-        return Boolean(owner && owner !== activeUid && owner !== "guest" && owner !== "local" && !owner.startsWith("local_"));
-      };
+      const canImport = (row: any) => [row?.ownerUid, row?.user_id, row?.userId]
+        .every(value => !value || value === "guest" || value === activeUid);
+      const deletedProjects = getDeletedDocIds("projects");
+      const deletedChats = getDeletedDocIds("chats");
+      const deletedMessages = getDeletedDocIds("chat_messages");
       const seenProjIds = new Set<string>();
       for (const proj of localProjects) {
-        if (isForeignOwner(proj)) continue;
+        if (!canImport(proj) || deletedProjects.has(proj.id)) continue;
         const docId = sanitizeDocId(proj.id);
         if (seenProjIds.has(docId) || existingProjects.has(docId)) continue;
         seenProjIds.add(docId);
@@ -1838,31 +1826,15 @@ export async function migrateLocalDataToCloud(
           updated_at: updated,
           updatedAt: updated,
         });
-        void syncDocToServerApi("projects", docId, projPayload);
-        if (isClientFirestoreQuotaExceeded()) {
-          summary.projects += 1;
-          continue;
-        }
-        try {
-          await setDoc(doc(db, "projects", docId), projPayload, { merge: true });
-          summary.projects += 1;
-        } catch (err) {
-          if (isFirestoreQuotaError(err)) {
-            tripClientFirestoreQuota();
-            summary.projects += 1;
-          } else {
-            try {
-              handleFirestoreError(err, OperationType.WRITE, `projects/${docId}`);
-            } catch {}
-          }
-        }
+        await save("projects", docId, projPayload);
+        summary.projects += 1;
       }
 
-      // 2. Collect local Chats & Chat Messages (guest + local_db fallback)
+      // Import guest chats before their messages.
       const localChats: Array<any> = [];
       const localMessages: Array<any> = [];
       try {
-        const guestStoreRaw = window.localStorage.getItem("igseek:guest-store");
+        const guestStoreRaw = guestStore;
         if (guestStoreRaw) {
           const parsed = JSON.parse(guestStoreRaw);
           if (Array.isArray(parsed?.chats)) {
@@ -1880,30 +1852,9 @@ export async function migrateLocalDataToCloud(
           }
         }
       } catch {}
-      try {
-        const localDbChatsRaw = window.localStorage.getItem("igseek:local_db:chats");
-        if (localDbChatsRaw) {
-          const parsed = JSON.parse(localDbChatsRaw);
-          if (parsed && typeof parsed === "object") {
-            for (const [id, c] of Object.entries<any>(parsed)) {
-              if (c) localChats.push({ id, ...c });
-            }
-          }
-        }
-        const localDbMsgsRaw = window.localStorage.getItem("igseek:local_db:chat_messages");
-        if (localDbMsgsRaw) {
-          const parsed = JSON.parse(localDbMsgsRaw);
-          if (parsed && typeof parsed === "object") {
-            for (const [id, m] of Object.entries<any>(parsed)) {
-              if (m) localMessages.push({ id, ...m });
-            }
-          }
-        }
-      } catch {}
-
       const seenChatIds = new Set<string>();
       for (const c of localChats) {
-        if (!c?.id) continue;
+        if (!c?.id || !canImport(c) || deletedChats.has(c.id)) continue;
         const docId = sanitizeDocId(c.id);
         if (seenChatIds.has(docId) || existingChats.has(docId)) continue;
         seenChatIds.add(docId);
@@ -1927,29 +1878,15 @@ export async function migrateLocalDataToCloud(
           updated_at: updated,
           updatedAt: updated,
         });
-        void syncDocToServerApi("chats", docId, chatPayload);
-        if (isClientFirestoreQuotaExceeded()) {
-          summary.chats += 1;
-          continue;
-        }
-        try {
-          await setDoc(doc(db, "chats", docId), chatPayload, { merge: true });
-          summary.chats += 1;
-        } catch (err) {
-          if (isFirestoreQuotaError(err)) {
-            tripClientFirestoreQuota();
-            summary.chats += 1;
-          } else {
-            try {
-              handleFirestoreError(err, OperationType.WRITE, `chats/${docId}`);
-            } catch {}
-          }
-        }
+        await save("chats", docId, chatPayload);
+        summary.chats += 1;
       }
 
       const seenMsgIds = new Set<string>();
       for (const m of localMessages) {
-        if (!m?.id || !(m.chat_id || m.chatId)) continue;
+        if (!m?.id || !canImport(m) || deletedMessages.has(m.id) || !(m.chat_id || m.chatId)) continue;
+        const parent = sanitizeDocId(String(m.chat_id || m.chatId));
+        if (deletedChats.has(parent) || !(seenChatIds.has(parent) || existingChats.has(parent))) continue;
         const docId = sanitizeDocId(m.id);
         if (seenMsgIds.has(docId) || existingMsgs.has(docId)) continue;
         seenMsgIds.add(docId);
@@ -1986,24 +1923,8 @@ export async function migrateLocalDataToCloud(
           updated_at: created,
           updatedAt: created,
         });
-        void syncDocToServerApi("chat_messages", docId, msgPayload);
-        if (isClientFirestoreQuotaExceeded()) {
-          summary.messages += 1;
-          continue;
-        }
-        try {
-          await setDoc(doc(db, "chat_messages", docId), msgPayload, { merge: true });
-          summary.messages += 1;
-        } catch (err) {
-          if (isFirestoreQuotaError(err)) {
-            tripClientFirestoreQuota();
-            summary.messages += 1;
-          } else {
-            try {
-              handleFirestoreError(err, OperationType.WRITE, `chat_messages/${docId}`);
-            } catch {}
-          }
-        }
+        await save("chat_messages", docId, msgPayload);
+        summary.messages += 1;
       }
 
       // 3. Collect local Engine Projects (igseek:engine_proj_*)
@@ -2013,12 +1934,13 @@ export async function migrateLocalDataToCloud(
           if (!key || !key.startsWith(ENGINE_PROJ_PREFIX)) continue;
           const rawId = key.slice(ENGINE_PROJ_PREFIX.length);
           const docId = sanitizeDocId(rawId);
-          if (!rawId || existingEngine.has(docId)) continue;
+          if (!rawId || existingEngine.has(docId) || getDeletedDocIds("engine_projects").has(docId)) continue;
           const raw = window.localStorage.getItem(key);
           if (!raw) continue;
           const parsed = JSON.parse(raw);
           if (!parsed?.files || typeof parsed.files !== "object") continue;
-          await saveCloudEngineProject(activeUid, {
+          if (!canImport(parsed)) continue;
+          const saved = await saveCloudEngineProject(activeUid, {
             id: docId,
             title: String(parsed.title || "Engine project"),
             projectId: parsed.projectId ?? null,
@@ -2026,9 +1948,10 @@ export async function migrateLocalDataToCloud(
             files: parsed.files,
             chatMessages: Array.isArray(parsed.chatMessages) ? parsed.chatMessages : [],
           });
+          if (!saved) throw new Error("Engine upload pending");
           summary.engineProjects += 1;
         }
-      } catch {}
+      } catch (err) { if (!(err instanceof SyntaxError)) throw err; }
 
       // 4. Collect local Library Files (igseek:flow_library_files)
       try {
@@ -2036,47 +1959,55 @@ export async function migrateLocalDataToCloud(
         if (libRaw) {
           const parsed = JSON.parse(libRaw);
           if (Array.isArray(parsed)) {
-            const missingFiles = parsed.filter((f: any) => f?.id && f?.name && !existingLib.has(sanitizeDocId(f.id)));
+            const deletedFiles = getDeletedDocIds("library_files");
+            const missingFiles = parsed.filter((f: any) => f?.id && f?.name && canImport(f) &&
+              !deletedFiles.has(sanitizeDocId(f.id)) && !existingLib.has(sanitizeDocId(f.id)));
             if (missingFiles.length > 0) {
               const res = await upsertCloudLibraryFiles(activeUid, missingFiles);
+              if (res.failed) throw new Error("Library upload pending");
               summary.libraryFiles = res.synced;
             }
           }
         }
-      } catch {}
+      } catch (err) { if (!(err instanceof SyntaxError)) throw err; }
 
-      if(auth.currentUser?.uid!==activeUid) return summary;
-      // Clear guest buffers once safely uploaded so they don't re-upload on another account
-      if (summary.projects > 0 || summary.chats > 0 || summary.messages > 0) {
-        try {
-          window.localStorage.removeItem("igseek:guest-store");
-          window.localStorage.removeItem("igseek:guest-projects");
-        } catch {}
+      requireOwner(activeUid);
+      if (summary.projects && guestProjects === window.localStorage.getItem("igseek:guest-projects")) {
+        window.localStorage.removeItem("igseek:guest-projects");
+      }
+      if ((summary.chats || summary.messages) && guestStore === window.localStorage.getItem("igseek:guest-store")) {
+        window.localStorage.removeItem("igseek:guest-store");
       }
 
+      cloudSyncState.counts = {
+        projects: existingProjects.size + summary.projects,
+        chats: existingChats.size + summary.chats,
+        library: existingLib.size + summary.libraryFiles,
+        memories: existingMemories.size,
+      };
       try {
         window.localStorage.setItem(markerKey, "1");
       } catch {}
 
-      setCloudSyncStatus(activeUid, "synced", null);
+      if (!opts?.force) setCloudSyncStatus(activeUid, "synced", null);
       return summary;
     } catch (err) {
-      setCloudSyncStatus(activeUid, "error", err instanceof Error ? err.message : String(err));
-      return summary;
+      if (getActiveCloudUid() === activeUid) setCloudSyncStatus(activeUid, "error", err instanceof Error ? err.message : String(err));
+      throw err;
     }
   })().finally(() => {
     migrationInFlight.delete(uid);
   });
 
   migrationInFlight.set(uid, task);
-  return task;
+  return opts?.force ? task : task.catch(() => empty);
 }
 
 /**
  * Forces a full bidirectional sync across Projects, Library, Memory, and Chats
  * for the authenticated Firebase user.
  */
-export async function forceCloudSync(uid: string): Promise<{
+export async function forceCloudSync(uid: string, refreshSubscription?: () => Promise<void>): Promise<{
   ok: boolean;
   migrated: MigrationSummary;
   counts: CloudSyncState["counts"];
@@ -2092,29 +2023,18 @@ export async function forceCloudSync(uid: string): Promise<{
     };
   }
 
+  if (getActiveCloudUid() !== activeUid) {
+    return { ok: false, error: "Sync account changed", counts: getCloudSyncState().counts,
+      migrated: { projects: 0, chats: 0, messages: 0, engineProjects: 0, libraryFiles: 0, memories: 0 } };
+  }
   setCloudSyncStatus(activeUid, "syncing", null);
   try {
     const migrated = await migrateLocalDataToCloud(activeUid, { force: true });
-    const [projectsIds, chatsIds, libIds, memIds] = await Promise.all([
-      fetchExistingIdsForOwner("projects", activeUid),
-      fetchExistingIdsForOwner("chats", activeUid),
-      fetchExistingIdsForOwner("library_files", activeUid),
-      fetchExistingIdsForOwner("memories", activeUid),
-    ]);
-    const counts = {
-      projects: projectsIds.size,
-      chats: chatsIds.size,
-      library: libIds.size,
-      memories: memIds.size,
-    };
-    cloudSyncState = {
-      uid: activeUid,
-      status: "synced",
-      lastSyncedAt: new Date().toISOString(),
-      error: null,
-      counts,
-    };
-    emitCloudSyncState();
+    requireOwner(activeUid);
+    await refreshSubscription?.();
+    requireOwner(activeUid);
+    setCloudSyncStatus(activeUid, "synced");
+    const counts = getCloudSyncState().counts;
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("igseek:library-updated"));
       window.dispatchEvent(new CustomEvent("igseek:memory-updated"));
@@ -2122,7 +2042,7 @@ export async function forceCloudSync(uid: string): Promise<{
     return { ok: true, migrated, counts };
   } catch (err: any) {
     const msg = err?.message || "Cloud sync failed";
-    setCloudSyncStatus(activeUid, "error", msg);
+    if (getActiveCloudUid() === activeUid) setCloudSyncStatus(activeUid, "error", msg);
     return {
       ok: false,
       migrated: { projects: 0, chats: 0, messages: 0, engineProjects: 0, libraryFiles: 0, memories: 0 },
