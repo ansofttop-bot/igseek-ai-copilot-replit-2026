@@ -577,6 +577,7 @@ function writeGuestProjects(projects: Array<{ id: string; name: string; updated_
 
 function Index() {
   const [input, setInput] = useState("");
+  const [engineDraft, setEngineDraft] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
   useKeyboardViewport();
   const [user, setUser] = useState<User>(null);
@@ -880,7 +881,8 @@ function Index() {
     if (!user) return;
     try {
       const draft = takeWelcomeDraft();
-      if (draft) setInput((prev) => prev.trim() ? prev + "\n" + draft : draft);
+      if (draft && tab === "engine") setEngineDraft(draft);
+      else if (draft) setInput((prev) => prev.trim() ? prev + "\n" + draft : draft);
     } catch {}
   }, [user?.id]);
 
@@ -4073,6 +4075,8 @@ function Index() {
                   {tab === "engine" && (
                     <TabWrap key="engine" className="h-full min-h-0 flex flex-col flex-1">
                       <EngineView
+                        incomingDraft={engineDraft}
+                        clearIncomingDraft={setEngineDraft}
                         cloudUid={!isGuest && user && user.id !== GUEST_ID ? user.id : null}
                         usageUid={usageUid}
                         model={model}
@@ -4299,6 +4303,16 @@ function Index() {
                     toast.success(t("Draft updated"));
                   }}
                 />
+                {input.trim() && !attachments.length && !isSending && (
+                  <button type="button" className="seek-engine-copy" onClick={() => {
+                    setEngineDraft(input);
+                    setActiveEngineChatId(null);
+                    setTab("engine");
+                  }}>
+                    <Code2 size={16} aria-hidden />
+                    {lang === "ru" ? "Скопировать в Engine" : "Copy to Engine"}
+                  </button>
+                )}
                 <Composer
                   field={composerRef}
                   value={input}
@@ -8884,6 +8898,8 @@ const INITIAL_ENGINE_MESSAGES: Array<{ id: string; role: "user" | "assistant"; c
 ];
 
 function EngineView({
+  incomingDraft,
+  clearIncomingDraft,
   cloudUid,
   usageUid = "guest",
   model = "instinct",
@@ -8900,6 +8916,8 @@ function EngineView({
   onOpenLibraryPicker,
   onRequestConfirm,
 }: {
+  incomingDraft: string;
+  clearIncomingDraft: (value: string) => void;
   cloudUid?: string | null;
   usageUid?: string;
   model?: ModelId;
@@ -8934,6 +8952,11 @@ function EngineView({
   const [engineTab, setEngineTab] = useState<"chat" | "preview" | "files">("chat");
   const [activeFile, setActiveFile] = useState("src/App.tsx");
   const [prompt, setPrompt] = useState("");
+  useEffect(() => {
+    if (!incomingDraft) return;
+    setPrompt(incomingDraft);
+    clearIncomingDraft("");
+  }, [incomingDraft, clearIncomingDraft]);
   const engineStartComposerRef = useRef<HTMLTextAreaElement | null>(null);
   const engineActiveComposerRef = useRef<HTMLTextAreaElement | null>(null);
   const syncEngineStartHeight = useAutoResizeTextarea(engineStartComposerRef, prompt, {

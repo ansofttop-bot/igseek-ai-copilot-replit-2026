@@ -1,3 +1,4 @@
+import { StartExamples } from "./StartExamples";
 import { memo, useRef, useState } from "react";
 import { ArrowUpRight, CalendarCheck, Feather, Lightbulb, MessagesSquare } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
@@ -81,6 +82,18 @@ export function Welcome({
       run: () => onPick(t("Ask what I want to learn, then explain it with an everyday example and quiz me.")),
     },
   ];
+  if (show && demo && (lang === "ru" || lang === "en")) {
+    const ru = lang === "ru";
+    return (
+      <section className="seek-welcome seek-intro">
+        <Signal />
+        <h1>{ru ? "От идеи до сайта в IGseek" : "From idea to website with IGseek"}</h1>
+        <p>{ru ? "Составьте план в чате, напишите текст и передайте задачу в Engine." : "Plan in chat, draft your copy and build in Engine."}</p>
+        <StartExamples ru={ru} pick={onPick} demo={demo} />
+        <small>{ru ? "Выберите пример и измените запрос. После входа вы сами решите, когда его отправить." : "Choose an example and edit the prompt. After signing in, you decide when to send it."}</small>
+      </section>
+    );
+  }
   return (
     <section className="seek-welcome">
       <Signal />
