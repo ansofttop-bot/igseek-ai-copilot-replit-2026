@@ -683,3 +683,29 @@ test("GitHub OAuth only reports success after both exchange and identity are con
   assert.equal((await handleGitHubAuth(new Request(base+"callback?code=example-code"))).status, 400);
 });
 import "./workspace-client.test";
+
+test("Flow distinguishes private lists, search, open issues and PRs", async t => {
+  const request = t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    assert.equal(url.origin, "https://api.github.com");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer fixture");
+    const path = url.pathname;
+    if (path === "/user") return Response.json({login:"dev"});
+    if (path === "/user/repos") return Response.json([{full_name:"dev/demo"}]);
+    if (path === "/search/repositories") return Response.json({items:[]});
+    if (path.endsWith("/issues")) return Response.json([{number:2,title:"bug"},{number:3,title:"patch",pull_request:{}}]);
+    if (path.endsWith("/pulls")) return Response.json([{number:3,title:"patch"}]);
+    return Response.json(path === "/repos/dev/demo" ? {full_name:"dev/demo"} : []);
+  });
+  const run = (action: string, githubToken?: string) => executeFlowStep({
+    id:"gh", title:"GitHub", description:"Inspect", tool:"github", status:"pending",
+    toolParams:{action, repo:"dev/demo"}, requiresApproval:false,
+  }, {goal:"Check dev/demo",autonomy:"autopilot",githubToken});
+  assert.match((await run("list_repos")).error || "", /Connect GitHub/);
+  assert.equal(request.mock.callCount(), 0);
+  assert.match((await run("list_repos","fixture")).output, /Connected GitHub: @dev/);
+  assert.match((await run("search","fixture")).output, /No matching/);
+  const inspection = await run("inspect_repo","fixture");
+  assert.match(inspection.output, /Open Issues .*\n#2: bug\n\nOpen Pull Requests .*\n#3: patch/);
+  assert.equal(request.mock.callCount(), 8);
+});
