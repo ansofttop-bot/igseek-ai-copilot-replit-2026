@@ -1,3 +1,6 @@
+import { connectGoogleWorkspace, getWorkspaceUserEmail } from "@/lib/google-workspace-auth";
+import { recentDriveFiles, type DriveFile } from "@/lib/google-drive";
+import { auth } from "@/lib/firebase";
 import { useEffect, useState } from "react";
 import {
   Calendar,
@@ -70,8 +73,8 @@ const GOOGLE_PLUGINS: Array<{
     id: "google_drive",
     titleRu: "Google Диск",
     titleEn: "Google Drive",
-    descRu: "Доступ к документам и файлам аккаунта Google.",
-    descEn: "Access Google account documents and workspace files.",
+    descRu: "Показать 10 последних файлов. Только метаданные, без чтения содержимого.",
+    descEn: "Show 10 recent files. Metadata only, no file contents.",
     icon: FolderOpen,
   },
 ];
@@ -85,6 +88,8 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
+  const [driveFiles, setDriveFiles] = useState<DriveFile[] | null>(null);
+  useEffect(() => auth.onAuthStateChanged(() => setDriveFiles(null)), []);
   const [ghTokenInput, setGhTokenInput] = useState("");
   const [ghBusy, setGhBusy] = useState(false);
   const [ghError, setGhError] = useState<string | null>(null);
@@ -127,11 +132,29 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
   };
 
   const handleDisconnectGoogle = () => {
+    setDriveFiles(null);
     disconnectGooglePluginsBundle();
     refresh();
   };
 
   const handleToggleGoogleSubPlugin = async (id: PluginId) => {
+    if (isGuest) return onRequireAuth?.();
+    if (id === "google_drive") {
+      if (driveFiles) return setDriveFiles(null);
+      const owner = auth.currentUser?.uid;
+      setGoogleBusy(true);
+      setGoogleError(null);
+      try {
+        const { accessToken } = await connectGoogleWorkspace(getWorkspaceUserEmail(), true);
+        const files = await recentDriveFiles(accessToken);
+        if (owner === auth.currentUser?.uid) setDriveFiles(files);
+      } catch (error) {
+        setGoogleError(error instanceof Error ? error.message : "Google Drive");
+      } finally {
+        setGoogleBusy(false);
+      }
+      return;
+    }
     const currentlyOn = state.installed[id];
     if (!currentlyOn && !googleAuthedNow) {
       await handleConnectGoogle();
@@ -238,8 +261,8 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 {ru
-                  ? "Один вход в аккаунт Google сразу открывает все доступные плагины: Gmail, Календарь, Задачи и Диск."
-                  : "One Google sign-in unlocks all available Google plugins at once: Gmail, Calendar, Tasks, and Drive."}
+                  ? "Один вход для Gmail, Календаря и Задач. Доступ к Диску запрашивается отдельно."
+                  : "One sign-in for Gmail, Calendar and Tasks. Drive asks for separate permission."}
               </p>
               {state.googleAccountEmail && anyGoogleInstalled && (
                 <p className="mt-1 text-[11px] font-medium text-foreground/80">
@@ -253,6 +276,7 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
             {googleAuthedNow && anyGoogleInstalled ? (
               <button
                 type="button"
+                disabled={googleBusy}
                 onClick={handleDisconnectGoogle}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
@@ -303,6 +327,7 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
                 </div>
                 <button
                   type="button"
+                  disabled={googleBusy}
                   onClick={() => void handleToggleGoogleSubPlugin(p.id)}
                   className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     installed
@@ -310,12 +335,25 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
                       : "border border-border bg-background text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {installed ? (ru ? "Вкл" : "On") : ru ? "Установить" : "Install"}
+                  {p.id === "google_drive"
+                    ? driveFiles ? (ru ? "Скрыть" : "Hide") : (ru ? "Показать" : "Show")
+                    : installed ? (ru ? "Вкл" : "On") : ru ? "Установить" : "Install"}
                 </button>
               </div>
             );
           })}
         </div>
+        {driveFiles && (
+          <div className="mt-3 space-y-1 text-xs">
+            {!driveFiles.length && (ru ? "Нет файлов" : "No files")}
+            {driveFiles.map(file => (
+              <a key={file.id} className="block truncate px-2 py-1 hover:underline"
+                target="_blank" rel="noreferrer" href={"https://drive.google.com/open?id=" + encodeURIComponent(file.id)}>
+                {file.name}
+              </a>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* GitHub Plugin (Personal Access Token) */}

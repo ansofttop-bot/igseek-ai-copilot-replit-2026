@@ -682,3 +682,4 @@ test("GitHub OAuth only reports success after both exchange and identity are con
   }
   assert.equal((await handleGitHubAuth(new Request(base+"callback?code=example-code"))).status, 400);
 });
+import "./workspace-client.test";

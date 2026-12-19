@@ -882,7 +882,7 @@ export function AssistantChatView({
             else setWorkspaceModalOpen(true);
           }}
           plugins={[
-            { icon: Globe, label: "GitHub", run: () => void sendMessage("GitHub") },
+            { icon: Globe, label: "GitHub", run: () => isGuest || !uid ? onRequireAuth() : setGithubRequest("GitHub") },
             {
               icon: Terminal,
               label: isEn ? "Debian Terminal" : "Терминал Debian",

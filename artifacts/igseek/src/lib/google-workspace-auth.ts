@@ -77,16 +77,17 @@ export function clearWorkspaceAccessToken(): void {
   setWorkspaceAccessToken(null, null);
 }
 
-export async function connectGoogleWorkspace(expectedEmail?: string | null): Promise<{ accessToken: string; userEmail?: string }> {
+export async function connectGoogleWorkspace(expectedEmail?: string | null, driveOnly = false): Promise<{ accessToken: string; userEmail?: string }> {
   ensureAuthSignOutListener();
   try {
     const provider = new GoogleAuthProvider();
-    GOOGLE_WORKSPACE_SCOPES.forEach((scope) => {
+    if (driveOnly) provider.addScope("https://www.googleapis.com/auth/drive.metadata.readonly");
+    else GOOGLE_WORKSPACE_SCOPES.forEach((scope) => {
       provider.addScope(scope);
     });
     provider.setCustomParameters({
       prompt: 'consent',
-      include_granted_scopes: 'true',
+      include_granted_scopes: driveOnly ? 'false' : 'true',
     });
 
     const owner = auth.currentUser?.uid;
@@ -106,7 +107,7 @@ export async function connectGoogleWorkspace(expectedEmail?: string | null): Pro
     if (expectedEmail && userEmail?.toLowerCase() !== expectedEmail.toLowerCase()) {
       throw new Error("Выберите тот же аккаунт Google, который используется в IGseek.");
     }
-    setWorkspaceAccessToken(credential.accessToken, userEmail ?? null);
+    if (!driveOnly) setWorkspaceAccessToken(credential.accessToken, userEmail ?? null);
     return {
       accessToken: credential.accessToken,
       userEmail,
