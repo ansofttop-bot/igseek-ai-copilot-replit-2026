@@ -174,3 +174,32 @@ test("Ultra has a paid execution profile for every model and keeps its tier", as
     assert.equal(getModelExecutionProfile(model, "free", "high").reasoningEffort, "low");
   }
 });
+
+import { saveWelcomeDraft, takeWelcomeDraft, validTerm } from "../src/lib/launch.ts";
+
+test("expired and malformed subscriptions cannot be restored by cached days or lifetime markers", () => {
+  const now = Date.parse("2026-01-01T00:00:00Z");
+  const cached = { daysLeft: 9999, lastKeyId: "pro_lifetime", expiresAt: new Date(now).toISOString() };
+  assert.equal(validTerm(cached, now - 1), true);
+  assert.equal(validTerm(cached, now), false);
+  assert.equal(validTerm(cached, now + 1), false);
+  assert.equal(validTerm({ ...cached, status: "expired" }, now - 1), false);
+  assert.equal(validTerm({ expiresAt: "invalid" }, now), false);
+  assert.equal(validTerm({ expiresAt: null }, now), false);
+});
+
+test("welcome draft survives sign-in exactly once and clearing cancels pending transfer", () => {
+  const data = new Map<string,string>();
+  const storage = {
+    setItem: (key:string, value:string) => data.set(key, value),
+    getItem: (key:string) => data.get(key) ?? null,
+    removeItem: (key:string) => data.delete(key),
+  } as unknown as Storage;
+  const draft = "Привет!\n  const a = 1;";
+  saveWelcomeDraft(draft, storage);
+  assert.equal(takeWelcomeDraft(storage), draft);
+  assert.equal(takeWelcomeDraft(storage), "");
+  saveWelcomeDraft(draft, storage);
+  saveWelcomeDraft("  ", storage);
+  assert.equal(takeWelcomeDraft(storage), "");
+});

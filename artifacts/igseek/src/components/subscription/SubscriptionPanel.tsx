@@ -1,3 +1,4 @@
+import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
@@ -178,20 +179,12 @@ export function SubscriptionPanel({
     {
       id: "ultra" as const,
       name: "IGseek Ultra",
-      meta: isRu ? "9 моделей · 16K" : "9 models · 16K",
+      meta: isRu ? "Включает Pro" : "Includes Pro",
       active: isUltra,
       accent: true,
       features: isRu
-        ? [
-            "Выбор из 9 флагманских моделей: GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro, GLM 5.4, Nemotron 3 Ultra",
-            "Супер-Совет ИИ из 3 моделей параллельно (GPT-6.3, Grok 4.7, DeepSeek V4 Pro)",
-            "Лимит генерации 16K токенов, субагенты на выбранной модели и все возможности Pro",
-          ]
-        : [
-            "Choose from 9 flagship models: GPT-6.3 Astra, Grok 4.7, DeepSeek V4 Pro, Qwen 3.8 Max, Kimi K3.1 Pro, GLM 5.4, Nemotron 3 Ultra",
-            "3-model Super Council running GPT-6.3, Grok 4.7, and DeepSeek V4 Pro in parallel",
-            "Extended 16K output budget, subagents on your chosen model, and all Pro capabilities",
-          ],
+        ? ["Расширенный выбор моделей", "Супер-Совет ИИ", "Субагенты на выбранной модели"]
+        : ["Extended model selection", "Super Council", "Subagents on your chosen model"],
     },
     {
       id: "pro" as const,
@@ -202,12 +195,12 @@ export function SubscriptionPanel({
       features: isRu
         ? [
             "Совет ИИ из 2 экспертов и глубокое рассуждение до уровня Max",
-            "Безлимитные Фото, Flow, Engine и облачная память",
+            "Фото с часовым лимитом студийного режима, Flow, Engine и облачная память",
             "Озвучка ответов, экспорт в Markdown и фоновый Автопилот Google",
           ]
         : [
             "2-expert AI Council and Deep Reasoning up to Max effort",
-            "Unlimited Photos, Flow, Engine, and Cloud Memory",
+            "Photos with hourly studio limits, Flow, Engine and Cloud Memory",
             "Voice playback, Markdown export, and Google Autopilot",
           ],
     },
@@ -219,12 +212,12 @@ export function SubscriptionPanel({
       accent: false,
       features: isRu
         ? [
-            "Безлимитный чат, веб-поиск и терминал Debian Linux",
+            "Чат, веб-поиск и терминал Debian Linux",
             "5 фото в сутки, 4 запуска Flow и 4 запуска Engine",
             "До 12 фактов в облачной памяти",
           ]
         : [
-            "Unlimited chat, web search, and Debian Linux terminal",
+            "Chat, web search, and Debian Linux terminal",
             "5 photos per day, 4 Flow runs, and 4 Engine runs",
             "Up to 12 saved facts in Cloud Memory",
           ],
@@ -343,6 +336,7 @@ export function SubscriptionPanel({
             <input
               ref={inputRef}
               type="text"
+              aria-invalid={Boolean(errorText)}
               value={licenseKey}
               onChange={(e) => {
                 setLicenseKey(e.target.value);
@@ -405,7 +399,7 @@ export function SubscriptionPanel({
         <button
           type="submit"
           disabled={activating}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand)] px-4 text-[13px] font-medium text-white hover:opacity-92 active:scale-[0.99] transition-[opacity,transform] cursor-pointer disabled:opacity-55"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand)] px-4 text-[13px] font-medium text-white hover:opacity-92 active:scale-[0.99] transition-[opacity,transform] cursor-pointer disabled:opacity-55"
         >
           {activating ? (
             <>
@@ -426,6 +420,15 @@ export function SubscriptionPanel({
             ? "Срок подписки Pro или Ultra указан для каждого ключа. Отсчёт начинается с момента активации."
             : "Each Pro or Ultra key has its own duration, starting at activation."}
         </p>
+        <nav className="flex flex-wrap gap-x-4 text-xs text-brand" aria-label={isRu ? "Помощь с подпиской" : "Subscription help"}>
+          {[
+            ["https://t.me/SMIling_O_O", isRu ? "Поддержка" : "Support"],
+            [USER_AGREEMENT_URL, isRu ? "Соглашение" : "Terms"],
+            [PRIVACY_POLICY_URL, isRu ? "Конфиденциальность" : "Privacy"],
+          ].map(([href, label]) => (
+            <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline">{label}</a>
+          ))}
+        </nav>
       </form>
 
       {/* 3. Structured Tier Specification */}

@@ -1,3 +1,5 @@
+import { saveWelcomeDraft } from "@/lib/launch";
+import { toast } from "sonner";
 import {
   Composer,
   Header,
@@ -439,9 +441,13 @@ function Landing() {
   }, [navigate]);
   const login = (target?: "wave" | "engine") => {
     try {
-      if (draft.trim()) sessionStorage.setItem("igseek:welcome-draft", draft);
-      else sessionStorage.removeItem("igseek:welcome-draft");
-    } catch {}
+      saveWelcomeDraft(draft);
+    } catch {
+      if (draft.trim()) {
+        toast.error(lang === "ru" ? "Не удалось сохранить текст. Скопируйте его и очистите поле перед входом." : "Storage unavailable. Copy your draft and clear the field before signing in.");
+        return;
+      }
+    }
     void navigate({ to: "/app", search: target ? { tab: target } : {} });
   };
   const go = (id: Destination) => {
