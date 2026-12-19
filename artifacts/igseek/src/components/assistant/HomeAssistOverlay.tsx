@@ -16,6 +16,8 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { handleNotificationFrame } from "@/lib/notifications";
+import { replyLocale, speechPreference } from "@/lib/speech-locale";
 import { auth } from "@/lib/firebase";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { SseDecoder } from "@/lib/sse-decoder";
@@ -388,6 +390,8 @@ export function HomeAssistOverlay({
                 setAnswer(full);
                 setStatus("thinking");
               }
+            } else if (frame.event === "notification_event" || frame.event === "notification") {
+              handleNotificationFrame(frame.event, frame.data);
             } else if (frame.event === "error") {
               const errText = readTextDelta(frame.data);
               throw new Error(errText || (ru ? "Ошибка ответа." : "Response error."));
@@ -488,7 +492,7 @@ export function HomeAssistOverlay({
     }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(answer.replace(/[*#`>_]/g, " "));
-    utter.lang = localeFor(lang);
+    utter.lang = replyLocale(answer, speechPreference() || lang);
     utter.onend = () => setSpeaking(false);
     utter.onerror = () => setSpeaking(false);
     setSpeaking(true);

@@ -280,12 +280,12 @@ export function AssistantPanel({ onClose, onSignIn, nativeLayout = false }: { on
     </div>}
     <div className="space-y-2 rounded-xl border p-3 text-sm">
       <p className="font-medium">Доставка</p>
-      <ul className="space-y-1 text-xs">{flag(status.storageReady, "База данных доступна")}{flag(status.aiConfigured, "ИИ настроен")}{flag(status.oauthConfigured, "Google OAuth настроен")}{flag(status.googleConnected, "Google подключён")}{flag(status.offlineConnected, "Офлайн-доступ Google")}{flag(status.pushConfigured, "Web Push настроен на сервере")}{flag(status.pushSubscribed, "Это устройство подписано")}</ul>
+      <ul className="space-y-1 text-xs">{flag(status.storageReady, "База данных доступна")}{flag(status.aiConfigured, "ИИ настроен")}{flag(status.oauthConfigured, "Google OAuth настроен")}{flag(status.googleConnected, "Google подключён")}{flag(status.offlineConnected, "Офлайн-доступ Google")}{flag(status.pushConfigured, "Web Push настроен на сервере")}{flag(status.pushSubscribed, "Есть подписанные устройства")}</ul>
       <p className="text-xs" data-testid="status-background">{status.backgroundReady ? (settings?.enabled ? "Серверная доставка включена. Браузер и ОС управляют показом уведомлений." : "Серверная доставка настроена. Включите расписание, чтобы получать брифинг.") : `Фоновая доставка недоступна: ${status.backgroundReason || "не все условия выполнены"}`}</p>
       {status.lastDelivery && <p className="text-xs text-muted-foreground">Последняя доставка: {fmt(status.lastDelivery)}</p>}
       {status.deliveryError && <p className="text-xs text-destructive">Ошибка доставки: {status.deliveryError}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={push} disabled={!!busy || !status.storageReady || !status.pushConfigured || !status.isPro || !pushSupported} data-testid="button-enable-push">{busy === "push" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Bell className="mr-1 h-4 w-4" />}{status.pushSubscribed ? "Переподписать устройство" : "Включить уведомления"}</Button>
+        <Button size="sm" variant="outline" onClick={push} disabled={!!busy || !status.storageReady || !status.pushConfigured || !status.isPro || !pushSupported} data-testid="button-enable-push">{busy === "push" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Bell className="mr-1 h-4 w-4" />}{status.pushSubscribed ? "Подключить это устройство" : "Включить уведомления"}</Button>
         {!pushSupported && <p className="w-full text-xs text-muted-foreground">Этот WebView или браузер не поддерживает Web Push. Ручные режимы помощника остаются доступны.</p>}
         {status.isPro && (status.googleConnected
           ? <Button size="sm" variant="ghost" onClick={disconnect} disabled={!!busy} data-testid="button-disconnect-google">Отключить Google</Button>

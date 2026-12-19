@@ -17,7 +17,6 @@
   --seek-safe: max(10px, env(safe-area-inset-bottom));
   --seek-wash: 6%;
   --seek-wave: 0.66;
-  --seek-halo: 4%;
 }
 :root.apk-shell.light {
   --seek-bg: #f8f8fa;
@@ -37,7 +36,6 @@
   --seek-bubble: color-mix(in srgb, var(--seek-accent) 20%, var(--seek-bg));
   --seek-wash: 12%;
   --seek-wave: 0.9;
-  --seek-halo: 10%;
 }
 :root[data-accent]:not([data-accent="default"]) {
   --seek-accent: var(--brand);
@@ -372,11 +370,6 @@ html body .igseek-dialog-content.seek-quick-dialog {
   width: min(110vw, 1040px);
   height: clamp(96px, 16dvh, 168px);
   margin-bottom: clamp(12px, 2.2dvh, 24px);
-  background: radial-gradient(
-    ellipse 40% 50%,
-    color-mix(in srgb, var(--seek-accent) var(--seek-halo), transparent),
-    transparent
-  );
   pointer-events: none;
 }
 .seek-signal svg {
@@ -400,7 +393,7 @@ html body .igseek-dialog-content.seek-quick-dialog {
   width: clamp(66px, 19.5vw, 96px);
   height: auto;
   aspect-ratio: 1;
-  background: linear-gradient(155deg, var(--seek-link) 18%, var(--seek-accent) 72%);
+  background: var(--seek-accent);
 }
 .seek-welcome h1,
 .seek-welcome p {
@@ -427,13 +420,13 @@ html body .igseek-dialog-content.seek-quick-dialog {
   width: min(calc(100% - 2 * var(--seek-gutter)), 480px);
   display: flex;
   gap: var(--seek-gap);
-  margin-top: clamp(24px, 4.5dvh, 42px);
+  margin-top: 32px;
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  border-radius: var(--seek-radius);
+  border-radius: 16px;
 }
 /* WebView versions without scrollbar-width still paint the global scroll thumb.
    Pagination already represents position, so suppress the native track as well. */
@@ -469,6 +462,10 @@ html .seek-suggestions::-webkit-scrollbar-track {
   transition: background-color 0.18s;
 }
 .seek-suggestion {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--seek-ink) 8%, transparent);
+  gap: 12px;
   flex: 0 0 100%;
   min-width: 0;
   scroll-snap-align: center;
@@ -489,6 +486,20 @@ html .seek-suggestions::-webkit-scrollbar-track {
   height: 22px;
   stroke-width: 1.8;
 }
+.seek-suggestion .seek-tile-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--seek-ink);
+  background: transparent;
+}
+.seek-suggestion .seek-tile-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.6;
+}
+.seek-suggestion > span:nth-child(2) { flex: 1; }
+.seek-suggestion:focus-visible { outline: 2px solid var(--seek-link); outline-offset: -3px; }
+[dir="rtl"] .seek-suggestion > svg { transform: scaleX(-1); }
 .seek-suggestion > svg,
 .seek-grid button > svg {
   height: 17px;
@@ -502,8 +513,8 @@ html .seek-suggestions::-webkit-scrollbar-track {
   display: block;
   font-size: 16px;
   line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 500;
+  letter-spacing: normal;
   overflow-wrap: anywhere;
 }
 .seek-suggestion small {

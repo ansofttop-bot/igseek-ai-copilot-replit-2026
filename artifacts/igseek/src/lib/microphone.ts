@@ -1,3 +1,4 @@
+import { deviceRequest, hasDeviceBridge } from "./device";
 // WebView-safe microphone & speech recognition helper.
 // Call directly inside a user gesture handler. Never pre-block on navigator.permissions.query(),
 // because Android WebView often reports "denied" or "prompt" before forwarding media permissions.
@@ -15,8 +16,44 @@ export function isEmbeddedWebView(): boolean {
   );
 }
 
+// Adapt the Android recognizer to the same event shape used by Web Speech.
+// Android returns a single final utterance, optionally preceded by partial text.
+class DeviceRecognition {
+  lang = "";
+  interimResults = false;
+  onstart?: () => void;
+  onresult?: (event: unknown) => void;
+  onerror?: (event: { error: string }) => void;
+  onend?: () => void;
+  private id = "";
+
+  start() {
+    const emit = (transcript: string, isFinal: boolean) => {
+      if (!transcript || (!this.interimResults && !isFinal)) return;
+      this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal })] });
+    };
+    const request = deviceRequest("listen", { locale: this.lang }, text => emit(text, false));
+    this.id = request.id;
+    this.onstart?.();
+    void request.result.then(({ status, text }) => {
+      if (this.id !== request.id) return;
+      this.id = "";
+      if (status === "ok" && text) emit(text, true);
+      else this.onerror?.({ error: status === "ok" ? "no-speech" : status });
+      this.onend?.();
+    });
+  }
+
+  stop() { if (this.id) deviceRequest("stopListening", { target: this.id }); }
+  abort() {
+    if (this.id) deviceRequest("stopListening", { target: this.id, abort: true });
+    this.id = "";
+  }
+}
+
 export function getSpeechRecognitionCtor(): (new () => any) | null {
   if (typeof window === "undefined") return null;
+  if (hasDeviceBridge()) return DeviceRecognition;
   return (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
 }
 

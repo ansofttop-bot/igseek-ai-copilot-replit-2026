@@ -1,4 +1,4 @@
-const CACHE_NAME = 'igseek-shell-v2';
+const CACHE_NAME = 'igseek-shell-v3';
 // The payload never contains email bodies or OAuth data.
 self.addEventListener('push', (event) => {
   let payload = {};
@@ -6,7 +6,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(payload.title || 'IGseek', {
     body: payload.body || 'Откройте помощника IGseek.',
     icon: `${APP_ROOT}pwa-192x192.png`,
-    tag: 'igseek-assistant-briefing',
+    tag: payload.tag || 'igseek-assistant-briefing',
     data: { url: payload.url || `${APP_ROOT}app?assistant=1` },
   }));
 });
@@ -34,7 +34,9 @@ const OFFLINE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(OFFLINE_ASSETS)),
+    // A missing icon or an offline page must not prevent push registration.
+    caches.open(CACHE_NAME).then(cache => Promise.allSettled(OFFLINE_ASSETS.map(url => cache.add(url))))
+      .catch(() => undefined),
   );
   self.skipWaiting();
 });

@@ -2939,8 +2939,8 @@ ${capabilityRules.join("\n")}\n`
                           notification: notifPayload,
                           message:
                             delaySeconds || scheduledAt
-                              ? `Push notification "${title}" scheduled on the user's device.`
-                              : `Push notification "${title}" dispatched to the user's device.`,
+                              ? `Reminder "${title}" passed to the app for scheduling. Delivery depends on device permission.`
+                              : `Notification "${title}" passed to the app. OS delivery is unconfirmed.`,
                         }),
                       });
                     } catch (e) {
@@ -4061,8 +4061,8 @@ ${capabilityRules.join("\n")}\n`
                   notificationDispatchedInTool = true;
                   if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                     const correction = parsedDelaySec
-                      ? `\n\n✅ Напоминание запланировано через ${parsedDelaySec} сек.`
-                      : `\n\n✅ Push-уведомление отправлено на устройство.`;
+                      ? `\n\nНапоминание передано приложению. Интервал — ${parsedDelaySec} с.`
+                      : `\n\nУведомление передано приложению.`;
                     finalAssistantText += correction;
                     send("delta", JSON.stringify(correction));
                   }

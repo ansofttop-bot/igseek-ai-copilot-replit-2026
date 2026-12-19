@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Calendar, CheckSquare, Mail, Sparkles, X } from "lucide-react";
+import { Bell, Calendar, CheckSquare, Mail, X } from "lucide-react";
 import { useLang } from "@/lib/i18n";
 import {
   getNotificationPermission,
@@ -28,7 +28,7 @@ function sourceIcon(source: PushNotificationSource) {
     case "gmail":
       return <Mail className="h-4 w-4" />;
     default:
-      return <Sparkles className="h-4 w-4" />;
+      return <Bell className="h-4 w-4" />;
   }
 }
 
@@ -110,7 +110,7 @@ export function NotificationPermissionPrompt() {
             <div
               key={b.id}
               role="status"
-              className="pointer-events-auto flex w-[min(calc(100vw-24px),400px)] items-start gap-3 rounded-2xl border border-border/80 bg-background/95 p-3.5 text-foreground shadow-[0_18px_46px_-14px_rgba(0,0,0,0.45)] backdrop-blur-xl animate-in fade-in slide-in-from-top-3 duration-200"
+              className="pointer-events-auto flex w-[min(calc(100vw-24px),400px)] items-start gap-3 rounded-2xl border border-border bg-background p-4 text-foreground shadow-md animate-in fade-in slide-in-from-top-3 duration-200"
             >
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
                 {sourceIcon(b.source)}
@@ -145,7 +145,7 @@ export function NotificationPermissionPrompt() {
         <div
           role="dialog"
           aria-live="polite"
-          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-[70] w-[min(calc(100vw-2rem),380px)] -translate-x-1/2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-[0_18px_48px_-18px_rgba(0,0,0,0.35)] sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
+          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-[70] w-[min(calc(100vw-2rem),380px)] -translate-x-1/2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-md sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
@@ -157,21 +157,21 @@ export function NotificationPermissionPrompt() {
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {ru
-                  ? "IGseek сможет присылать напоминания, таймеры и оповещения о задачах, событиях и письмах."
+                  ? "Получайте напоминания о задачах и встречах, а также уведомления о новых письмах."
                   : "IGseek can send you reminders, timers, and alerts about tasks, events, and emails."}
               </p>
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
                   onClick={() => void allow()}
-                  className="rounded-full bg-foreground px-4 py-1.5 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+                  className="min-h-10 rounded-lg bg-foreground px-4 py-2 text-xs font-semibold text-background transition-opacity hover:opacity-90"
                 >
                   {ru ? "Разрешить" : "Allow"}
                 </button>
                 <button
                   type="button"
                   onClick={dismiss}
-                  className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                  className="min-h-10 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
                   {ru ? "Не сейчас" : "Not now"}
                 </button>

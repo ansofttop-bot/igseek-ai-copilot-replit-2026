@@ -9,7 +9,7 @@ import { handleAssistantRequest } from "./index";
 import { aiJson, buildPlan, calendarConflicts, collectSources, newPlan } from "./intelligence";
 import { executePlan, savePlan } from "./execution";
 import { AssistantError, decrypt, encrypt, initStore, localClock, read, write } from "./store";
-import { savePush } from "./background";
+import { deliverToDevices, savePush } from "./background";
 import { finishGoogle } from "./google";
 import { z } from "zod";
 
@@ -257,4 +257,26 @@ test("a new signed proof overrides a previously cached free tier",async()=>{
   const proof=signSubscriptionProof({uid,plan:"pro",txnId:"test-upgrade",startedAt:Date.now()-1000,expiresAt:Date.now()+3600000,durationDays:1});
   const upgraded=await api("status",{}, {uid,proof});
   assert.equal((await upgraded.json()).data.isPro,true);
+});
+
+
+test("Web Push keeps the phone when a second browser subscribes and drops only expired endpoints", async () => {
+  const uid = prefix + "-devices";
+  const phone = { endpoint: "https://fcm.googleapis.com/phone", keys: { p256dh: "a".repeat(60), auth: "b".repeat(20) } };
+  const laptop = { ...phone, endpoint: "https://updates.push.services.mozilla.com/laptop" };
+  await write(uid, "push", "credential", { value: encrypt(uid, phone) });
+  await savePush(uid, laptop);
+  await savePush(uid, laptop);
+  const sent: string[] = [];
+  await deliverToDevices(uid, async device => {
+    sent.push(device.endpoint);
+    if (device.endpoint === laptop.endpoint) throw { statusCode: 410 };
+  });
+  assert.deepEqual(sent.sort(), [phone.endpoint, laptop.endpoint].sort());
+  await assert.rejects(deliverToDevices(uid, async () => { throw { statusCode: 503 }; }), AssistantError);
+  const remaining: string[] = [];
+  await deliverToDevices(uid, async device => remaining.push(device.endpoint));
+  assert.deepEqual(remaining, [phone.endpoint]);
+  await assert.rejects(deliverToDevices(uid, async () => { throw { statusCode: 404 }; }), AssistantError);
+  assert.equal(await read(uid, "push"), null);
 });

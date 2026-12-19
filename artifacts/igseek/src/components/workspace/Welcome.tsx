@@ -44,16 +44,6 @@ export function Welcome({
   const lang = useLang();
   const [active, setActive] = useState(0);
   const cards = useRef<HTMLDivElement>(null);
-  const greetings = [
-    "Хорошего воскресенья!",
-    "Хорошего понедельника!",
-    "Хорошего вторника!",
-    "Хорошей среды!",
-    "Хорошего четверга!",
-    "Хорошей пятницы!",
-    "Хорошей субботы!",
-  ];
-  const today = new Date();
   const prompts = [
     demo
       ? {
@@ -97,14 +87,7 @@ export function Welcome({
   return (
     <section className="seek-welcome">
       <Signal />
-      <h1>
-        {lang === "ru"
-          ? greetings[today.getDay()]
-          : lang === "en"
-            ? "Happy " + new Intl.DateTimeFormat("en", { weekday: "long" }).format(today) + "!"
-            : t("Welcome to IGseek")}
-      </h1>
-      <p>{t("How can I help today?")}</p>
+      <h1>{t("How can I help today?")}</h1>
       {show && (
         <>
           <div

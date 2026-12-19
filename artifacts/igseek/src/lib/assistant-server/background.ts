@@ -6,7 +6,7 @@ import { getAiKeysApiKey } from "../deepseek-models";
 import { getPostgresPool } from "../../db/postgres";
 import { refreshAccessToken, oauthConfigured } from "./google";
 import { briefing } from "./intelligence";
-import { AssistantError, decrypt, encrypt, initStore, localClock, locked, read, write } from "./store";
+import { AssistantError, decrypt, encrypt, initStore, localClock, locked, read, remove, write } from "./store";
 
 type PushKeys={publicKey:string;privateKey:string};
 export const pushConfigured=()=>Boolean(process.env.SESSION_SECRET && /^(mailto:|https:\/\/)/.test(process.env.ASSISTANT_VAPID_SUBJECT||""));
@@ -26,25 +26,67 @@ async function keys():Promise<PushKeys> {
 }
 export async function pushKey() { return {publicKey:(await keys()).publicKey,workerPath:process.env.ASSISTANT_SERVICE_WORKER_PATH||"/sw.js"}; }
 const SubscriptionSchema=z.object({endpoint:z.string().url().max(2048),keys:z.object({p256dh:z.string().min(40).max(256),auth:z.string().min(10).max(256)})});
-export async function savePush(owner:string,subscription:unknown) {
-  const sub=SubscriptionSchema.parse(subscription);
-  const url=new URL(sub.endpoint);
-  // Push URLs are remotely supplied: strict vendor allowlist prevents SSRF to internal networks.
-  if(url.protocol!=="https:" || url.port || url.username || url.password || !["fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com"].includes(url.hostname)) throw new AssistantError(400,"Этот адрес push-сервиса не поддерживается.");
-  await write(owner,"push","credential",{value:encrypt(owner,sub)});
+type DeviceSubscription = z.infer<typeof SubscriptionSchema>;
+
+async function subscriptions(owner: string): Promise<DeviceSubscription[]> {
+  const record = await read<{ value: string }>(owner, "push");
+  if (!record) return [];
+  // Legacy records contain one encrypted subscription.
+  const stored = decrypt<DeviceSubscription | DeviceSubscription[]>(owner, record.value);
+  return Array.isArray(stored) ? stored : [stored];
 }
-async function sendPush(owner:string) {
-  const record=await read<{value:string}>(owner,"push");
-  if(!record) throw new AssistantError(503,"Подключите уведомления на устройстве.");
-  const vapid=await keys();
-  try {
-    await webpush.sendNotification(decrypt(owner,record.value),JSON.stringify({title:"Утренний брифинг IGseek",body:"План дня готов. Откройте помощника, чтобы посмотреть приоритеты.",url:process.env.ASSISTANT_APP_PATH||"/app?assistant=1"}),{TTL:3600,vapidDetails:{subject:process.env.ASSISTANT_VAPID_SUBJECT!,...vapid},timeout:15000});
-  } catch(err:any) {
-    if([404,410].includes(err?.statusCode)) {
-      const {remove}=await import("./store"); await remove(owner,"push");
-    }
-    throw new AssistantError(502,"Не удалось доставить Web Push. Переподключите уведомления.");
+
+async function storeDevices(owner: string, devices: DeviceSubscription[]) {
+  if (!devices.length) return remove(owner, "push");
+  await write(owner, "push", "credential", { value: encrypt(owner, devices) });
+}
+
+export async function savePush(owner: string, subscription: unknown) {
+  const sub = SubscriptionSchema.parse(subscription);
+  const url = new URL(sub.endpoint);
+  const vendors = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"];
+  if (url.protocol !== "https:" || url.port || url.username || url.password || !vendors.includes(url.hostname)) {
+    throw new AssistantError(400, "Этот адрес push-сервиса не поддерживается.");
   }
+  await locked(owner, "push", async () => {
+    const devices = await subscriptions(owner);
+    // Refresh the keys for this endpoint without replacing the user's phone.
+    const others = devices.filter(device => device.endpoint !== sub.endpoint);
+    await storeDevices(owner, [sub, ...others].slice(0, 10));
+  });
+}
+
+export async function deliverToDevices(owner: string, send: (device: DeviceSubscription) => Promise<unknown>) {
+  const devices = await subscriptions(owner);
+  if (!devices.length) throw new AssistantError(503, "Подключите уведомления на устройстве.");
+  const results = await Promise.allSettled(devices.map(device => send(device)));
+  const expired = devices.filter((_, index) => {
+    const result = results[index];
+    return result.status === "rejected" && [404, 410].includes(result.reason?.statusCode);
+  });
+  if (expired.length) {
+    await locked(owner, "push", async () => {
+      // A subscription can be refreshed or disconnected while the network requests run.
+      const current = await subscriptions(owner);
+      await storeDevices(owner, current.filter(device => !expired.some(old =>
+        old.endpoint === device.endpoint && old.keys.auth === device.keys.auth && old.keys.p256dh === device.keys.p256dh)));
+    });
+  }
+  if (!results.some(result => result.status === "fulfilled")) {
+    throw new AssistantError(502, "Не удалось доставить Web Push. Переподключите уведомления.");
+  }
+}
+
+async function sendPush(owner: string) {
+  const vapid = await keys();
+  const payload = JSON.stringify({
+    title: "Утренний брифинг IGseek",
+    body: "План дня готов. Откройте помощника, чтобы посмотреть приоритеты.",
+    url: process.env.ASSISTANT_APP_PATH || "/app?assistant=1",
+  });
+  await deliverToDevices(owner, device => webpush.sendNotification(device, payload, {
+    TTL: 3600, vapidDetails: { subject: process.env.ASSISTANT_VAPID_SUBJECT!, ...vapid }, timeout: 15000,
+  }));
 }
 export async function backgroundTick() {
   if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) return;

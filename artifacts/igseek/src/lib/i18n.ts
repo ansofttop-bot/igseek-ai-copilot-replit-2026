@@ -5,6 +5,16 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "Auto": {"ru": "Авто", "es": "Auto", "fr": "Auto", "ar": "تلقائي"},
+  "Auto-listen": {"ru": "Авторежим", "es": "Escucha automática", "fr": "Écoute auto", "ar": "استماع تلقائي"},
+  "Ready to call": {"ru": "Можно начинать", "es": "Listo para llamar", "fr": "Prêt à appeler", "ar": "جاهز للاتصال"},
+  "Play reply": {"ru": "Прослушать ответ", "es": "Escuchar respuesta", "fr": "Écouter la réponse", "ar": "استمع إلى الرد"},
+  "Speak or type a message. Wave reads the reply aloud.": {"ru": "Скажите или напишите вопрос. Wave ответит голосом.", "es": "Habla o escribe. Wave leerá la respuesta en voz alta.", "fr": "Parlez ou écrivez. Wave lira la réponse à voix haute.", "ar": "تحدث أو اكتب رسالة. سيقرأ Wave الرد بصوت عالٍ."},
+  "Auto-listen turns the microphone back on after each reply.": {"ru": "В авторежиме микрофон включается после каждого ответа.", "es": "La escucha automática reactiva el micrófono después de cada respuesta.", "fr": "L’écoute auto réactive le micro après chaque réponse.", "ar": "يُعاد تشغيل الميكروفون بعد كل رد في وضع الاستماع التلقائي."},
+  "Tap Interrupt to stop the reply and speak again.": {"ru": "Нажмите «Перебить», чтобы остановить ответ и продолжить разговор.", "es": "Pulsa Interrumpir para detener la respuesta y hablar de nuevo.", "fr": "Appuyez sur Interrompre pour reprendre la parole.", "ar": "اضغط على «مقاطعة» لإيقاف الرد والتحدث من جديد."},
+  "Could not play audio. Check the voice language on your device or replay the reply below.": {"ru": "Не удалось озвучить ответ. Проверьте голос для выбранного языка на устройстве или нажмите «Прослушать ответ».", "es": "No se pudo reproducir el audio. Comprueba el idioma de la voz o vuelve a intentarlo.", "fr": "Lecture impossible. Vérifiez la langue de la voix ou réessayez.", "ar": "تعذّر تشغيل الصوت. تحقّق من لغة الصوت أو شغّل الرد مرة أخرى."},
+  "Notifications blocked": {"ru": "Уведомления заблокированы", "es": "Notificaciones bloqueadas", "fr": "Notifications bloquées", "ar": "الإشعارات محظورة"},
+  "This is a test notification from IGseek.": {"ru": "Проверка уведомлений IGseek", "es": "Aviso de prueba de IGseek", "fr": "Notification de test IGseek", "ar": "إشعار تجريبي من IGseek"},
   "Check microphone": { ru: "Проверить микрофон" },
   "Waiting for microphone access\u2026": { ru: "Ожидание доступа к микрофону…" },
   "Open IGseek over HTTPS to use the microphone.": { ru: "Для доступа к микрофону откройте IGseek по HTTPS." },
@@ -19,6 +29,8 @@ const DICT: Record<string, Dict> = {
   "Open IGseek in your browser or install the web app to enable notifications.": { ru: "Для уведомлений откройте IGseek в браузере или установите веб-приложение." },
   "In-app notifications only": { ru: "Только внутри приложения" },
   "Blocked by browser": { ru: "Заблокировано браузером" },
+  "Enabled on this phone": { ru: "Включены на телефоне" },
+  "Android can show scheduled reminders after you close IGseek. Mail and calendar checks run while the app is open.": { ru: "Напоминания приходят и после закрытия IGseek. Почта и календарь проверяются в открытом приложении." },
   "Test push": { ru: "Проверить" },
   "Notification delivery failed.": { ru: "Не удалось показать системное уведомление." },
   "AI push notifications enabled": { ru: "Уведомления включены" },

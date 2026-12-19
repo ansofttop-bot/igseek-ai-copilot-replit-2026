@@ -17,11 +17,13 @@ import {
   Terminal,
   Users,
 } from "lucide-react";
+import { useVoiceInput } from "@/hooks/useVoiceInput";
+import { useT } from "@/lib/i18n";
 import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
-import { triggerOrSchedulePushNotification } from "@/lib/notifications";
+import { handleNotificationFrame } from "@/lib/notifications";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
 import { SseDecoder } from "@/lib/sse-decoder";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
@@ -447,20 +449,8 @@ export function AssistantChatView({
                   taskListId: payload.taskListId,
                 });
               } catch {}
-            } else if (event === "notification") {
-              try {
-                const notif = JSON.parse(data);
-                if (notif && (notif.title || notif.body)) {
-                  void triggerOrSchedulePushNotification({
-                    id: String(notif.id || `assistant_notif_${Date.now()}`),
-                    title: String(notif.title || "IGseek Assistant"),
-                    body: String(notif.body || ""),
-                    source: notif.source === "calendar" || notif.source === "tasks" || notif.source === "gmail" ? notif.source : "general",
-                    delaySeconds: typeof notif.delaySeconds === "number" ? notif.delaySeconds : undefined,
-                    scheduledAt: typeof notif.scheduledAt === "string" ? notif.scheduledAt : undefined,
-                  });
-                }
-              } catch {}
+            } else if (event === "notification_event" || event === "notification") {
+              handleNotificationFrame(event, data);
             } else if (event === "error") {
               const errMsg = readTextDelta(data) || (isEn ? "Stream error" : "Ошибка потока");
               throw new Error(errMsg);
@@ -542,40 +532,7 @@ export function AssistantChatView({
     } catch {}
   }, []);
 
-  const [isRecording, setIsRecording] = useState(false);
-  const recognitionRef = useRef<any>(null);
-
-  const toggleVoice = useCallback(() => {
-    if (isRecording && recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
-      setIsRecording(false);
-      return;
-    }
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) {
-      inputRef.current?.focus();
-      return;
-    }
-    try {
-      const rec = new SR();
-      rec.lang = isEn ? "en-US" : "ru-RU";
-      rec.interimResults = false;
-      rec.onresult = (ev: any) => {
-        const transcript = ev?.results?.[0]?.[0]?.transcript;
-        if (transcript) {
-          setInput((prev) => (prev.trim() ? `${prev} ${transcript}` : transcript));
-        }
-      };
-      rec.onend = () => setIsRecording(false);
-      rec.onerror = () => setIsRecording(false);
-      recognitionRef.current = rec;
-      setIsRecording(true);
-      setFoxState("listening");
-      rec.start();
-    } catch {
-      setIsRecording(false);
-    }
-  }, [isRecording, isEn]);
+  const voice = useVoiceInput({ value: input, onChange: setInput, locale: lang, t: useT() });
 
   const retryLastUserMessage = useCallback(() => {
     if (streaming) return;
@@ -871,8 +828,9 @@ export function AssistantChatView({
           change={setInput}
           field={inputRef}
           send={() => void sendMessage()}
-          mic={toggleVoice}
-          recording={isRecording}
+          mic={voice.toggle}
+          recording={voice.isRecording}
+          transcribing={voice.isTranscribing}
           busy={streaming}
           stop={stopStreaming}
           model={modelDisplayName}

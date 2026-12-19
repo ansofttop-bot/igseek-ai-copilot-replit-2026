@@ -252,6 +252,7 @@ import {
   setPushNotificationsEnabled,
   startPushNotificationEngine,
   triggerOrSchedulePushNotification,
+  handleNotificationFrame,
   type PushNotificationPayload,
 } from "@/lib/notifications";
 import { FlowView } from "@/components/flow/FlowView";
@@ -274,6 +275,9 @@ import {
   stripAttachmentsForLineCount,
 } from "@/components/ui/LongTextModal";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
+import { hasDeviceBridge } from "@/lib/device";
+import { SpeechLanguage } from "@/components/SpeechLanguage";
+import { replyLocale, speechPreference } from "@/lib/speech-locale";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
 import { LocalModelsView } from "@/components/local/LocalModelsView";
 import { parseEngineFileBlocks, buildEnginePreviewHtml } from "@/lib/engine-preview";
@@ -1395,10 +1399,9 @@ function Index() {
           setAuthReady(true);
           if (profile) {
             let dbTheme: "light" | "dark" = profile.theme === "light" ? "light" : "dark";
-            let dbLang: LangCode = (profile.lang as LangCode) || "en";
+            let dbLang: LangCode = LANGUAGES.find(l => l.code === profile.lang)?.code ?? readStoredLang();
             if (!profile.defaults_v2_migrated) {
               dbTheme = profile.theme === "light" ? "light" : getStoredTheme();
-              dbLang = profile.lang || readStoredLang();
               void supabase
                 .from("profiles")
                 .update({ theme: dbTheme, lang: dbLang, defaults_v2_migrated: true, updated_at: new Date().toISOString() })
@@ -2699,13 +2702,12 @@ function Index() {
                     });
                   }
                 } catch {  }
-              } else if (currentEvent === "notification_event") {
-                try {
-                  const notifEvt = JSON.parse(raw) as PushNotificationPayload;
+              } else if (currentEvent === "notification_event" || currentEvent === "notification") {
+                const notifEvt = handleNotificationFrame(currentEvent, raw);
+                if (notifEvt) {
                   currentAssistantMsg.notifications = [...(currentAssistantMsg.notifications ?? []), notifEvt];
                   updateLiveUi();
-                  void triggerOrSchedulePushNotification(notifEvt);
-                } catch {  }
+                }
               } else if (currentEvent === "refusal_event") {
                 try {
                   const refEvt = JSON.parse(raw);
@@ -6000,12 +6002,13 @@ function NotificationEventCard({ notification }: { notification: PushNotificatio
       setPerm(next);
       if (next !== "granted") return;
     }
-    await triggerOrSchedulePushNotification({
+    const { delivered } = await triggerOrSchedulePushNotification({
       ...notification,
       id: notification.id + "-retry-" + Date.now(),
       delaySeconds: 0,
       scheduledAt: undefined,
     });
+    if (!delivered) { toast.error(t("Notification delivery failed.")); return; }
     setResent(true);
     setTimeout(() => setResent(false), 2500);
   };
@@ -6381,7 +6384,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
   const cleaned = cleanTextForSpeech(rawText);
   if (!cleaned) return;
   const utter = new SpeechSynthesisUtterance(cleaned);
-  utter.lang = /[а-яё]/i.test(cleaned) ? "ru-RU" : "en-US";
+  utter.lang = replyLocale(cleaned, speechPreference() || readStoredLang());
   utter.rate = 1.04;
   utter.onend = () => {
     if (activeTtsMessageId === msgId) notifyTtsListeners(null);
@@ -11824,6 +11827,7 @@ function ProfileModal({
 
 function PushNotificationSettingsSection() {
   const t = useT();
+  const lang = useLang();
   const [supported] = useState(() => isPushNotificationSupported());
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() => getNotificationPermission());
   const [enabled, setEnabled] = useState<boolean>(() => isPushNotificationsEnabled());
@@ -11889,7 +11893,7 @@ function PushNotificationSettingsSection() {
       const { delivered } = await triggerOrSchedulePushNotification({
         id: `test_${Date.now()}`,
         title: t("IGseek AI Push Ready"),
-        body: t("AI can now notify you about Google Tasks, Calendar events, Gmail, and reminders."),
+        body: t("This is a test notification from IGseek."),
         source: "general",
       });
       if (!delivered) toast.error(t("Notification delivery failed."));
@@ -11902,10 +11906,10 @@ function PushNotificationSettingsSection() {
     ? t("In-app notifications only")
     : permission === "granted"
       ? enabled
-        ? t("Active (Tasks, Calendar, Gmail & AI)")
+        ? t(hasDeviceBridge() ? "Enabled on this phone" : "Active (Tasks, Calendar, Gmail & AI)")
         : t("Paused")
       : permission === "denied"
-        ? t("Blocked by browser")
+        ? t("Notifications blocked")
         : t("Permission needed");
 
   return (
@@ -11917,7 +11921,9 @@ function PushNotificationSettingsSection() {
             <span>{t("AI Push Notifications")}</span>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            {t("Allow IGseek to send push alerts for Google Tasks, Calendar, Gmail, timers, and reminders.")}
+            {t(hasDeviceBridge()
+              ? "Android can show scheduled reminders after you close IGseek. Mail and calendar checks run while the app is open."
+              : "Allow IGseek to send push alerts for Google Tasks, Calendar, Gmail, timers, and reminders.")}
           </p>
         </div>
         <Switch
@@ -11942,7 +11948,7 @@ function PushNotificationSettingsSection() {
                   toast.success(t("Browser push permission granted"));
                 }
               }}
-              className="rounded-lg border border-brand/40 bg-brand/10 px-2.5 py-1 text-[11px] font-medium text-brand hover:bg-brand/20 transition-colors cursor-pointer"
+              className="min-h-10 rounded-lg bg-foreground px-3 py-2 text-xs font-medium text-background cursor-pointer"
             >
               {t("Allow")}
             </button>
@@ -11951,7 +11957,7 @@ function PushNotificationSettingsSection() {
             type="button"
             disabled={testing || !supported || permission === "denied" || (permission === "granted" && !enabled)}
             onClick={() => void handleTest()}
-            className="rounded-lg border border-border bg-background/70 px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-surface-elevated transition-colors disabled:opacity-50 cursor-pointer"
+            className="min-h-10 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-elevated transition-colors disabled:opacity-50 cursor-pointer"
           >
             {testing ? t("Sending…") : t("Test push")}
           </button>
@@ -11960,6 +11966,10 @@ function PushNotificationSettingsSection() {
       {permission === "denied" && <p className="text-xs">{t("Notifications are blocked in browser settings.")}</p>}
       {!supported && <p className="text-xs">{t("Open IGseek in your browser or install the web app to enable notifications.")}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+        <label className="flex w-full flex-wrap items-center justify-between gap-2 text-sm">
+          {t("Voice recognition language")}
+          <SpeechLanguage lang={lang} />
+        </label>
         <span className="text-sm">{t("Microphone access")}</span>
         <button type="button" className="rounded-lg border px-3 py-2 text-xs" disabled={checkingMic} onClick={testMicrophone}>
           {checkingMic ? t("Waiting for microphone access…") : t("Check microphone")}
