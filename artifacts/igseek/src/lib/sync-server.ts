@@ -61,7 +61,7 @@ function syncDocTimestamp(doc: Record<string, any> | undefined): number {
 
 /**
  * Merges a document from one storage tier into the result map.
- * Sources are read local -> Supabase -> Postgres, but the most recently edited
+ * When both remote stores are enabled the most recently edited
  * copy must win regardless of read order; otherwise a stale Postgres row can
  * overwrite a newer Supabase save (or vice versa) and deleted/edited messages
  * reappear after a refresh.
@@ -78,9 +78,7 @@ function mergeSyncedDoc(
   }
   const existingTs = syncDocTimestamp(existing);
   const incomingTs = syncDocTimestamp(doc);
-  // On a tie (including documents with no timestamp) keep the local copy:
-  // both tiers are equally stale, and the local store is the write-through
-  // mirror of the newest client edit.
+  // On a tie keep the first confirmed version.
   if (incomingTs > existingTs) {
     byId.set(id, doc);
   }
@@ -193,16 +191,15 @@ export async function listSyncedDocsWithStatus(
 
   const byId = new Map<string, Record<string, any>>();
 
-  // 1. Read from in-memory + disk store
-  const store = getMemorySyncStore();
-  const userCol = store[userId]?.[collection] || {};
-  for (const [id, raw] of Object.entries(userCol)) {
-    if (opts?.docId && id !== opts.docId) continue;
-    if (opts?.chatId) {
-      const msgChatId = String(raw?.chat_id || raw?.chatId || "");
-      if (msgChatId !== opts.chatId) continue;
+  // Instance caches are only authoritative on disk-only installations.
+  // A second worker may have removed a row since this worker's last write.
+  if (!isSupabaseRestConfigured() && !isPostgresConfigured()) {
+    const userCol = getMemorySyncStore()[userId]?.[collection] || {};
+    for (const [id, raw] of Object.entries(userCol)) {
+      if (opts?.docId && id !== opts.docId) continue;
+      if (opts?.chatId && String(raw?.chat_id || raw?.chatId || "") !== opts.chatId) continue;
+      mergeSyncedDoc(byId, id, { ...raw, id });
     }
-    mergeSyncedDoc(byId, id, { id, ...raw });
   }
 
   // 2. Merge from Supabase PostgREST if configured
@@ -262,13 +259,9 @@ export async function listSyncedDocsWithStatus(
     }
   }
 
-  // Never report durable=true when remote reads failed or returned 0 rows:
-  // otherwise cloud-sync.ts will hide locally cached chats after 10 minutes
-  // or on reload whenever remote writes were delayed or failed.
+  // A successful empty read is a valid connection (e.g. a new account).
+  // The client must never infer a deletion from an empty collection.
   if ((isSupabaseRestConfigured() || isPostgresConfigured()) && !remoteReadOk) {
-    durable = false;
-  }
-  if (byId.size === 0) {
     durable = false;
   }
 
@@ -293,7 +286,10 @@ export async function upsertSyncedDoc(
   if (!store[userId]) store[userId] = {};
   if (!store[userId][collection]) store[userId][collection] = {};
 
-  const existing = store[userId][collection][cleanId] || {};
+  // Postgres merges the patch atomically with the database row. Never
+  // include stale fields from this worker when applying another device's edit.
+  const existing = isPostgresConfigured() && !isSupabaseRestConfigured()
+    ? {} : store[userId][collection][cleanId] || {};
   const merged: Record<string, any> = {
     ...existing,
     ...data,
@@ -335,15 +331,18 @@ export async function upsertSyncedDoc(
   if (await ensurePostgresSyncTable()) {
     try {
       const pool = getPostgresPool();
-      await pool.query(
+      const result = await pool.query(
         `INSERT INTO igseek_cloud_docs (user_id, collection, doc_id, chat_id, data, updated_at)
          VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
          ON CONFLICT (user_id, collection, doc_id) DO UPDATE SET
            chat_id = COALESCE(EXCLUDED.chat_id, igseek_cloud_docs.chat_id),
-           data = igseek_cloud_docs.data || EXCLUDED.data,
-           updated_at = NOW()`,
-        [userId, collection, cleanId, chatId, JSON.stringify(merged)],
+           data = igseek_cloud_docs.data || CASE WHEN $6::boolean THEN EXCLUDED.data
+             ELSE EXCLUDED.data - 'created_at' - 'createdAt' END,
+           updated_at = NOW()
+         RETURNING data`,
+        [userId, collection, cleanId, chatId, JSON.stringify(merged), Boolean(data.created_at || data.createdAt)],
       );
+      Object.assign(merged, result.rows[0].data);
       persistedRemotely = true;
     } catch (err) {
       console.error("[sync] Postgres write failed:", err);

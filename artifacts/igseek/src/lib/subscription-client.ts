@@ -212,6 +212,7 @@ export async function syncSubscriptionProofToProfileFallback(
 export async function fetchSubscriptionStatus(
   token: string,
   uid?: string | null,
+  options?: { requireServer?: boolean },
 ): Promise<ClientSubscriptionState> {
   const cachedSub = readCachedSubscription(uid);
   const cachedProof = cachedSub?.proof && cachedSub.proof.includes(".") ? cachedSub.proof : null;
@@ -221,11 +222,13 @@ export async function fetchSubscriptionStatus(
 
   const res = await fetch("/api/subscription", {
     method: "GET",
+    cache: "no-store",
+    signal: AbortSignal.timeout(12000),
     headers,
   });
   if (!res.ok) {
     // Preserve valid non-expired local subscription on transient server error
-    if (cachedSub?.isPro && validTerm(cachedSub)) {
+    if (res.status !== 401 && !options?.requireServer && cachedSub?.isPro && validTerm(cachedSub)) {
       return cachedSub;
     }
     const err: any = new Error(`Subscription status error (${res.status})`);
@@ -238,6 +241,7 @@ export async function fetchSubscriptionStatus(
   // Never let a transient cold-start "free" response wipe a valid, non-expired cached Pro/Ultra proof
   if (!data.isPro && data.status !== "expired" && cachedSub?.isPro && cachedProof) {
     if (validTerm(cachedSub)) {
+      if (options?.requireServer) throw new Error("Subscription not confirmed by server");
       if (uid) {
         setUserProStatus(uid, true);
         void syncSubscriptionProofToProfileFallback(uid, cachedSub, { retries: 2 });

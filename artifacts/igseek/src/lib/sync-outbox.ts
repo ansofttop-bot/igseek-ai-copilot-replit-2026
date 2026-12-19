@@ -1,10 +1,11 @@
+import { syncTimestamp } from "./sync-merge.ts";
 type Data = Record<string, unknown>;
 export type DeleteSelector = { docId?: string; chatId?: string; field?: string; value?: unknown };
 type Mutation = { collection: string } & (
   | { action: "upsert"; docId: string; data: Data }
   | ({ action: "delete" } & DeleteSelector)
 );
-type Entry = { owner: string; change: Mutation; revision: string; at: number };
+type Entry = { owner: string; change: Mutation; revision: string; at: number; primaryConfirmed?: boolean };
 type Queue = Record<string, Entry>;
 type Options = {
   owner(): string | undefined;
@@ -96,6 +97,8 @@ export function createSyncOutbox(options: Options) {
       });
       observe(res);
       if (!res.ok) return false;
+      const receipt = await res.json().catch(() => null);
+      if (receipt?.ok !== true || receipt.durable === false) return false;
       const latest = read();
       if (latest[key]?.revision === revision) {
         delete latest[key];
@@ -155,14 +158,43 @@ export function createSyncOutbox(options: Options) {
     }
   }
 
-  function pending(collection: string) {
-    const owner = options.owner();
-    const ids = new Set<string>();
-    for (const { owner: uid, change } of Object.values(read())) {
-      if (owner && uid === owner && change.collection === collection && change.action === "upsert") ids.add(change.docId);
+  // Track delivery to the primary independently from backup delivery. An
+  // unavailable optional mirror must not keep an old edit "pending" forever.
+  function confirmPrimary(owner: string, collection: string, documents: Map<string, Data>) {
+    if (options.owner() !== owner) return;
+    const queue = read();
+    let changed = false;
+    for (const [key, entry] of Object.entries(queue)) {
+      const change = entry.change;
+      if (entry.owner !== owner || change.action !== "upsert" || change.collection !== collection) continue;
+      const incoming = documents.get(change.docId);
+      if (!incoming) continue;
+      const stamp = syncTimestamp(incoming);
+      if (!stamp || stamp < syncTimestamp(change.data)) continue;
+      if (stamp > syncTimestamp(change.data)) {
+        delete queue[key]; // A later remote edit supersedes this backup.
+      } else {
+        if (entry.primaryConfirmed) continue;
+        entry.primaryConfirmed = true;
+      }
+      changed = true;
     }
-    return ids;
+    if (changed) write(queue);
   }
 
-  return { enqueue, flush, pending, observe, remaining };
+  function pendingRows(collection: string) {
+    const owner = options.owner();
+    const rows = new Map<string, Data>();
+    for (const { owner: uid, change, primaryConfirmed } of Object.values(read())) {
+      if (!primaryConfirmed && owner && uid === owner && change.collection === collection &&
+          change.action === "upsert" && matchesOwner(change.data, owner)) rows.set(change.docId, change.data);
+    }
+    return rows;
+  }
+
+  function pending(collection: string) {
+    return new Set(pendingRows(collection).keys());
+  }
+
+  return { enqueue, flush, pending, pendingRows, confirmPrimary, observe, remaining };
 }

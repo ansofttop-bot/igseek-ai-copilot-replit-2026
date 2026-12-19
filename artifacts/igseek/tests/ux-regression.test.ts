@@ -216,3 +216,15 @@ test("both landing languages have three distinct editable prompts with offline s
     assert.ok(items.every(([, prompt, answer]) => !answer.includes(prompt)));
   }
 });
+
+test("a successful HTTP status without a sync receipt never removes the edit", async t => {
+  const { createSyncOutbox } = await import("../src/lib/sync-outbox.ts");
+  let value = "";
+  const queue = createSyncOutbox({
+    storage: () => ({ getItem: () => value, setItem: (_key, next) => { value = next; } }),
+    owner: () => "a", token: async () => "fixture", retry: () => {},
+  });
+  t.mock.method(globalThis, "fetch", async () => new Response("<html>sign in</html>"));
+  assert.equal(await queue.enqueue({ action: "upsert", collection: "chats", docId: "c", data: { user_id: "a" } }), false);
+  assert.deepEqual([...queue.pending("chats")], ["c"]);
+});

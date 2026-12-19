@@ -28,6 +28,7 @@ import {
   where,
   orderBy,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   serverTimestamp,
   addDoc,
@@ -115,6 +116,7 @@ if (typeof window !== 'undefined') {
 }
 
 export {
+  getDocFromServer,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -134,6 +136,7 @@ export {
   where,
   orderBy,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   serverTimestamp,
   addDoc,

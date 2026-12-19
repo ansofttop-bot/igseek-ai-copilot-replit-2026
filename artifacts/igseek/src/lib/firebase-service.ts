@@ -1,3 +1,4 @@
+import { bounded, keepLocal, ownedBy } from "./sync-merge";
 import {
   auth,
   db,
@@ -740,6 +741,9 @@ const syncBackup = createSyncOutbox({
   retry: scheduleSyncOutboxFlush,
 });
 
+export const confirmPrimary = syncBackup.confirmPrimary;
+export const pendingSyncRows = syncBackup.pendingRows;
+
 export function getPendingSyncDocIds(collectionName: string): Set<string> {
   return typeof window === 'undefined' ? new Set() : syncBackup.pending(collectionName);
 }
@@ -803,6 +807,8 @@ export async function fetchDocsFromServerApiWithStatus(
     if (opts?.docId) params.set('docId', opts.docId);
     const res = await fetch(`/api/sync?${params.toString()}`, {
       method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -810,30 +816,28 @@ export async function fetchDocsFromServerApiWithStatus(
     syncBackup.observe(res);
     if (!res.ok || owner !== syncOwner()) return { docs: [], durable: false };
     const json = (await res.json()) as { docs?: Array<Record<string, any>>; durable?: boolean };
-    if (owner !== syncOwner() || !Array.isArray(json?.docs)) return { docs: [], durable: false };
+    if (owner !== syncOwner() || json?.durable !== true || !Array.isArray(json.docs)) return { docs: [], durable: false };
     const store = readLocalCollection(collectionName);
     const deletedIds = getDeletedDocIds(collectionName);
     const pendingIds = getPendingSyncDocIds(collectionName);
-    const liveDocs = json.docs.filter((d) => d?.id && !deletedIds.has(String(d.id)));
-    const stamp = (d: Record<string, any> | undefined) => {
-      if (!d) return 0;
-      const ms = Date.parse(String(d.updated_at || d.updatedAt || d.created_at || d.createdAt || ''));
-      return Number.isFinite(ms) ? ms : 0;
-    };
+    const liveDocs = json.docs.filter((d) => d?.id && !deletedIds.has(String(d.id)) &&
+      (collectionName === "profiles" ? d.id === owner : ownedBy(d, owner)) &&
+      (!opts?.docId || d.id === opts.docId) &&
+      (!opts?.chatId || (d.chat_id || d.chatId) === opts.chatId));
     let changed = false;
     for (const d of liveDocs) {
       const id = String(d.id);
       const local = store[id];
       // Never let an older server copy overwrite a newer local edit that is
       // still waiting in the outbox (or simply newer).
-      if (local && (pendingIds.has(id) || stamp(local) > stamp(d))) continue;
+      if (keepLocal(local, d, pendingIds.has(id))) continue;
       store[id] = { ...(local || {}), ...d };
       changed = true;
     }
     if (changed) {
       writeLocalCollection(collectionName, store);
     }
-    return { docs: liveDocs, durable: json.durable !== false };
+    return { docs: liveDocs, durable: json.durable === true };
   } catch {
     return { docs: [], durable: false };
   }
@@ -1047,10 +1051,13 @@ class FirestoreQueryBuilder<T = any> {
           const fallbackItems = await this.readFallbackCollectionItems();
           return { data: fallbackItems.length > 0 ? fallbackItems[0] : null, error: null };
         }
-        const normalized = normalizeDocData<T>(snap.id, snap.data());
         const store = readLocalCollection(this.collectionName);
-        store[snap.id] = { ...(store[snap.id] || {}), ...(snap.data() as any) };
-        writeLocalCollection(this.collectionName, store);
+        const incoming = snap.data() as Record<string, any>;
+        if (!keepLocal(store[snap.id], incoming, getPendingSyncDocIds(this.collectionName).has(snap.id))) {
+          store[snap.id] = { ...(store[snap.id] || {}), ...incoming };
+          writeLocalCollection(this.collectionName, store);
+        }
+        const normalized = normalizeDocData<T>(snap.id, store[snap.id]);
         return { data: normalized, error: null };
       }
 
@@ -1200,18 +1207,25 @@ class FirestoreQueryBuilder<T = any> {
 
       let items: any[] = [];
       if (isOwned && (primaryFilter.field === 'user_id' || primaryFilter.field === 'userId') && primaryFilter.op === '==') {
+        const chat = this.collectionName === 'chat_messages' &&
+          effectiveFilters.find(f => f.field === 'chat_id' && f.op === '==');
         const primarySnap = await withTimeout(
-          getDocs(query(collection(db, this.collectionName), where(primaryFilter.field, '==', primaryFilter.value))),
+          getDocs(query(collection(db, this.collectionName), where(primaryFilter.field, '==', primaryFilter.value),
+            ...(chat ? [where('chat_id', '==', chat.value)] : []))),
           6000,
           'firestore/timeout',
         );
         const seen = new Set<string>();
         const store = readLocalCollection(this.collectionName);
+        const pending = getPendingSyncDocIds(this.collectionName);
+        const deleted = getDeletedDocIds(this.collectionName);
         for (const d of (primarySnap as any).docs) {
-          if (seen.has(d.id)) continue;
+          if (seen.has(d.id) || deleted.has(d.id)) continue;
           seen.add(d.id);
-          store[d.id] = { ...(store[d.id] || {}), ...(d.data() as any) };
-          items.push(normalizeDocData<T>(d.id, d.data()));
+          if (!keepLocal(store[d.id], d.data(), pending.has(d.id))) {
+            store[d.id] = { ...(store[d.id] || {}), ...d.data() };
+          }
+          items.push(normalizeDocData<T>(d.id, store[d.id]));
         }
         if (seen.size > 0) {
           writeLocalCollection(this.collectionName, store);
@@ -1226,11 +1240,12 @@ class FirestoreQueryBuilder<T = any> {
       }
 
       // Merge locally cached items (e.g. saved offline or before Firestore sync finished)
-      if (this.collectionName === 'chat_messages' || this.collectionName === 'chats') {
+      if (['chat_messages', 'chats', 'projects'].includes(this.collectionName)) {
+        const deleted = getDeletedDocIds(this.collectionName);
         const localStore = readLocalCollection(this.collectionName);
         const existingIds = new Set(items.map((x: any) => String(x?.id || '')));
         for (const [id, raw] of Object.entries(localStore)) {
-          if (!existingIds.has(id)) {
+          if (!deleted.has(id) && !existingIds.has(id) && ownedBy(raw, activeUid || "")) {
             items.push(normalizeDocData<T>(id, raw));
           }
         }
@@ -1348,6 +1363,7 @@ class FirestoreQueryBuilder<T = any> {
 
   insert(record: any) {
     const execInsert = async () => {
+      const owner = auth.currentUser?.uid;
       const records = Array.isArray(record) ? record : [record];
       const inserted: any[] = [];
       const store = readLocalCollection(this.collectionName);
@@ -1401,10 +1417,12 @@ class FirestoreQueryBuilder<T = any> {
       try {
         for (const p of preparedList) {
           try {
-            if (this.collectionName === 'profiles') {
-              await setDoc(doc(db, this.collectionName, p.docId), p.toSave, { merge: true });
-            } else {
-              await setDoc(doc(db, this.collectionName, p.docId), p.toSave);
+            if (owner && auth.currentUser?.uid === owner) {
+              const ref = doc(db, this.collectionName, p.docId);
+              const write = this.collectionName === 'profiles'
+                ? setDoc(ref, p.toSave, { merge: true })
+                : setDoc(ref, p.toSave);
+              await bounded(write.then(() => confirmPrimary(owner, this.collectionName, new Map([[p.docId, p.toSave]]))), 4000);
             }
           } catch (writeErr: any) {
             if (isFirestoreQuotaError(writeErr)) {
@@ -1467,6 +1485,9 @@ class FirestoreQueryBuilder<T = any> {
     } else if ('chatType' in cleanedPatch && !('chat_type' in cleanedPatch)) {
       cleanedPatch.chat_type = cleanedPatch.chatType;
     }
+    if (Object.keys(cleanedPatch).length && !cleanedPatch.updated_at && !cleanedPatch.updatedAt) {
+      cleanedPatch.updated_at = new Date().toISOString();
+    }
     if ('updated_at' in cleanedPatch && !('updatedAt' in cleanedPatch)) {
       cleanedPatch.updatedAt = cleanedPatch.updated_at;
     } else if ('updatedAt' in cleanedPatch && !('updated_at' in cleanedPatch)) {
@@ -1500,7 +1521,10 @@ class FirestoreQueryBuilder<T = any> {
         try {
           if (field === 'id') {
             try {
-              await updateDoc(doc(db, this.collectionName, value), cleanedPatch);
+              const owner = auth.currentUser?.uid;
+              await bounded(updateDoc(doc(db, this.collectionName, value), cleanedPatch).then(() => {
+                if (owner) confirmPrimary(owner, this.collectionName, new Map([[String(value), cleanedPatch]]));
+              }), 4000);
             } catch (updErr: any) {
               if (isFirestoreQuotaError(updErr)) {
                 tripClientFirestoreQuota();

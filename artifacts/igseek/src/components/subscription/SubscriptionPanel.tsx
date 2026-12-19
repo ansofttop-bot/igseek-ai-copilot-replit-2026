@@ -14,7 +14,6 @@ import {
   fetchSubscriptionStatus,
   redeemLicenseKey,
   redemptionMessage,
-  syncSubscriptionProofToProfileFallback,
   type ClientSubscriptionState,
 } from "@/lib/subscription-client";
 import { normalizeLicenseKey, isValidLicenseKeyFormat } from "@/lib/license-key-format";
@@ -83,16 +82,13 @@ export function SubscriptionPanel({
     if (syncing) return;
     setSyncing(true);
     try {
-      const token = await getToken();
+      const token = await getToken(true);
       if (!token) {
         onRequestAuth?.();
         return;
       }
-      const next = await fetchSubscriptionStatus(token, uid);
+      const next = await fetchSubscriptionStatus(token, uid, { requireServer: true });
       onSubscriptionChange(next);
-      if (next.isPro && next.proof) {
-        await syncSubscriptionProofToProfileFallback(uid, next, { force: true, retries: 2 });
-      }
       const nextName = next.isUltra || next.plan === "ultra" ? "IGseek Ultra" : "IGseek Pro";
       toast.success(
         next.isPro
