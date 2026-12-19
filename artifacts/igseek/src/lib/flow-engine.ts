@@ -704,7 +704,9 @@ If format is .json, return ONLY valid JSON without markdown wrappers. Otherwise 
     };
 
     const action = String(step.toolParams?.action || "inspect_repo").toLowerCase();
-    const repo = extractGithubRepo(step, taskContext);
+    const repo = action === "list_repos" || action === "search" ? null : extractGithubRepo(step, taskContext);
+    if (action === "list_repos" && !token) return { output: "", error: "Connect GitHub to list your repositories." };
+    if (action === "create_issue" && !repo) return { output: "", error: "Specify owner/repo to create an issue." };
 
     try {
       if (repo) {
@@ -742,11 +744,12 @@ If format is .json, return ONLY valid JSON without markdown wrappers. Otherwise 
           };
         }
 
-        const [repoRes, commitsRes, contentsRes, issuesRes] = await Promise.all([
+        const [repoRes, commitsRes, contentsRes, issuesRes, pullsRes] = await Promise.all([
           fetch(`https://api.github.com/repos/${repo}`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
           fetch(`https://api.github.com/repos/${repo}/commits?per_page=5`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
           fetch(`https://api.github.com/repos/${repo}/contents/`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
-          fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=5`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
+          fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=20`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
+          fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=5`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
         ]);
 
         if (!repoRes.ok) {
@@ -769,9 +772,10 @@ If format is .json, return ONLY valid JSON without markdown wrappers. Otherwise 
         const treeLines = Array.isArray(contents)
           ? contents.slice(0, 20).map((f) => `${f.type === "dir" ? "[dir]" : "[file]"} ${f.name}`).join(", ")
           : "no data";
-        const issueLines = Array.isArray(issues)
-          ? issues.slice(0, 5).map((i) => `#${i.number}: ${i.title}`).join("\n")
-          : "none";
+        const pulls = pullsRes.ok ? ((await pullsRes.json()) as any[]) : [];
+        const formatItems = (items: any[], res: Response) => res.ok
+          ? items.slice(0, 5).map(i => `#${i.number}: ${i.title}`).join("\n") || "none"
+          : `unavailable (HTTP ${res.status})`;
 
         return {
           output: [
@@ -780,12 +784,13 @@ If format is .json, return ONLY valid JSON without markdown wrappers. Otherwise 
             `Language: ${repoData.language || "N/A"} | Stars: ${repoData.stargazers_count} | Forks: ${repoData.forks_count} | Branch: ${repoData.default_branch}`,
             `Root files: ${treeLines}`,
             `\nRecent commits:\n${commitLines || "no data"}`,
-            `\nOpen Issues (${repoData.open_issues_count}):\n${issueLines || "none"}`,
+            `\nOpen Issues (recent):\n${formatItems(issues.filter(i => !i.pull_request), issuesRes)}`,
+            `\nOpen Pull Requests (recent):\n${formatItems(pulls, pullsRes)}`,
           ].join("\n"),
         };
       }
 
-      if (token && (action === "list_repos" || action === "audit" || !step.toolParams?.query)) {
+      if (token && (action === "list_repos" || action === "audit" || (action !== "search" && !step.toolParams?.query))) {
         const [userRes, reposRes] = await Promise.all([
           fetch("https://api.github.com/user", { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
           fetch("https://api.github.com/user/repos?sort=updated&per_page=10", { headers: ghHeaders, signal: AbortSignal.timeout(8000) }),
@@ -816,17 +821,15 @@ If format is .json, return ONLY valid JSON without markdown wrappers. Otherwise 
           `https://api.github.com/search/repositories?q=${encodeURIComponent(searchQ)}&sort=stars&per_page=5`,
           { headers: ghHeaders, signal: AbortSignal.timeout(8000) }
         );
-        if (sr.ok) {
-          const sdata = (await sr.json()) as any;
-          const items = sdata.items || [];
-          if (items.length > 0) {
-            return {
-              output: `GitHub repository search for "${searchQ}":\n${items
-                .map((r: any, i: number) => `${i + 1}. ${r.full_name} (★${r.stargazers_count}, ${r.language || "N/A"}) — ${r.description || ""}\n   ${r.html_url}`)
-                .join("\n")}`,
-            };
-          }
-        }
+        if (!sr.ok) return { output: "", error: `GitHub search HTTP ${sr.status}` };
+        const sdata = (await sr.json()) as any;
+        const items = sdata.items || [];
+        if (!items.length) return { output: "No matching GitHub repositories." };
+        return {
+          output: `GitHub repository search for "${searchQ}":\n${items
+            .map((r: any, i: number) => `${i + 1}. ${r.full_name} (★${r.stargazers_count}, ${r.language || "N/A"}) — ${r.description || ""}\n   ${r.html_url}`)
+            .join("\n")}`,
+        };
       }
 
       return {

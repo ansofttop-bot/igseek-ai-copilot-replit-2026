@@ -985,9 +985,9 @@ export function FlowView({
             projectId: activeProjectId,
             previousSteps,
             availableFiles: syncedFiles.map((f) => ({ name: f.name, type: f.type })),
-            githubToken: githubToken || undefined,
-            gmailToken: getCachedGmailToken() || undefined,
-            calendarToken: getCachedCalendarToken() || undefined,
+            githubToken: step.tool === "github" ? githubToken || undefined : undefined,
+            gmailToken: step.tool === "email" ? getCachedGmailToken() || undefined : undefined,
+            calendarToken: step.tool === "calendar" ? getCachedCalendarToken() || undefined : undefined,
           },
         }),
       });
