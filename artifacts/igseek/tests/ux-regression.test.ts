@@ -254,3 +254,23 @@ test("Chat and Assistant GitHub reads stay on GitHub and separate issues from PR
   assert.equal(githubLookup("GitHub team/project file ../x"),null);
   assert.equal(calls.length,5);
 });
+
+import { validateWorkspaceAction, busySlots } from "../src/lib/workspace-action.ts";
+
+test("Workspace never guesses a target or falls through to another service operation", () => {
+  for (const kind of ["calendar", "tasks", "gmail"] as const) {
+    for (const action of kind === "gmail" ? ["read", "trash", "delete"] : kind === "tasks" ? ["update","complete","delete"] : ["update","delete"]) {
+      for (const id of [undefined, "", " ", "local_1"]) assert.throws(() => validateWorkspaceAction(kind, action, id));
+      validateWorkspaceAction(kind, action, "item-42");
+    }
+    assert.throws(() => validateWorkspaceAction(kind, "unknown", "item-42"));
+  }
+  assert.throws(() => validateWorkspaceAction("gmail", "send"));
+  assert.throws(() => validateWorkspaceAction("gmail", "create", "item", "a@example.com"));
+  validateWorkspaceAction("gmail", "send", undefined, "a@example.com");
+});
+test("Calendar API errors are not an empty schedule", () => {
+  assert.throws(() => busySlots({}));
+  assert.throws(() => busySlots({calendars:{primary:{errors:[{}],busy:[]}}}));
+  assert.deepEqual(busySlots({calendars:{primary:{busy:[]}}}), []);
+});

@@ -1,3 +1,4 @@
+import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
 import { useEffect, useState } from "react";
 import {
   Calendar,
@@ -22,12 +23,15 @@ import {
   getWorkspaceUserEmail,
 } from "@/lib/google-workspace-auth";
 import {
+  getGmailMessage,
   listGmailMessages,
   sendGmailMessage,
   trashGmailMessage,
   type GmailMessageSummary,
 } from "@/lib/gmail";
 import {
+  updateCalendarEvent,
+  checkCalendarFreeBusy,
   createCalendarEvent,
   deleteCalendarEvent,
   listCalendarEvents,
@@ -295,11 +299,18 @@ export function AssistantWorkspaceCard({
     setResultNote(null);
 
     try {
+      if (card.kind === "github") return;
+      validateWorkspaceAction(card.kind, card.action,
+        card.kind === "gmail" ? card.messageId : card.kind === "calendar" ? card.eventId : card.taskId, card.to);
       if (!getWorkspaceAccessToken()) {
         const res = await connectGooglePluginsBundle();
         setConnected(true);
         setEmail(res.email);
         onConnected?.(card.kind, res.email);
+        if (!card.authPromptOnly) {
+          setStatus("idle");
+          return;
+        }
       }
 
       if (card.kind === "gmail") {
@@ -311,7 +322,9 @@ export function AssistantWorkspaceCard({
             attachments: card.attachments,
           });
           setResultNote(isEn ? `Email sent to ${card.to}` : `Письмо отправлено на ${card.to}`);
-        } else if (card.action === "delete" && card.messageId) {
+        } else if (card.action === "read" && card.messageId) {
+          setGmailItems([await getGmailMessage(card.messageId)]);
+        } else if (["delete", "trash"].includes(card.action) && card.messageId) {
           await trashGmailMessage(card.messageId);
           setResultNote(isEn ? "Email moved to Trash" : "Письмо перемещено в корзину");
         } else {
@@ -332,7 +345,21 @@ export function AssistantWorkspaceCard({
       }
 
       if (card.kind === "calendar") {
-        if (card.action === "list" || card.action === "check_free_busy" || card.authPromptOnly) {
+        if (card.action === "check_free_busy") {
+          const timeMin = card.startTime || new Date().toISOString();
+          const timeMax = card.endTime || new Date(Date.parse(timeMin) + 7200000).toISOString();
+          const slots = busySlots(await checkCalendarFreeBusy({ timeMin, timeMax }));
+          setResultNote(slots.length ? slots.map(b => formatDateTime(b.start, isEn) + " – " + formatDateTime(b.end, isEn)).join(", ") : isEn ? "Free" : "Свободно");
+        } else if (card.action === "update" && card.eventId) {
+          const updated = await updateCalendarEvent(card.eventId, {
+            summary: card.summary, location: card.location, description: card.description,
+            start: card.startTime ? { dateTime: card.startTime } : undefined,
+            end: card.endTime ? { dateTime: card.endTime } : undefined,
+            reminderMinutes: card.reminderMinutes,
+          });
+          setHtmlLink(updated.htmlLink || null);
+          setResultNote(isEn ? "Event updated" : "Событие обновлено");
+        } else if (card.action === "list" || card.authPromptOnly) {
           const items = await listCalendarEvents({
             timeMin: new Date().toISOString(),
             q: card.query || undefined,
@@ -351,7 +378,7 @@ export function AssistantWorkspaceCard({
         } else if (card.action === "delete" && card.eventId) {
           await deleteCalendarEvent(card.eventId);
           setResultNote(isEn ? "Event deleted from Google Calendar" : "Событие удалено из Google Календаря");
-        } else {
+        } else if (card.action === "create") {
           const startIso = card.startTime || new Date(Date.now() + 3600_000).toISOString();
           const endIso = card.endTime || new Date(Date.parse(startIso) + 3600_000).toISOString();
           const created = await createCalendarEvent({
@@ -388,7 +415,10 @@ export function AssistantWorkspaceCard({
       } else if (card.action === "complete" && card.taskId) {
         await updateGoogleTask(card.taskId, { status: "completed" }, card.taskListId || "@default");
         setResultNote(isEn ? "Task marked completed" : "Задача отмечена выполненной");
-      } else {
+      } else if (card.action === "update" && card.taskId) {
+        await updateGoogleTask(card.taskId, { title: card.title, notes: card.description, due: card.due }, card.taskListId || "@default");
+        setResultNote(isEn ? "Task updated" : "Задача обновлена");
+      } else if (card.action === "create") {
         await createGoogleTask(
           {
             title: card.title || card.summary || (isEn ? "New task" : "Новая задача"),
@@ -448,6 +478,9 @@ export function AssistantWorkspaceCard({
       {/* Action preview details */}
       {!card.authPromptOnly && (
         <div className="mt-2 space-y-1 rounded-xl bg-muted/40 px-2.5 py-2 text-[11px] text-foreground/90">
+          <div className="font-medium break-all">
+            {card.action} {card.messageId || card.eventId || card.taskId}
+          </div>
           {card.kind === "gmail" && (
             <>
               {card.to && <div><span className="text-muted-foreground">{isEn ? "To:" : "Кому:"}</span> {card.to}</div>}
@@ -562,6 +595,7 @@ export function AssistantWorkspaceCard({
               ? isEn
                 ? "Run again"
                 : "Выполнить снова"
+              : !card.authPromptOnly ? (isEn ? "Confirm" : "Подтвердить")
               : isEn
                 ? meta.enRunBtn
                 : meta.ruRunBtn}

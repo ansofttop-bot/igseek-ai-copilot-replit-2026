@@ -3042,6 +3042,7 @@ ${capabilityRules.join("\n")}\n`
                         if (raw && raw.trim()) {
                           const d = new Date(raw.trim());
                           if (!Number.isNaN(d.getTime())) return d.toISOString();
+                          if (parsedArgs.action === "update") throw new Error("Invalid event time");
                         }
                         return new Date(fallbackMs ?? Date.now() + 3600_000).toISOString();
                       };
@@ -3057,13 +3058,13 @@ ${capabilityRules.join("\n")}\n`
                       const calendarPayload = {
                         id: tc.id,
                         action: parsedArgs.action || "create",
-                        summary: parsedArgs.summary || "Calendar Event",
+                        summary: parsedArgs.summary || (parsedArgs.action === "update" ? undefined : "Calendar Event"),
                         description: parsedArgs.description,
                         location: parsedArgs.location,
-                        start: { dateTime: startIso },
-                        end: { dateTime: endIso },
-                        startTime: startIso,
-                        endTime: endIso,
+                        start: parsedArgs.action === "update" && !parsedArgs.start_time ? undefined : { dateTime: startIso },
+                        end: parsedArgs.action === "update" && !parsedArgs.end_time ? undefined : { dateTime: endIso },
+                        startTime: parsedArgs.action === "update" && !parsedArgs.start_time ? undefined : startIso,
+                        endTime: parsedArgs.action === "update" && !parsedArgs.end_time ? undefined : endIso,
                         reminderMinutes: remArray,
                         eventId: parsedArgs.event_id,
                         query: parsedArgs.query,
@@ -3106,7 +3107,7 @@ ${capabilityRules.join("\n")}\n`
                       const taskPayload = {
                         id: tc.id,
                         action: parsedArgs.action || "create",
-                        title: parsedArgs.title || "New Task",
+                        title: parsedArgs.title || (parsedArgs.action === "update" ? undefined : "New Task"),
                         notes: parsedArgs.notes,
                         due: normalizedDue,
                         taskId: parsedArgs.task_id,
