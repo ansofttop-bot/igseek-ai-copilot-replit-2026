@@ -1,6 +1,6 @@
 import { StartExamples } from "./StartExamples";
-import { memo, useRef, useState } from "react";
-import { ArrowUpRight, CalendarCheck, Feather, Lightbulb, MessagesSquare } from "lucide-react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
 import logo from "@/assets/igseek-logo.png";
 
@@ -42,8 +42,16 @@ export function Welcome({
 }) {
   const t = useT();
   const lang = useLang();
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(demo ? 0 : 1);
   const cards = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rail = cards.current;
+    if (!demo && rail && rail.scrollWidth > rail.clientWidth) {
+      // Center the replacement suggestion without scrolling the surrounding chat.
+      const distance = (rail.scrollWidth - rail.clientWidth) / 2;
+      rail.scrollTo({ left: lang === "ar" ? -distance : distance, behavior: "instant" });
+    }
+  }, [demo, show, lang]);
   const prompts = [
     demo
       ? {
@@ -59,11 +67,11 @@ export function Welcome({
           run: () => onPick(t("Help me plan my week. Ask about my priorities first.")),
         },
     {
-      icon: Feather,
-      title: t("Write a first draft"),
-      detail: t("Turn a few notes into a post or an email"),
+      icon: Scale,
+      title: t("Compare options"),
+      detail: t("Weigh the pros and cons"),
       run: () =>
-        onPick(t("Help me turn my notes into a draft. Ask who will read it and what I want to say.")),
+        onPick(t("Ask me which options I am considering and what matters to me, then compare them in a table.")),
     },
     {
       icon: Lightbulb,

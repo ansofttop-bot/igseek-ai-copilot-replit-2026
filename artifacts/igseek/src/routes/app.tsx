@@ -1,3 +1,4 @@
+import { splitUserContent, historyFiles } from "@/lib/drawer-history";
 import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { chatWithGitHub } from "@/lib/github-agent";
@@ -15,13 +16,14 @@ import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute } from "@tanstack/react-router";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
-import { ActionMenu, Composer, Dock, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
+import { ActionMenu, Composer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
   CircleUserRound,
   SlidersHorizontal,
   Share2,
   EllipsisVertical,
   FolderClosed,
+  GitBranch,
   LayoutGrid,
   List,
 } from "lucide-react";
@@ -32,7 +34,7 @@ import { makeT, localeFor, readStoredLang, syncDocumentLang, useLang, type LangC
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 
-import { firebaseClient as supabase, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
+import { firebaseClient as supabase, readLocalCollection, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
 import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
@@ -628,21 +630,15 @@ function Index() {
     try { return localStorage.getItem("igseek:apk:welcomeCards") !== "0"; } catch { return true; }
   });
   const apkRuntime = isApkRuntime();
-  const [apkDockEnabled, setApkDockEnabled] = useState(() => {
-    try { return window.localStorage.getItem("igseek:apk:bottomDock") !== "0"; } catch { return true; }
-  });
-
   useEffect(() => {
     const applySavedLayout = () => {
       try {
         document.documentElement.classList.toggle("apk-compact-messages", window.localStorage.getItem("igseek:apk:compactDensity") === "1");
-        setApkDockEnabled(window.localStorage.getItem("igseek:apk:bottomDock") !== "0");
       } catch {}
     };
     const onPreferenceChange = (event: Event) => {
       const detail = (event as CustomEvent<{ key?: string; value?: boolean }>).detail;
       if (detail?.key === "welcomeCards") setWelcomeCards(Boolean(detail.value));
-      if (detail?.key === "bottomDock") setApkDockEnabled(Boolean(detail.value));
       if (detail?.key === "compactDensity") document.documentElement.classList.toggle("apk-compact-messages", Boolean(detail.value));
     };
     applySavedLayout();
@@ -793,6 +789,28 @@ function Index() {
   };
 
   const [chats, setChats] = useState<ChatRow[]>([]);
+  // Only inspect cached messages while history is visible. No per-chat network reads.
+  const [drawerFiles, setDrawerFiles] = useState<ReturnType<typeof historyFiles>>();
+  useEffect(() => {
+    const owner = user?.id;
+    if (!mobileNavOpen || !owner) {
+      setDrawerFiles(undefined);
+      return;
+    }
+    const refresh = (event?: Event) => {
+      const detail = (event as CustomEvent | undefined)?.detail;
+      const collection = detail?.collection || detail?.table;
+      if (collection && collection !== "chat_messages") return;
+      const rows = owner === GUEST_ID
+        ? Object.entries(readGuestStore().messages).flatMap(([chat_id, list]) =>
+            list.map((row) => ({ ...row, chat_id, user_id: owner })))
+        : Object.values(readLocalCollection("chat_messages"));
+      setDrawerFiles(historyFiles(rows, owner));
+    };
+    refresh();
+    window.addEventListener("igseek:local-db-updated", refresh);
+    return () => window.removeEventListener("igseek:local-db-updated", refresh);
+  }, [mobileNavOpen, user?.id]);
   const activeChatTitle = useMemo(
     () => chats.find((c) => c.id === activeChatId)?.title || "",
     [chats, activeChatId],
@@ -3765,12 +3783,15 @@ function Index() {
       }}
     >
       <WorkspaceDrawer
+        key={user.id}
         open={mobileNavOpen}
         close={() => setMobileNavOpen(false)}
         go={go}
         newChat={startChat}
+        userName={user.name}
         active={tab}
         history={{
+          files: drawerFiles,
           activeChatId: tab === "engine" ? activeEngineChatId : tab === "chat" ? activeChatId : null,
           chats,
           projects,
@@ -3949,12 +3970,15 @@ function Index() {
             {tab === "chat" ? (
               <Header
                 menu={showMenu}
+                holdMenu={() => setHomeAssistOpen(true)}
                 chooseModel={showModel}
                 wave={() => go("wave")}
                 actions={messages.length ? chatActions : undefined}
               />
             ) : (
-              tab !== "flow" && tab !== "assistant" && (
+              tab === "assistant" ? (
+                <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)} />
+              ) : tab !== "flow" && (
                 <Header
                   back={() => go("more")}
                   title={t(navPrimary.find((item) => item.id === tab)?.label || "IGseek")}
@@ -4397,11 +4421,16 @@ function Index() {
                   }
                   choose={showModel}
                   research
+                  shortcuts={messages.length || githubRequest ? undefined : [
+                    { icon: FolderClosed, label: t("Projects"), run: () => go("projects") },
+                    { icon: Code2, label: "Engine", run: () => go("engine") },
+                  ]}
                   plugins={[
-                    { icon: Globe, label: "GitHub", run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
+                    { icon: GitBranch, label: "GitHub", chip: true, run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
                     {
                       icon: ImageIcon,
                       label: t("Create image"),
+                      chip: t("Image"),
                       run: () => {
                         setInput(t("Create an image of ") + input.replace(/^@/, ""));
                         composerRef.current?.focus();
@@ -4410,14 +4439,15 @@ function Index() {
                     {
                       icon: Globe,
                       label: t("Web search"),
+                      chip: t("Search"),
                       selected: webSearch,
                       run: () => setWebSearch((v) => !v),
                     },
-                    { icon: Library, label: t("Library"), run: chooseFromLibrary },
-                    { icon: BookOpen, label: t("Skills"), run: () => go("skills") },
+                    { icon: Library, label: t("Library"), chip: true, run: chooseFromLibrary },
+                    { icon: BookOpen, label: t("Skills"), chip: true, run: () => go("skills") },
                     { icon: Brain, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
                     { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
-                    { icon: Film, label: t("Video Studio"), run: () => go("video") },
+                    { icon: Film, label: t("Video Studio"), chip: true, run: () => go("video") },
                     { icon: Bot, label: t("AI Model"), run: showModel },
                     {
                       icon: Sparkles,
@@ -4431,14 +4461,10 @@ function Index() {
             )}
           </>
         )}
-        {(!apkRuntime || apkDockEnabled) && (
-          <Dock active={tab === "chat" || tab === "assistant" ? tab : "more"} go={go} onHomeLongPress={() => setHomeAssistOpen(true)} />
-        )}
       </main>
 
       <ApkModelAgentSheet
         open={modelSheetOpen}
-        lang={lang}
         isPro={subscriptionState.isPro}
         isUltra={Boolean(subscriptionState.isUltra)}
         model={model}
@@ -6222,57 +6248,6 @@ function ImageGenerationPlaceholder({ title, prompt }: { title: string; prompt?:
       <strong className="line-clamp-3" title={prompt}>{prompt || title}</strong>
     </div>
   );
-}
-
-function splitUserContent(
-  content: string,
-): Array<
-  | { type: "text"; text: string }
-  | { type: "image"; url: string; name?: string }
-  | { type: "file"; name: string; size?: string; mimeType?: string }
-> {
-  const re = /<!--IGFILE:([^>]+)-->[\s\S]*?<!--\/IGFILE-->|!\[([^\]]*)\]\((data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+)\)/g;
-  const parts: Array<
-    | { type: "text"; text: string }
-    | { type: "image"; url: string; name?: string }
-    | { type: "file"; name: string; size?: string; mimeType?: string }
-  > = [];
-  const cleanText = (raw: string) =>
-    raw
-      .split("\n")
-      .filter((line) => !line.trim().startsWith("[Image]"))
-      .join("\n")
-      .trim();
-  const pushText = (raw: string) => {
-    const text = cleanText(raw);
-    if (text) parts.push({ type: "text", text });
-  };
-  let last = 0;
-  for (const match of content.matchAll(re)) {
-    pushText(content.slice(last, match.index));
-    if (match[1]) {
-      try {
-        const meta = JSON.parse(decodeURIComponent(match[1])) as {
-          name?: string;
-          size?: string;
-          mimeType?: string;
-        };
-        parts.push({
-          type: "file",
-          name: meta.name || "file",
-          size: meta.size,
-          mimeType: meta.mimeType,
-        });
-      } catch {
-        parts.push({ type: "file", name: "file" });
-      }
-    } else if (match[3]) {
-      parts.push({ type: "image", url: match[3], name: match[2] || undefined });
-    }
-    last = (match.index ?? 0) + match[0].length;
-  }
-  pushText(content.slice(last));
-  return parts;
 }
 
 function mergeUserTextWithAttachments(originalContent: string, nextVisibleText: string): string {

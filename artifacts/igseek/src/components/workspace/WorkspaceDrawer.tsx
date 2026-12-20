@@ -7,6 +7,8 @@ import {
   ChevronDown,
   CodeXml,
   FolderClosed,
+  FileText,
+  Image as Picture,
   House,
   LayoutGrid,
   Loader2,
@@ -15,11 +17,11 @@ import {
   Puzzle,
   Search,
   Settings,
-  SquarePen,
+  MessageCirclePlus,
   Trash2,
   X,
 } from "lucide-react";
-import { drawerHistory, type DrawerChat } from "@/lib/drawer-history";
+import { drawerHistory, type DrawerChat, type HistoryFile } from "@/lib/drawer-history";
 import { useT } from "@/lib/i18n";
 import { ActionMenu, Brand, SearchField, type Destination } from "./WorkspaceShell";
 
@@ -37,12 +39,14 @@ type DrawerProps = {
   newChat: () => void;
   active: Destination;
   history?: HistoryProps;
+  userName?: string;
   children?: ReactNode;
 };
 
 type HistoryProps = {
   activeChatId: string | null;
   chats: readonly DrawerChat[];
+  files?: ReadonlyMap<string, HistoryFile>;
   projects: readonly { id: string; name: string }[];
   loading: boolean;
   engineChatIds: ReadonlySet<string>;
@@ -53,7 +57,16 @@ type HistoryProps = {
   onDelete: (chat: DrawerChat) => void;
 };
 
-export function WorkspaceDrawer({ open, close, go, newChat, active, history, children }: DrawerProps) {
+export function WorkspaceDrawer({
+  open,
+  close,
+  go,
+  newChat,
+  active,
+  history,
+  userName,
+  children,
+}: DrawerProps) {
   const t = useT();
   const [selectedProject, setSelectedProject] = useState("");
   const [query, setQuery] = useState<string | null>(null);
@@ -64,7 +77,7 @@ export function WorkspaceDrawer({ open, close, go, newChat, active, history, chi
   const searching = query !== null;
   const endSearch = () => {
     setQuery(null);
-    searchButton.current?.focus();
+    requestAnimationFrame(() => searchButton.current?.focus());
   };
   return (
     <Dialog.Root
@@ -103,38 +116,29 @@ export function WorkspaceDrawer({ open, close, go, newChat, active, history, chi
         >
           <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
           <div className="seek-drawer-head">
-            <Brand />
-            {history && (
-              <button
-                ref={searchButton}
-                type="button"
-                aria-label={t("Search chats")}
-                aria-expanded={searching}
-                onClick={() => {
-                  if (searching) return endSearch();
-                  setQuery("");
-                  if (body.current) body.current.scrollTop = 0;
-                }}
-              >
-                <Search />
-              </button>
+            {userName ? (
+              <span className="seek-identity">
+                <i aria-hidden="true">{Array.from(userName.trim())[0]?.toUpperCase()}</i>
+                <span dir="auto">{userName}</span>
+              </span>
+            ) : (
+              <Brand />
             )}
+            <button
+              type="button"
+              aria-label={t("New chat")}
+              title={t("New chat")}
+              onClick={() => {
+                close();
+                newChat();
+              }}
+            >
+              <MessageCirclePlus />
+            </button>
             <Dialog.Close aria-label={t("Close")}>
               <X />
             </Dialog.Close>
           </div>
-          {searching && (
-            <SearchField
-              autoFocus
-              value={query}
-              setValue={(value) => {
-                setQuery(value);
-                if (body.current) body.current.scrollTop = 0;
-              }}
-              label={t("Search chats")}
-              onClose={endSearch}
-            />
-          )}
           <div className="seek-drawer-body" ref={body}>
             {!searching && (
               <nav aria-label={t("Workspace navigation")}>
@@ -168,8 +172,35 @@ export function WorkspaceDrawer({ open, close, go, newChat, active, history, chi
             )}
           </div>
           <div className="seek-drawer-foot">
+            {searching ? (
+              <SearchField
+                autoFocus
+                value={query}
+                setValue={(value) => {
+                  setQuery(value);
+                  if (body.current) body.current.scrollTop = 0;
+                }}
+                label={t("Search chats")}
+                onClose={endSearch}
+              />
+            ) : history ? (
+              <button
+                ref={searchButton}
+                type="button"
+                className="seek-history-search"
+                aria-label={t("Search chats")}
+                onClick={() => {
+                  setQuery("");
+                  if (body.current) body.current.scrollTop = 0;
+                }}
+              >
+                <Search />
+                {t("Search")}
+              </button>
+            ) : null}
             <button
               type="button"
+              className="seek-config"
               aria-label={t("Settings")}
               onClick={() => {
                 close();
@@ -177,17 +208,7 @@ export function WorkspaceDrawer({ open, close, go, newChat, active, history, chi
               }}
             >
               <Settings />
-            </button>
-            <button
-              type="button"
-              className="seek-primary"
-              onClick={() => {
-                close();
-                newChat();
-              }}
-            >
-              <SquarePen aria-hidden="true" />
-              {t("New chat")}
+              {!history && t("Settings")}
             </button>
           </div>
         </Dialog.Content>
@@ -239,6 +260,7 @@ function ChatHistory(
         const engine = props.engineChatIds.has(id);
         const current = props.activeChatId === id;
         const title = chat.title || untitled;
+        const file = props.files?.get(id);
         const Icon = engine ? CodeXml : saved ? Bookmark : MessageSquare;
         return (
           <div key={id} className="seek-history" data-active={current}>
@@ -274,7 +296,10 @@ function ChatHistory(
                   )}
                   {engine && <span className="sr-only">{t("Engine")} </span>}
                   {saved && <span className="sr-only">{t("Saved")} </span>}
-                  <span dir="auto">{title}</span>
+                  <span className="seek-history-title">
+                    <span dir="auto">{title}</span>
+                    {file && <FilePreview file={file} />}
+                  </span>
                 </button>
                 <ActionMenu
                   label={`${t("More")} · ${title}`}
@@ -299,5 +324,25 @@ function ChatHistory(
         </p>
       )}
     </>
+  );
+}
+
+function FilePreview({ file }: { file: HistoryFile }) {
+  const t = useT();
+  const Icon = file.image ? Picture : FileText;
+  const extension = file.name.match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase();
+  const fallback = t(file.image ? "Image" : "File");
+  return (
+    <span className="seek-file-preview" title={file.name}>
+      <Icon aria-hidden="true" />
+      <span>
+        <span dir="auto">{file.name || fallback}</span>
+        <small>
+          {extension || fallback}
+          {file.size && " · " + file.size}
+        </small>
+      </span>
+      {file.count > 1 && <small>+{file.count - 1}</small>}
+    </span>
   );
 }

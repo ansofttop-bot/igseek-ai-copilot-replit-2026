@@ -8,7 +8,6 @@ import {
   ArrowUp,
   AudioLines,
   Bookmark,
-  Bot,
   Camera,
   Check,
   ChevronRight,
@@ -18,7 +17,6 @@ import {
   FileCode,
   FolderClosed,
   HardDriveDownload,
-  House,
   Image as Photo,
   Library,
   Loader2,
@@ -67,9 +65,9 @@ type Action = {
   icon: LucideIcon;
   run: () => void;
   selected?: boolean;
+  chip?: true | string;
   disabled?: boolean;
 };
-type Area = "chat" | "assistant" | "more";
 
 export function Brand() {
   return (
@@ -86,6 +84,7 @@ export function Header({
   title,
   back,
   menu,
+  holdMenu,
   wave,
   chooseModel,
   actions,
@@ -94,15 +93,41 @@ export function Header({
   title?: string;
   back?: () => void;
   menu?: () => void;
+  holdMenu?: () => void;
   wave?: () => void;
   chooseModel?: () => void;
   actions?: Action[];
   children?: ReactNode;
 }) {
   const t = useT();
+  const timer = useRef<number | undefined>(undefined);
+  const held = useRef(false);
+  const cancel = () => window.clearTimeout(timer.current);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <header className="seek-head">
-      <button className="seek-round" aria-label={t(back ? "Back" : "Menu")} onClick={back || menu}>
+      <button
+        className="seek-round"
+        aria-label={t(back ? "Back" : "Menu")}
+        onPointerDown={(event) => {
+          held.current = false;
+          cancel();
+          if (!holdMenu || event.button !== 0) return;
+          timer.current = window.setTimeout(() => {
+            held.current = true;
+            holdMenu();
+            navigator.vibrate?.(35);
+          }, 420);
+        }}
+        onPointerUp={cancel}
+        onPointerCancel={cancel}
+        onPointerLeave={cancel}
+        onContextMenu={holdMenu ? (e) => e.preventDefault() : undefined}
+        onClick={(event) => {
+          if (!held.current || !event.detail) (back || menu)?.();
+          held.current = false;
+        }}
+      >
         {back ? (
           <ArrowLeft />
         ) : (
@@ -161,89 +186,6 @@ export function ActionMenu({ actions, label }: { actions: Action[]; label?: stri
   );
 }
 
-function GridIcon({ active }: { active: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" fill={active ? "currentColor" : "none"}>
-      {[7, 17].flatMap((x) => [7, 17].map((y) => <circle key={x * 100 + y} cx={x} cy={y} r={3.5} />))}
-    </svg>
-  );
-}
-
-export function Dock({
-  active,
-  go,
-  onHomeLongPress,
-}: {
-  active: Area;
-  go: Go;
-  onHomeLongPress?: () => void;
-}) {
-  const t = useT();
-  const holdTimerRef = useRef<number | null>(null);
-  const longPressedRef = useRef(false);
-
-  const clearHold = () => {
-    if (holdTimerRef.current !== null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-  };
-
-  return (
-    <nav className="seek-dock" aria-label={t("Workspace navigation")}>
-      {(["chat", "assistant", "more"] as const).map((id, i) => (
-        <button
-          key={id}
-          title={t(["Home", "Assistant", "More"][i])}
-          aria-label={t(["Home", "Assistant", "More"][i])}
-          aria-current={active === id ? "page" : undefined}
-          onPointerDown={
-            id === "chat" && onHomeLongPress
-              ? () => {
-                  longPressedRef.current = false;
-                  clearHold();
-                  holdTimerRef.current = window.setTimeout(() => {
-                    longPressedRef.current = true;
-                    try {
-                      navigator.vibrate?.(35);
-                    } catch {}
-                    onHomeLongPress();
-                  }, 420);
-                }
-              : undefined
-          }
-          onPointerUp={id === "chat" ? clearHold : undefined}
-          onPointerLeave={id === "chat" ? clearHold : undefined}
-          onPointerCancel={id === "chat" ? clearHold : undefined}
-          onContextMenu={
-            id === "chat" && onHomeLongPress
-              ? (e) => {
-                  e.preventDefault();
-                }
-              : undefined
-          }
-          onClick={() => {
-            if (id === "chat" && longPressedRef.current) {
-              longPressedRef.current = false;
-              return;
-            }
-            go(id);
-          }}
-        >
-          {i === 0 ? (
-            <House fill={active === id ? "currentColor" : "none"} />
-          ) : i === 1 ? (
-            <Bot />
-          ) : (
-            <GridIcon active={active === id} />
-          )}
-          <span>{t(["Home", "Assistant", "More"][i])}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
-
 export function SearchField({
   value,
   setValue,
@@ -280,11 +222,19 @@ export function SearchField({
         placeholder={label}
       />
       {(value || onClose) && !audio.isRecording && !audio.isTranscribing ? (
-        <button type="button" aria-label={t(value ? "Clear" : "Close")} onClick={() => (value ? setValue("") : onClose?.())}>
+        <button
+          type="button"
+          aria-label={t(value ? "Clear" : "Close")}
+          onClick={() => (value ? setValue("") : onClose?.())}
+        >
           <X />
         </button>
       ) : voice ? (
-        <button aria-label={t(audio.isRecording ? "Stop recording" : "Voice input")} onClick={() => audio.toggle()} disabled={audio.isTranscribing}>
+        <button
+          aria-label={t(audio.isRecording ? "Stop recording" : "Voice input")}
+          onClick={() => audio.toggle()}
+          disabled={audio.isTranscribing}
+        >
           {audio.isTranscribing ? (
             <Loader2 className="animate-spin" />
           ) : audio.isRecording ? (
@@ -364,6 +314,7 @@ type ComposerProps = {
   model: string;
   choose: () => void;
   plugins: Action[];
+  shortcuts?: Action[];
   attach: (source: "camera" | "photo" | "files") => void;
   expand?: () => void;
   tray?: ReactNode;
@@ -383,6 +334,7 @@ export function Composer({
   model,
   choose,
   plugins,
+  shortcuts,
   attach,
   expand,
   tray,
@@ -456,127 +408,162 @@ export function Composer({
       send();
     }
   };
-  return (
-    <form
-      ref={root}
-      onPointerDown={(e) => {
-        if (document.activeElement === field.current && (e.target as Element).closest("button"))
-          e.preventDefault();
-      }}
-      className="seek-compose"
-      data-expanded={expanded}
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
+  const chips = shortcuts && !busy && !value && !tray && !focus && !menu && (
+    <div
+      className="seek-chips"
+      role="group"
+      aria-label={t("Tools")}
+      onWheel={({ currentTarget, deltaX, deltaY, ctrlKey }) => {
+        if (!deltaX && !ctrlKey)
+          currentTarget.scrollLeft += deltaY * (currentTarget.matches(":dir(rtl)") ? -1 : 1);
       }}
     >
-      {menu && (
-        <div
-          className={"seek-picker seek-" + menu}
-          role="group"
-          aria-label={t(menu === "attach" ? "Attachments" : "Plugins")}
-        >
-          {menu === "plugins" && <h2>{t("Plugins")}</h2>}
-          {(menu === "attach" ? options : plugins).map(
-            ({ icon: Icon, label, run: action, selected, disabled }, i) => (
-              <div className="seek-option" key={label}>
-                {menu === "plugins" && i === 1 && research && (
-                  <div
-                    data-research-menu
-                    onClick={() => {
-                      run(() => {});
-                    }}
-                  />
-                )}
-                <button type="button" disabled={disabled} aria-pressed={selected} onClick={() => run(action)}>
-                  <span>
-                    <Icon />
-                  </span>
-                  {label}
-                  {selected && <Check size={18} />}
-                </button>
-              </div>
-            ),
-          )}
-        </div>
+      {[...shortcuts, ...plugins.filter((item) => item.chip)].map(
+        ({ icon: Icon, label, chip, run, selected, disabled }) => (
+          <button
+            type="button"
+            key={label}
+            onClick={run}
+            aria-pressed={selected}
+            disabled={disabled}
+            title={label}
+          >
+            <Icon aria-hidden="true" />
+            {typeof chip === "string" ? chip : label}
+          </button>
+        ),
       )}
-      {tray}
-      <SkillDraftChip draft={value} onChange={change} t={t} />
-      <textarea
-        ref={field}
-        rows={1}
-        aria-label={t("Message text")}
-        placeholder={t(busy ? "Add" : "Ask IGseek")}
-        value={value}
-        onInput={sync}
-        onFocus={() => {
-          setFocus(true);
-          if (menu === "attach") setMenu(null);
-        }}
-        onBlur={() => setFocus(false)}
-        onChange={(e) => {
-          const s = e.target.value;
-          change(s);
-          setMenu(s === "@" ? "plugins" : null);
-        }}
-        onKeyDown={(e) => {
-          if (
-            e.key === "Enter" &&
-            !e.shiftKey &&
-            !e.nativeEvent.isComposing &&
-            !navigator.maxTouchPoints &&
-            !matchMedia("(pointer: coarse)").matches
-          ) {
+    </div>
+  );
+  return (
+    <>
+      {chips}
+      <form
+        ref={root}
+        onPointerDown={(e) => {
+          if (document.activeElement === field.current && (e.target as Element).closest("button"))
             e.preventDefault();
-            submit();
-          }
         }}
-      />
-      <button
-        type="button"
-        className="seek-plus"
-        aria-label={t("Attachments")}
-        aria-expanded={!!menu}
-        onClick={() => setMenu(menu ? null : "attach")}
+        className="seek-compose"
+        data-expanded={expanded}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
       >
-        <Plus />
-      </button>
-      {expanded && (
-        <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
-          <strong>{model}</strong>
-          <ChevronDown size={14} />
-          <span>
-            {[deep && t("Deep Research"), ...plugins.filter((p) => p.selected).map((p) => p.label)]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
+        {menu && (
+          <div
+            className={"seek-picker seek-" + menu}
+            role="group"
+            aria-label={t(menu === "attach" ? "Attachments" : "Plugins")}
+          >
+            {menu === "plugins" && <h2>{t("Plugins")}</h2>}
+            {(menu === "attach" ? options : plugins).map(
+              ({ icon: Icon, label, run: action, selected, disabled }, i) => (
+                <div className="seek-option" key={label}>
+                  {menu === "plugins" && i === 1 && research && (
+                    <div
+                      data-research-menu
+                      onClick={() => {
+                        run(() => {});
+                      }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={selected}
+                    onClick={() => run(action)}
+                  >
+                    <span>
+                      <Icon />
+                    </span>
+                    {label}
+                    {selected && <Check size={18} />}
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+        )}
+        {tray}
+        <SkillDraftChip draft={value} onChange={change} t={t} />
+        <textarea
+          ref={field}
+          rows={1}
+          aria-label={t("Message text")}
+          placeholder={t(busy ? "Add" : "Ask IGseek")}
+          value={value}
+          onInput={sync}
+          onFocus={() => {
+            setFocus(true);
+            if (menu === "attach") setMenu(null);
+          }}
+          onBlur={() => setFocus(false)}
+          onChange={(e) => {
+            const s = e.target.value;
+            change(s);
+            setMenu(s === "@" ? "plugins" : null);
+          }}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              !navigator.maxTouchPoints &&
+              !matchMedia("(pointer: coarse)").matches
+            ) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="seek-plus"
+          aria-label={t("Attachments")}
+          aria-expanded={!!menu}
+          onClick={() => setMenu(menu ? null : "attach")}
+        >
+          <Plus />
         </button>
-      )}
-      {expand && value.length > 100 && (
-        <button type="button" onClick={expand} aria-label={t("Full text")}>
-          <Maximize2 size={18} />
+        {expanded && (
+          <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
+            <strong>{model}</strong>
+            <ChevronDown size={14} />
+            <span>
+              {[deep && t("Deep Research"), ...plugins.filter((p) => p.selected).map((p) => p.label)]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </button>
+        )}
+        {expand && value.length > 100 && (
+          <button type="button" onClick={expand} aria-label={t("Full text")}>
+            <Maximize2 size={18} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="seek-mic"
+          aria-label={t(recording ? "Stop recording" : "Voice input")}
+          onClick={mic}
+          disabled={transcribing}
+          aria-pressed={!!recording}
+        >
+          {transcribing ? <Loader2 className="animate-spin" /> : recording ? <MicOff /> : <Mic />}
         </button>
-      )}
-      <button
-        type="button"
-        className="seek-mic"
-        aria-label={t(recording ? "Stop recording" : "Voice input")}
-        onClick={mic}
-        disabled={transcribing}
-        aria-pressed={!!recording}
-      >
-        {transcribing ? <Loader2 className="animate-spin" /> : recording ? <MicOff /> : <Mic />}
-      </button>
-      {busy ? (
-        <button type="button" className="seek-send" aria-label={t("Stop")} onClick={stop}>
-          <Square size={14} fill="currentColor" />
-        </button>
-      ) : value.trim() || tray ? (
-        <button type="submit" className="seek-send" disabled={disabled} aria-label={t("Send")}>
-          <ArrowUp size={21} />
-        </button>
-      ) : null}
-    </form>
+        {busy ? (
+          <button type="button" className="seek-send" aria-label={t("Stop")} onClick={stop}>
+            <Square size={14} fill="currentColor" />
+          </button>
+        ) : value.trim() || tray ? (
+          <button type="submit" className="seek-send" disabled={disabled} aria-label={t("Send")}>
+            <ArrowUp size={21} />
+          </button>
+        ) : null}
+      </form>
+    </>
   );
 }
 

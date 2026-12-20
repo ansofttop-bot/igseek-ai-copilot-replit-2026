@@ -290,3 +290,28 @@ test("Drive reads metadata only after consent and surfaces a denied scope", asyn
   request.mock.mockImplementation(async () => new Response(null, {status:403}));
   await assert.rejects(recentDriveFiles("fixture"), /403/);
 });
+
+test("drawer shows the latest attachment and count without exposing another account or the contents", async () => {
+  const { historyFiles } = await import("../src/lib/drawer-history.ts");
+  const file = (name: string) =>
+    `<!--IGFILE:${encodeURIComponent(JSON.stringify({name, size: "14.52 KB"}))}-->private text<!--/IGFILE-->`;
+  const message = { user_id: "one", chat_id: "a", role: "user", position: 2, content: file("Отчёт.md") };
+  const previews = historyFiles([
+    message,
+    { ...message, position: 1, content: file("notes.txt") + file("b.pdf") },
+    { ...message, role: "assistant", content: file("reply.doc") },
+    { ...message, user_id: "two", content: file("foreign.doc") },
+    { userId: "one", chatId: "b", role: "user", content: "![photo.jpg](data:image/jpeg;base64,AAAA)" },
+    { ...message, chat_id: "c", content: "Only text" },
+  ], "one");
+  assert.equal(previews.size, 2);
+  assert.deepEqual(previews.get("a"), { name: "Отчёт.md", image: false, size: "14.52 KB", count: 3 });
+  assert.deepEqual(previews.get("b"), { name: "photo.jpg", image: true, size: undefined, count: 1 });
+});
+
+test("malformed file metadata cannot break history or expose file text", async () => {
+  const { historyFiles, splitUserContent } = await import("../src/lib/drawer-history.ts");
+  const content = "<!--IGFILE:%xx-->body<!--/IGFILE-->\nCheck it";
+  assert.deepEqual(splitUserContent(content), [{ type: "file", name: "file" }, { type: "text", text: "Check it" }]);
+  assert.equal(historyFiles([{ user_id: "u", chat_id: "a", role: "user", content }], "u").get("a")?.name, "file");
+});

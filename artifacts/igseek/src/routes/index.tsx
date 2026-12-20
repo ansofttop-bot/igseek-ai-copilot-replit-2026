@@ -3,7 +3,6 @@ import { toast } from "sonner";
 import {
   Composer,
   Header,
-  Dock,
   More,
   SettingsView,
   Welcome,
@@ -547,25 +546,26 @@ function Landing() {
                   setTab("models");
                   about();
                 }}
+                shortcuts={[{ icon: Code2, label: "Engine", run: () => go("engine") }]}
                 plugins={[
                   {
                     icon: ImageIcon,
                     label: t("Create image"),
+                    chip: t("Image"),
                     run: () => {
                       setDraft(t("Create an image of "));
                       field.current?.focus();
                     },
                   },
-                  { icon: Globe, label: t("Web search"), run: signIn },
-                  { icon: Library, label: t("Library"), run: signIn },
-                  { icon: BookOpen, label: t("Skills"), run: signIn },
+                  { icon: Globe, label: t("Web search"), chip: t("Search"), run: signIn },
+                  { icon: Library, label: t("Library"), chip: true, run: signIn },
+                  { icon: BookOpen, label: t("Skills"), chip: true, run: signIn },
                   { icon: Brain, label: t("Deep Reasoning"), run: signIn },
                 ]}
               />
             </div>
           </>
         )}
-        <Dock go={go} active={page === "more" || page === "about" ? "more" : "chat"} />
       </main>
       <WorkspaceDrawer
         open={menu}

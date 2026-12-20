@@ -234,7 +234,7 @@ export function AssistantChatView({
   }, [messages, uid]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (messages.length) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, streaming]);
 
   useEffect(() => {
