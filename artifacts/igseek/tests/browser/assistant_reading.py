@@ -99,21 +99,24 @@ def run(browser, server):
         server.frames.put(("tool_activity", {**tool, "state": "running"}))
         server.frames.put(("delta", "First local chunk. "))
         expect(assistant.get_by_text("First local chunk.", exact=True)).to_be_visible()
-        expect(assistant.locator(".ig-fox-video-orb video, .ig-mini-fox video")).to_have_count(0)
+        expect(page.locator("header .ig-fox-video-orb video, .ig-mini-fox video")).to_have_count(0)
 
         # The OS preference can change without reloading the app. A browser
         # without an MP4 decoder may fall back to the poster after requesting it.
         with page.expect_request(re.compile(r"/fox/fox-(?:light-)?tail-wag\.mp4")):
             page.emulate_media(reduced_motion="no-preference")
         page.emulate_media(reduced_motion="reduce")
-        expect(assistant.locator(".ig-fox-video-orb video, .ig-mini-fox video")).to_have_count(0)
+        expect(page.locator("header .ig-fox-video-orb video, .ig-mini-fox video")).to_have_count(0)
 
+        fox = page.locator("header .ig-fox-video-orb")
+        fox_before = fox.bounding_box()
         feed.evaluate("f => { f.scrollTop = 100; }")
         jump = assistant.get_by_role("button", name="Jump to latest")
         expect(jump).to_be_visible()
         server.frames.put(("delta", "More text. " * 950 + "LAST_CHUNK"))
         expect(assistant.get_by_text(re.compile("LAST_CHUNK$"))).to_have_count(1)
         assert abs(feed.evaluate("f => f.scrollTop") - 100) <= 2, "A new chunk stole the reading position"
+        assert fox.bounding_box() == fox_before, "The header mascot moved with the message feed"
         jump.tap()
         at_bottom()
         server.frames.put(("delta", " Extra text." * 115))

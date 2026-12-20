@@ -9,10 +9,10 @@ import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { getGitHubConnection } from "@/lib/plugins-store";
 import { githubLookup } from "@/lib/github-read";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Bot,
-  Calendar,
   Check,
   Code2,
   Copy,
@@ -98,70 +98,6 @@ function mapToolToFoxState(tool?: string): FoxActivityState {
   return "thinking";
 }
 
-type QuickPlaybook = {
-  icon: typeof Terminal;
-  label: string;
-  hint: string;
-  prompt: string;
-  proBadge?: boolean;
-};
-
-const QUICK_PLAYBOOKS_RU: QuickPlaybook[] = [
-  {
-    icon: Terminal,
-    label: "Терминал Debian",
-    hint: "Реальный Linux-шелл и /workspace",
-    prompt: "Выполни в терминале Debian uname -a и покажи содержимое /workspace",
-  },
-  {
-    icon: Mail,
-    label: "Разобрать почту Gmail",
-    hint: "Сортировка входящих и важные письма",
-    prompt: "Отсортируй мою почту Gmail: выдели важные письма и предложи ответы",
-  },
-  {
-    icon: Calendar,
-    label: "Поставить встречу в Календарь",
-    hint: "Событие и напоминание в Google",
-    prompt: "Поставь встречу в Google Календаре на завтра в 11:00 — Планирование недели",
-  },
-  {
-    icon: Users,
-    label: "Запустить субагентов",
-    hint: "Делегировать подзадачи параллельно",
-    prompt: "Создай двух субагентов: Архитектора и QA-инженера, чтобы спроектировать и проверить план запуска мини-приложения",
-    proBadge: true,
-  },
-];
-
-const QUICK_PLAYBOOKS_EN: QuickPlaybook[] = [
-  {
-    icon: Terminal,
-    label: "Debian Terminal",
-    hint: "Real Linux shell & /workspace",
-    prompt: "Run uname -a in the Debian terminal and list /workspace",
-  },
-  {
-    icon: Mail,
-    label: "Sort Gmail Inbox",
-    hint: "Prioritize emails & draft replies",
-    prompt: "Sort my Gmail inbox: highlight urgent emails and suggest replies",
-  },
-  {
-    icon: Calendar,
-    label: "Schedule Calendar Event",
-    hint: "Add date & reminder in Google",
-    prompt: "Add a meeting in Google Calendar for tomorrow at 11:00 AM — Weekly Planning",
-  },
-  {
-    icon: Users,
-    label: "Spawn Subagents",
-    hint: "Delegate parallel specialist tasks",
-    prompt: "Spawn two subagents (Architect and QA Engineer) to design and audit a mini-app launch plan",
-    proBadge: true,
-  },
-];
-
 const PRO_EFFORT_PRESETS: Array<{ id: EffortLevel; label: string }> = [
   { id: "low", label: "Low" },
   { id: "medium", label: "Med" },
@@ -179,6 +115,8 @@ type AssistantChatProps = {
   ultraModel?: string;
   effort: EffortLevel;
   onOpenPro: () => void;
+  identityHost: HTMLElement | null;
+  settingsHost: HTMLElement | null;
   onRequireAuth: () => void;
   onOpenModel?: () => void;
   onSelectEffort?: (next: EffortLevel) => void;
@@ -203,6 +141,8 @@ function AssistantThreadView({
   ultraModel = "",
   effort,
   onOpenPro,
+  identityHost,
+  settingsHost,
   onRequireAuth,
   onOpenModel,
   onSelectEffort,
@@ -288,15 +228,6 @@ function AssistantThreadView({
     const feed = feedRef.current;
     if (followLatest.current && feed) feed.scrollTop = feed.scrollHeight;
   }, [messages, streaming]);
-
-  useEffect(() => {
-    if (streaming) return;
-    if (input.trim().length > 0) {
-      setFoxState("listening");
-    } else if (foxState === "listening") {
-      setFoxState("idle");
-    }
-  }, [input, streaming, foxState]);
 
   const stopStreaming = useCallback(() => {
     const request = active.current;
@@ -580,8 +511,6 @@ function AssistantThreadView({
     if (reply?.role === "assistant" && user?.role === "user") void sendMessage(user.content, reply.id);
   }, [messages, streaming, sendMessage]);
 
-  const quickPlaybooks = isEn ? QUICK_PLAYBOOKS_EN : QUICK_PLAYBOOKS_RU;
-  const hasCustomDraft = !!input.trim() && !quickPlaybooks.some(item => item.prompt === input);
   const activeEffort = isPro ? effort : "low";
   const modelDisplayName =
     (model === "f1" ? "F1" : model === "chat" ? "Chat" : "Instinct") +
@@ -600,10 +529,10 @@ function AssistantThreadView({
 
   const mascot = (
     <AssistantFoxMascot
-      state={foxState}
-      detail={foxDetail}
+      state={voice.isRecording ? "listening" : voice.isTranscribing ? "thinking" : foxState}
+      detail={voice.isRecording ? "" : voice.isTranscribing
+        ? (isEn ? "Transcribing…" : "Распознаю речь…") : foxDetail}
       lang={lang}
-      compact={messages.length > 0}
       isPro={isPro}
       isUltra={isUltra}
     />
@@ -611,18 +540,35 @@ function AssistantThreadView({
 
   return (
     <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-4 sm:px-6">
-      {/* Quiet Chrome Top Bar */}
-      <div className="ig-assistant-toolbar flex flex-wrap items-center justify-between gap-2 pt-3 pb-1">
+      {/* The thread owns its activity and focus, but the fox and settings live
+          in the fixed workspace header, never inside the scrolling transcript. */}
+      {identityHost && createPortal(mascot, identityHost)}
+      {settingsHost && createPortal(
+        <button
+          type="button"
+          onClick={event => openWorkspace("settings", event.currentTarget)}
+          aria-haspopup="dialog"
+          aria-label={isEn ? "Assistant settings" : "Настройки ассистента"}
+          title={isEn ? "Assistant settings" : "Настройки ассистента"}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+        >
+          <Settings className="h-4 w-4" strokeWidth={1.5} />
+        </button>,
+        settingsHost,
+      )}
+      {/* Conversation tools */}
+      <div className="ig-assistant-toolbar flex flex-wrap items-center justify-between gap-2 pt-2 pb-1">
         <div className="inline-flex items-center rounded-lg border border-border bg-surface p-1 text-xs">
           <AssistantThreadPicker {...history} isEn={isEn} streaming={streaming} />
           <button
             type="button"
+            title={isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}
             aria-haspopup="dialog"
             onClick={event => openWorkspace("briefing", event.currentTarget)}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
             <Mail className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} />
-            {isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}
+            <span className="ig-briefing-label">{isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}</span>
           </button>
         </div>
 
@@ -663,23 +609,12 @@ function AssistantThreadView({
               <span className="hidden sm:inline">{isEn ? "New" : "Новый"}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={event => openWorkspace("settings", event.currentTarget)}
-            aria-haspopup="dialog"
-            aria-label={isEn ? "Assistant settings" : "Настройки ассистента"}
-            title={isEn ? "Assistant settings" : "Настройки ассистента"}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
-          >
-            <Settings className="h-4 w-4" strokeWidth={1.5} />
-          </button>
         </div>
       </div>
 
       {(history.storageFailed || transcriptNotSaved || draftNotSaved) && <p role="status" className="text-xs text-muted-foreground">
         {isEn ? "Browser storage is unavailable. Recent changes may not survive a reload." : "Хранилище браузера недоступно. После перезагрузки последние изменения могут пропасть."}
       </p>}
-      {messages.length > 0 && mascot}
 
       {/* Scrollable Chat Feed */}
       <div className="relative min-h-0 flex-1">
@@ -698,98 +633,15 @@ function AssistantThreadView({
           }}
         >
         {messages.length === 0 ? (
-          <div className="ig-assistant-starters flex flex-col gap-4 pt-2">
-            {mascot}
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">{isEn ? "Start with an example" : "Начните с примера"}</h2>
-              <p className="mt-1 text-xs text-muted-foreground">{hasCustomDraft
-                ? (isEn ? "Clear your draft to choose another example." : "Очистите черновик, чтобы выбрать другой пример.")
-                : (isEn ? "Choose a prompt, then edit it before sending." : "Выберите запрос. Перед отправкой его можно отредактировать.")}</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {quickPlaybooks.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    disabled={hasCustomDraft}
-                    onClick={() => {
-                      setInput(item.prompt);
-                      inputRef.current?.focus({ preventScroll: true });
-                    }}
-                    className="group disabled:opacity-60 disabled:cursor-default flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-left hover:bg-muted/40 hover:border-foreground/20 transition-colors cursor-pointer"
-                  >
-                    <Icon
-                      className="h-4 w-4 shrink-0 mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors"
-                      strokeWidth={1.5}
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-medium text-foreground break-words">
-                          {item.label}
-                        </span>
-                        {item.proBadge && (
-                          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                            {isEn ? "Multi" : "Агенты"}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        {item.hint}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Quiet Capabilities & Plan Strip */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
-              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                <span
-                  className={`mt-1.5 sm:mt-0 h-1.5 w-1.5 shrink-0 rounded-full ${
-                    isPro ? "bg-[var(--brand)]" : "bg-muted-foreground/45"
-                  }`}
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-foreground">
-                    {isUltra
-                      ? isEn
-                        ? "IGseek Ultra active"
-                        : "IGseek Ultra активен"
-                      : isPro
-                        ? isEn
-                          ? "IGseek Pro active"
-                          : "IGseek Pro активен"
-                        : "IGseek Free"}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">
-                    {isUltra
-                      ? isEn
-                        ? "9 flagship models, 16K output, Super Council, Debian Linux, and Autopilot"
-                        : "9 флагманских моделей, 16K токенов, Супер-Совет, Debian Linux и Автопилот"
-                      : isPro
-                        ? isEn
-                          ? "FLUX images, full Effort levels, multi-subagents, Debian Linux, and Autopilot"
-                          : "Генерация FLUX, полный выбор Effort, мульти-субагенты, Debian Linux и Автопилот"
-                        : isEn
-                          ? "Pro adds FLUX images, full Effort control, AI Council, and Google Autopilot"
-                          : "В Pro и Ultra — FLUX, уровни Effort до Max, Совет ИИ и фоновый Автопилот"}
-                  </div>
-                </div>
-              </div>
-              {!isPro && (
-                <button
-                  type="button"
-                  onClick={onOpenPro}
-                  className="inline-flex h-8 shrink-0 self-start sm:self-center items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
-                >
-                  {isEn ? "Plans & key" : "Тариф и ключ"}
-                  <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.5} />
-                </button>
-              )}
-            </div>
+          // Presentation only. Never include the greeting in history, titles or requests.
+          <div className="ig-assistant-welcome" data-assistant-welcome="">
+            <span className="sr-only">{isEn ? "Assistant: " : "Ассистент: "}</span>
+            <p>{isEn
+              ? "Hi! I’m the IGseek assistant. I can explain a topic, draft a message, or summarize a file you attach."
+              : "Привет! Я ассистент IGseek. Помогу разобраться в теме, написать сообщение или кратко пересказать документ."}</p>
+            <p>{isEn
+              ? <>Open <strong>Plans</strong> to break a goal into steps, or {isGuest && "sign in and "}choose <strong>Run task</strong> for a report on your files.</>
+              : <>Откройте <strong>«Планы»</strong>, чтобы разбить цель на шаги, или {isGuest && "войдите и "}нажмите <strong>«Запустить задачу»</strong> для отчёта по файлам.</>}</p>
           </div>
         ) : (
           messages.map((m, idx) => {
@@ -896,7 +748,13 @@ function AssistantThreadView({
       {/* Exact Same Chat Composer as Main Chat */}
       <div className="seek-foot px-0 pb-2">
         {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
-        <AssistantSources uid={uid} en={isEn} disabled={streaming} sources={sources} change={setSources} />
+        <div className="flex items-start justify-between gap-2">
+          <AssistantSources uid={uid} en={isEn} disabled={streaming} sources={sources} change={setSources} />
+          {!isPro && !messages.length && <button type="button" onClick={onOpenPro}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground">
+            {isEn ? "Plans & key" : "Тариф и ключ"}<ArrowUpRight aria-hidden="true" size={14} />
+          </button>}
+        </div>
         <Composer
           value={input}
           change={setInput}

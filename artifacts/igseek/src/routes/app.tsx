@@ -631,6 +631,8 @@ function Index() {
   const router = useRouter();
   const search = Route.useSearch();
   const tab: TabId = search.tab === "flow" ? "assistant" : search.tab ?? (search.assistant === 1 ? "assistant" : "chat");
+  const [assistantIdentityHost, setAssistantIdentityHost] = useState<HTMLDivElement | null>(null);
+  const [assistantSettingsHost, setAssistantSettingsHost] = useState<HTMLDivElement | null>(null);
   const assistantMode = search.tab === "flow" || (tab === "assistant" && search.mode === "plans") ? "plans" : "conversation";
   const setTab = useCallback((target: WorkspaceTarget, mode: AssistantWorkspaceMode = "conversation") => {
     const href = workspaceHref(window.location.href, target, mode);
@@ -3995,7 +3997,15 @@ function Index() {
               />
             ) : (
               tab === "assistant" ? (
-                <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)} />
+                <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)}
+                  identity={assistantMode === "conversation" ? (
+                    <div className="ig-assistant-header-identity">
+                      <h1 className="sr-only">{t("Assistant")}</h1>
+                      <div ref={setAssistantIdentityHost} />
+                    </div>
+                  ) : undefined}>
+                  {assistantMode === "conversation" && <div ref={setAssistantSettingsHost} />}
+                </Header>
               ) : (
                 <Header
                   back={() => go("more")}
@@ -4087,6 +4097,8 @@ function Index() {
                               ultraModel={ultraModel}
                               effort={subscriptionState.isPro ? effort : "low"}
                               onOpenPro={() => openProfileTab("subscription")}
+                              identityHost={assistantIdentityHost}
+                              settingsHost={assistantSettingsHost}
                               onRequireAuth={() => setAuthOpen(true)}
                               onOpenModel={showModel}
                               onSelectEffort={setEffort}

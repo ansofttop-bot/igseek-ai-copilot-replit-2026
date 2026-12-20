@@ -14,6 +14,7 @@ export function useKeyboardViewport() {
     let restingGap = 0;
     let layoutHeight = window.innerHeight;
     const clear = () => {
+      delete root.dataset.igKeyboardOpen;
       root.style.removeProperty("--ig-keyboard-height");
       root.style.removeProperty("--ig-keyboard-top");
     };
@@ -32,6 +33,7 @@ export function useKeyboardViewport() {
       }
       const bounds = keyboardBounds(layoutHeight, viewport.height, viewport.offsetTop, viewport.scale, editing, tracking, restingGap);
       if (bounds) {
+        root.dataset.igKeyboardOpen = "";
         root.style.setProperty("--ig-keyboard-height", bounds.height + "px");
         root.style.setProperty("--ig-keyboard-top", bounds.top + "px");
       } else if (tracking) {

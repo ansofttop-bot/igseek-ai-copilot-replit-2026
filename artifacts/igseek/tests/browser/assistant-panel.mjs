@@ -183,13 +183,12 @@ test("the Assistant composer keeps drafts across Settings and retries an interru
   });
   const settings = page.getByRole("button", { name: "Assistant settings", exact: true });
   const composer = page.getByRole("textbox", { name: "Message text", exact: true });
-  const starter = page.getByRole("button", { name: /Sort Gmail Inbox/ });
-  await starter.click({ timeout: 90_000 });
-  assert.match(await composer.inputValue(), /Gmail/);
-  assert.equal(await composer.evaluate(el => el === document.activeElement), true);
+  const feed = page.getByRole("region", { name: "Assistant conversation" });
+  await feed.locator("[data-assistant-welcome]").waitFor({ timeout: 90_000 });
+  assert.equal(await feed.getByRole("button").count(), 0, "the greeting has no starter prompt actions");
+  assert.equal(await composer.inputValue(), "");
   const draft = "Summarize this local test draft";
   await composer.fill(draft);
-  assert.equal(await starter.isDisabled(), true);
   await settings.click();
   assert.equal(await dialog.getByTestId("tab-settings").getAttribute("aria-pressed"), "true");
   await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
@@ -197,7 +196,6 @@ test("the Assistant composer keeps drafts across Settings and retries an interru
   assert.equal(await composer.inputValue(), draft);
   assert.deepEqual(chats, []);
   await capture(page, "assistant-mobile-editable-draft");
-  const feed = page.getByRole("region", { name: "Assistant conversation" });
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await feed.getByText("The response ended before it was complete.", { exact: true }).waitFor();
   await feed.getByText("Partial fixture reply", { exact: true }).waitFor();
@@ -237,16 +235,17 @@ test("streaming updates leave a reader’s scrolled position alone until Jump to
 });
 
 
-test("short touch viewports can reach the last example without hiding the composer", async t => {
+test("short touch viewports leave the fox in the header and the composer reachable", async t => {
   const { page, chats } = await open(t, { route: "/app?tab=assistant", viewport: { width: 740, height: 360 }, touch: true });
   const feed = page.getByRole("region", { name: "Assistant conversation" });
   await feed.waitFor({ timeout: 90_000 });
   const settings = page.getByRole("button", { name: "Assistant settings", exact: true });
   const bounds = await settings.boundingBox(); assert.ok(bounds.width >= 44 && bounds.height >= 44);
   const composer = page.getByRole("textbox", { name: "Message text" });
-  const last = feed.getByRole("button", { name: /Spawn Subagents/ });
-  await last.click();
-  assert.match(await composer.inputValue(), /subagents/i);
+  await feed.locator("[data-assistant-welcome]").waitFor();
+  assert.equal(await feed.locator(".ig-fox-stage").count(), 0);
+  assert.equal(await page.locator("header .ig-fox-stage").count(), 1);
+  assert.equal(await composer.inputValue(), "");
   assert.equal(await composer.evaluate(el => {
     const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight;
   }), true);

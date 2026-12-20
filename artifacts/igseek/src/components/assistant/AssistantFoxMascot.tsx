@@ -15,8 +15,7 @@ export type FoxActivityState =
   | "success"
   | "error";
 
-const STATE_LABELS_RU: Record<FoxActivityState, string> = {
-  idle: "Готов к работе",
+const STATE_LABELS_RU: Record<Exclude<FoxActivityState, "idle">, string> = {
   listening: "Слушаю запрос…",
   thinking: "Анализирую задачу…",
   terminal: "Терминал Debian…",
@@ -30,8 +29,7 @@ const STATE_LABELS_RU: Record<FoxActivityState, string> = {
   error: "Требуется проверка",
 };
 
-const STATE_LABELS_EN: Record<FoxActivityState, string> = {
-  idle: "Ready",
+const STATE_LABELS_EN: Record<Exclude<FoxActivityState, "idle">, string> = {
   listening: "Listening…",
   thinking: "Thinking…",
   terminal: "Debian terminal…",
@@ -221,30 +219,19 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   state = "idle",
   detail,
   lang = "ru",
-  compact = false,
   isPro = false,
   isUltra = false,
 }: {
   state?: FoxActivityState;
   detail?: string;
   lang?: string;
-  compact?: boolean;
   isPro?: boolean;
   isUltra?: boolean;
 }) {
   const isEn = lang === "en";
   const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
-  const label = detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
+  const label = state === "idle" ? "" : detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
   const videoSrc = resolveFoxVideoSrc(state, themeVisuals.isDark);
-
-  const dotClass =
-    state === "error"
-      ? "bg-destructive"
-      : state === "success"
-        ? "bg-emerald-500/80"
-        : state === "idle"
-          ? "bg-muted-foreground/45"
-          : "bg-[var(--brand)]";
 
   useEffect(() => {
     const syncTheme = () => {
@@ -278,7 +265,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
 
   return (
     <div
-      className={`ig-fox-stage ${compact ? "is-compact" : ""}`}
+      className="ig-fox-stage"
       data-fox-state={state}
       data-fox-theme={themeVisuals.isDark ? "dark" : "light"}
     >
@@ -287,7 +274,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       </div>
 
       <div className="ig-fox-caption">
-        <div className="ig-fox-name">
+        <div className={state === "idle" ? "ig-fox-name" : "sr-only"}>
           <span>IGseek Assistant</span>
           {isUltra ? (
             <span className="ig-fox-tier-tag">Ultra</span>
@@ -295,12 +282,9 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
             isPro && <span className="ig-fox-tier-tag">Pro</span>
           )}
         </div>
-        <div className="ig-fox-status-row">
-          <span className={`ig-fox-status-dot ${dotClass}`} />
-          <span role="status" className="ig-fox-status" title={label}>
-            {label}
-          </span>
-        </div>
+        <span role="status" aria-atomic="true" className={state === "idle" ? "sr-only" : "ig-fox-status"} title={label}>
+          {label}
+        </span>
       </div>
     </div>
   );

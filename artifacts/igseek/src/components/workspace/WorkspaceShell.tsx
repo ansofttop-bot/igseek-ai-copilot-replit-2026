@@ -81,6 +81,7 @@ export function Brand() {
 
 export function Header({
   title,
+  identity,
   back,
   menu,
   holdMenu,
@@ -90,6 +91,7 @@ export function Header({
   children,
 }: {
   title?: string;
+  identity?: ReactNode;
   back?: () => void;
   menu?: () => void;
   holdMenu?: () => void;
@@ -136,7 +138,7 @@ export function Header({
           </svg>
         )}
       </button>
-      {title ? (
+      {identity ?? (title ? (
         <h1>{title}</h1>
       ) : chooseModel ? (
         <button
@@ -150,7 +152,7 @@ export function Header({
         </button>
       ) : (
         <Brand />
-      )}
+      ))}
       <div className="seek-actions">
         {wave && (
           <button className="seek-wave" aria-label="Wave" title="IGseek Wave" onClick={wave}>

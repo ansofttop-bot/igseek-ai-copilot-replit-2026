@@ -2581,9 +2581,6 @@ html body .igseek-dialog-content.ig-plan-connections { max-height: calc(var(--ig
   .ig-memory-index { flex: 1; border-inline-end: 0; }
   .ig-memory-index .overflow-y-auto { display: flex; flex-direction: column; }
   .ig-memory-index .overflow-y-auto > .border-dashed:only-child { margin-block: auto; }
-  .ig-assistant-starters .ig-fox-stage:not(.is-compact) { flex-direction: row; padding-block: .5rem; gap: .65rem; }
-  .ig-assistant-starters .ig-fox-stage:not(.is-compact) .ig-fox-video-orb { width: 4.25rem; height: 4.25rem; }
-  .ig-assistant-starters .ig-fox-caption { align-items: flex-start; text-align: start; }
   .ig-plan-body { padding-inline: var(--seek-gutter); padding-block-start: 1.1rem; }
 }
 @media (max-width: 359px) {
@@ -2600,7 +2597,6 @@ html body .igseek-dialog-content.ig-plan-connections { max-height: calc(var(--ig
 }
 @media (max-height: 32rem) {
   .ig-assistant-modes button { min-height: 32px; }
-  .ig-assistant-starters .ig-fox-stage:not(.is-compact) .ig-fox-video-orb { width: 2rem; height: 2rem; }
 }
 
 .ig-local-page .ig-local-error { color: var(--seek-danger-ink); line-height: 1.5; }
