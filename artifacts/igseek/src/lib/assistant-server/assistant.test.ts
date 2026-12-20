@@ -132,8 +132,8 @@ test("plans: owner isolation, server review and explicit confirmation",async()=>
   const p=await newPlan(owner,"review test",[{id:randomUUID(),kind:"task",title:"test"}]);
   const unauth=await api("execute",{planId:p.id,confirmed:false});
   assert.equal(unauth.status,409);
-  await assert.rejects(()=>executePlan(other,"mock",p.id),e=>e instanceof AssistantError&&e.status===404);
-  await assert.rejects(()=>executePlan(owner,"mock",p.id),e=>e instanceof AssistantError&&e.status===409);
+  await assert.rejects(()=>executePlan(other,"mock",p.id,"0".repeat(64)),e=>e instanceof AssistantError&&e.status===404);
+  await assert.rejects(()=>executePlan(owner,"mock",p.id,"0".repeat(64)),e=>e instanceof AssistantError&&e.status===409);
 });
 test("plan validation rejects header injection, invalid dates and forward dependencies",async()=>{
   mock();
@@ -142,6 +142,41 @@ test("plan validation rejects header injection, invalid dates and forward depend
   const q=await newPlan(owner,"date",[{id:randomUUID(),kind:"event",title:"test",start:"2026-12-06T12:00:00",end:"2026-12-06T13:00:00"}]);
   await assert.rejects(()=>savePlan(owner,q.id,q.title,q.steps));
   await assert.rejects(()=>newPlan(owner,"dependency",[{id:randomUUID(),kind:"task",title:"test",dependsOn:[randomUUID()]}]));
+});
+test("an execution must match the reviewed steps and receipts, including legacy saved plans", async () => {
+  let creates = 0;
+  mock((url, init) => {
+    if (url.endsWith("/userinfo")) return response({verified_email:true, email:"assistant-test@example.invalid"});
+    if (url.endsWith("/tasks")) {
+      assert.equal(init?.method,"POST");
+      assert.equal(JSON.parse(String(init?.body)).title,"Revised on another device");
+      creates++; return response({id:"local-task"});
+    }
+  });
+  const p = await newPlan(owner,"revision",[{id:randomUUID(),kind:"task",title:"Original"}]);
+  const initial = await savePlan(owner,p.id,p.title,p.steps);
+  assert.equal(initial.reviewed, true);
+  assert.match(initial.reviewRevision!, /^[0-9a-f]{64}$/);
+  const missing = await api("execute", { planId:p.id, confirmed:true });
+  assert.equal(missing.status,409);
+  // Simulate a previous release's record: no revision is stored in the database.
+  const stored = await read<AssistantPlan>(owner,`plan:${p.id}`);
+  assert.equal(stored?.reviewRevision, undefined);
+  const fetched = (await (await api("status")).json()).data.plans.find((item:AssistantPlan) => item.id === p.id);
+  assert.equal(fetched.reviewRevision, initial.reviewRevision);
+  const edited = await savePlan(owner,p.id,p.title,[{...p.steps[0],title:"Revised on another device"}]);
+  assert.notEqual(edited.reviewRevision, initial.reviewRevision);
+  // Go through the HTTP handler as the UI does, not directly to the execution helper.
+  const execute = (revision: string) => api("execute", { planId:p.id, confirmed:true, reviewRevision:revision }, { google:"fixture" });
+  assert.equal((await execute(initial.reviewRevision!)).status,409);
+  assert.equal(creates,0);
+  const applied = await execute(edited.reviewRevision!);
+  assert.equal(applied.status,200);
+  const receipt = (await applied.json()).data;
+  assert.equal(creates,1);
+  assert.notEqual(receipt.reviewRevision, edited.reviewRevision);
+  assert.equal((await execute(edited.reviewRevision!)).status,409);
+  assert.equal(creates,1);
 });
 test("sequential execution persists results; retries skip successful writes",async()=>{
   let creates=0,patches=0;
@@ -153,11 +188,11 @@ test("sequential execution persists results; retries skip successful writes",asy
     {id:randomUUID(),kind:"task",title:"task"},
     {id:randomUUID(),kind:"event",title:"meeting",start:"2030-01-02T10:00:00+03:00",end:"2030-01-02T11:00:00+03:00"},
   ]);
-  await savePlan(owner,p.id,p.title,p.steps);
-  let result=await executePlan(owner,"mock",p.id);
+  const saved=await savePlan(owner,p.id,p.title,p.steps);
+  const result=await executePlan(owner,"mock",p.id,saved.reviewRevision!);
   assert.equal(result.results[p.steps[0].id].state,"done");
   assert.equal(result.results[p.steps[1].id].state,"failed");
-  await executePlan(owner,"mock",p.id);
+  await executePlan(owner,"mock",p.id,result.reviewRevision!);
   assert.equal(creates,1);assert.equal(patches,2);
   assert.equal((await read<AssistantPlan>(owner,`plan:${p.id}`))!.results[p.steps[0].id].id,"task-result");
 });
@@ -165,10 +200,10 @@ test("ambiguous email response is never automatically replayed, even after reloa
   let sends=0;
   mock((url)=>{if(url.endsWith("/messages/send")) {sends++;throw new Error("connection lost");}});
   const p=await newPlan(owner,"send",[{id:randomUUID(),kind:"email",title:"test",to:"user@example.invalid",body:"test message"}]);
-  await savePlan(owner,p.id,p.title,p.steps);
-  const first=await executePlan(owner,"mock",p.id);
+  const saved=await savePlan(owner,p.id,p.title,p.steps);
+  const first=await executePlan(owner,"mock",p.id,saved.reviewRevision!);
   assert.equal(first.results[p.steps[0].id].state,"uncertain");
-  await executePlan(owner,"mock",p.id);
+  await executePlan(owner,"mock",p.id,first.reviewRevision!);
   assert.equal(sends,1);
   await assert.rejects(()=>savePlan(owner,p.id,"changed",p.steps));
 });
@@ -176,8 +211,8 @@ test("parallel clicks cannot execute a plan twice",async()=>{
   let sends=0;
   mock(async(url)=>{if(url.endsWith("/messages/send")){sends++;await new Promise(r=>setTimeout(r,40));return response({id:"email-result"});}});
   const p=await newPlan(owner,"parallel",[{id:randomUUID(),kind:"email",title:"test",to:"user@example.invalid",body:"test"}]);
-  await savePlan(owner,p.id,p.title,p.steps);
-  await Promise.allSettled([executePlan(owner,"mock",p.id),executePlan(owner,"mock",p.id)]);
+  const saved=await savePlan(owner,p.id,p.title,p.steps);
+  await Promise.allSettled([executePlan(owner,"mock",p.id,saved.reviewRevision!),executePlan(owner,"mock",p.id,saved.reviewRevision!)]);
   assert.equal(sends,1);
 });
 test("missing KeyVault24 key fails clearly, never returns a fabricated result",async()=>{

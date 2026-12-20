@@ -40,7 +40,6 @@ import {
   FolderOpen,
   Copy,
   Key,
-  Menu,
   Shuffle,
   TrendingUp,
   Zap,
@@ -73,6 +72,7 @@ import { getCachedGmailToken, saveLocalEmail } from "@/lib/gmail";
 import { getCachedCalendarToken, saveLocalReminder } from "@/lib/google-calendar";
 import { getFlowSessionId, readFlowLibraryFiles, upsertFlowLibraryFiles } from "@/lib/flow-library-store";
 import { addFileToUnifiedLibrary, fetchUnifiedLibraryItems, toBase64DataUrlFromItem } from "@/lib/unified-library";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LibraryPickerModal } from "@/components/LibraryPickerModal";
 import {
   LongTextButton,
@@ -263,8 +263,6 @@ export function FlowView({
   isAuthed,
   onRequireAuth,
   onOpenLibrary,
-  onToggleSidebar,
-  sidebarOpen,
   projects = [],
   chats = [],
   onCreateProject,
@@ -275,8 +273,6 @@ export function FlowView({
   isAuthed: boolean;
   onRequireAuth: () => void;
   onOpenLibrary?: () => void;
-  onToggleSidebar?: () => void;
-  sidebarOpen?: boolean;
   projects?: Array<{ id: string; name: string }>;
   chats?: Array<any>;
   onCreateProject?: (name: string) => Promise<any>;
@@ -327,6 +323,7 @@ export function FlowView({
     locale: localeFor(lang),
     t,
   });
+  const connectionTrigger = useRef<HTMLButtonElement>(null);
   const [showIntegrationsModal, setShowIntegrationsModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
@@ -713,7 +710,7 @@ export function FlowView({
       const reset = ensureScopeResetTimestamp("flow", usageUid);
       setCooldownResetAt(reset);
       toast.error(
-        `${lang === "ru" ? `Лимит Flow исчерпан (${PROMPT_LIMITS.flow}/${PROMPT_LIMITS.flow}).` : `Flow limit reached (${PROMPT_LIMITS.flow}/${PROMPT_LIMITS.flow}).`} ${t("Limits will reset in")} ${formatRemainingReset(reset, lang)}.`,
+        `${lang === "ru" ? `Лимит планов исчерпан (${PROMPT_LIMITS.flow}/${PROMPT_LIMITS.flow}).` : `Plan limit reached (${PROMPT_LIMITS.flow}/${PROMPT_LIMITS.flow}).`} ${t("Limits will reset in")} ${formatRemainingReset(reset, lang)}.`,
       );
       window.dispatchEvent(new CustomEvent("igseek:open-subscription"));
       return;
@@ -995,7 +992,7 @@ export function FlowView({
       if (stepResult.emailDraft && !stepResult.emailDraft.sent) {
         saveLocalEmail({
           to: stepResult.emailDraft.to || "",
-          from: "Flow Draft",
+          from: t("Assistant draft"),
           subject: stepResult.emailDraft.subject || step.title,
           body: stepResult.emailDraft.body || "",
           snippet: (stepResult.emailDraft.body || "").slice(0, 120),
@@ -1215,95 +1212,160 @@ export function FlowView({
     toast.success(t("Task deleted"));
   };
 
-  return (
-    <div className="w-full flex flex-col min-h-screen">
-      {showIntegrationsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4">
-          <div className="w-full max-w-lg rounded-[24px] border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141416] p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
-              <div className="flex items-center gap-2">
-                <Github className="h-5 w-5 text-foreground" />
-                <h2 className="text-base font-bold text-foreground">GitHub</h2>
-              </div>
+  const controls = (
+    <div role="group" aria-label={t("Plan controls")} className="ig-plan-controls">
+      {!selectedTask && (
+        <div role="group" aria-label={t("Autonomy mode:")} className="ig-autonomy flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-1">
+          {(["assist", "semi-auto", "autopilot"] as FlowAutonomyLevel[]).map((lvl) => {
+            const lockedPro = lvl === "autopilot" && !isUserProStatus(usageUid);
+            return (
               <button
-                onClick={() => setShowIntegrationsModal(false)}
-                className="rounded-full p-1.5 hover:bg-surface-elevated text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                key={lvl}
+                aria-pressed={autonomy === lvl && !lockedPro}
+                onClick={() => {
+                  if (lockedPro) {
+                    toast.info(
+                      lang === "ru"
+                        ? "Режим Autopilot доступен в IGseek Pro"
+                        : "Autopilot mode is an IGseek Pro feature",
+                    );
+                    window.dispatchEvent(new CustomEvent("igseek:open-subscription"));
+                    return;
+                  }
+                  setAutonomy(lvl);
+                }}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                  autonomy === lvl && !lockedPro
+                    ? "bg-black dark:bg-[var(--brand)] text-white shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
-                <X className="h-4 w-4" />
+                {lvl === "assist" && t("Assist")}
+                {lvl === "semi-auto" && t("Semi-Auto")}
+                {lvl === "autopilot" && t("Autopilot")}
+                {lockedPro && (
+                  <span className="rounded-full bg-[var(--brand)]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--brand)]">
+                    PRO
+                  </span>
+                )}
               </button>
-            </div>
-
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {lang === "ru"
-                ? "GitHub подключается сразу для всех разделов в этой вкладке. По запросу модель читает данные репозитория. Запись файлов, изменения Issues и PR требуют вашего подтверждения."
-                : "One connection for all tools in this tab. The model can read requested repository data. File changes, issues and pull requests require your confirmation."}
-            </p>
-
-            <div className="rounded-xl border border-border/60 bg-surface/60 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-foreground">{t("Connection status")}</span>
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase ${
-                    githubUser ? "bg-emerald-500/20 text-emerald-500" : "bg-zinc-500/20 text-zinc-400"
-                  }`}
-                >
-                  {githubUser ? `@${githubUser.login}` : t("Not connected")}
-                </span>
-              </div>
-
-              {githubUser ? (
-                <button
-                  onClick={handleDisconnectGithub}
-                  className="w-full rounded-xl border border-red-500/30 bg-red-500/10 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
-                >
-                  {t("Disconnect GitHub account")}
-                </button>
-              ) : (
-                <div className="space-y-2 pt-1">
-                  {oauthAvailable && <button
-                    onClick={handleConnectGitHubOAuth}
-                    disabled={isConnectingGithub}
-                    className="w-full glass-button-brand flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-                  >
-                    {isConnectingGithub ? (
-                      <RefreshCw className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Github className="h-4 w-4 fill-current" />
-                    )}
-                    <span>{t("Sign in with GitHub (OAuth 2.0)")}</span>
-                  </button>}
-
-                  <button
-                    onClick={() => setShowConfig((v) => !v)}
-                    className="w-full text-[11px] text-muted-foreground hover:text-foreground text-center pt-1 cursor-pointer"
-                  >
-                    {showConfig ? t("Hide PAT input") : t("Use Personal Access Token (PAT)")}
-                  </button>
-
-                  {showConfig && (
-                    <div className="space-y-2 pt-2 border-t border-border/50">
-                      <input
-                        type="password"
-                        value={patInput}
-                        onChange={(e) => setPatInput(e.target.value)}
-                        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                        className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-mono text-foreground focus:outline-none focus:border-brand"
-                      />
-                      <button
-                        onClick={handleSavePAT}
-                        disabled={isConnectingGithub || !patInput.trim()}
-                        className="w-full rounded-xl bg-foreground text-background py-2 text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                      >
-                        {t("Save PAT Token")}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+            );
+          })}
         </div>
       )}
+
+      <button
+        aria-label="GitHub"
+        aria-haspopup="dialog"
+        ref={connectionTrigger}
+        onClick={() => setShowIntegrationsModal(true)}
+        className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+          githubUser
+            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+            : "border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 text-muted-foreground hover:text-foreground"
+        }`}
+      >
+        <Github className="h-3.5 w-3.5" />
+        <span>{githubUser ? `@${githubUser.login}` : "GitHub"}</span>
+      </button>
+
+      {tasks.length > 0 && (
+        <button
+          onClick={() => setSelectedTaskId(selectedTaskId ? null : tasks[0].id)}
+          className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+            selectedTaskId
+              ? "border-[var(--brand-border)] bg-[var(--brand-soft)] text-[var(--brand)]"
+              : "border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          <span>{t("Processes")} ({tasks.length})</span>
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="w-full flex flex-col min-h-full">
+      <Dialog open={showIntegrationsModal} onOpenChange={setShowIntegrationsModal}>
+        <DialogContent className="ig-plan-connections max-w-lg" onCloseAutoFocus={event => {
+          if (connectionTrigger.current?.isConnected) {
+            event.preventDefault(); connectionTrigger.current.focus({ preventScroll: true });
+          }
+        }}>
+          <DialogTitle className="flex items-center gap-2 pe-8"><Github size={20} aria-hidden="true" />GitHub</DialogTitle>
+          <DialogDescription>
+            {lang === "ru"
+              ? "GitHub подключается сразу для всех разделов в этой вкладке. По запросу модель читает данные репозитория. Запись файлов, изменения Issues и PR требуют вашего подтверждения."
+              : "One connection for all tools in this tab. The model can read requested repository data. File changes, issues and pull requests require your confirmation."}
+          </DialogDescription>
+
+          <div className="rounded-xl border border-border/60 bg-surface/60 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-foreground">{t("Connection status")}</span>
+              <span
+                className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase ${
+                  githubUser ? "bg-emerald-500/20 text-emerald-500" : "bg-zinc-500/20 text-zinc-400"
+                }`}
+              >
+                {githubUser ? `@${githubUser.login}` : t("Not connected")}
+              </span>
+            </div>
+
+            {githubUser ? (
+              <button
+                onClick={handleDisconnectGithub}
+                className="w-full rounded-xl border border-red-500/30 bg-red-500/10 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
+              >
+                {t("Disconnect GitHub account")}
+              </button>
+            ) : (
+              <div className="space-y-2 pt-1">
+                {oauthAvailable && <button
+                  onClick={handleConnectGitHubOAuth}
+                  disabled={isConnectingGithub}
+                  className="w-full glass-button-brand flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                >
+                  {isConnectingGithub ? (
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Github className="h-4 w-4 fill-current" />
+                  )}
+                  <span>{t("Sign in with GitHub (OAuth 2.0)")}</span>
+                </button>}
+
+                <button
+                  aria-expanded={showConfig}
+                  onClick={() => setShowConfig((v) => !v)}
+                  className="w-full text-[11px] text-muted-foreground hover:text-foreground text-center pt-1 cursor-pointer"
+                >
+                  {showConfig ? t("Hide PAT input") : t("Use Personal Access Token (PAT)")}
+                </button>
+
+                {showConfig && (
+                  <div className="space-y-2 pt-2 border-t border-border/50">
+                    <input
+                      type="password"
+                      aria-label="Personal access token"
+                      value={patInput}
+                      onChange={(e) => setPatInput(e.target.value)}
+                      placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-mono text-foreground focus:outline-none focus:border-brand"
+                    />
+                    <button
+                      onClick={handleSavePAT}
+                      disabled={isConnectingGithub || !patInput.trim()}
+                      className="w-full rounded-xl bg-foreground text-background py-2 text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      {t("Save PAT Token")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {(() => {
         if (!longTextTarget) return null;
@@ -1318,7 +1380,7 @@ export function FlowView({
         let onSave: ((next: string) => void) | undefined;
 
         if (longTextTarget.kind === "composer") {
-          title = t("Goal for Flow");
+          title = t("Plan goal");
           subtitle = t("Task draft");
           initialText = goalInput;
           onSave = (next) => {
@@ -1326,7 +1388,7 @@ export function FlowView({
             toast.success(t("Goal text updated"));
           };
         } else if (longTextTarget.kind === "goal" && targetTask) {
-          title = t("Flow task goal");
+          title = t("Plan goal");
           subtitle = targetTask.title;
           initialText = targetTask.goal;
           onSave = (next) => {
@@ -1414,103 +1476,18 @@ export function FlowView({
         );
       })()}
 
-      <header className="ig-flow-header shrink-0 border-b border-zinc-200 dark:border-white/10 bg-white/60 dark:bg-[#121214]/80 backdrop-blur-md px-3 md:px-5 flex items-center justify-between gap-4 z-20">
-        <div className="flex items-center gap-3">
-          {onToggleSidebar && (
-            <button
-              onClick={onToggleSidebar}
-              title={t("Toggle sidebar")} aria-label={t("Toggle sidebar")}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#18181b] hover:bg-zinc-100 dark:hover:bg-[#222226] text-foreground transition-all cursor-pointer shadow-sm active:scale-95 ${sidebarOpen ? "md:hidden" : ""}`}
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-          )}
+      {selectedTask && controls}
 
-          <div className="flex items-center gap-2 select-none">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-foreground">
-              <Sparkles className="h-3.5 w-3.5 text-black dark:text-[var(--brand)]" />
-              IGseek Flow
-            </span>
-          </div>
-        </div>
-
-        <div className="ig-flow-actions">
-          <div className="ig-autonomy flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-1">
-            {(["assist", "semi-auto", "autopilot"] as FlowAutonomyLevel[]).map((lvl) => {
-              const lockedPro = lvl === "autopilot" && !isUserProStatus(usageUid);
-              return (
-                <button
-                  key={lvl}
-                  aria-pressed={autonomy === lvl && !lockedPro}
-                  onClick={() => {
-                    if (lockedPro) {
-                      toast.info(
-                        lang === "ru"
-                          ? "Режим Autopilot доступен в IGseek Pro"
-                          : "Autopilot mode is an IGseek Pro feature",
-                      );
-                      window.dispatchEvent(new CustomEvent("igseek:open-subscription"));
-                      return;
-                    }
-                    setAutonomy(lvl);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-                    autonomy === lvl && !lockedPro
-                      ? "bg-black dark:bg-[var(--brand)] text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {lvl === "assist" && t("Assist")}
-                  {lvl === "semi-auto" && t("Semi-Auto")}
-                  {lvl === "autopilot" && t("Autopilot")}
-                  {lockedPro && (
-                    <span className="rounded-full bg-[var(--brand)]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--brand)]">
-                      PRO
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            aria-label="GitHub"
-            onClick={() => setShowIntegrationsModal(true)}
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              githubUser
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-                : "border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Github className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{githubUser ? `@${githubUser.login}` : "GitHub"}</span>
-          </button>
-
-          {tasks.length > 0 && (
-            <button
-              onClick={() => setSelectedTaskId(selectedTaskId ? null : tasks[0].id)}
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                selectedTaskId
-                  ? "border-[var(--brand-border)] bg-[var(--brand-soft)] text-[var(--brand)]"
-                  : "border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>{t("Processes")} ({tasks.length})</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-8">
+      <div className="ig-plan-body flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-8">
         {!selectedTask ? (
           <div className="ig-flow-start">
             <header className="ig-section-heading">
               <div>
-                <h1>{t("New task")}</h1>
+                <h1>{t("New plan")}</h1>
                 <p>{t("Describe a task to get a plan and a report.")}</p>
               </div>
             </header>
+            {controls}
 
             <div className="w-full">
               <form
@@ -1524,6 +1501,7 @@ export function FlowView({
                   <div className="relative">
                     <button
                       type="button"
+                      aria-expanded={projectMenuOpen}
                       onClick={() => setProjectMenuOpen((v) => !v)}
                       className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all cursor-pointer ${
                         selectedProjectId
@@ -1666,7 +1644,7 @@ export function FlowView({
                     }
                   }}
                   rows={3}
-                  placeholder={t("Set a goal for Flow (e.g. Find 5 competitors, study their sites, compare features, and build a table in Library)…")}
+                  placeholder={t("Describe the result you want, for example a comparison table in Library…")}
                   className="w-full min-h-[78px] resize-none overflow-hidden bg-transparent px-2 py-1 text-[15px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none leading-relaxed"
                 />
                 {flowExhausted && cooldownResetAt > 0 && (
@@ -1703,7 +1681,7 @@ export function FlowView({
                           try {
                             await addFileToUnifiedLibrary(file, {
                               projectId: selectedProjectId || null,
-                              taskTitle: t("Flow attachment"),
+                              taskTitle: t("Plan attachment"),
                             });
                             await syncLibraryFiles(selectedProjectId);
                             setGoalInput((prev) => `${prev ? `${prev}\n` : ""}[${t("File in Library")}: ${file.name}]`);
@@ -1793,11 +1771,11 @@ export function FlowView({
                     <button
                       type="submit"
                       disabled={!goalInput.trim()}
-                      title={t("Run Flow")}
+                      title={t("Create plan")}
                       className="flex h-10 px-5 items-center gap-2 rounded-full bg-black dark:bg-[var(--brand)] hover:bg-zinc-800 dark:hover:brightness-110 text-white font-semibold text-xs shadow-lg shadow-black/20 dark:shadow-[var(--brand-shadow)] active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
                     >
                       <Play className="h-4 w-4 fill-current text-white" />
-                      <span>{t("Run Flow")}</span>
+                      <span>{t("Create plan")}</span>
                     </button>
                   )}
                 </div>
@@ -2217,7 +2195,7 @@ export function FlowView({
                         <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
                         <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
                       </div>
-                      <span className="text-xs font-semibold text-zinc-300 ml-2">{t("Flow agent stream")}</span>
+                      <span className="text-xs font-semibold text-zinc-300 ml-2">{t("Plan activity")}</span>
                     </div>
                     <span className="text-[10px] text-zinc-400 font-mono font-semibold uppercase tracking-wider">
                       {selectedTask.autonomy === "semi-auto"

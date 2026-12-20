@@ -22,19 +22,22 @@ test("Assistant confirmation dispatches the intended Google HTTP request only", 
   });
   const calls: any[] = [];
   let click: any;
+  let responseStatus = 200;
   const states: any[] = [];
   const context: any = {
     Headers, Response, URLSearchParams, Date, fragment: "fragment",
     element: (tag: string, props: any) => { if (tag === "button") click = props.onClick; },
+    window: { sessionStorage: (() => { const map = new Map<string,string>(); return {getItem:(k:string)=>map.get(k) ?? null, setItem:(k:string, v:string)=>map.set(k,v),removeItem:(k:string)=>map.delete(k)}; })() },
     fixture: {
-      useEffect() {}, getGitHubConnection: () => null, getWorkspaceAccessToken: () => "fixture",
+      useRef: (v: any) => ({current:v}),
+      useEffect() {}, parseGoogleApiError:(r:Response)=>`Fixture HTTP ${r.status}`, getGitHubConnection: () => null, getWorkspaceAccessToken: () => "fixture",
       getWorkspaceUserEmail: () => "demo@example.com",
       useState: (v: any) => [typeof v === "function" ? v() : v, (state: any) => states.push(state)],
     },
     fetch: async (url: string, init: RequestInit) => {
       calls.push([init.method || "GET", new URL(url).pathname, init.body && JSON.parse(String(init.body)),
         new Headers(init.headers).get("Authorization")]);
-      return Response.json({id:"abc", calendars:{primary:{busy:[]}}});
+      return Response.json({id:"abc", calendars:{primary:{busy:[]}}}, {status:responseStatus});
     },
   };
   vm.runInNewContext(bundle.outputFiles[0].text, context);
@@ -61,4 +64,30 @@ test("Assistant confirmation dispatches the intended Google HTTP request only", 
   await run({kind:"gmail",action:"trash",to:"demo@example.com"});
   await run({kind:"tasks",action:"delete"});
   await run({kind:"calendar",action:"update"});
+  await run({kind:"calendar",action:"create",summary:"fixture"});
+  await run({kind:"calendar",action:""});
+  await run({kind:"tasks",action:"create",title:"   "});
+  await run({kind:"calendar",action:"create",summary:"fixture", startTime:"2027-01-03T10:00:00Z",endTime:"2027-01-03T09:30:00Z"});
+  const card = {id:"c1",kind:"calendar",action:"create",summary:"Fixture meeting",startTime:"2027-01-03T10:00:00Z",endTime:"2027-01-03T10:30:00Z"};
+  await run(card, "POST", "/events", {summary:card.summary,start:{dateTime:card.startTime},end:{dateTime:card.endTime}});
+  calls.length = 0;
+  const render = (turnScope: string) => context.cards.AssistantWorkspaceCard({card,isEn:true,turnScope});
+  render("owner:turn1"); click(); click(); // same tick before React renders disabled
+  await new Promise(resolve => setImmediate(resolve));
+  click(); render("owner:turn1"); click(); // even a remount in the same tab
+  assert.equal(calls.length, 1, 'one reviewed write, one request');
+  responseStatus = 503;
+  render("owner:turn2"); click(); await new Promise(resolve => setImmediate(resolve));
+  render("owner:turn2"); click(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 2, 'an ambiguous Google error must not repeat the write');
+  responseStatus = 200;
+  context.cards.AssistantWorkspaceCard({card:{id:"r1",kind:"tasks",action:"list"},isEn:true,turnScope:"owner:turn3"});
+  click(); await new Promise(resolve => setImmediate(resolve)); click(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 4, 'explicit read-only refresh remains available');
+  responseStatus = 429;
+  render("owner:turn4"); click(); await new Promise(resolve => setImmediate(resolve));
+  responseStatus = 200;
+  render("owner:turn4"); click(); await new Promise(resolve => setImmediate(resolve));
+  render("owner:turn4"); click(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 6, 'a definitely rejected request can be explicitly retried once it is fixed');
 });

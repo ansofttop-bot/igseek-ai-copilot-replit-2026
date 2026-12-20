@@ -300,7 +300,7 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
       });
     } catch (err: any) {
       console.error("Flow API error:", err);
-      return new Response(JSON.stringify({ error: sanitizeErrorForUser(err?.message, "IGseek Flow request failed") }), {
+      return new Response(JSON.stringify({ error: sanitizeErrorForUser(err?.message, "Assistant plan request failed") }), {
         status: 400,
         headers: { "content-type": "application/json" },
       });

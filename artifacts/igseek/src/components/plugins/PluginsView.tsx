@@ -377,8 +377,8 @@ export function PluginsView({ isGuest = false, onRequireAuth }: PluginsViewProps
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 {ru
-                  ? "Один токен для чата, ассистента, Wave, Engine и Flow. Для записи дайте нужным репозиториям права Read and write на Contents, Issues или Pull requests."
-                  : "One token for Chat, Assistant, Wave, Engine and Flow. Grant Read and write for Contents, Issues or Pull requests only where needed."}
+                  ? "Один токен для чата, ассистента, Wave и Engine. Для записи дайте нужным репозиториям права Read and write на Contents, Issues или Pull requests."
+                  : "One token for Chat, Assistant, Wave and Engine. Grant Read and write for Contents, Issues or Pull requests only where needed."}
               </p>
             </div>
           </div>

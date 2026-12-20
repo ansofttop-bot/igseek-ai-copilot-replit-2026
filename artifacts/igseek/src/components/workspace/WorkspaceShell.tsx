@@ -31,7 +31,7 @@ import {
   Shapes,
   Square,
   Video,
-  Workflow,
+  Bot,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -44,7 +44,6 @@ import logo from "@/assets/igseek-logo.png";
 
 export type Destination =
   | "chat"
-  | "flow"
   | "more"
   | "library"
   | "projects"
@@ -251,27 +250,27 @@ export function SearchField({
   );
 }
 
-const features: [Destination, string, LucideIcon][] = [
-  ["library", "Library", Library],
-  ["projects", "Projects", FolderClosed],
-  ["video", "Video Studio", Video],
-  ["saved", "Saved", Bookmark],
-  ["engine", "Engine", CodeXml],
-  ["flow", "Flow", Workflow],
-  ["plugins", "Plugins", Plug],
-  ["skills", "Skills", Shapes],
-  ["memory", "Memory", NotebookText],
-  ["local", "Local", HardDriveDownload],
-  ["docs", "Docs", FileCode],
-  ["wave", "Wave", AudioLines],
-  ["settings", "Settings", Settings],
+type ToolTile = [Destination, string, LucideIcon];
+const toolSections: { title: string; tiles: ToolTile[] }[] = [
+  { title: "Your workspace", tiles: [
+    ["library", "Library", Library], ["projects", "Projects", FolderClosed],
+    ["saved", "Saved", Bookmark], ["memory", "Memory", NotebookText],
+  ] },
+  { title: "Create & explore", tiles: [
+    ["assistant", "Assistant", Bot], ["engine", "Engine", CodeXml], ["wave", "Wave", AudioLines],
+    ["video", "Video Studio", Video], ["plugins", "Plugins", Plug], ["skills", "Skills", Shapes],
+  ] },
+  { title: "Setup & help", tiles: [
+    ["local", "Local", HardDriveDownload], ["docs", "Docs", FileCode], ["settings", "Settings", Settings],
+  ] },
 ];
 export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: ReactNode }) {
   const t = useT();
   const [q, setQ] = useState("");
-  const items = features.filter(([id, label]) =>
-    (id + " " + t(label)).toLowerCase().includes(q.trim().toLowerCase()),
-  );
+  const query = q.trim().toLowerCase();
+  const sections = toolSections.map(section => ({
+    ...section, tiles: section.tiles.filter(([id, label]) => (id + " " + t(label)).toLowerCase().includes(query)),
+  })).filter(section => section.tiles.length);
   return (
     <>
       <Header title={t("More")} menu={menu}>
@@ -280,18 +279,19 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
         </button>
       </Header>
       <div className="seek-scroll">
-        <div className="seek-grid">
-          {items.map(([id, label, Icon]) => (
-            <button key={id} onClick={() => go(id)}>
-              <span className="seek-tile-icon">
-                <Icon />
-              </span>
-              <ArrowUpRight aria-hidden="true" />
-              <span>{t(label)}</span>
-            </button>
-          ))}
+        <div className="seek-directory">
+          {sections.map(({title, tiles}) => <section key={title}>
+            <h2>{t(title)}</h2>
+            <div className="seek-grid">
+              {tiles.map(([id, label, Icon]) => <button key={id} type="button" data-destination={id} onClick={() => go(id)}>
+                <span className="seek-tile-icon"><Icon aria-hidden="true" /></span>
+                <span>{t(label)}</span>
+                <ArrowUpRight aria-hidden="true" />
+              </button>)}
+            </div>
+          </section>)}
+          {!sections.length && <p role="status" className="seek-muted">{t("No tools found")}</p>}
         </div>
-        {!items.length && <p className="seek-muted">{t("No tools found")}</p>}
         {!q && extra}
       </div>
       <SearchField voice value={q} setValue={setQ} label={t("Search")} />
@@ -316,7 +316,8 @@ type ComposerProps = {
   choose: () => void;
   plugins: Action[];
   shortcuts?: Action[];
-  attach: (source: "camera" | "photo" | "files") => void;
+  /** Without an attachment handler the plus button opens the available tools directly. */
+  attach?: (source: "camera" | "photo" | "files") => void;
   expand?: () => void;
   tray?: ReactNode;
   research?: boolean;
@@ -397,12 +398,12 @@ export function Composer({
     if (menu === "plugins" && typed) change(value.slice(1));
     action();
   };
-  const options: Action[] = [
+  const options: Action[] = attach ? [
     { icon: Camera, label: t("Camera"), run: () => attach("camera") },
     { icon: Photo, label: t("Photo"), run: () => attach("photo") },
     { icon: Paperclip, label: t("Files"), run: () => attach("files") },
     { icon: Shapes, label: t("Plugins"), run: openPlugins },
-  ];
+  ] : [];
   const submit = () => {
     if (!busy && !disabled && (value.trim() || tray)) {
       setMenu(null);
@@ -522,9 +523,9 @@ export function Composer({
         <button
           type="button"
           className="seek-plus"
-          aria-label={t("Attachments")}
+          aria-label={t(attach ? "Attachments" : "Tools")}
           aria-expanded={!!menu}
-          onClick={() => setMenu(menu ? null : "attach")}
+          onClick={() => setMenu(menu ? null : attach ? "attach" : "plugins")}
         >
           <Plus />
         </button>

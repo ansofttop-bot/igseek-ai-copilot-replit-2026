@@ -16,6 +16,8 @@ jobs:
         with:
           node-version: '22'
       - run: node --experimental-transform-types --test artifacts/igseek/tests/ux-regression.test.ts artifacts/igseek/tests/stability-unit.test.ts
+      - name: Assistant stream and review guards (no external services)
+        run: node --experimental-transform-types --test artifacts/igseek/tests/assistant-stream.test.ts artifacts/igseek/tests/assistant-card-guard.test.ts
   build-and-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -47,8 +49,12 @@ jobs:
           cache: pnpm
       - id: install
         run: pnpm install --frozen-lockfile
+      - name: Workspace card confirmation (mock Google adapters)
+        run: node --experimental-transform-types --test artifacts/igseek/tests/workspace-client.test.ts
       - run: pnpm run typecheck
       - run: pnpm --filter @workspace/igseek run build
+      - name: Built PWA offline bootstrap
+        run: node --test artifacts/igseek/tests/pwa-shell.test.mjs
       - name: Backend build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter @workspace/api-server run build

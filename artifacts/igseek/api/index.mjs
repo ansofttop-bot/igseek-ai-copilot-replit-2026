@@ -281,7 +281,8 @@ async function dispatch(request) {
         const raw = await request.text();
         parsedBody = JSON.parse(raw);
 
-        const videoReq = parseChatVideoRequest(parsedBody);
+        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined;
+        const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
         if (videoReq) {
           return handleChatWithVideoOrTextPostLive(pristine);
         }

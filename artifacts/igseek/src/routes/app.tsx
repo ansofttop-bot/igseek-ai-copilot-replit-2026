@@ -1,3 +1,7 @@
+import * as MemoryDialog from "@radix-ui/react-dialog";
+import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
+import { isWorkspaceTarget, validateWorkspaceSearch, workspaceHref, type AssistantWorkspaceMode, type WorkspaceTab as TabId, type WorkspaceTarget } from "@/lib/workspace-navigation";
+import type { AssistantThread } from "@/lib/assistant-threads";
 import { splitUserContent, historyFiles } from "@/lib/drawer-history";
 import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
@@ -14,7 +18,7 @@ import { PluginsView } from "@/components/plugins/PluginsView";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
 import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
 import { ActionMenu, Composer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
@@ -27,7 +31,7 @@ import {
   LayoutGrid,
   List,
 } from "lucide-react";
-import { Suspense, lazy, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { makeT, localeFor, readStoredLang, syncDocumentLang, useLang, type LangCode as I18nLang } from "@/lib/i18n";
@@ -286,7 +290,7 @@ import { LocalModelsView } from "@/components/local/LocalModelsView";
 import { parseEngineFileBlocks, buildEnginePreviewHtml } from "@/lib/engine-preview";
 
 export const Route = createFileRoute("/app")({
-  validateSearch: (search:Record<string,unknown>):{tab?:"engine"|"wave"} => search.tab==="engine"||search.tab==="wave"?{tab:search.tab}:{},
+  validateSearch: validateWorkspaceSearch,
   head: () => ({
     meta: [
       { title: "IGseek App — AI chat" },
@@ -300,11 +304,8 @@ export const Route = createFileRoute("/app")({
   component: Index,
 });
 
-type TabId = "chat" | "assistant" | "plugins" | "flow" | "library" | "saved" | "engine" | "wave" | "local" | "docs" | "projects" | "more";
-
 const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string }[] = [
   { id: "chat", icon: MessageSquare, label: "Chat" },
-  { id: "flow", icon: Workflow, label: "Flow" },
   { id: "library", icon: Library, label: "Library" },
   { id: "saved", icon: Bookmark, label: "Saved" },
   { id: "engine", icon: Code2, label: "Engine" },
@@ -498,6 +499,7 @@ type ChatMessage = {
 };
 
 const GUEST_ID = "guest";
+const EMPTY_ASSISTANT_THREADS: AssistantThread[] = [];
 const GUEST_KEY = "igseek:guest";
 const GUEST_STORE_KEY = "igseek:guest-store";
 
@@ -597,7 +599,10 @@ function Index() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [videoStudioOpen, setVideoStudioOpen] = useState(false);
-  const [assistantOpen, setAssistantOpen] = useState(() => new URLSearchParams(window.location.search).get("assistant") === "1");
+  const [assistantOpen, setAssistantOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("assistant") === "1" && params.get("tab") !== "flow" && params.get("mode") !== "plans";
+  });
   useEffect(() => {
     const openAssistant = () => {
       if (!user || isGuest) setAuthOpen(true);
@@ -623,7 +628,17 @@ function Index() {
   const [showRegProOffer, setShowRegProOffer] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryPulse, setMemoryPulse] = useState(0);
-  const [tab, setTab] = useState<TabId>(()=>{if(typeof window==="undefined")return "chat";const params=new URLSearchParams(window.location.search);const target=params.get("tab");if(target==="engine"||target==="wave"||target==="assistant"||target==="flow")return target;if(params.get("assistant")==="1")return "assistant";return "chat";});
+  const router = useRouter();
+  const search = Route.useSearch();
+  const tab: TabId = search.tab === "flow" ? "assistant" : search.tab ?? (search.assistant === 1 ? "assistant" : "chat");
+  const assistantMode = search.tab === "flow" || (tab === "assistant" && search.mode === "plans") ? "plans" : "conversation";
+  const setTab = useCallback((target: WorkspaceTarget, mode: AssistantWorkspaceMode = "conversation") => {
+    const href = workspaceHref(window.location.href, target, mode);
+    if (href !== window.location.pathname + window.location.search + window.location.hash) router.history.push(href);
+  }, [router]);
+  useEffect(() => {
+    if (search.tab === "flow") router.history.replace(workspaceHref(window.location.href, "flow"));
+  }, [search.tab, router]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeCards, setWelcomeCards] = useState(() => {
@@ -789,6 +804,7 @@ function Index() {
   };
 
   const [chats, setChats] = useState<ChatRow[]>([]);
+  const [assistantIndex, setAssistantIndex] = useState<{ uid: string; threads: AssistantThread[] } | null>(null);
   // Only inspect cached messages while history is visible. No per-chat network reads.
   const [drawerFiles, setDrawerFiles] = useState<ReturnType<typeof historyFiles>>();
   useEffect(() => {
@@ -878,7 +894,7 @@ function Index() {
 
   useEffect(() => {
     const onOpen = () => { setMemoryOpen(true); setMemoryPulse(0); };
-    const onNav = (e: CustomEvent) => { if (e.detail) setTab(e.detail as TabId); };
+    const onNav = (e: CustomEvent) => { if (isWorkspaceTarget(e.detail)) setTab(e.detail); };
     const onGmailAuth = (e: any) => {
       setPendingGmailAction(e?.detail || null);
       setGmailAuthOpen(true);
@@ -903,7 +919,7 @@ function Index() {
       window.removeEventListener("igseek:accent-onboarding-required", onAccentOnboarding);
       window.removeEventListener("igseek:registration-pro-offer", onRegProOffer);
     };
-  }, []);
+  }, [setTab]);
 
   useEffect(() => {
     if (!user) return;
@@ -1098,7 +1114,9 @@ function Index() {
 
     const unsubLibrary = subscribeCloudLibraryFiles(uid, replaceFlowLibraryFilesFromCloud);
     const unsubChats = subscribeCloudChats(uid, (rows) => {
-      const visible = rows.filter((c) => !deletedChatIdsRef.current.has(c.id));
+      setAssistantIndex({ uid, threads: rows.filter(c => c.chat_type === "assistant")
+        .map(c => ({ id: c.id, title: c.title, updatedAt: c.updated_at })) });
+      const visible = rows.filter((c) => c.chat_type !== "assistant" && !deletedChatIdsRef.current.has(c.id));
       setChats(visible);
       const cloudEngineIds = visible
         .filter((c) => c.chat_type === "engine" || c.id.startsWith("engine-"))
@@ -1578,7 +1596,7 @@ function Index() {
       .order("updated_at", { ascending: false })
       .limit(200);
     const rows = ((data ?? []) as Array<ChatRow & { chat_type?: string }>).filter(
-      (c) => !deletedChatIdsRef.current.has(c.id),
+      (c) => c.chat_type !== "assistant" && !deletedChatIdsRef.current.has(c.id),
     );
     setChats(rows);
     const cloudEngineIds = rows
@@ -3921,6 +3939,7 @@ function Index() {
           t={t}
           actions={[
             ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => go(id) })),
+            { id: "flow", label: t("Assistant: Plans"), run: () => setTab("assistant", "plans") },
             ...(["projects", "skills", "assistant", "video", "memory", "settings"] as const).map((id, i) => ({
               id,
               label: t(["Projects", "Skills", "Assistant", "Video Studio", "Memory", "Settings"][i]),
@@ -3977,10 +3996,10 @@ function Index() {
             ) : (
               tab === "assistant" ? (
                 <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)} />
-              ) : tab !== "flow" && (
+              ) : (
                 <Header
                   back={() => go("more")}
-                  title={t(navPrimary.find((item) => item.id === tab)?.label || "IGseek")}
+                  title={t(navPrimary.find((item) => item.id === tab)?.label || (tab === "plugins" ? "Plugins" : "IGseek"))}
                 >
                   <button onClick={() => go("settings")} aria-label={t("Settings")}>
                     <SlidersHorizontal />
@@ -4006,9 +4025,7 @@ function Index() {
                     ? "seek-chat"
                     : tab === "engine" || tab === "assistant"
                       ? "flex h-full flex-col min-h-0 w-full max-w-5xl mx-auto"
-                      : tab === "flow"
-                        ? "w-full"
-                        : "seek-secondary"
+                      : "seek-secondary"
                 }
               >
                 <AnimatePresence mode="wait">
@@ -4052,40 +4069,44 @@ function Index() {
                   )}
                   {tab === "assistant" && (
                     <TabWrap key="assistant" className="flex h-full min-h-0 flex-1 flex-col">
-                      <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
-                        <AssistantChatView
-                          key={user?.id ?? "guest"}
-                          uid={user?.id ?? null}
-                          isPro={subscriptionState.isPro}
-                          isUltra={Boolean(subscriptionState.isUltra)}
-                          isGuest={isGuest}
-                          lang={lang}
-                          model={model}
-                          ultraModel={ultraModel}
-                          effort={subscriptionState.isPro ? effort : "low"}
-                          onOpenPro={() => openProfileTab("subscription")}
-                          onRequireAuth={() => setAuthOpen(true)}
-                          onOpenModel={showModel}
-                          onSelectEffort={setEffort}
-                          onOpenEngine={() => setTab("engine")}
-                        />
-                      </Suspense>
-                    </TabWrap>
-                  )}
-                  {tab === "flow" && (
-                    <TabWrap key="flow">
-                      <FlowView
-                        userId={user?.id ?? null}
-                        isAuthed={isAuthed}
-                        onRequireAuth={() => setAuthOpen(true)}
-                        onOpenLibrary={() => setTab("library")}
-                        projects={projects}
-                        chats={chats}
-                        onCreateProject={createProject}
-                        agent={agent}
-                        model={model}
-                        sidebarOpen={mobileNavOpen}
-                        onToggleSidebar={showMenu}
+                      <AssistantWorkspace
+                        key={user.id}
+                        mode={assistantMode}
+                        changeMode={next => setTab("assistant", next)}
+                        conversation={
+                          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
+                            <AssistantChatView
+                              remoteThreads={assistantIndex && assistantIndex.uid === user?.id ? assistantIndex.threads : EMPTY_ASSISTANT_THREADS}
+                              key={user?.id ?? "guest"}
+                              uid={user?.id ?? null}
+                              isPro={subscriptionState.isPro}
+                              isUltra={Boolean(subscriptionState.isUltra)}
+                              isGuest={isGuest}
+                              lang={lang}
+                              model={model}
+                              ultraModel={ultraModel}
+                              effort={subscriptionState.isPro ? effort : "low"}
+                              onOpenPro={() => openProfileTab("subscription")}
+                              onRequireAuth={() => setAuthOpen(true)}
+                              onOpenModel={showModel}
+                              onSelectEffort={setEffort}
+                              onOpenEngine={() => setTab("engine")}
+                            />
+                          </Suspense>
+                        }
+                        plans={
+                          <FlowView
+                            userId={user?.id ?? null}
+                            isAuthed={isAuthed}
+                            onRequireAuth={() => setAuthOpen(true)}
+                            onOpenLibrary={() => setTab("library")}
+                            projects={projects}
+                            chats={chats}
+                            onCreateProject={createProject}
+                            agent={agent}
+                            model={model}
+                          />
+                        }
                       />
                     </TabWrap>
                   )}
@@ -6140,7 +6161,7 @@ function TabTransitionCard({
     reason: string;
     suggestedPrompt?: string;
   };
-  onNavigate: (tab: TabId, prompt?: string) => void;
+  onNavigate: (tab: WorkspaceTarget, prompt?: string) => void;
 }) {
   const t = useT();
   const meta = {
@@ -6154,8 +6175,8 @@ function TabTransitionCard({
       buttonBg: "bg-sky-600 hover:bg-sky-500 text-white",
     },
     flow: {
-      name: t("Flow"),
-      desc: t("GitHub integration, autonomous agent, and terminal"),
+      name: t("Assistant: Plans"),
+      desc: t("Describe a task to get a plan and a report."),
       icon: Workflow,
       badge: t("Agent & GitHub"),
       cardClass: "border-indigo-500/25 bg-indigo-500/[0.04] dark:bg-indigo-500/[0.07]",
@@ -7252,7 +7273,7 @@ const MessageBubble = memo(function MessageBubble({
                       transition={trans}
                       onNavigate={(targetTab, prompt) => {
                         window.dispatchEvent(new CustomEvent("igseek:navigate-tab", { detail: targetTab }));
-                        toast.success(`${t("Opening tab:")} ${targetTab.toUpperCase()}`);
+                        toast.success(`${t("Opening tab:")} ${targetTab === "flow" ? t("Assistant: Plans") : targetTab.toUpperCase()}`);
                       }}
                     />
                   ))}
@@ -7758,7 +7779,7 @@ function LibraryView({
               }),
         chatId: "",
         chatTitle: ff.source === "flow"
-          ? `Flow${ff.taskTitle ? " · " + ff.taskTitle : ""}${projLabel ? ` (${projLabel})` : ""}`
+          ? `${t("Assistant: Plans")}${ff.taskTitle ? " · " + ff.taskTitle : ""}${projLabel ? ` (${projLabel})` : ""}`
           : projLabel || t("Library"),
         messageId: "",
         timestamp: ff.updatedAt,
@@ -8084,7 +8105,7 @@ function LibraryView({
           {(files
             ? [
                 ["all", "All"],
-                ["flow", "From Flow"],
+                ["flow", "From plans"],
                 ["image", "Images"],
                 ["doc", "Docs & Code"],
                 ["artifact", "Artifacts"],
@@ -8164,7 +8185,7 @@ function LibraryView({
               <WorkspaceState
                 kind="empty"
                 title={t("No files found")}
-                description={t("Attach files in chat or create documents in Flow.")}
+                description={t("Attach files in chat or create documents in Assistant plans.")}
               />
             ) : (
               <div className="seek-files" data-list={listView}>
@@ -8175,7 +8196,7 @@ function LibraryView({
                         ? t("AI Art")
                         : t("Photo")
                       : file.fromFlow
-                        ? "Flow"
+                        ? t("Assistant: Plans")
                         : file.type === "artifact"
                           ? t("Artifact")
                           : t("Document");
@@ -8296,13 +8317,9 @@ function LibraryView({
                 </div>
               )}
               {visibleProjects.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
-                  <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-border/70 text-muted-foreground">
-                    <Library className="h-4 w-4" />
-                  </div>
-                  <div role="status">{t(projects.length ? "No results" : "No projects yet")}</div>
-                  {!projects.length && <p>{t("Create a project to group chats and artifacts.")}</p>}
-                </div>
+                <WorkspaceState kind="empty" icon={FolderClosed}
+                  title={t(projects.length ? "No results" : "No projects yet")}
+                  description={projects.length ? undefined : t("Create a project to group chats and artifacts.")} />
               ) : (
                 visibleProjects.map((p) => (
                   <div key={p.id} className="seek-project">
@@ -8557,7 +8574,7 @@ function LibraryView({
               )}
               <div className="mt-6 mb-2 flex items-center justify-between px-1">
                 <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {t("Flow files in project")}
+                  {t("Plan files in project")}
                 </div>
                 <div className="text-[10px] text-muted-foreground/70">
                   {
@@ -8569,7 +8586,7 @@ function LibraryView({
               {allLibraryFiles.filter((f) => f.source === "flow" && f.projectId === openProject.id).length ===
               0 ? (
                 <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-[12px] text-muted-foreground">
-                  {t("Files created by the Flow agent for this project will appear here.")}
+                  {t("Files from plans in this project will appear here.")}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -8676,13 +8693,8 @@ function SavedView({
         )}
       </div>
       {chats.length === 0 ? (
-        <div role="status" className="ig-ux-empty rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
-          <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-border/70 text-muted-foreground">
-            <Bookmark className="h-4 w-4" />
-          </div>
-          <div className="mt-3 text-sm font-medium">{t("Nothing saved yet")}</div>
-          <p className="mt-1 text-[12px] text-muted-foreground">{t("Save a chat using the bookmark in the sidebar.")}</p>
-        </div>
+        <WorkspaceState kind="empty" icon={Bookmark} title={t("Nothing saved yet")}
+          description={t("Save a chat using the bookmark in the sidebar.")} />
       ) : (
         <div className="flex flex-col gap-2">
           {chats.map((c) => (
@@ -12002,6 +12014,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
   const [query, setQuery] = useState("");
+  const [opener] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const memFileInputRef = useRef<HTMLInputElement | null>(null);
   const memDraftRef = useRef<HTMLTextAreaElement | null>(null);
   const syncMemDraftHeight = useAutoResizeTextarea(memDraftRef, draft, {
@@ -12362,15 +12375,20 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
   );
 
   return (
+    <MemoryDialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <MemoryDialog.Portal>
     <motion.div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 backdrop-blur-sm p-2 sm:p-4"
+      className="ig-memory-frame fixed inset-0 z-[70] flex items-center justify-center bg-black/55 backdrop-blur-sm p-2 sm:p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      onClick={onClose}
     >
+      <MemoryDialog.Content asChild aria-describedby={undefined} onCloseAutoFocus={event => {
+        const target = opener?.isConnected && opener !== document.body ? opener :
+          document.querySelector<HTMLElement>(".seek-head button");
+        if (target) { event.preventDefault(); target.focus({preventScroll: true}); }
+      }}>
       <motion.div
-        role="dialog" aria-label={t("Memory")}
         className="ig-memory-panel relative flex h-[88vh] md:h-[84vh] w-full max-w-5xl flex-col md:flex-row overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
         initial={{ scale: 0.97, y: 10, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
@@ -12379,7 +12397,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className={`flex w-full md:w-[340px] lg:w-[360px] md:shrink-0 flex-col border-r border-border/80 bg-surface/60 ${
+          className={`ig-memory-index flex w-full min-h-0 md:w-[340px] lg:w-[360px] md:shrink-0 flex-col border-r border-border/80 bg-surface/60 ${
             selectedId ? "hidden md:flex" : "flex"
           }`}
         >
@@ -12389,7 +12407,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
                 <NotebookText className="h-4 w-4" />
               </div>
               <div>
-                <div className="text-sm font-semibold tracking-tight leading-none text-foreground">{t("Memory")}</div>
+                <MemoryDialog.Title className="text-sm font-semibold tracking-tight leading-none text-foreground">{t("Memory")}</MemoryDialog.Title>
                 <div className="mt-1 text-[11px] font-mono text-muted-foreground tabular-nums">
                   {items.length} {t("entries")}
                 </div>
@@ -12495,8 +12513,8 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
 
           <div className="border-t border-border/70 bg-background/70 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-[11px] text-muted-foreground font-medium">{t("Category")}</label>
-              <select
+              <label htmlFor="ig-memory-category" className="text-xs text-muted-foreground font-medium">{t("Category")}</label>
+              <select id="ig-memory-category"
                 value={draftKind}
                 onChange={(e) => setDraftKind(e.target.value)}
                 className="rounded-lg border border-border/80 bg-surface px-2 py-1 text-[11px] font-medium text-foreground focus:outline-none focus:border-brand/60 cursor-pointer"
@@ -12525,6 +12543,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
               </button>
               <textarea
                 ref={memDraftRef}
+                aria-label={t("Add a memory or text…")}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onInput={syncMemDraftHeight}
@@ -12764,6 +12783,9 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
           </div>
         </div>
       </motion.div>
+      </MemoryDialog.Content>
     </motion.div>
+    </MemoryDialog.Portal>
+    </MemoryDialog.Root>
   );
 }

@@ -48,13 +48,13 @@ license: MIT
 - Память и библиотека: memory-server.ts, library-server.ts, library-pg.ts, unified-library.ts, library-api-client.ts, cloud-sync.ts, sync-server.ts.
 - Подписки и ключи: subscription-server.ts, subscription-client.ts, license-keys.ts, auth-server.ts, device-fingerprint.ts, idempotency-server.ts.
 - Интеграции Google: gmail.ts, google-calendar.ts, google-tasks.ts, google-workspace-auth.ts, firebase.ts, firebase-service.ts, supabase-rest.ts.
-- Автоматизация (вкладка Flow и Engine): flow-engine.ts, flow-terminal.ts, flow-library-store.ts, assistant-server/, assistant-client.ts, assistant-contract.ts.
+- Автоматизация (планы ассистента и Engine): flow-engine.ts, flow-terminal.ts, flow-library-store.ts, assistant-server/, assistant-client.ts, assistant-contract.ts.
 - Файлы и текст: file-parsers.ts, file-translator.ts, word-parser.ts, mime-utils.ts, web-search.ts.
 - Безопасность и ошибки: content-filters.ts, sensitive-topics.ts, error-sanitizer.ts, error-capture.ts, prompt-limits.ts.
 
 ## 4. Вкладки продукта
 
-Chat (обычный диалог), Engine (разработка приложений с предпросмотром), Flow (GitHub, терминал, автономные сценарии), Library (файлы, отчёты, артефакты), Assistant (Gmail, Календарь, Google Tasks, уведомления), Memory (долговременная память). Маршруты API: /api/chat, /api/flow, /api/library, /api/memory, /api/assistant, /api/sync, /api/subscription, /api/transcribe, /api/legal.
+Chat (обычный диалог), Engine (разработка приложений с предпросмотром), Library (файлы, отчёты, артефакты), Assistant (диалоги, выполнение задач с документами, планы, Gmail, Календарь, Google Tasks и уведомления), Memory (долговременная память). Маршруты API: /api/chat, /api/flow, /api/library, /api/memory, /api/assistant, /api/sync, /api/subscription, /api/transcribe, /api/legal.
 
 ## 5. Диспетчер artifacts/igseek/api/index.mjs
 

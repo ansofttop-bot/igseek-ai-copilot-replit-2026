@@ -457,7 +457,7 @@ export async function listAllLibraryFilesServer(
           ...(cleanDiskContent !== undefined ? { content: cleanDiskContent } : {}),
           size: df.sizeBytes,
           source: "flow",
-          chatTitle: "Flow Library",
+          chatTitle: "Assistant plans",
           updatedAt: df.updatedAt,
         });
       }
@@ -503,7 +503,7 @@ export async function listAllLibraryFilesServer(
           mimeType: guessMimeFromName(name, typeNorm === "image" ? "image/png" : "text/plain"),
           ...(isDataUrl ? { dataUrl: rawContent } : isCorrupted ? {} : { content: rawContent }),
           source: doc.source === "flow" ? "flow" : "library",
-          chatTitle: doc.taskTitle ? `Flow: ${doc.taskTitle}` : "Library",
+          chatTitle: doc.taskTitle || "Library",
           updatedAt: String(doc.updatedAt || doc.createdAt || doc._updateTime || ""),
         };
         cloudItems.push(item);

@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, FileText, Paperclip, X } from "lucide-react";
+import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogClose } from "@/components/ui/dialog";
+import { firebaseClient } from "@/lib/firebase-service";
+import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type SourceDraft } from "@/lib/assistant-sources";
+
+type Props = { uid: string | null; en: boolean; disabled: boolean; sources: SourceDraft[]; change: (next: SourceDraft[]) => void };
+const button = "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50";
+export function AssistantSources({uid, en, disabled, sources, change}: Props) {
+  const [open, setOpen] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [items, setItems] = useState<SourceDraft[] | null>(null);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const cancel = () => { active.current?.abort(); active.current = null; };
+  useEffect(() => cancel, []);
+  const start = () => { cancel(); const job = new AbortController(); active.current = job; setReading(true); setError(""); return job; };
+  const finish = (job: AbortController) => { if (!job.signal.aborted) { setReading(false); active.current = null; } };
+  const choose = (item: SourceDraft) => {
+    if (sources.some(s => s.name === item.name)) { setError(en ? "A source with this name is already attached." : "Источник с таким именем уже добавлен."); return; }
+    if (sources.length >= SOURCE_LIMIT) return;
+    change([...sources, item]);
+    setError(""); setItems(null);
+  };
+  const local = async (file: File) => {
+    const job = start();
+    try { const result = await readSourceFile(file, en); if (!job.signal.aborted) choose(result); }
+    catch (e) { if (!job.signal.aborted) setError(e instanceof Error ? e.message : en ? "Could not read the file." : "Не удалось прочитать файл."); }
+    finally { finish(job); }
+  };
+  const library = async () => {
+    const job = start();
+    try {
+      // Only the authenticated, owner-filtered library endpoint. The general
+      // picker also merges an unscoped device cache; never use it for evidence.
+      const {data} = await firebaseClient.auth.getSession();
+      job.signal.throwIfAborted();
+      if (!uid || data.session?.user?.id !== uid || !data.session.access_token) throw Error();
+      const res = await fetch("/api/library", {headers: {authorization: "Bearer " + data.session.access_token}, cache:"no-store", redirect:"error", signal:job.signal});
+      if (!res.ok) throw Error();
+      const {items: rows} = await res.json();
+      job.signal.throwIfAborted();
+      const list: SourceDraft[] = [];
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (row?.type === "image" || typeof row?.name !== "string" || typeof row.content !== "string") continue;
+        const draft = sourceExcerpt(row.name, row.content);
+        if (draft) list.push(draft);
+      }
+      setItems(list);
+    } catch { if (!job.signal.aborted) setError(en ? "Your cloud Library could not be opened. Sign in or choose a local file." : "Не удалось открыть вашу облачную библиотеку. Войдите в аккаунт или выберите локальный файл."); }
+    finally { finish(job); }
+  };
+  const title = en ? "Attach sources" : "Прикрепить источники";
+  return <div className="mb-1 flex min-w-0 items-center gap-2 text-xs">
+    <Dialog open={open} onOpenChange={next => { cancel(); setReading(false); setError(""); setItems(null); setOpen(next); }}>
+      <DialogTrigger asChild><button type="button" className={button} disabled={disabled}
+        onPointerDown={event => {
+          // A focused composer shrinks on blur. Keep the trigger in place until click.
+          if (document.activeElement instanceof HTMLTextAreaElement) event.preventDefault();
+        }}><Paperclip size={14} />{sources.length ? (en ? `Sources (${sources.length})` : `Источники (${sources.length})`) : title}</button></DialogTrigger>
+      <DialogContent className="max-h-[80dvh] w-[94vw] max-w-lg overflow-y-auto rounded-xl p-4 sm:p-5">
+        <DialogTitle className="pr-6">{title}</DialogTitle>
+        <DialogDescription>{en ? "Only the text shown below and your question go to the model when you send. This reply uses no tools or memory and isn’t saved in history." : "После отправки модель получит только ваш вопрос и показанный ниже текст. Ответ не использует инструменты или память и не сохраняется в истории."}</DialogDescription>
+        <div className="flex flex-wrap gap-2">
+          <input type="file" ref={input} accept={LOCAL_FORMATS} className="hidden" aria-label={en ? "Source file" : "Файл-источник"} onChange={event => {
+            const file = event.target.files?.[0]; event.target.value = ""; if (file) void local(file);
+          }} />
+          <button type="button" disabled={reading || sources.length >= SOURCE_LIMIT} className={button} onClick={() => input.current?.click()}><FileText size={14}/>{en ? "Local file" : "Локальный файл"}</button>
+          <button type="button" disabled={reading || sources.length >= SOURCE_LIMIT} className={button} onClick={() => void library()}><BookOpen size={14}/>{en ? "My Library" : "Моя библиотека"}</button>
+        </div>
+        <p className="text-xs text-muted-foreground">{en ? "Up to 3 sources. Local: TXT, Markdown, CSV, TSV, JSON or RTF, up to 512 KB each. Preview includes the first 12,000 characters." : "До 3 источников. Локально: TXT, Markdown, CSV, TSV, JSON или RTF, до 512 КБ каждый. В просмотр входят первые 12 000 символов."}</p>
+        {reading && <p role="status">{en ? "Reading…" : "Чтение…"}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {items && <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg bg-muted p-2">
+          <p className="text-xs font-medium">{en ? "Library items with readable text" : "Файлы из библиотеки с текстом"}</p>
+          {!items.length && <p className="text-xs">{en ? "No readable documents found." : "Документы с текстом не найдены."}</p>}
+          {items.map((item, i) => <button key={i} type="button" className={button+" mr-1 break-all text-left"} onClick={() => choose(item)}>{item.name}</button>)}
+        </div>}
+        {sources.length > 0 && <ul className="min-w-0 space-y-2">{sources.map((s, i) => <li key={s.name} className="min-w-0 rounded-lg border border-border p-2">
+          <div className="flex items-start gap-2">
+            <details className="min-w-0 flex-1"><summary className="cursor-pointer break-all text-sm font-medium">{s.name} <span className="text-xs text-muted-foreground">{s.text.length.toLocaleString()} {en ? "chars" : "симв."}{s.clipped && (en ? " · excerpt" : " · фрагмент")}</span></summary>
+              <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-all text-xs">{s.text}</pre>
+            </details>
+            <button type="button" aria-label={(en ? "Remove " : "Убрать ") + s.name} className={button} disabled={reading} onClick={() => change(sources.filter((_, n) => n !== i))}><X size={14}/></button>
+          </div>
+        </li>)}</ul>}
+        <DialogClose asChild><button type="button" className={button+" justify-center"}>{en ? "Back to message" : "Вернуться к сообщению"}</button></DialogClose>
+      </DialogContent>
+    </Dialog>
+    {sources.length > 0 && <span className="min-w-0 truncate text-muted-foreground" title={sources.map(s => s.name).join(", ")}>{en ? "This message only: " : "Только для этого сообщения: "}{sources.map(s => s.name).join(", ")}</span>}
+  </div>;
+}

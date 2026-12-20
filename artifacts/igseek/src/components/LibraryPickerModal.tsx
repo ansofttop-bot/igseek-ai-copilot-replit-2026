@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { BookOpen, Check, Code2, FileText, Image as ImageIcon, Loader2, Search, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -34,6 +34,8 @@ export function LibraryPickerModal({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<"all" | "doc" | "artifact" | "image">("all");
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const reload = async () => {
     setLoading(true);
@@ -86,22 +88,21 @@ export function LibraryPickerModal({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-md p-3 sm:p-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-        >
-          <motion.div
-            initial={{ scale: 0.96, y: 10, opacity: 0 }}
-            animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, y: 8, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={(e) => e.stopPropagation()}
-            className="flex h-[80vh] max-h-[640px] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#141416] shadow-2xl"
+    <Dialog.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 backdrop-blur-md sm:p-4 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0">
+          <Dialog.Content
+            onOpenAutoFocus={event => {
+              event.preventDefault();
+              openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              searchRef.current?.focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              if (openerRef.current?.isConnected && document.activeElement === document.body)
+                openerRef.current.focus({ preventScroll: true });
+            }}
+            className="flex h-[80vh] max-h-[640px] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#141416] shadow-2xl motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95"
           >
             <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/10 px-4 py-3">
               <div className="flex items-center gap-2.5">
@@ -109,12 +110,12 @@ export function LibraryPickerModal({
                   <BookOpen className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-white leading-tight">
+                  <Dialog.Title className="text-sm font-semibold text-zinc-900 dark:text-white leading-tight">
                     {t("Library")}
-                  </h3>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  </Dialog.Title>
+                  <Dialog.Description className="text-[11px] text-zinc-500 dark:text-zinc-400">
                     {t("Select a file, report, artifact, or image from your Library")}
-                  </p>
+                  </Dialog.Description>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -135,6 +136,7 @@ export function LibraryPickerModal({
                 </button>
                 <button
                   type="button"
+                  aria-label={t("Close")}
                   onClick={onClose}
                   className="rounded-xl p-1.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
                 >
@@ -151,7 +153,8 @@ export function LibraryPickerModal({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t("Search Library files…")}
                   className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/5 pl-9 pr-3 py-2 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-[var(--brand-border)]"
-                  autoFocus
+                  ref={searchRef}
+                  aria-label={t("Search Library files…")}
                 />
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -164,6 +167,7 @@ export function LibraryPickerModal({
                   <button
                     key={tabItem.id}
                     type="button"
+                    aria-pressed={category === tabItem.id}
                     onClick={() => setCategory(tabItem.id as any)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
                       category === tabItem.id
@@ -190,7 +194,7 @@ export function LibraryPickerModal({
                     {t("No files found in Library")}
                   </div>
                   <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {t("Upload a file above or create files in Chat / Flow / Engine.")}
+                    {t("Upload a file above or create one in Chat, Assistant plans or Engine.")}
                   </p>
                 </div>
               ) : (
@@ -241,9 +245,9 @@ export function LibraryPickerModal({
                 })
               )}
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

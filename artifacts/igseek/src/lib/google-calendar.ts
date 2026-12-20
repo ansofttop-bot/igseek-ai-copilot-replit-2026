@@ -1,3 +1,4 @@
+import { WorkspaceHttpError } from "./workspace-action";
 import {
   clearWorkspaceAccessToken,
   connectGoogleWorkspace,
@@ -96,7 +97,7 @@ async function fetchCalendarApi(endpoint: string, options: RequestInit = {}): Pr
 
   if (res.status === 401) {
     clearWorkspaceAccessToken();
-    throw new Error(await parseGoogleApiError(res, 'Google Calendar'));
+    throw new WorkspaceHttpError(res.status, await parseGoogleApiError(res, 'Google Calendar'));
   }
 
   if (res.status === 403) {
@@ -104,7 +105,7 @@ async function fetchCalendarApi(endpoint: string, options: RequestInit = {}): Pr
     if (errMsg.toLowerCase().includes('insufficient') || errMsg.toLowerCase().includes('scope')) {
       clearWorkspaceAccessToken();
     }
-    throw new Error(errMsg);
+    throw new WorkspaceHttpError(res.status, errMsg);
   }
 
   if (res.status === 204) {
@@ -112,7 +113,7 @@ async function fetchCalendarApi(endpoint: string, options: RequestInit = {}): Pr
   }
 
   if (!res.ok) {
-    throw new Error(await parseGoogleApiError(res, 'Google Calendar'));
+    throw new WorkspaceHttpError(res.status, await parseGoogleApiError(res, 'Google Calendar'));
   }
 
   return res.json();

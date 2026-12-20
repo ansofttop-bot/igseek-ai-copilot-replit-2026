@@ -833,6 +833,22 @@
   outline-offset: 4px;
 }
 
+/* Keep the starter list usable in landscape and when the on-screen keyboard
+   leaves little height. The empty-state mascot scrolls with the examples. */
+@media (max-height: 32rem) {
+  .ig-assistant-view .ig-assistant-toolbar { padding-block: 0.125rem; }
+  .ig-assistant-view .ig-fox-stage {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-block: 0.125rem;
+  }
+  .ig-assistant-view .ig-fox-stage .ig-fox-video-orb { width: 2rem; height: 2rem; }
+  .ig-assistant-view .ig-fox-caption { align-items: flex-start; text-align: start; }
+}
+@media (pointer: coarse) {
+  .ig-assistant-toolbar button { min-width: 44px; min-height: 44px; }
+}
+
 /* === Video-Inspired Dialog Execution UI, Mini Tail-Wagging Fox & Summary Sheet === */
 .ig-exec-wrap {
   display: flex;

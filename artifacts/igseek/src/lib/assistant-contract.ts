@@ -16,7 +16,7 @@ export const StepSchema = z.object({
 });
 export type AssistantStep = z.infer<typeof StepSchema>;
 export type StepResult = { state: "done" | "failed" | "uncertain" | "running"; id?: string; url?: string; error?: string };
-export type AssistantPlan = { id: string; title: string; steps: AssistantStep[]; results: Record<string, StepResult>; createdAt: string; reviewed?: boolean };
+export type AssistantPlan = { id: string; title: string; steps: AssistantStep[]; results: Record<string, StepResult>; createdAt: string; reviewed?: boolean; reviewRevision?: string };
 export type AssistantSource = { id: string; kind: "event" | "task" | "email"; title: string; text: string; url: string; start?: string; end?: string; due?: string; listId?: string; from?: string; threadId?: string; messageId?: string };
 export type Briefing = { date: string; summary: string; priorities: Array<{ sourceId: string; reason: string }>; conflicts: Array<{ first: string; second: string }>; sources: AssistantSource[]; generatedAt: string; warnings: string[] };
 export type InboxItem = { sourceId: string; priority: "reply" | "important" | "later"; reason: string; summary: string };

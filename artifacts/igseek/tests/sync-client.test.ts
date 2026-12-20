@@ -146,23 +146,32 @@ test("chat backup remains visible when Firestore pauses and browser storage is f
   stop();
 });
 
-test("Assistant syncs text only and starts a fresh conversation on both devices",async()=>{
+test("Assistant retains the legacy transcript and syncs independent named text-only threads",async()=>{
   const server = cloud(), a = await device(server), b = await device(server);
-  let rows:Row[]=[];
-  const stop = b.api.watchAssistantHistory(owner,(merge:any)=>{rows=merge(rows)});
+  const legacy = `assistant_${owner}`, fresh = `assistant-${owner}-00000000-0000-4000-8000-000000000001`;
+  const at = (n:number) => `2026-01-01T10:00:0${n}Z`;
+  // Old clients may already have reset the legacy transcript: do not resurrect erased turns.
+  server.data.set("chat_messages/old",{id:"old",user_id:owner,chat_id:legacy,role:"user",content:"old",created_at:at(0)});
+  server.data.set("chat_messages/assist_reset_"+owner,{user_id:owner,chat_id:legacy,role:"user",content:"",created_at:at(1)});
+  let first:Row[]=[], second:Row[]=[], index:Row[]=[];
+  const stop1 = b.api.watchAssistantHistory(owner,legacy,(merge:any)=>{first=merge(first)});
+  const stop2 = b.api.watchAssistantHistory(owner,fresh,(merge:any)=>{second=merge(second)});
+  const stop3 = b.api.subscribeCloudChats(owner,(rows:Row[])=>{index=rows.filter(r=>r.chat_type==="assistant")});
   await tick();
-  for(const [id,role,content] of [["user1","user","Привет"],["reply1","assistant","Здравствуйте"]]) {
-    await a.api.saveAssistantTurn(owner,{id,role,content,createdAt:role==="user"?"2026-01-01T10:00:00Z":"2026-01-01T10:00:01Z",
-      workspaceCards:[{action:"execute"}]});
-  }
-  assert.equal(rows.length,2);
-  assert.equal(rows[1].content,"Здравствуйте");
-  assert.equal(server.data.get("chat_messages/reply1")?.workspaceCards,undefined);
-  await a.api.startNewAssistantThread(owner);
-  assert.equal(rows.length,0);
-  await a.api.saveAssistantTurn("other",{id:"no",role:"user",content:"unrelated",createdAt:new Date().toISOString()});
+  await a.api.saveAssistantTurn(owner,legacy,{id:"u1",role:"user",content:"First conversation",createdAt:at(2)});
+  await a.api.saveAssistantTurn(owner,fresh,{id:"u2",role:"user",content:"Second conversation",createdAt:at(3)});
+  await a.api.saveAssistantTurn(owner,fresh,{id:"a2",role:"assistant",content:"Second answer",createdAt:at(4),workspaceCards:[{action:"execute"}]});
+  await a.api.saveAssistantThread(owner,{id:fresh,title:"Renamed thread",updatedAt:at(5)});
+  assert.deepEqual(Array.from(first,m=>m.content), ["First conversation"]);
+  assert.deepEqual(Array.from(second,m=>m.content), ["Second conversation","Second answer"]);
+  assert.deepEqual(Array.from(index,t=>t.title), ["Renamed thread"]);
+  assert.equal(server.data.get("chat_messages/a2")?.workspaceCards,undefined);
+  await a.api.saveAssistantTurn("other",fresh,{id:"no",role:"user",content:"unrelated",createdAt:at(6)});
+  await a.api.saveAssistantTurn(owner,"regular-chat",{id:"no",role:"user",content:"unrelated",createdAt:at(6)});
+  await a.api.saveAssistantThread(owner,{id:"regular-chat",title:"No",updatedAt:at(7)});
   assert.equal(server.data.has("chat_messages/no"),false);
-  stop();
+  assert.equal(server.data.has("chats/regular-chat"),false);
+  stop1(); stop2(); stop3();
 });
 
 test("manual sync does not acknowledge local-only data or discard guest buffers on failure", async () => {

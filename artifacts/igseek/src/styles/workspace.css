@@ -2406,3 +2406,207 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   .seek-compose { transition: none; }
 }
+
+/* The modes share the Assistant shell; only the selected pane is interactive. */
+/* Full-width rail = primary navigation. A quiet underline leaves the filled
+   selection treatment to the editable controls in the pane below. */
+.ig-assistant-modes {
+  display: flex;
+  flex: none;
+  gap: .5rem;
+  width: min(calc(100% - 2 * var(--seek-gutter)), 45rem);
+  margin-inline: auto;
+  border-bottom: 1px solid var(--seek-edge);
+}
+.ig-assistant-modes button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 42px;
+  padding: .35rem .85rem;
+  color: var(--seek-muted);
+  font-size: .9rem;
+  font-weight: 550;
+}
+.ig-assistant-modes button[aria-pressed="true"] { color: var(--seek-link); }
+.ig-assistant-modes button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto .65rem -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.ig-assistant-pane:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.ig-assistant-pane[data-assistant-mode="plans"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Reachable workspace shell, including guest landing and standalone sheets. */
+:root {
+  --seek-danger-ink: #a51d31;
+  --seek-content: 47.5rem;
+}
+:root.dark { --seek-danger-ink: #ff9aab; }
+.seek-root {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.seek-shell .seek-head {
+  max-width: 64rem;
+  margin-bottom: clamp(.65rem, 2dvh, 1.25rem);
+}
+.seek-shell .seek-head:has(.seek-actions:empty) {
+  grid-template-columns: minmax(46px,1fr) auto minmax(46px,1fr);
+}
+/* Don't stack a square text-field focus ring inside a rounded search bar. */
+.seek-search:focus-within { outline: 2px solid var(--seek-link); outline-offset: -2px; }
+.seek-search input:focus-visible { outline: none; }
+.seek-directory { width: min(calc(100% - 2 * var(--seek-gutter)), var(--seek-content)); margin-inline: auto; }
+.seek-directory section + section { margin-block-start: 1.4rem; }
+.seek-directory h2 { font-size: .9375rem; font-weight: 600; letter-spacing: -.015em; margin: 0 0 .65rem 2px; }
+.seek-directory .seek-grid { width: 100%; gap: .5rem; grid-auto-rows: auto; padding: 0; }
+.seek-directory .seek-grid button {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  min-height: 3.75rem;
+  padding: .65rem .75rem;
+  border-radius: 15px;
+  font-weight: 500;
+  font-size: .9375rem;
+}
+.seek-directory .seek-grid button > svg { position: static; width: .875rem; height: .875rem; }
+.seek-directory .seek-tile-icon { width: 32px; height: 32px; border-radius: 10px; }
+.seek-directory .seek-tile-icon svg { width: 18px; height: 18px; }
+@media (min-width: 700px) {
+  .seek-directory .seek-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .seek-directory .seek-grid:has(> button:nth-child(4):last-child) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (max-width: 420px) {
+  .seek-directory .seek-grid button { grid-template-columns: auto minmax(0,1fr); gap: .5rem; padding-inline: .55rem; font-size: .875rem; }
+  .seek-directory .seek-grid button > svg { display: none; }
+}
+
+/* Separate the editable prompt from the sample answer, not just by font weight. */
+.seek-intro h1 { max-width: 27ch; font-size: clamp(1.5rem, 3.3vw, 2.45rem); line-height: 1.11; }
+.seek-intro .seek-start { padding: .5rem; border-radius: 22px; }
+.seek-start article { margin: .5rem 0; padding: 1rem; border-radius: 14px; background: var(--seek-bg); }
+.seek-start article strong { font-size: 1rem; line-height: 1.4; letter-spacing: -.015em; }
+.seek-start article small { margin-top: .55rem; font-size: .75rem; font-weight: 600; color: var(--seek-link); }
+.seek-start article span { line-height: 1.45; color: var(--seek-muted); }
+.seek-start footer button { border-radius: 14px; }
+
+/* Shared reading target for the three "nothing here yet" collections. */
+.seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state {
+  justify-content: center;
+  min-height: clamp(9rem, 23dvh, 14rem);
+  padding: 1.5rem;
+  gap: .35rem;
+  background: var(--seek-secondary);
+  border: 1px solid var(--seek-line);
+  border-radius: var(--seek-radius);
+}
+.seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state > svg {
+  box-sizing: content-box; padding: .65rem; width: 1.25rem; height: 1.25rem;
+  margin-bottom: .35rem; background: var(--seek-line); color: var(--seek-icon); border-radius: 14px;
+}
+.seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state strong { font-size: 1rem; font-weight: 600; }
+.seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state p { font-size: .875rem; line-height: 1.5; color: var(--seek-muted); text-wrap: pretty; }
+.seek-shell[data-page="docs"] .ig-doc-list .ig-page-card { padding: 1rem; }
+.seek-shell[data-page="docs"] .ig-doc-list p { line-height: 1.5; }
+
+/* Keep labels after typing. A 44px eye control does not force taller inputs. */
+.ig-auth-field { display: grid; gap: .3rem; text-align: start; }
+.ig-auth-field > :is(span,label):first-child { color: var(--seek-muted); font-weight: 550; font-size: .8rem; padding-inline: .45rem; }
+.ig-auth-field .relative > button { display: grid; place-items: center; width: 44px; height: 44px; right: 3px; border-radius: 50%; }
+.ig-auth-screen .ig-field-error { color: var(--seek-danger-ink); line-height: 1.5; }
+.ig-auth-screen .ig-recovery { margin-inline: auto; align-self: center; }
+.ig-auth-screen .ig-recovery > svg { box-sizing: content-box; padding: .65rem; border-radius: 12px; background: var(--seek-line); color: var(--seek-link); }
+.ig-auth-screen [data-registration] { margin-inline: auto; }
+.ig-auth-screen [data-registration] form { text-align: start; }
+.ig-auth-screen [data-registration] form :is(a,button.underline) { color: var(--seek-link); }
+.ig-auth-screen [data-registration] form a { min-height: 0; }
+.ig-auth-screen [data-registration] .ig-auth-modes { margin-bottom: 1rem; }
+
+/* The form controls belong to the plan they configure, not to the app nav. */
+.ig-plan-controls {
+  display: flex;
+  width: min(100%,45rem);
+  margin-inline: auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.ig-assistant-pane > div > .ig-plan-controls { padding: .85rem var(--seek-gutter) 0; }
+.ig-plan-controls > button { min-height: 38px; padding-inline: .75rem; max-width: 100%; }
+.ig-plan-controls > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-plan-controls .ig-autonomy { width: auto; order: 0; padding: 3px; min-width: 0; border-radius: 13px; }
+.ig-plan-controls .ig-autonomy button { min-height: 33px; border-radius: 10px; font-size: .75rem; }
+.ig-plan-controls button[aria-label="GitHub"] { margin-inline-start: auto; background: transparent; color: var(--seek-muted); }
+.seek-shell .ig-flow-start .ig-section-heading { text-align: start; margin-bottom: 1rem; }
+.seek-shell .ig-flow-start .ig-section-heading h1 { font-size: clamp(1.5rem, 2.3vw, 1.95rem) !important; }
+.seek-shell .ig-flow-start .ig-section-heading p { max-width: none; margin-inline: 0; }
+.seek-shell .ig-flow-start .ig-plan-controls + div { margin-block-start: .65rem; }
+html body .igseek-dialog-content.ig-plan-connections { max-height: calc(var(--ig-keyboard-height,100dvh) - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+.ig-plan-connections :is(button,input) { min-height: 40px; }
+.ig-plan-connections > button:last-child { display: grid; place-items: center; width: 44px; height: 44px; top: .4rem; right: .4rem; }
+.ig-plan-connections input { font-size: 1rem; }
+.ig-assistant-panel { --destructive: var(--seek-danger-ink); }
+.ig-assistant-panel [role="alert"].text-destructive { color: var(--seek-danger-ink); }
+
+/* Subtract screen/keyboard insets, keep mobile list and editor in the same column. */
+.ig-memory-frame {
+  top: var(--ig-keyboard-top,0px);
+  bottom: auto;
+  height: var(--ig-keyboard-height,100dvh);
+  padding-block: max(.5rem,env(safe-area-inset-top)) max(.5rem,env(safe-area-inset-bottom));
+}
+.ig-memory-panel { max-height: calc(var(--ig-keyboard-height,100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); }
+.ig-memory-index > :not(.overflow-y-auto) { flex-shrink: 0; }
+.ig-memory-panel :is(input,textarea,select):focus-visible {
+  outline: 2px solid var(--seek-link); outline-offset: -2px;
+}
+.ig-memory-index select { min-height: 36px; min-width: 7rem; font-size: .8125rem; }
+@media (max-width: 767px) {
+  .ig-memory-index { flex: 1; border-inline-end: 0; }
+  .ig-memory-index .overflow-y-auto { display: flex; flex-direction: column; }
+  .ig-memory-index .overflow-y-auto > .border-dashed:only-child { margin-block: auto; }
+  .ig-assistant-starters .ig-fox-stage:not(.is-compact) { flex-direction: row; padding-block: .5rem; gap: .65rem; }
+  .ig-assistant-starters .ig-fox-stage:not(.is-compact) .ig-fox-video-orb { width: 4.25rem; height: 4.25rem; }
+  .ig-assistant-starters .ig-fox-caption { align-items: flex-start; text-align: start; }
+  .ig-plan-body { padding-inline: var(--seek-gutter); padding-block-start: 1.1rem; }
+}
+@media (max-width: 359px) {
+  .ig-plan-controls { column-gap: .3rem; }
+  .ig-plan-controls button[aria-label="GitHub"] { padding-inline: .5rem; }
+  .ig-plan-controls button[aria-label="GitHub"] span { display:none; }
+  .ig-plan-controls .ig-autonomy { flex:1; }
+  .ig-plan-controls .ig-autonomy button { padding-inline: .2rem; }
+}
+@media (pointer: coarse) {
+  .ig-assistant-modes button, .ig-plan-controls button, .ig-memory-index :is(select,button) { min-height: 44px; }
+  .ig-memory-index button:has(> svg:only-child) { min-width: 44px; }
+  .ig-plan-controls button[aria-label="GitHub"] { min-width: 44px; justify-content: center; }
+}
+@media (max-height: 32rem) {
+  .ig-assistant-modes button { min-height: 32px; }
+  .ig-assistant-starters .ig-fox-stage:not(.is-compact) .ig-fox-video-orb { width: 2rem; height: 2rem; }
+}
+
+.ig-local-page .ig-local-error { color: var(--seek-danger-ink); line-height: 1.5; }
+.ig-studio-panel .ig-studio-code-tools > div { min-width: 0; max-width: 100%; }
+.ig-studio-panel .ig-studio-code-tools select { min-width: 0; max-width: 100%; }
+.ig-studio-panel > div:first-child > button { display: grid; place-items:center; flex: none; width: 44px; height: 44px; }
+@media (pointer: coarse) {
+  .ig-studio-panel select { min-height: 44px; }
+}

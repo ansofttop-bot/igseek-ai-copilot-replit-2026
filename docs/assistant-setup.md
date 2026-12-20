@@ -2,7 +2,14 @@
 
 ## Interface and source build
 
-Open **More → Assistant** or visit `/app?assistant=1`. Deploy both the frontend and API from the same commit. The website lives in `artifacts/igseek`. The root-level `src` and `public` copies are outside the current build.
+Open **Assistant** from the workspace menu or visit `/app?tab=assistant`. The two modes share a single workspace:
+
+- **Conversation** holds chat, **Run task** for selected documents, and **Briefing & Autopilot**. The existing `/app?assistant=1` notification link still opens the briefing panel for eligible users.
+- **Plans** holds the former Flow board: create or reopen a plan, review its steps, start it yourself, and view progress, logs, and outputs. A plan uses the existing plan quota, confirmation rules, and Pro requirement for Autopilot. **Run task** does not inherit plan tools or permissions.
+
+Legacy `/app?tab=flow` bookmarks and saved navigation cards open **Assistant → Plans** (`/app?tab=assistant&mode=plans`). Existing plan history, Library artifacts, and the `/api/flow` protocol need no migration.
+
+Deploy both the frontend and API from the same commit. The website lives in `artifacts/igseek`. The root-level `src` and `public` copies are outside the current build.
 
 The API build resolves the legacy `_handlers.mjs` import to the current TypeScript server entry. Run `pnpm run vercel-build` for Vercel or `pnpm --filter @workspace/api-server run build` for the persistent API. The compiled handlers are generated automatically.
 
@@ -64,7 +71,13 @@ The new table `igseek_assistant_records` is created additively at first authenti
 
 Plans and user settings persist in PostgreSQL. Every query is owner-scoped. Google tokens do not enter plan responses. AI has a durable 100-operation daily cap per account; requests also have an in-process per-account rate limit.
 
-Save/review a plan before confirming execution. Google writes happen only in the explicit execute operation, never during plan generation. Dependencies run in order. A durable `running` claim precedes each Google write. If the process crashes or a write has an ambiguous response, the step requires manual inspection instead of automatic replay. Explicit rejections can be retried; completed steps are skipped. Calendar creations also use a deterministic event ID.
+Save/review a plan before confirming execution. The final confirmation is tied to the exact saved steps and result statuses shown on screen. If another device edits or runs the plan, refresh and review it again. Previously saved plans need no migration; clients opened before a matching API update must reload before executing. Google writes happen only in the explicit execute operation, never during plan generation. Dependencies run in order. A durable `running` claim precedes each Google write. If the process crashes or a write has an ambiguous response, the step requires manual inspection instead of automatic replay. Explicit rejections can be retried; completed steps are skipped. Calendar creations also use a deterministic event ID.
+
+### Inline Workspace cards in Assistant chat
+
+Chat cards are separate from saved Pro plans. A calendar creation must show a title, start, end and time zone; a task creation must have a title. Incomplete proposals cannot be confirmed. Connecting Google does not confirm the proposed write.
+
+Confirming a write submits that card once. A session-scoped receipt prevents a second submission from the same card after a double-click or reload of that tab. A definite rejection (for example 429) permits a manual retry; if the request outcome is unknown, check Google before creating another request. Read-only cards can still be refreshed. These local receipts contain no payload or credentials and are not an across-device idempotency guarantee.
 
 The reminder step creates a Google Calendar event with a zero-minute popup reminder. It does not promise Android AlarmManager or an independent IGseek timer.
 
@@ -80,6 +93,15 @@ Run:
 pnpm run typecheck
 pnpm --filter @workspace/api-server run build
 pnpm --filter @workspace/igseek run test:assistant
+```
+
+Optional browser regression tests exercise the real `/app` route using local Assistant fixtures. They require Playwright and its Chromium browser, but do not require provider credentials; the runner blocks outgoing requests. For an isolated installation, from the repository root:
+
+```sh
+browser_tools=$(mktemp -d)
+npm install --prefix "$browser_tools" playwright@1.62.1
+"$browser_tools/node_modules/.bin/playwright" install chromium
+NODE_PATH="$browser_tools/node_modules" node --test artifacts/igseek/tests/browser/assistant-panel.mjs
 ```
 
 An optional real-provider smoke pass uses only synthetic Google fixtures and performs no Google mutations:
@@ -99,3 +121,11 @@ The panel is layered above the native-style dock and accounts for safe-area inse
 The APK loads its configured remote website. Its host must forward media requests and handle Android runtime permissions. When a WebView lacks Web Push or Google login support, use a supported external browser or PWA. A website update alone cannot add native Android permissions. Deploy the updated frontend **and** `/api/assistant` to that website before expecting installed APKs to receive these changes. The archived wrapper sources use a Vercel URL; verify the URL used by the installed build before changing hosting or rebuilding the APK.
 
 Real Google sends and closed-tab delivery need configured credentials, a test account and explicit safe test data. Do not bypass authentication to make a screenshot pass.
+
+## Run task: file workflows
+
+In **Assistant → Conversation**, choose **Run task**, set a measurable goal and select one to three local files. For an example, use the built-in sales CSV: the task summarizes its numeric columns, finds lines containing the word renewal, and returns a downloadable Markdown report.
+
+The planner receives the goal and only the filenames/formats; the service's bounded executor reads the selected excerpts in memory to perform steps. Supported steps are text statistics, numeric CSV/TSV summaries, literal line matches, and exact normalized line comparisons. A final report is offered only after a validated plan runs and the result is checked. Stop or close the dialog to cancel. A failed, incomplete, or unsupported task does not produce a verified report. These runs are not background jobs; they do not send messages, operate other accounts, browse the web, run commands, or persist input/output in chat history.
+
+To test after the production build: `node --test artifacts/igseek/tests/workspace-task-dispatch.mjs`, and `python artifacts/igseek/tests/browser/assistant_task.py --real-dispatch --chromium /path/to/chromium`. The latter runs through the built UI and shipped API with only the planner model stubbed.

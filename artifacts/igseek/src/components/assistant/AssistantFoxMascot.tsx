@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import { FoxMedia } from "./FoxMedia";
 
 export type FoxActivityState =
   | "idle"
@@ -235,8 +236,6 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
   const label = detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
   const videoSrc = resolveFoxVideoSrc(state, themeVisuals.isDark);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [videoFailed, setVideoFailed] = useState(false);
 
   const dotClass =
     state === "error"
@@ -277,51 +276,14 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     };
   }, []);
 
-  useEffect(() => {
-    setVideoFailed(false);
-    const el = videoRef.current;
-    if (!el) return;
-    el.load();
-    const p = el.play();
-    if (p && typeof p.catch === "function") {
-      p.catch(() => {
-        // Autoplay may be deferred on strict mobile WebViews; poster stays visible
-      });
-    }
-  }, [videoSrc]);
-
   return (
     <div
       className={`ig-fox-stage ${compact ? "is-compact" : ""}`}
       data-fox-state={state}
       data-fox-theme={themeVisuals.isDark ? "dark" : "light"}
-      aria-live="polite"
     >
       <div className="ig-fox-orb-wrap ig-fox-video-orb">
-        {!videoFailed ? (
-          <video
-            ref={videoRef}
-            key={videoSrc}
-            className="ig-fox-video"
-            style={{ filter: themeVisuals.videoFilter }}
-            src={videoSrc}
-            poster="/fox/fox-logo.png"
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="auto"
-            aria-label="IGseek Assistant Fox"
-            onError={() => setVideoFailed(true)}
-          />
-        ) : (
-          <img
-            src="/fox/fox-logo.png"
-            alt="IGseek Assistant Fox"
-            className="ig-fox-video"
-            style={{ filter: themeVisuals.videoFilter }}
-          />
-        )}
+        <FoxMedia src={videoSrc} className="ig-fox-video" filter={themeVisuals.videoFilter} />
       </div>
 
       <div className="ig-fox-caption">
@@ -335,7 +297,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
         </div>
         <div className="ig-fox-status-row">
           <span className={`ig-fox-status-dot ${dotClass}`} />
-          <span className="ig-fox-status" title={label}>
+          <span role="status" className="ig-fox-status" title={label}>
             {label}
           </span>
         </div>

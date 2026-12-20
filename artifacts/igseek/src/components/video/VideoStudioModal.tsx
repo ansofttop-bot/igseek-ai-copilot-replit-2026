@@ -333,11 +333,11 @@ export function VideoStudioModal({
 
             {codeMode === "prompt" && (
               <div className="space-y-3">
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                <label htmlFor="ig-studio-prompt" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   {t("Describe the video to generate scene code")}
                 </label>
                 <textarea
-                  aria-label={t("Video Studio")}
+                  id="ig-studio-prompt"
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   rows={3}
@@ -365,12 +365,13 @@ export function VideoStudioModal({
 
             {codeMode === "code" && (
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                <div className="ig-studio-code-tools flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="ig-studio-code" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     {t("Scene and timing specification (JSON)")}
                   </label>
                   <div className="flex items-center gap-2">
                     <select
+                      aria-label={t("Code presets")}
                       onChange={(e) => {
                         const idx = Number(e.target.value);
                         if (CODE_VIDEO_PRESETS[idx]) {
@@ -397,7 +398,7 @@ export function VideoStudioModal({
                   </div>
                 </div>
                 <textarea
-                  aria-label="JSON"
+                  id="ig-studio-code"
                   value={customSpecCode}
                   onChange={(e) => setCustomSpecCode(e.target.value)}
                   rows={9}

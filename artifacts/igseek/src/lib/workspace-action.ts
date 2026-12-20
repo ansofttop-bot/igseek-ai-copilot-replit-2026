@@ -18,3 +18,9 @@ export function busySlots(result: any): {start: string; end: string}[] {
   if (calendar?.errors?.length || !Array.isArray(calendar?.busy)) throw new Error("Calendar availability unavailable");
   return calendar.busy;
 }
+
+/** The provider explicitly rejected this HTTP write. Network failures have no such status. */
+export class WorkspaceHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}

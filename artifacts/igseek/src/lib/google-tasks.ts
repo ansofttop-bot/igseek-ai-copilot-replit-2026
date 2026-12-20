@@ -1,3 +1,4 @@
+import { WorkspaceHttpError } from "./workspace-action";
 import {
   clearWorkspaceAccessToken,
   connectGoogleWorkspace,
@@ -72,7 +73,7 @@ async function fetchTasksApi(endpoint: string, options: RequestInit = {}): Promi
 
   if (res.status === 401) {
     clearWorkspaceAccessToken();
-    throw new Error(await parseGoogleApiError(res, 'Google Tasks'));
+    throw new WorkspaceHttpError(res.status, await parseGoogleApiError(res, 'Google Tasks'));
   }
 
   if (res.status === 403) {
@@ -80,7 +81,7 @@ async function fetchTasksApi(endpoint: string, options: RequestInit = {}): Promi
     if (errMsg.toLowerCase().includes('insufficient') || errMsg.toLowerCase().includes('scope')) {
       clearWorkspaceAccessToken();
     }
-    throw new Error(errMsg);
+    throw new WorkspaceHttpError(res.status, errMsg);
   }
 
   if (res.status === 204) {
@@ -88,7 +89,7 @@ async function fetchTasksApi(endpoint: string, options: RequestInit = {}): Promi
   }
 
   if (!res.ok) {
-    throw new Error(await parseGoogleApiError(res, 'Google Tasks'));
+    throw new WorkspaceHttpError(res.status, await parseGoogleApiError(res, 'Google Tasks'));
   }
 
   return res.json();

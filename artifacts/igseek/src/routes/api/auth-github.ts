@@ -236,7 +236,7 @@ export async function handleGitHubAuth(request: Request): Promise<Response> {
           <div class="card">
             <div class="icon">✅</div>
             <h2>Authorization Successful</h2>
-            <p>Your GitHub account is connected to Flow. This window will close automatically.</p>
+            <p>Your GitHub account is connected to IGseek. This window will close automatically.</p>
           </div>
           <script>
             try {

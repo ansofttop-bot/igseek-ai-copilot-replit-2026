@@ -8,7 +8,7 @@ import type { AssistantPlan, AssistantSettings, AssistantSource, AssistantStatus
 import { AssistantError, defaultSettings, encrypt, initStore, list, localClock, read, write } from "./store";
 import { accessToken, assertGoogleIdentity, beginGoogle, disconnectGoogle, finishGoogle, oauthConfigured } from "./google";
 import { briefing, buildPlan, draft, inbox, workspacePreview } from "./intelligence";
-import { executePlan, savePlan } from "./execution";
+import { executePlan, savePlan, withReviewRevision } from "./execution";
 import { backgroundTick, backgroundEnabled, pushConfigured, pushKey, savePush } from "./background";
 
 const Input=z.object({action:z.enum(["status","briefing","inbox","draft","plan","savePlan","execute","settings","connect","disconnect","push"]),data:z.record(z.string(),z.unknown()).default({})});
@@ -95,7 +95,7 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
         storageReady, isPro:tier.isPro, aiConfigured:hasAiKey,
         googleConnected:Boolean(online||offline), offlineConnected:offline,
         oauthConfigured:oauthConfigured(), pushConfigured:pushConfigured(), pushSubscribed:subscribed,
-        backgroundReady:!reason, backgroundReason:reason, settings, latestBriefing, plans:[...plans],
+        backgroundReady:!reason, backgroundReason:reason, settings, latestBriefing, plans:plans.map(withReviewRevision),
         lastDelivery:delivery?.lastDelivery || null, deliveryError:delivery?.error || null,
       };
     }
@@ -145,7 +145,8 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
       case "savePlan": result=await savePlan(owner,text("planId",80),text("title",300),data.steps); break;
       case "execute":
         if(data.confirmed!==true) throw new AssistantError(409,"Сначала подтвердите выполнение плана.");
-        result=await executePlan(owner,await googleToken(),text("planId",80)); break;
+        if(typeof data.reviewRevision!=="string" || !/^[a-f0-9]{64}$/.test(data.reviewRevision)) throw new AssistantError(409,"Обновите страницу и заново проверьте план перед выполнением.");
+        result=await executePlan(owner,await googleToken(),text("planId",80),data.reviewRevision); break;
     }
     return json(200,{ok:true,data:result});
   } catch(err) {

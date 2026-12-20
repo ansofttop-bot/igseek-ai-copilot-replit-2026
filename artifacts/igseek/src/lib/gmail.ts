@@ -1,3 +1,4 @@
+import { WorkspaceHttpError } from "./workspace-action";
 import {
   clearWorkspaceAccessToken,
   connectGoogleWorkspace,
@@ -85,7 +86,7 @@ async function fetchGmailApi(endpoint: string, options: RequestInit = {}): Promi
 
   if (res.status === 401) {
     clearWorkspaceAccessToken();
-    throw new Error(await parseGoogleApiError(res, 'Gmail'));
+    throw new WorkspaceHttpError(res.status, await parseGoogleApiError(res, 'Gmail'));
   }
 
   if (res.status === 403) {
@@ -93,7 +94,7 @@ async function fetchGmailApi(endpoint: string, options: RequestInit = {}): Promi
     if (errMsg.toLowerCase().includes('insufficient') || errMsg.toLowerCase().includes('scope')) {
       clearWorkspaceAccessToken();
     }
-    throw new Error(errMsg);
+    throw new WorkspaceHttpError(res.status, errMsg);
   }
 
   if (res.status === 204) {
@@ -101,7 +102,7 @@ async function fetchGmailApi(endpoint: string, options: RequestInit = {}): Promi
   }
 
   if (!res.ok) {
-    throw new Error(await parseGoogleApiError(res, 'Gmail'));
+    throw new WorkspaceHttpError(res.status, await parseGoogleApiError(res, 'Gmail'));
   }
 
   return res.json();

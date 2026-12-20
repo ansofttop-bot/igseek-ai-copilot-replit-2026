@@ -1,13 +1,6 @@
 import { useEffect, useState } from "react";
+import { useT } from "@/lib/i18n";
 import { auth } from "@/lib/firebase";
-async function getLocalModelsAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
-  const h: Record<string, string> = { ...(extra || {}) };
-  try {
-    const tok = await auth.currentUser?.getIdToken();
-    if (tok) h.authorization = `Bearer ${tok}`;
-  } catch {}
-  return h;
-}
 import {
   AlertCircle,
   CheckCircle2,
@@ -28,6 +21,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+
+async function getLocalModelsAuthHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  const token = await user?.getIdToken();
+  if (!token || user?.uid !== auth.currentUser?.uid) throw new Error("Sign in to IGseek to manage local models.");
+  return { ...extra, authorization: `Bearer ${token}` };
+}
 
 type LocalModelSource = "huggingface" | "ollama-gguf" | "onnx-web";
 
@@ -154,6 +155,7 @@ function formatEta(sec: number | null): string {
 }
 
 export function LocalModelsView() {
+  const t = useT();
   const [models, setModels] = useState<CuratedModelEntry[]>([]);
   const [modelsDir, setModelsDir] = useState("");
   const [storageMode, setStorageMode] = useState<"ephemeral" | "configured" | "local">("local");
@@ -175,9 +177,10 @@ export function LocalModelsView() {
 
   const loadCatalogAndDownloads = async () => {
     try {
+      const headers = await getLocalModelsAuthHeaders();
       const [catRes, dlRes] = await Promise.all([
-        fetch("/api/local-models/catalog"),
-        getLocalModelsAuthHeaders().then((headers) => fetch("/api/local-models/downloads", { headers })),
+        fetch("/api/local-models/catalog", { headers }),
+        fetch("/api/local-models/downloads", { headers }),
       ]);
       const catJson = await catRes.json();
       const dlJson = await dlRes.json();
@@ -237,7 +240,7 @@ export function LocalModelsView() {
     setHfSearchError(null);
     setHfSearchResults([]);
     try {
-      const headers: Record<string, string> = {};
+      const headers = await getLocalModelsAuthHeaders();
       if (hfToken.trim()) headers["x-hf-token"] = hfToken.trim();
       const res = await fetch(`/api/local-models/search-hf?q=${encodeURIComponent(query)}`, { headers });
       const data = await res.json();
@@ -384,6 +387,7 @@ export function LocalModelsView() {
     try {
       const res = await fetch(`/api/local-models/file?filename=${encodeURIComponent(filename)}`, {
         method: "DELETE",
+        headers: await getLocalModelsAuthHeaders(),
       });
       if (!res.ok) throw new Error("Не удалось удалить файл");
       toast.success("Локальная модель удалена с диска");
@@ -418,13 +422,13 @@ export function LocalModelsView() {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <HardDriveDownload className="h-5 w-5 text-brand" />
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">Local Models</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">{t("Local models")}</h1>
             <span className="rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
               GGUF · HF · Ollama · Whisper
             </span>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-            Выберите файл на Hugging Face Hub, GGUF для Ollama или модель Whisper.cpp. Поддерживаются отмена, докачка по HTTP Range и проверка SHA-256.
+            {t("Choose a Hugging Face file, a GGUF model for Ollama or a Whisper.cpp model. Downloads support cancellation, resume and SHA-256 verification.")}
           </p>
           {modelsDir && (
             <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-[11px] font-mono text-muted-foreground">
@@ -438,8 +442,8 @@ export function LocalModelsView() {
             </div>
           )}
           {loadError && (
-            <div className="mt-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300">
-              {loadError}
+            <div role="alert" className="ig-local-error mt-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm">
+              {t(loadError)}
             </div>
           )}
         </div>
@@ -449,7 +453,7 @@ export function LocalModelsView() {
           className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-elevated cursor-pointer"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          <span>Обновить</span>
+          <span>{t("Refresh")}</span>
         </button>
       </header>
 

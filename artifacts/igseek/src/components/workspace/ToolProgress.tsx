@@ -8,6 +8,7 @@ import {
   type FoxThemeVisuals,
 } from "@/components/assistant/AssistantFoxMascot";
 import { ActivityGlyph } from "./ActivityGlyph";
+import { FoxMedia } from "@/components/assistant/FoxMedia";
 import "@/styles/activity.css";
 
 const languageIndex: Record<LangCode, number> = { en: 0, ru: 1, es: 2, fr: 3, ar: 4 };
@@ -158,8 +159,6 @@ const statusLabels = {
  */
 const MiniFox = memo(function MiniFox({ mode }: { mode: "task" | "idle" }) {
   const [visuals, setVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
-  const [failed, setFailed] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const src =
     mode === "task"
       ? visuals.isDark
@@ -191,44 +190,13 @@ const MiniFox = memo(function MiniFox({ mode }: { mode: "task" | "idle" }) {
     };
   }, []);
 
-  useEffect(() => {
-    setFailed(false);
-    const el = videoRef.current;
-    if (!el) return;
-    el.load();
-    const p = el.play();
-    if (p && typeof p.catch === "function") p.catch(() => {});
-  }, [src]);
-
   return (
     <span
       className="ig-mini-fox"
       data-fox-theme={visuals.isDark ? "dark" : "light"}
       aria-hidden="true"
     >
-      {!failed ? (
-        <video
-          ref={videoRef}
-          key={src}
-          src={src}
-          poster="/fox/fox-logo.png"
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="auto"
-          className="ig-mini-fox-media"
-          style={{ filter: visuals.videoFilter }}
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <img
-          src="/fox/fox-logo.png"
-          alt=""
-          className="ig-mini-fox-media"
-          style={{ filter: visuals.videoFilter }}
-        />
-      )}
+      <FoxMedia src={src} className="ig-mini-fox-media" filter={visuals.videoFilter} />
     </span>
   );
 });
@@ -347,26 +315,26 @@ export const ToolProgress = memo(function ToolProgress({
     return null;
   }
 
-  const finalState =
-    stopped || last?.state === "running"
-      ? "cancelled"
-      : items?.some((item) => item.state === "failed")
-        ? "failed"
-        : "complete";
+  const finalState = items?.some(item => item.state === "failed") ? "failed"
+    : stopped || items?.some(item => item.state === "cancelled" || item.state === "running") ? "cancelled"
+    : "complete";
+  const finalHeadline = finalState === "complete"
+    ? formatCompletedHeadline(items, language, isRu)
+    : statusLabels[finalState][language];
 
   const stepPreview = active ?? last;
 
   return (
     <div className="ig-exec-wrap">
       {live ? (
-        <div className="ig-exec-live-block" role="status" aria-atomic="true">
+        <div className="ig-exec-live-block">
           <button
             type="button"
             className="ig-exec-trigger is-live"
             onClick={() => setSummaryOpen(true)}
           >
             <MiniFox mode={hasRealTask ? "task" : "idle"} />
-            <span className="ig-exec-label is-shimmer">
+            <span role="status" className="ig-exec-label is-shimmer">
               {formatRunningHeadline(active, last, language, isRu, reasoning)}
             </span>
             {elapsedSec > 0 && (
@@ -405,7 +373,7 @@ export const ToolProgress = memo(function ToolProgress({
             <CheckCircle2 className="ig-exec-done-ico" size={16} strokeWidth={1.7} />
           )}
           <span className="ig-exec-label">
-            {formatCompletedHeadline(items, language, isRu)}
+            {finalHeadline}
           </span>
           {elapsedSec > 0 && (
             <span className="ig-exec-timer">· {secSuffix}</span>
@@ -439,9 +407,7 @@ export const ToolProgress = memo(function ToolProgress({
                     ? isRu
                       ? "Выполняется задача…"
                       : "Running task…"
-                    : isRu
-                      ? "Обдумывание завершено"
-                      : "Thinking complete"}
+                    : finalHeadline}
                 </span>
                 {elapsedSec > 0 && (
                   <span className="ig-summary-meta-time">{secSuffix}</span>

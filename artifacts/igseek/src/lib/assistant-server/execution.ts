@@ -1,8 +1,23 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { AssistantPlan, AssistantSource, AssistantStep, StepResult } from "../assistant-contract";
 import { PlanStepsSchema } from "../assistant-contract";
 import { googleFetch } from "./google";
 import { AssistantError, locked, read, write } from "./store";
+
+// A concurrency token for exactly the preview shown to the user. It is not a
+// credential. Deriving it from stored content also supports previously saved
+// plans without a migration. JSONB can reorder object keys, but not array items.
+function reviewRevision(plan: AssistantPlan): string {
+  const content = JSON.stringify([plan.id, plan.title, plan.steps, plan.results], (_key, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+  return createHash("sha256").update(content).digest("hex");
+}
+export function withReviewRevision<T extends AssistantPlan>(plan: T) {
+  return { ...plan, reviewRevision: plan.reviewed ? reviewRevision(plan) : undefined };
+}
 
 const enc=encodeURIComponent;
 const dateTime=z.string().datetime({offset:true});
@@ -25,9 +40,9 @@ export async function savePlan(owner:string,planId:string,title:string,steps:unk
     // The editor may change content, never turn a reviewed task into an email or substitute source objects.
     if(parsed.length!==plan.steps.length || parsed.some((s,i)=>s.id!==plan.steps[i].id||s.kind!==plan.steps[i].kind||s.sourceId!==plan.steps[i].sourceId||s.threadId!==plan.steps[i].threadId||s.listId!==plan.steps[i].listId||JSON.stringify(s.dependsOn)!==JSON.stringify(plan.steps[i].dependsOn))) throw new AssistantError(400,"Идентификаторы, типы и зависимости шагов нельзя менять.");
     parsed.forEach(validateStep);
-    plan.title=title; plan.steps=parsed;
-    await write(owner,`plan:${plan.id}`,"plan",{...plan,reviewed:true});
-    return plan;
+    const reviewed = { ...plan, title, steps: parsed, reviewed: true };
+    await write(owner,`plan:${plan.id}`,"plan",reviewed);
+    return withReviewRevision(reviewed);
   });
 }
 async function perform(owner:string,token:string,plan:AssistantPlan,step:AssistantStep):Promise<StepResult> {
@@ -75,11 +90,12 @@ async function sourceFor(owner:string,planId:string,step:AssistantStep,kind:Assi
   if (!source || source.kind!==kind) throw new AssistantError(400,"Исходный объект недоступен. Обновите брифинг и создайте план заново.");
   return source;
 }
-export async function executePlan(owner:string,token:string,planId:string) {
+export async function executePlan(owner:string,token:string,planId:string,expectedRevision:string) {
   return locked(owner,`plan:${planId}`,async()=>{
     const plan=await read<AssistantPlan & {reviewed?:boolean}>(owner,`plan:${planId}`);
     if (!plan) throw new AssistantError(404,"План не найден.");
     if (!plan.reviewed) throw new AssistantError(409,"Сначала проверьте и сохраните план.");
+    if (expectedRevision !== reviewRevision(plan)) throw new AssistantError(409,"План изменился. Проверьте обновлённые шаги и подтвердите ещё раз.");
     // Validate the complete plan before the first external mutation.
     plan.steps.forEach(validateStep);
     for(const step of plan.steps) {
@@ -105,6 +121,6 @@ export async function executePlan(owner:string,token:string,planId:string) {
       if (plan.results[step.id].state!=="done") break;
     }
     await write(owner,`plan:${plan.id}`,"plan",plan);
-    return plan;
+    return withReviewRevision(plan);
   });
 }

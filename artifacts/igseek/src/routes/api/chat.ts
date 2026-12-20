@@ -1,9 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { explicitPhotoSubject } from "../../lib/photo-relevance";
+import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
+import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
+import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { createToolReporter, isToolName } from "../../lib/tool-activity";
 import { requestedSkillId } from "../../lib/skill-request";
+import { validateAssistantReview } from "../../lib/assistant-card-guard";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { searchWebImages } from "../../lib/photo-search";
 import { chatSkillContext } from "../../lib/skills-service";
@@ -93,6 +97,8 @@ const MessageSchema = z.object({
 
 const BodySchema = z.object({
   messages: z.array(MessageSchema).min(1).max(MAX_CHAT_MESSAGES),
+  assistantTask: WorkspaceTaskInput.optional(),
+  assistantSources: z.array(z.object({name: z.string().trim().min(1).max(SOURCE_NAME), text: z.string().min(1).max(SOURCE_CHARS)}).strict()).min(1).max(SOURCE_LIMIT).optional(),
   reasoning: z.boolean().optional().default(false),
   reasoningEffort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional().default("low"),
   councilMode: z.boolean().optional().default(false),
@@ -457,7 +463,7 @@ const TAB_TRANSITION_TOOL = {
   type: "function" as const,
   function: {
     name: "suggest_tab_transition",
-    description: "Show an interactive switch button ONLY when user asks to open the dedicated UI tab: 'engine' (live preview IDE), 'flow' (autonomous workflow board), or 'library' (Library UI). For bash/Linux commands, files, or web browsing, use debian_terminal / debian_files / debian_browser directly.",
+    description: "Show an interactive switch button ONLY when user asks to open the dedicated UI tab: 'engine' (live preview IDE), 'flow' (Plans inside Assistant; label it Assistant: Plans), or 'library' (Library UI). For bash/Linux commands, files, or web browsing, use debian_terminal / debian_files / debian_browser directly.",
     parameters: {
       type: "object",
       properties: {
@@ -811,7 +817,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -846,7 +852,7 @@ async function callKeyVault24DeepSeek(
         stream: !options?.nonStreaming,
         max_tokens: safeMaxTokens,
         temperature: execProfile.temperature,
-        messages: toApiMessages(normalizedMessages),
+        messages: options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
         ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
       }
     : {
@@ -857,7 +863,7 @@ async function callKeyVault24DeepSeek(
         top_p: execProfile.top_p,
         ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
         ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
-        messages: toApiMessages(normalizedMessages),
+        messages: options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
         ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
       };
   if (!omitNoReasoningParams && !isNonDeepSeekModel) {
@@ -987,6 +993,16 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
         const isEngineRequest = parsed.workspace === "engine";
         const isAssistantRequest = parsed.workspace === "assistant";
+        const sourceTurn = parsed.assistantSources !== undefined;
+        const taskTurn = parsed.assistantTask !== undefined;
+        const isolatedTurn = sourceTurn || taskTurn;
+        if (taskTurn && (sourceTurn || !isAssistantRequest || parsed.messages.length !== 1 || parsed.messages[0].role !== "user" ||
+          !parsed.messages[0].content.trim() || parsed.messages[0].content.length > TASK_GOAL_LIMIT)) {
+          return Response.json({error:"Invalid workspace task."}, {status:400});
+        }
+        if (sourceTurn && (!isAssistantRequest || parsed.messages.length !== 1 || parsed.messages[0].role !== "user" || !parsed.messages[0].content.trim() || parsed.messages[0].content.length > 64_000)) {
+          return Response.json({error:"Invalid source question"}, {status:400});
+        }
         const effectiveReasoning = parsed.reasoning;
         const effectiveWebSearch = parsed.webSearch;
         const clientSystemBlocks = parsed.messages
@@ -1009,7 +1025,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
           /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
           /^(?:сгенерируй|создай|нарисуй)\s+(?:мне\s+)?(?:фото|картинк[уи]|изображение|иллюстрацию)\s+/i.test(lastUserMessage.trim()) ||
           /^(?:generate|create|draw)\s+(?:an?\s+)?(?:image|picture|photo)\s+/i.test(lastUserMessage.trim()));
-        if (!keyvault24Key && !directPhoto && !directImage) {
+        if (!keyvault24Key && (isolatedTurn || (!directPhoto && !directImage))) {
           return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
         }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
@@ -1031,8 +1047,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const encoder = new TextEncoder();
               const send = (event: string, data: string) =>
                 controller.enqueue(encoder.encode(`event: ${event}\ndata: ${data}\n\n`));
-              send("delta", JSON.stringify(refusal));
-              send("done", "1");
+              if (taskTurn) send("error", JSON.stringify(refusalMessage(preCheck.category, /[а-яё]/i.test(lastUserMessage) ? "ru" : "en")));
+              else {
+                send("delta", JSON.stringify(refusal));
+                send("done", "1");
+              }
               controller.close();
             },
           });
@@ -1046,7 +1065,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
           });
         }
 
-        if (parsed.enhancePrompt) {
+        if (parsed.enhancePrompt && !isolatedTurn) {
           const authedEnh = token
             ? await Promise.race([
                 getUserFromToken(token).catch(() => null),
@@ -1271,7 +1290,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               );
             const wantsTabTransition =
               !wantsDebianTerminal &&
-              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|flow\b|флоу|воркфлоу|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
+              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|flow\b|флоу|воркфлоу|assistant plans|планы (ассистента|помощника)|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
                 intentProbeText,
               );
 
@@ -1315,13 +1334,13 @@ export async function handleChatPost(request: Request): Promise<Response> {
               ServerLibraryItem[],
               { tier: "pro" | "free"; isPro: boolean; expiresAt: string | null },
             ] = await Promise.all([
-              authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
+              !isolatedTurn && authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
                 ? Promise.race([
                     loadRelevantMemories(authed.client, authed.id, lastUserMessage || "", 8, authed.token).catch(() => []),
                     new Promise<MemoryRow[]>((resolve) => setTimeout(() => resolve([]), 1500)),
                   ])
                 : Promise.resolve([]),
-              needsLibraryPrefetch
+              !isolatedTurn && needsLibraryPrefetch
                 ? Promise.race([
                     listAllLibraryFilesServer(authed, parsed.libraryFiles || [], { includeChatMediaScan: false }).catch(() => []),
                     new Promise<ServerLibraryItem[]>((resolve) => setTimeout(() => resolve([]), 650)),
@@ -1341,6 +1360,45 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const activeUltraModel = isUltraUser && isValidUltraModelId(parsed.ultraModel) ? parsed.ultraModel.trim() : null;
             const effectiveTierTag: "free" | "pro" | "ultra" = isUltraUser ? "ultra" : isProUser ? "pro" : "free";
             const useFreeModels = !isProUser;
+
+            // Run one bounded planner request in the same model/tier path as
+            // chat. No generic tool dispatch, helpers, memory, or account actions.
+            if (parsed.assistantTask) {
+              try {
+                await executeWorkspaceTask({
+                  goal:parsed.messages[0].content.trim(),
+                  input:parsed.assistantTask,
+                  signal:streamAbort.signal,
+                  send:(event, value) => send(event, JSON.stringify(value)),
+                  plan:(messages, signal) => callKeyVault24DeepSeek(
+                    keyvault24Key, keyvault24BaseUrl, messages, null, parsed.model, false, 0,
+                    activeUltraModel || undefined, false, false,
+                    {signal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
+                  ),
+                });
+              } finally { safeClose(); }
+              return;
+            }
+
+            // This branch is after ordinary auth/tier resolution but before any
+            // model helpers, provider tools, images, file lookup or memory writes.
+            if (parsed.assistantSources) {
+              try {
+                streamAbort.signal.throwIfAborted();
+                const upstream = await callKeyVault24DeepSeek(
+                  keyvault24Key, keyvault24BaseUrl, sourceQuestion(parsed.messages[0].content, parsed.assistantSources),
+                  null, parsed.model, false, 0, activeUltraModel || undefined, false, false,
+                  {signal:streamAbort.signal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
+                );
+                const answer = await readSourceAnswer(upstream);
+                streamAbort.signal.throwIfAborted();
+                send("delta", JSON.stringify(answer));
+                send("done", "1");
+              } catch {
+                if (!streamAbort.signal.aborted) send("error", JSON.stringify(/[а-яё]/i.test(lastUserMessage) ? "Не удалось получить ответ по источникам. Прикрепите их снова, чтобы повторить." : "Could not finish the source reply. Reattach the sources to try again."));
+              } finally { safeClose(); }
+              return;
+            }
 
             // Server-authoritative photo quota. The client hint is only used to
             // migrate usage from older installs; the server must increment on
@@ -1642,7 +1700,7 @@ ${memoryRowsForPrompt
 
             const libraryCatalogBlock =
               libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
-                ? sanitizeTextForApi(`\n\nUSER LIBRARY CATALOG (files, documents, reports, Flow artifacts & images currently available in the shared Library — use search_and_read_library or translate_file_with_deepseek to read full content):\n${libraryItems
+                ? sanitizeTextForApi(`\n\nUSER LIBRARY CATALOG (files, documents, reports, plan artifacts & images currently available in the shared Library — use search_and_read_library or translate_file_with_deepseek to read full content):\n${libraryItems
                     .slice(0, 25)
                     .map((item) => {
                       const txt = extractLibraryText(item).slice(0, 140).replace(/\s+/g, " ").trim();
@@ -1705,7 +1763,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               activeToolNames.has("manage_google_task") ? "For ANY Google Tasks / to-do list request, ALWAYS call manage_google_task so the user gets the Google Tasks sign-in/confirmation card." : "",
               activeToolNames.has("create_artifact") ? "When the user asks to pack, save, export, or create code/text as a file, ALWAYS call create_artifact ONCE with the complete file content, filename/title, and language. After calling create_artifact, do not repeat the full code in chat text — just confirm briefly." : "",
               activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
-              activeToolNames.has("suggest_tab_transition") ? "For IDE, Flow or Library navigation, call suggest_tab_transition." : "",
+              activeToolNames.has("suggest_tab_transition") ? "For IDE, Assistant: Plans or Library navigation, call suggest_tab_transition." : "",
               activeToolNames.has("debian_terminal") ? "For real Linux shell commands, code execution, or CLI tasks, call debian_terminal directly." : "",
               activeToolNames.has("debian_files") ? "For workspace filesystem operations (list, read, write, move, copy, delete, search), call debian_files." : "",
               activeToolNames.has("debian_browser") ? "For opening web pages, following links, submitting forms, extracting page data, or downloading files, call debian_browser." : "",
@@ -3038,6 +3096,13 @@ ${capabilityRules.join("\n")}\n`
                         event_id?: string;
                         query?: string;
                       };
+                      if (isAssistantRequest) {
+                        // Validate the actual proposal before any legacy calendar defaults.
+                        // An explicit plain date is normalized just as in the preview below.
+                        const reviewTime = (v?: string) => v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00.000Z` : v;
+                        validateAssistantReview({ kind: "calendar", action: parsedArgs.action ?? "", summary: parsedArgs.summary,
+                          eventId: parsedArgs.event_id, startTime: reviewTime(parsedArgs.start_time), endTime: reviewTime(parsedArgs.end_time) }, true);
+                      }
                       const parseIsoSafe = (raw?: string, fallbackMs?: number): string => {
                         if (raw && raw.trim()) {
                           const d = new Date(raw.trim());
@@ -3098,6 +3163,8 @@ ${capabilityRules.join("\n")}\n`
                         task_id?: string;
                         task_list_id?: string;
                       };
+                      if (isAssistantRequest) validateAssistantReview({ kind: "tasks", action: parsedArgs.action ?? "",
+                        title: parsedArgs.title, taskId: parsedArgs.task_id }, true);
                       let normalizedDue: string | undefined;
                       if (parsedArgs.due && parsedArgs.due.trim()) {
                         const rawDue = parsedArgs.due.trim();

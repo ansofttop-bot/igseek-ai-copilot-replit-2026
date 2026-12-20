@@ -51,7 +51,7 @@ export function LimitCooldownCard({
     scope === "engine"
       ? t("Engine")
       : scope === "flow"
-        ? t("Flow")
+        ? t("Plans")
         : scope === "image"
           ? t("Photos")
           : t("Chat");

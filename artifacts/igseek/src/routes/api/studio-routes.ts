@@ -33,7 +33,8 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
     parsedBody = JSON.parse(rawBody);
   } catch {}
 
-  const videoReq = parseChatVideoRequest(parsedBody);
+  const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined;
+  const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
   if (videoReq) {
     const token = extractBearerToken(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
@@ -173,7 +174,8 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
       status: 200,
       headers: {
         "content-type": "text/html; charset=utf-8",
-        "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src blob: https:;",
+        // The studio exposes a user-clicked download of its own recording; it still has an opaque origin.
+        "content-security-policy": "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src blob: https:;",
         "x-content-type-options": "nosniff",
       },
     });

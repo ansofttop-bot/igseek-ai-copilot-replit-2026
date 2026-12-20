@@ -191,12 +191,12 @@ export function SubscriptionPanel({
       features: isRu
         ? [
             "Совет ИИ из 2 экспертов и глубокое рассуждение до уровня Max",
-            "Фото с часовым лимитом студийного режима, Flow, Engine и облачная память",
+            "Фото с часовым лимитом студийного режима, планы ассистента, Engine и облачная память",
             "Озвучка ответов, экспорт в Markdown и фоновый Автопилот Google",
           ]
         : [
             "2-expert AI Council and Deep Reasoning up to Max effort",
-            "Photos with hourly studio limits, Flow, Engine and Cloud Memory",
+            "Photos with hourly studio limits, Assistant plans, Engine and Cloud Memory",
             "Voice playback, Markdown export, and Google Autopilot",
           ],
     },
@@ -209,12 +209,12 @@ export function SubscriptionPanel({
       features: isRu
         ? [
             "Чат, веб-поиск и терминал Debian Linux",
-            "5 фото в сутки, 4 запуска Flow и 4 запуска Engine",
+            "5 фото в сутки, 4 запуска планов ассистента и 4 запуска Engine",
             "До 12 фактов в облачной памяти",
           ]
         : [
             "Chat, web search, and Debian Linux terminal",
-            "5 photos per day, 4 Flow runs, and 4 Engine runs",
+            "5 photos per day, 4 Assistant plan runs, and 4 Engine runs",
             "Up to 12 saved facts in Cloud Memory",
           ],
     },

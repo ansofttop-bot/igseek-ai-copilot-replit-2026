@@ -484,6 +484,10 @@ const ctx = cv.getContext('2d');
 const st = document.getElementById('st');
 const vid = document.getElementById('vid');
 const dl = document.getElementById('dl');
+let renderedUrl = '';
+dl.onclick = event => {
+  if (!event.isTrusted || !renderedUrl || dl.href !== renderedUrl) event.preventDefault();
+};
 const previewBtn = document.getElementById('previewBtn');
 const renderBtn = document.getElementById('renderBtn');
 const replayBtn = document.getElementById('replayBtn');
@@ -620,6 +624,10 @@ async function renderVideo() {
   vid.style.display = 'none';
   cv.style.display = 'block';
   dl.style.display = 'none';
+  dl.removeAttribute('href');
+  if (renderedUrl) URL.revokeObjectURL(renderedUrl);
+  renderedUrl = '';
+  replayBtn.disabled = true;
 
   try {
     if (typeof MediaRecorder === 'undefined' || typeof cv.captureStream !== 'function') {
@@ -686,7 +694,8 @@ async function renderVideo() {
     rec.stop();
     if (audioCtx) audioCtx.close().catch(() => {});
     const blob = await donePromise;
-    const url = URL.createObjectURL(blob);
+    if (!blob.size) throw new Error('В записи нет данных. Попробуйте ещё раз.');
+    const url = renderedUrl = URL.createObjectURL(blob);
     const ext = (blob.type || '').includes('mp4') ? 'mp4' : 'webm';
     vid.src = url; vid.style.display = 'block'; cv.style.display = 'none';
     dl.href = url; dl.download = 'igseek-video.' + ext; dl.style.display = 'inline-block';
@@ -700,6 +709,7 @@ async function renderVideo() {
   } finally {
     renderBtn.disabled = false;
     previewBtn.disabled = false;
+    replayBtn.disabled = false;
   }
 }
 renderBtn.onclick = renderVideo;

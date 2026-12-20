@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   X,
@@ -36,6 +36,7 @@ export function AuthCard({
   onClose,
 }: AuthCardProps) {
   const t = useT();
+  const fieldId = useId();
   const lang = useLang();
 
   const [isApkWebView, setIsApkWebView] = useState<boolean>(() => isEmbeddedWebView());
@@ -234,6 +235,7 @@ export function AuthCard({
 
   return (
     <div
+      data-registration={mode === "signup" ? signupStep : undefined}
       className={`igseek-auth-card relative w-full max-w-[380px] sm:max-w-[420px] mx-auto flex flex-col items-center text-center ${className}`}
     >
       {isModal && onClose && (
@@ -522,73 +524,86 @@ export function AuthCard({
             </>
           )}
 
-          <div className="relative">
-            <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              aria-label={t("Email")}
-              placeholder="name@example.com"
-              required
-              autoComplete="email"
-              className="w-full rounded-full border border-border bg-surface pl-11 pr-4 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:text-white outline-none transition-all focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
-            />
-          </div>
+          <label className="ig-auth-field">
+            <span>{t("Email")}</span>
+            <span className="relative block">
+              <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                aria-label={t("Email")}
+                placeholder="name@example.com"
+                required
+                autoComplete="email"
+                className="w-full rounded-full border border-border bg-surface pl-11 pr-4 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:text-white outline-none transition-all focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
+              />
+            </span>
+          </label>
 
           {!isForgot && (
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                aria-label={t("Password")}
-                placeholder={mode === "signup" ? t("Minimum 6 characters") : t("Password")}
-                required
-                autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                className="w-full rounded-full border border-border bg-surface pl-11 pr-11 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:text-white outline-none transition-all focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
-                aria-label={showPassword ? t("Hide password") : t("Show password")}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+            <div className="ig-auth-field">
+              <label htmlFor={fieldId + "-ig-auth-password"}>{t("Password")}</label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type={showPassword ? "text" : "password"}
+                  id={fieldId + "-ig-auth-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-label={t("Password")}
+                  placeholder={mode === "signup" ? t("Minimum 6 characters") : t("Password")}
+                  required
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  className="w-full rounded-full border border-border bg-surface pl-11 pr-11 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:text-white outline-none transition-all focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
+                  aria-label={showPassword ? t("Hide password") : t("Show password")}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
           )}
 
           {mode === "signup" && !isForgot && (
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type={showConfirmPassword ? "text" : "password"}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                aria-label={t("Confirm password")}
-                placeholder={t("Confirm password")}
-                required
-                autoComplete="new-password"
-                className={`w-full rounded-full border bg-surface pl-11 pr-11 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:bg-[#141416]/90 dark:text-white outline-none transition-all ${
-                  confirmPassword && !passwordsMatch
-                    ? "border-red-500/80 focus:ring-1 focus:ring-red-500"
-                    : "border-border dark:border-white/10 focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
-                }`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
-                aria-label={showConfirmPassword ? t("Hide password") : t("Show password")}
-              >
-                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+            <div className="ig-auth-field">
+              <label htmlFor={fieldId + "-ig-auth-confirm"}>{t("Confirm password")}</label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type={showConfirmPassword ? "text" : "password"}
+                  id={fieldId + "-ig-auth-confirm"}
+                  aria-invalid={Boolean(confirmPassword && !passwordsMatch)}
+                  aria-describedby={confirmPassword && !passwordsMatch ? fieldId + "-ig-password-mismatch" : undefined}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  aria-label={t("Confirm password")}
+                  placeholder={t("Confirm password")}
+                  required
+                  autoComplete="new-password"
+                  className={`w-full rounded-full border bg-surface pl-11 pr-11 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:bg-[#141416]/90 dark:text-white outline-none transition-all ${
+                    confirmPassword && !passwordsMatch
+                      ? "border-red-500/80 focus:ring-1 focus:ring-red-500"
+                      : "border-border dark:border-white/10 focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
+                  aria-label={showConfirmPassword ? t("Hide password") : t("Show password")}
+                >
+                  {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
           )}
           {mode === "signup" && !isForgot && confirmPassword && !passwordsMatch && (
-            <p className="px-3 text-[11px] text-red-500">
+            <p id={fieldId + "-ig-password-mismatch"} role="status" className="ig-field-error px-3 text-xs">
               {t("Passwords do not match. Please check your input.")}
             </p>
           )}
@@ -604,6 +619,7 @@ export function AuthCard({
               >
                 <input
                   id="signup-accept-terms"
+                  aria-label={`${t("I accept the")} ${t("User Agreement")}`}
                   type="checkbox"
                   checked={acceptedTerms}
                   onChange={(e) => {
@@ -654,6 +670,7 @@ export function AuthCard({
               >
                 <input
                   id="signup-accept-privacy"
+                  aria-label={`${t("I accept the")} ${t("Privacy Policy (consent)")}`}
                   type="checkbox"
                   checked={acceptedPrivacy}
                   onChange={(e) => {

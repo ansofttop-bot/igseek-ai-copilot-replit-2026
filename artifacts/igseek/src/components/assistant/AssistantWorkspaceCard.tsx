@@ -1,5 +1,6 @@
-import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
-import { useEffect, useState } from "react";
+import { busySlots, WorkspaceHttpError } from "@/lib/workspace-action";
+import { isWorkspaceWrite, validateAssistantReview, receiptKey, readReceipt, recordReceipt, type WriteReceipt } from "@/lib/assistant-card-guard";
+import { useEffect, useRef, useState } from "react";
 import {
   Calendar,
   Check,
@@ -150,6 +151,7 @@ function formatDateTime(iso?: string, isEn?: boolean): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 }
 
@@ -159,15 +161,27 @@ export function AssistantWorkspaceCard({
   isGuest,
   onRequireAuth,
   onConnected,
+  turnScope,
 }: {
   card: WorkspaceActionCardData;
   isEn: boolean;
   isGuest: boolean;
   onRequireAuth: () => void;
+  turnScope?: string;
   onConnected?: (kind: WorkspaceServiceKind, email?: string | null) => void;
 }) {
   const [connected, setConnected] = useState<boolean>(() => Boolean(getWorkspaceAccessToken()));
   const [email, setEmail] = useState<string | null>(() => getWorkspaceUserEmail());
+  const storageKey = receiptKey(turnScope, card.id, card.kind, card.action);
+  const [receipt, setReceipt] = useState<WriteReceipt | null>(() => readReceipt(storageKey));
+  const claim = useRef(receipt);
+  const busy = useRef(false);
+  const mutating = card.kind !== "github" && isWorkspaceWrite(card.action);
+  const mark = (value: WriteReceipt | null) => {
+    claim.current = value;
+    recordReceipt(storageKey, value);
+    setReceipt(value);
+  };
   const [status, setStatus] = useState<"idle" | "running" | "done" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resultNote, setResultNote] = useState<string | null>(null);
@@ -289,19 +303,24 @@ export function AssistantWorkspaceCard({
   }
   const Icon = card.kind === "gmail" ? Mail : card.kind === "calendar" ? Calendar : CheckSquare;
 
+  let reviewError = "";
+  try { validateAssistantReview({ ...card, kind: card.kind }, isEn); }
+  catch (err) { reviewError = err instanceof Error ? err.message : (isEn ? "Invalid action." : "Некорректное действие."); }
+
   const executeAction = async () => {
     if (isGuest) {
       onRequireAuth();
       return;
     }
+    if (busy.current || (mutating && (claim.current || readReceipt(storageKey)))) return;
+    busy.current = true;
     setStatus("running");
     setErrorMsg(null);
     setResultNote(null);
 
     try {
       if (card.kind === "github") return;
-      validateWorkspaceAction(card.kind, card.action,
-        card.kind === "gmail" ? card.messageId : card.kind === "calendar" ? card.eventId : card.taskId, card.to);
+      validateAssistantReview({ ...card, kind: card.kind }, isEn);
       if (!getWorkspaceAccessToken()) {
         const res = await connectGooglePluginsBundle();
         setConnected(true);
@@ -313,6 +332,10 @@ export function AssistantWorkspaceCard({
         }
       }
 
+      // Never replay an ambiguous write. The explicit confirmation belongs to
+      // this card and this turn, not every future action of the same kind.
+      if (mutating) mark("attempted");
+      const finish = () => { if (mutating) mark("confirmed"); setStatus("done"); };
       if (card.kind === "gmail") {
         if (card.action === "send" && card.to) {
           await sendGmailMessage({
@@ -340,7 +363,7 @@ export function AssistantWorkspaceCard({
                 : "Подходящих писем не найдено",
           );
         }
-        setStatus("done");
+        finish();
         return;
       }
 
@@ -379,20 +402,18 @@ export function AssistantWorkspaceCard({
           await deleteCalendarEvent(card.eventId);
           setResultNote(isEn ? "Event deleted from Google Calendar" : "Событие удалено из Google Календаря");
         } else if (card.action === "create") {
-          const startIso = card.startTime || new Date(Date.now() + 3600_000).toISOString();
-          const endIso = card.endTime || new Date(Date.parse(startIso) + 3600_000).toISOString();
           const created = await createCalendarEvent({
-            summary: card.summary || card.title || (isEn ? "Event" : "Событие"),
+            summary: (card.summary || card.title)!,
             description: card.description,
             location: card.location,
-            start: { dateTime: startIso },
-            end: { dateTime: endIso },
+            start: { dateTime: card.startTime! },
+            end: { dateTime: card.endTime! },
             reminderMinutes: card.reminderMinutes,
           });
           setHtmlLink(created?.htmlLink || null);
           setResultNote(isEn ? "Added to Google Calendar" : "Событие добавлено в Google Календарь");
         }
-        setStatus("done");
+        finish();
         return;
       }
 
@@ -421,7 +442,7 @@ export function AssistantWorkspaceCard({
       } else if (card.action === "create") {
         await createGoogleTask(
           {
-            title: card.title || card.summary || (isEn ? "New task" : "Новая задача"),
+            title: (card.title || card.summary)!,
             notes: card.description,
             due: card.due,
           },
@@ -429,11 +450,14 @@ export function AssistantWorkspaceCard({
         );
         setResultNote(isEn ? "Task saved to Google Tasks" : "Задача сохранена в Google Tasks");
       }
-      setStatus("done");
+      finish();
     } catch (err: any) {
+      // Only a definite rejection is safe to retry. An uncertain network or
+      // server failure keeps the receipt until the user checks Google.
+      if (mutating && claim.current && err instanceof WorkspaceHttpError && [400, 401, 403, 404, 422, 429].includes(err.status)) mark(null);
       setStatus("error");
       setErrorMsg(err?.message || (isEn ? "Google Workspace action failed." : "Не удалось выполнить действие в Google."));
-    }
+    } finally { busy.current = false; }
   };
 
   return (
@@ -552,7 +576,10 @@ export function AssistantWorkspaceCard({
         </div>
       )}
 
-      {errorMsg && <div className="mt-2 text-[11px] text-red-500">{errorMsg}</div>}
+      {receipt === "attempted" && status !== "running" && <p role="status" className="mt-2 text-xs">
+        {isEn ? "Check Google before making another request. This action will not be sent again from this card." : "Проверьте результат в Google перед новым запросом. Эта карточка не отправит действие повторно."}
+      </p>}
+      {(errorMsg || reviewError) && <div role="alert" className="mt-2 text-[11px] text-red-500">{errorMsg || reviewError}</div>}
       {resultNote && (
         <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-emerald-500">
           <span className="inline-flex items-center gap-1">
@@ -576,8 +603,17 @@ export function AssistantWorkspaceCard({
       <div className="mt-3 flex items-center gap-2">
         <button
           type="button"
-          onClick={() => void executeAction()}
-          disabled={status === "running"}
+          onPointerDown={event => {
+            // Blurring an empty composer resizes the feed during the press.
+            // Keep this card under the pointer until the normal click arrives.
+            const composer = event.currentTarget.closest(".ig-assistant-view")?.querySelector(".seek-compose textarea");
+            if (event.isPrimary && event.button === 0 && composer && composer === document.activeElement) event.preventDefault();
+          }}
+          onClick={event => {
+            if (event.detail) event.currentTarget.focus({ preventScroll: true });
+            void executeAction();
+          }}
+          disabled={!!reviewError || status === "running" || (!!receipt && mutating)}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3.5 text-xs font-medium text-white hover:opacity-92 disabled:opacity-50 transition-opacity cursor-pointer"
         >
           {status === "running" ? (
@@ -587,7 +623,7 @@ export function AssistantWorkspaceCard({
           ) : (
             <Check className="h-3.5 w-3.5" />
           )}
-          {!connected
+          {receipt && status !== "running" ? (receipt === "confirmed" ? (isEn ? "Completed" : "Выполнено") : (isEn ? "Check Google" : "Проверьте в Google")) : !connected
             ? isEn
               ? meta.enSignInBtn
               : meta.ruSignInBtn
