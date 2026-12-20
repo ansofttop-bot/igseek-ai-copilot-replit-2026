@@ -3823,9 +3823,9 @@ function Index() {
           },
         }}
       />
-      {settingsOpen && (
-        <SettingsView
-          key={String(langOpen)}
+      <SettingsView
+          open={settingsOpen}
+          section={String(langOpen)}
           close={() => (langOpen ? setLangOpen(false) : setSettingsOpen(false))}
           info={() => go("docs")}
           groups={
@@ -3913,8 +3913,7 @@ function Index() {
                   ],
                 ]
           }
-        />
-      )}
+      />
       <main className="seek-shell" data-page={tab}>
         <WorkspaceShortcuts
           key={user.id}

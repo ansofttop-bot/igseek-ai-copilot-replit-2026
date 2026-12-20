@@ -2360,13 +2360,49 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 }
 .seek-choice-link svg { margin: 0; width: 16px; }
 [dir="rtl"] :is(.seek-choice-link, .seek-choice header button:first-child) svg { transform: scaleX(-1); }
+/* Keep the conversation and portalled sheets inside the same visible viewport.
+   Follow the OS resize directly; a second height transition trails the keyboard. */
+.seek-root, .seek-settings, .seek-drawer { top: var(--ig-keyboard-top, 0px); }
+.seek-choice {
+  top: calc(var(--ig-keyboard-top, 0px) + max(env(safe-area-inset-top), clamp(14px, 4dvh, 68px)));
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .seek-choice[data-state="open"] {
-    animation: seek-choice-in 170ms ease-out;
-    transform-origin: top;
+  .seek-choice, .seek-menu { transform-origin: top; }
+  .seek-menu { transform-origin: var(--radix-popover-content-transform-origin); }
+  .seek-choice[data-state="open"], .seek-menu[data-state="open"] {
+    animation: seek-float-in 165ms cubic-bezier(.2,.8,.2,1);
   }
-  .seek-choice-body { animation: seek-shade-in 150ms ease-out; }
-  @keyframes seek-choice-in {
-    from { opacity: 0; transform: translateY(-5px) scale(.97); }
+  .seek-choice[data-state="closed"], .seek-menu[data-state="closed"] {
+    animation: seek-float-out 120ms ease-in forwards;
   }
+  .seek-choice-shade[data-state="open"], .seek-settings-shade[data-state="open"] {
+    animation: seek-shade-in 170ms ease-out;
+  }
+  .seek-choice-shade[data-state="closed"], .seek-settings-shade[data-state="closed"] {
+    animation: seek-shade-out 125ms ease-in forwards;
+  }
+  .seek-settings[data-state="open"] { animation: seek-panel-in 195ms cubic-bezier(.2,.8,.2,1); }
+  .seek-settings[data-state="closed"] { animation: seek-panel-out 125ms ease-in forwards; }
+  .seek-choice-body { --seek-step: -7px; animation: seek-step-in 155ms ease-out; }
+  .seek-choice-body[data-level="detail"] { --seek-step: 7px; }
+  .seek-choice-body:dir(rtl) { --seek-step: 7px; }
+  .seek-choice-body[data-level="detail"]:dir(rtl) { --seek-step: -7px; }
+
+  /* Only entering content animates. Don't re-key the shell, input or scroll view. */
+  .seek-grid, .seek-library, .seek-about-panel, .seek-demo, .seek-welcome,
+  .seek-settings > .seek-scroll, html.apk-shell .seek-shell .ig-tab-content {
+    animation: seek-shade-in 170ms ease-out;
+  }
+  .seek-picker { transform-origin: bottom; animation: seek-panel-in 140ms ease-out; }
+  .seek-plus svg { transition: transform 155ms ease-out; }
+  .seek-compose > :is(.seek-model, .seek-send) { animation: seek-shade-in 140ms ease-out; }
+  @keyframes seek-float-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+  @keyframes seek-float-out { to { opacity: 0; transform: translateY(-3px) scale(.985); } }
+  @keyframes seek-panel-in { from { opacity: 0; transform: translateY(9px); } }
+  @keyframes seek-panel-out { to { opacity: 0; transform: translateY(7px); } }
+  @keyframes seek-step-in { from { opacity: .35; transform: translateX(var(--seek-step)); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seek-compose { transition: none; }
 }

@@ -464,7 +464,7 @@ function Landing() {
   const example = () => setPage("demo");
   return (
     <div className="seek-root">
-      <main className="seek-shell">
+      <main className="seek-shell" data-view={page}>
         {page === "more" ? (
           <More
             menu={() => setMenu(true)}
@@ -493,7 +493,7 @@ function Landing() {
             </div>
             <div className="seek-scroll">
               <div className="seek-secondary">
-                <Panel />
+                <div key={tab} className="seek-about-panel"><Panel /></div>
                 <TrailerShowcase />
                 <div className="seek-links">
                   <a href={PRIVACY_POLICY_URL}>{t("Privacy Policy")}</a>
@@ -590,8 +590,8 @@ function Landing() {
           {t("About IGseek")}
         </button>
       </WorkspaceDrawer>
-      {settings && (
-        <SettingsView
+      <SettingsView
+          open={settings}
           close={() => setSettings(false)}
           info={about}
           groups={[
@@ -620,8 +620,7 @@ function Landing() {
               },
             })),
           ]}
-        />
-      )}
+      />
     </div>
   );
 }

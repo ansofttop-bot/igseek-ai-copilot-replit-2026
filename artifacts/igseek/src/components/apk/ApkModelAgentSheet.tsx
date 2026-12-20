@@ -66,10 +66,7 @@ export function ApkModelAgentSheet({
     setPage("main");
     requestAnimationFrame(() => title.current?.focus());
   };
-  const close = () => {
-    setPage("main");
-    onClose();
-  };
+  const close = onClose;
   const select = (locked: boolean, action: () => void) => {
     if (locked) {
       close();
@@ -109,6 +106,7 @@ export function ApkModelAgentSheet({
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
+            setPage("main");
             opener.current = document.activeElement as HTMLElement | null;
             title.current?.focus();
           }}
@@ -137,7 +135,7 @@ export function ApkModelAgentSheet({
               <X />
             </Dialog.Close>
           </header>
-          <div className="seek-choice-body" key={page}>
+          <div className="seek-choice-body" key={page} data-level={page === "main" ? "root" : "detail"}>
             {page === "main" && (
               <>
                 {models.map((item) => (

@@ -315,3 +315,24 @@ test("malformed file metadata cannot break history or expose file text", async (
   assert.deepEqual(splitUserContent(content), [{ type: "file", name: "file" }, { type: "text", text: "Check it" }]);
   assert.equal(historyFiles([{ user_id: "u", chat_id: "a", role: "user", content }], "u").get("a")?.name, "file");
 });
+
+test("keyboard bounds follow visual frames and the keyboard's closing tail", async () => {
+  const { keyboardBounds } = await import("../src/lib/keyboard-bounds.ts");
+  assert.deepEqual(keyboardBounds(844, 509.5, 28.1, 1, true, false), { height: 510, top: 28 });
+  assert.deepEqual(keyboardBounds(844, 800, 58, 1, false, true), { height: 800, top: 44 });
+  assert.equal(keyboardBounds(844, 844, 0, 1, false, true), null);
+});
+
+test("keyboard tracking never applies a second inset, follows pinch zoom or starts without an editor", async () => {
+  const { keyboardBounds } = await import("../src/lib/keyboard-bounds.ts");
+  assert.equal(keyboardBounds(500, 500, 0, 1, true, false), null);
+  assert.equal(keyboardBounds(844, 440, 0, 1.7, true, true), null);
+  assert.equal(keyboardBounds(844, 500, 0, 1, false, false), null);
+});
+
+test("keyboard motion starts on the first frame beyond the idle browser chrome", async () => {
+  const { keyboardBounds } = await import("../src/lib/keyboard-bounds.ts");
+  assert.equal(keyboardBounds(844, 804, 0, 1, true, false, 40), null);
+  assert.deepEqual(keyboardBounds(844, 795, 0, 1, true, false, 40), { height: 795, top: 0 });
+  assert.equal(keyboardBounds(844, 804, 0, 1, false, true, 40), null);
+});

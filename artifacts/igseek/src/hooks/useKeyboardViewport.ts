@@ -1,24 +1,59 @@
 import { useEffect } from "react";
+import { keyboardBounds } from "../lib/keyboard-bounds";
 
-/** Keep the composer above software keyboards while a text editor is focused. */
+const editor = "textarea, input:not([type]), input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number])";
+
+/** Follow native keyboard frames, not a second, lagging CSS height animation. */
 export function useKeyboardViewport() {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
     const root = document.documentElement;
-    const sync = () => {
-      const focused = document.activeElement;
-      const editing = focused instanceof HTMLElement && (focused.matches("textarea,input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=submit]),[contenteditable=true]"));
-      if (editing && viewport.scale === 1 && window.innerHeight - viewport.height > 100) root.style.setProperty("--ig-keyboard-height", Math.round(viewport.height) + "px");
-      else root.style.removeProperty("--ig-keyboard-height");
+    let frame = 0;
+    let tracking = false;
+    let restingGap = 0;
+    let layoutHeight = window.innerHeight;
+    const clear = () => {
+      root.style.removeProperty("--ig-keyboard-height");
+      root.style.removeProperty("--ig-keyboard-top");
     };
-    viewport.addEventListener("resize", sync);
-    document.addEventListener("focusin", sync);
-    let focusFrame = 0;
-    const afterBlur = () => { cancelAnimationFrame(focusFrame); focusFrame = requestAnimationFrame(sync); };
-    document.addEventListener("focusout", afterBlur);
-    window.addEventListener("resize", sync);
+    const sync = () => {
+      frame = 0;
+      const focus = document.activeElement;
+      const editing = focus instanceof HTMLElement && (focus.matches(editor) || focus.isContentEditable);
+      // Compare with the idle visual viewport (which can exclude browser chrome).
+      // This follows the first keyboard frame instead of jumping 100px into its animation.
+      if (layoutHeight !== window.innerHeight) {
+        layoutHeight = window.innerHeight;
+        restingGap = 0;
+      }
+      if (!editing && !tracking && viewport.scale === 1) {
+        restingGap = Math.max(0, layoutHeight - viewport.height);
+      }
+      const bounds = keyboardBounds(layoutHeight, viewport.height, viewport.offsetTop, viewport.scale, editing, tracking, restingGap);
+      if (bounds) {
+        root.style.setProperty("--ig-keyboard-height", bounds.height + "px");
+        root.style.setProperty("--ig-keyboard-top", bounds.top + "px");
+      } else if (tracking) {
+        clear();
+      }
+      tracking = !!bounds;
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(sync); };
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
     sync();
-    return () => { viewport.removeEventListener("resize", sync); document.removeEventListener("focusin", sync); document.removeEventListener("focusout", afterBlur); cancelAnimationFrame(focusFrame); window.removeEventListener("resize", sync); root.style.removeProperty("--ig-keyboard-height"); };
+    return () => {
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+      cancelAnimationFrame(frame);
+      clear();
+    };
   }, []);
 }

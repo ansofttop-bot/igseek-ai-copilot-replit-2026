@@ -108,6 +108,7 @@ export function Header({
     <header className="seek-head">
       <button
         className="seek-round"
+        data-workspace-menu={!back && menu ? "" : undefined}
         aria-label={t(back ? "Back" : "Menu")}
         onPointerDown={(event) => {
           held.current = false;
@@ -576,17 +577,54 @@ export type Setting = {
   accent?: boolean;
 };
 export function SettingsView({
+  open,
+  section = "settings",
   groups,
   close,
   info,
 }: {
+  open: boolean;
+  section?: string;
   groups: Setting[][];
   close: () => void;
   info: () => void;
 }) {
   const t = useT();
-  const [q, setQ] = useState("");
+  const opener = useRef<HTMLElement | null>(null);
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) close(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="seek-shade seek-settings-shade" />
+        <Dialog.Content
+          className="seek-settings"
+          aria-describedby={undefined}
+          onOpenAutoFocus={() => {
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (document.activeElement !== document.body || document.querySelector('[role="dialog"][data-state="open"]')) return;
+            // A drawer's Settings button disappears; return to its surviving Menu button.
+            const previous = opener.current;
+            const target = previous?.isConnected && previous !== document.body && !previous.closest('[data-state="closed"]')
+              ? previous : document.querySelector<HTMLElement>('.seek-shell [data-workspace-menu]');
+            target?.focus({ preventScroll: true });
+          }}
+        >
+          <Dialog.Title className="sr-only">{t("Settings")}</Dialog.Title>
+          <Header title={t("Settings")} back={close}>
+            <button aria-label={t("Help")} onClick={info}><CircleHelp /></button>
+          </Header>
+          <SettingsRows key={section} groups={groups} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 
+function SettingsRows({ groups }: { groups: Setting[][] }) {
+  const t = useT();
+  const [q, setQ] = useState("");
   const filtered = groups
     .map((group) =>
       group.filter((item) =>
@@ -595,42 +633,26 @@ export function SettingsView({
     )
     .filter((g) => g.length);
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(v) => {
-        if (!v) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="seek-shade" />
-        <Dialog.Content className="seek-settings" aria-describedby={undefined}>
-          <Dialog.Title className="sr-only">{t("Settings")}</Dialog.Title>
-          <Header title={t("Settings")} back={close}>
-            <button aria-label={t("Help")} onClick={info}>
-              <CircleHelp />
-            </button>
-          </Header>
-          <div className="seek-scroll">
-            {filtered.map((group) => (
-              <section key={group[0].label}>
-                {group.map(({ icon: Icon, label, detail, hint, run, accent }) => (
-                  <button key={label} data-accent={accent} onClick={run}>
-                    <Icon />
-                    <span>
-                      {label}
-                      {hint && <small>{hint}</small>}
-                    </span>
-                    {detail && <em>{detail}</em>}
-                    <ChevronRight />
-                  </button>
-                ))}
-              </section>
+    <>
+      <div className="seek-scroll">
+        {filtered.map((group) => (
+          <section key={group[0].label}>
+            {group.map(({ icon: Icon, label, detail, hint, run, accent }) => (
+              <button key={label} data-accent={accent} onClick={run}>
+                <Icon />
+                <span>
+                  {label}
+                  {hint && <small>{hint}</small>}
+                </span>
+                {detail && <em>{detail}</em>}
+                <ChevronRight />
+              </button>
             ))}
-            {!filtered.length && <p className="seek-muted">{t("No results")}</p>}
-          </div>
-          <SearchField value={q} setValue={setQ} label={t("Search settings")} />
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          </section>
+        ))}
+        {!filtered.length && <p className="seek-muted">{t("No results")}</p>}
+      </div>
+      <SearchField value={q} setValue={setQ} label={t("Search settings")} />
+    </>
   );
 }
