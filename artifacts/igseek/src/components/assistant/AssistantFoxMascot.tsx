@@ -274,7 +274,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       </div>
 
       <div className="ig-fox-caption">
-        <div className={state === "idle" ? "ig-fox-name" : "sr-only"}>
+        <div className="sr-only">
           <span>IGseek Assistant</span>
           {isUltra ? (
             <span className="ig-fox-tier-tag">Ultra</span>
