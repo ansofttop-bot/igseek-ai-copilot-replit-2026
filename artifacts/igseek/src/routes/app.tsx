@@ -1,3 +1,6 @@
+import { ArtifactCard } from "@/components/workspace/ArtifactCard";
+import type { Artifact } from "@/lib/artifact-payload";
+import { downloadBrowserFile } from "@/lib/download-browser-file";
 import * as MemoryDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
 import { isWorkspaceTarget, validateWorkspaceSearch, workspaceHref, type AssistantWorkspaceMode, type WorkspaceTab as TabId, type WorkspaceTarget } from "@/lib/workspace-navigation";
@@ -342,14 +345,6 @@ const AGENTS: { id: AgentId; name: string; tag: string; description: string }[] 
 
 type Plan = "free" | "pro";
 type User = { id: string; name: string; email: string; plan: Plan; since: string } | null;
-
-type Artifact = {
-  id: string;
-  title: string;
-  language: string;
-  content: string;
-  description?: string;
-};
 
 type GeneratedImage = {
   id: string;
@@ -5011,112 +5006,6 @@ const EngineMarkdown = memo(function EngineMarkdown({ content }: { content: stri
   return <ReactMarkdown remarkPlugins={ENGINE_REMARK_PLUGINS}>{cleanAssistantMarkdown(content)}</ReactMarkdown>;
 });
 
-async function downloadBrowserFile(name: string, source: string | undefined, content?: string): Promise<void> {
-  let blob: Blob;
-  if (typeof content === "string") {
-    blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  } else if (source) {
-    const response = await fetch(source);
-    if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
-    blob = await response.blob();
-  } else {
-    throw new Error("File content is unavailable");
-  }
-
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = objectUrl;
-  anchor.download = name || "download";
-  anchor.rel = "noopener";
-  anchor.style.position = "fixed";
-  anchor.style.left = "-10000px";
-  document.body.appendChild(anchor);
-  anchor.click();
-  window.setTimeout(() => {
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
-  }, 1500);
-}
-
-function ArtifactCard({ artifact }: { artifact: Artifact }) {
-  const t = useT();
-  const extFor = (lang: string) => {
-    const map: Record<string, string> = {
-      html: "html", css: "css", javascript: "js", js: "js",
-      typescript: "ts", ts: "ts", tsx: "tsx", jsx: "jsx",
-      python: "py", py: "py", json: "json", yaml: "yml", yml: "yml",
-      sql: "sql", markdown: "md", md: "md", bash: "sh", sh: "sh",
-      text: "txt", txt: "txt",
-    };
-    return map[lang.toLowerCase()] ?? "txt";
-  };
-  const slug = artifact.title
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0400-\u04ff]+/gi, "-")
-    .replace(/^-+|-+$/g, "") || "artifact";
-  const filename = `${slug}.${extFor(artifact.language)}`;
-
-  const download = async () => {
-    try {
-      await downloadBrowserFile(filename, undefined, artifact.content || "");
-      toast.success(`${t("File downloaded:")} ${filename}`);
-    } catch (e: any) {
-      toast.error(e?.message || t("Download failed"));
-    }
-  };
-
-  const saveToLibrary = async () => {
-    try {
-      const file = new File([artifact.content], filename, { type: "text/plain;charset=utf-8" });
-      await addFileToUnifiedLibrary(file, { taskTitle: artifact.title });
-      toast.success(`${t("Saved to Library:")} ${artifact.title}`);
-    } catch (e: any) {
-      toast.error(e?.message || t("Failed to save to Library"));
-    }
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
-      className="group relative flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 w-full max-w-full min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/80 dark:border-white/[0.09] bg-white/90 dark:bg-[#151518] p-3 hover:border-zinc-300 dark:hover:border-white/15 transition-colors"
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04]">
-          <FileCode className="h-4.5 w-4.5 text-brand" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-medium text-zinc-900 dark:text-zinc-100">{artifact.title}</div>
-          <div className="truncate text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
-            {t("Code")} · {artifact.language.toUpperCase()}
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          onClick={() => void saveToLibrary()}
-          title={t("Save to Library")}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
-        >
-          <BookOpen className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{t("Library")}</span>
-        </button>
-        <button
-          type="button"
-          onClick={download}
-          title={t("Download")}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{t("Download")}</span>
-        </button>
-      </div>
-    </motion.div>
-  );
-}
-
 function GeneratedImageCard({ image }: { image: GeneratedImage }) {
   const t = useT();
   if (!image?.dataUrl) return null;
@@ -7210,7 +7099,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.artifacts?.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
                   {message.artifacts.map((a) => (
-                    <ArtifactCard key={a.id} artifact={a} />
+                    <ArtifactCard key={a.id} artifact={a} t={t} />
                   ))}
                 </div>
               ) : null}

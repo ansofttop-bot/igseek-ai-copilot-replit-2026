@@ -26,11 +26,14 @@ function stripHtmlTags(input: string): string {
   return decodeHtmlEntities(firstPass).replace(/\s+/g, " ").trim();
 }
 
-const STOP_PHRASES_RE = /\b(какой|какая|какие|сколько|сейчас|сегодня|актуальный|актуальная|свежий|свежие|последний|последние|по\s+последним\s+новостям|подскажи|скажи|найди|пожалуйста|в\s+мире|whats|what's|what\s+is|current|currently|today|latest|news)\b/gi;
+// JavaScript's \\b treats Cyrillic letters as non-word characters. Remove
+// command framing only at the start; keep subject words and freshness for providers.
+const COMMAND_PREFIX_RE = /^(?:(?:подскажи|скажи|найди|пожалуйста|please|look\s+up|search\s+for)(?=$|[\s,:;!?])[\s,:;!?]*)+/iu;
+const MATCH_STOP_RE = /(?<![\p{L}\p{M}\p{N}_])(?:какой|какая|какие|сколько|сейчас|сегодня|актуальный|актуальная|свежий|свежие|последний|последние|по\s+последним\s+новостям|подскажи|скажи|найди|пожалуйста|в\s+мире|whats|what's|what\s+is|current|currently|today|latest|news)(?![\p{L}\p{M}\p{N}_])/giu;
 
 function buildFocusedQuery(query: string): string {
-  const stripped = query
-    .replace(STOP_PHRASES_RE, " ")
+  const stripped = query.trim()
+    .replace(COMMAND_PREFIX_RE, "")
     .replace(/[?!.,;:()"'«»]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -39,6 +42,7 @@ function buildFocusedQuery(query: string): string {
 
 function extractQueryKeywords(query: string): string[] {
   return buildFocusedQuery(query)
+    .replace(MATCH_STOP_RE, " ")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)

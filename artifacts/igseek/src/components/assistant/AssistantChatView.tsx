@@ -1,9 +1,13 @@
+import { WebImageCard } from "@/components/workspace/WebImageCard";
+import { readWebImageFrame, type WebImagePayload } from "@/lib/web-image-payload";
 import { AssistantTaskRunner } from "./AssistantTaskRunner";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
 import { useAssistantThreads } from "./useAssistantThreads";
 import { saveAssistantTurn, watchAssistantHistory } from "@/lib/assistant-history";
 import { AssistantSources } from "./AssistantSources";
+import { ArtifactCard } from "@/components/workspace/ArtifactCard";
+import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
 import type { SourceDraft } from "@/lib/assistant-sources";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { chatWithGitHub } from "@/lib/github-agent";
@@ -55,6 +59,8 @@ type AssistantChatMessage = {
   content: string;
   activities?: ToolActivity[];
   workspaceCards?: WorkspaceActionCardData[];
+  webImages?: WebImagePayload[];
+  artifacts?: Artifact[];
   sourceTurn?: boolean;
   sourceNames?: string[];
   stopped?: boolean;
@@ -340,8 +346,10 @@ function AssistantThreadView({
 
         controller.signal.throwIfAborted();
         if (!res.ok) throw new Error(apiErrorMessage(await readApiError(res), t));
+        let artifacts: Artifact[] = [];
         let activities: ToolActivity[] = [];
         let workspaceCards: WorkspaceActionCardData[] = [];
+        let webImages: WebImagePayload[] = [];
 
         const pushWorkspaceCard = (card: WorkspaceActionCardData) => {
           if (workspaceCards.some((c) => c.id === card.id)) return;
@@ -374,6 +382,17 @@ function AssistantThreadView({
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, activities } : m)),
             );
+          } else if (event === "web_image") {
+            const card = readWebImageFrame(data);
+            if (card && webImages.length < 8 && !webImages.some(item => item.id === card.id)) {
+              webImages = [...webImages, card];
+              setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, webImages } : m));
+            }
+          } else if (event === "artifact") {
+            const artifact = readArtifactFrame(data);
+            if (!artifact || artifacts.some(a => a.id === artifact.id) || artifacts.length >= 16) return;
+            artifacts = [...artifacts, artifact];
+            setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, artifacts } : m));
           } else if (event === "gmail_event") {
             try {
               const payload = JSON.parse(data);
@@ -444,7 +463,7 @@ function AssistantThreadView({
         }
 
         if (active.current?.controller !== controller) return;
-        if (!fullText.trim() && !workspaceCards.length) {
+        if (!fullText.trim() && !workspaceCards.length && !webImages.length && !artifacts.length) {
           throw new Error(isEn ? "The Assistant returned no reply." : "Ассистент не вернул ответ.");
         }
         const reply = fullText.trim() || (isEn ? "Review the card below." : "Проверьте карточку ниже.");
@@ -655,7 +674,7 @@ function AssistantThreadView({
                 {m.role === "assistant" && (
                   <ToolProgress
                     items={m.activities}
-                    waiting={isMsgStreaming && !m.content}
+                    waiting={isMsgStreaming && !m.content && !m.webImages?.length && !m.artifacts?.length}
                     reasoning={false}
                     streaming={isMsgStreaming}
                     stopped={m.stopped}
@@ -672,6 +691,16 @@ function AssistantThreadView({
                     {m.content}
                   </div>
                 )}
+                {m.role === "assistant" && m.webImages?.length ? (
+                  <div className="mt-2 w-full min-w-0 max-w-[88%] space-y-2">
+                    {m.webImages.map(card => <WebImageCard key={card.id} payload={card} t={t} />)}
+                  </div>
+                ) : null}
+                {m.role === "assistant" && m.artifacts?.length ? (
+                  <div className="mt-2 w-full min-w-0 space-y-2">
+                    {m.artifacts.map(a => <ArtifactCard key={a.id} artifact={a} t={t} />)}
+                  </div>
+                ) : null}
                 {m.sourceNames?.length ? <p className="mt-1 max-w-[88%] break-all text-xs text-muted-foreground">{isEn ? "Sources: " : "Источники: "}{m.sourceNames.join(", ")}</p> : null}
                 {m.error && <p role="alert" className="mt-1 text-sm text-destructive">{m.error}</p>}
                 {m.role === "assistant" && !isMsgStreaming && (m.content || m.error || m.stopped) && (

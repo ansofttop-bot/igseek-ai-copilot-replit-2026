@@ -4,18 +4,8 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { safePhotoUrl } from "@/lib/photo-relevance";
 
-export type WebImagePayload = {
-  id: string;
-  query: string;
-  caption?: string;
-  unavailable?: boolean;
-  images: Array<{
-    title: string;
-    url: string;
-    thumbnail?: string;
-    source?: string;
-  }>;
-};
+import type { WebImagePayload } from "@/lib/web-image-payload";
+export type { WebImagePayload } from "@/lib/web-image-payload";
 type Props = { payload: WebImagePayload; t: (key: string) => string };
 function isWebUrl(url: string) { return /^https?:\/\//i.test(url); }
 function PhotoTile({ img, t, onOpen }: { img: WebImagePayload["images"][number]; t: Props["t"]; onOpen: (el: HTMLButtonElement) => void }) {

@@ -26,7 +26,8 @@ test("Assistant confirmation dispatches the intended Google HTTP request only", 
   const states: any[] = [];
   const context: any = {
     Headers, Response, URLSearchParams, Date, fragment: "fragment",
-    element: (tag: string, props: any) => { if (tag === "button") click = props.onClick; },
+    // Keyboard activation supplies a MouseEvent with detail 0 (no pointer focus transfer).
+    element: (tag: string, props: any) => { if (tag === "button") click = () => props.onClick({ detail: 0 }); },
     window: { sessionStorage: (() => { const map = new Map<string,string>(); return {getItem:(k:string)=>map.get(k) ?? null, setItem:(k:string, v:string)=>map.set(k,v),removeItem:(k:string)=>map.delete(k)}; })() },
     fixture: {
       useRef: (v: any) => ({current:v}),
