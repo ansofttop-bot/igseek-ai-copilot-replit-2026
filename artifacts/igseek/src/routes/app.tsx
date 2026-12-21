@@ -1,5 +1,7 @@
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import type { Artifact } from "@/lib/artifact-payload";
+import { discardWorkspaceZipsExcept, readWorkspaceZipFrame } from "@/lib/workspace-zip-client";
+import { ZIP_FRAME_EVENT } from "@/lib/workspace-zip";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
 import * as MemoryDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
@@ -775,6 +777,7 @@ function Index() {
   }, []);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  useEffect(() => { discardWorkspaceZipsExcept(user?.id); }, [user?.id]);
   const [generatingChatIds, setGeneratingChatIds] = useState<Set<string>>(new Set());
   const generatingChatIdsRef = useRef<Set<string>>(generatingChatIds);
   generatingChatIdsRef.current = generatingChatIds;
@@ -2629,9 +2632,18 @@ function Index() {
                   currentAssistantMsg.reasoning = reasoningBuf;
                   updateLiveUi();
                 } catch {  }
+              } else if (currentEvent === ZIP_FRAME_EVENT) {
+                if (!controller.signal.aborted && !currentAssistantMsg.artifacts?.some(a => a.kind === "workspace_zip")) {
+                  const art = readWorkspaceZipFrame(raw, user?.id);
+                  if (art) {
+                    currentAssistantMsg.artifacts = [...(currentAssistantMsg.artifacts ?? []), art];
+                    updateLiveUi(true);
+                  }
+                }
               } else if (currentEvent === "artifact") {
                 try {
                   const art = JSON.parse(raw) as Artifact;
+                  if (art?.kind === "workspace_zip") continue; // ZIP is accepted only from its dedicated validated event.
                   currentAssistantMsg.artifacts = [...(currentAssistantMsg.artifacts ?? []), art];
                   updateLiveUi();
                   // Persist immediately so chat artifacts are available in Library even
@@ -4095,6 +4107,7 @@ function Index() {
                           <MessageBubble
                             key={m.id}
                             message={m}
+                            archiveOwner={user?.id}
                             isStreamingLast={streamingMsgIds.has(m.id)}
                             isPro={subscriptionState.isPro}
                             onOpenSubscription={() => openProfileTab("subscription")}
@@ -6368,6 +6381,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
 
 const MessageBubble = memo(function MessageBubble({
   message,
+  archiveOwner,
   isStreamingLast,
   isPro = false,
   onOpenSubscription,
@@ -6379,6 +6393,7 @@ const MessageBubble = memo(function MessageBubble({
   disableRegenerate = false,
 }: {
   message: ChatMessage;
+  archiveOwner?: string | null;
   isStreamingLast: boolean;
   isPro?: boolean;
   onOpenSubscription?: () => void;
@@ -7164,7 +7179,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.artifacts?.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
                   {message.artifacts.map((a) => (
-                    <ArtifactCard key={a.id} artifact={a} t={t} />
+                    <ArtifactCard key={a.id} artifact={a} archiveOwner={archiveOwner} t={t} />
                   ))}
                 </div>
               ) : null}
@@ -7800,6 +7815,7 @@ function LibraryView({
         }
         if (Array.isArray(m.artifacts)) {
           for (const art of m.artifacts) {
+            if (art.kind === "workspace_zip") continue; // live downloads are not plaintext Library items
             list.push({
               id: art.id || `${m.id}_art`,
               name: art.title

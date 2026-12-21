@@ -15,6 +15,7 @@ const languageIndex: Record<LangCode, number> = { en: 0, ru: 1, es: 2, fr: 3, ar
 const names = {
   thinking: ["Thinking", "Обдумывание", "Razonando", "Réflexion", "التفكير"],
   reasoning: ["Deep reasoning", "Глубокий анализ", "Análisis profundo", "Analyse approfondie", "تحليل معمّق"],
+  share_workspace_zip: ["Attaching ZIP", "Прикрепление ZIP", "Adjuntando ZIP", "Ajout du ZIP", "إرفاق ZIP"],
   create_artifact: [
     "File creation",
     "Создание файла",

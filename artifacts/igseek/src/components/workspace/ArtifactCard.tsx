@@ -1,11 +1,39 @@
 import { motion } from "motion/react";
-import { BookOpen, Download, FileCode } from "lucide-react";
+import { BookOpen, Download, FileArchive, FileCode } from "lucide-react";
 import { toast } from "sonner";
 import { addFileToUnifiedLibrary } from "@/lib/unified-library";
-import { downloadBrowserFile } from "@/lib/download-browser-file";
+import { downloadBrowserBlob, downloadBrowserFile } from "@/lib/download-browser-file";
 import type { Artifact } from "@/lib/artifact-payload";
+import { workspaceZipBlob } from "@/lib/workspace-zip-client";
+import { isApkRuntime } from "@/lib/app-runtime";
+import { useLang } from "@/lib/i18n";
 
-export function ArtifactCard({ artifact, t }: { artifact: Artifact; t: (s: string) => string }) {
+export function ArtifactCard({ artifact, t, archiveOwner }: {
+  artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null;
+}) {
+  const ru = useLang() === "ru";
+  const isZip = artifact.kind === "workspace_zip";
+  const apk = isZip && isApkRuntime();
+  const liveArchive = isZip && !apk ? workspaceZipBlob(artifact, archiveOwner) : undefined;
+  if (isZip) return (
+    <div data-testid="workspace-zip-card" className="flex flex-wrap items-center gap-3 rounded-[18px] border border-border bg-surface p-3">
+      <FileArchive aria-hidden="true" size={20} className="shrink-0 text-brand" />
+      <div className="min-w-0 flex-1">
+        <p className="break-all text-sm font-medium">{artifact.title}</p>
+        <p className="text-xs text-muted-foreground">ZIP · {ru ? "архив" : "archive"}</p>
+        {!liveArchive && <p className="mt-1 text-xs text-muted-foreground">{apk
+          ? (ru ? "Эта версия APK не сохраняет ZIP. Откройте IGseek в Chrome и попросите прикрепить архив там." : "This APK cannot save ZIP files. Open IGseek in Chrome and request the archive there.")
+          : (ru ? "Архив больше не доступен в этой вкладке. Попросите прикрепить его снова." : "The archive is no longer available in this tab. Ask to attach it again.")}</p>}
+      </div>
+      {liveArchive && <button type="button" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs hover:bg-muted"
+        aria-label={ru ? "Скачать ZIP" : "Download ZIP"} onClick={() => {
+          const file = workspaceZipBlob(artifact, archiveOwner);
+          if (!file) return;
+          try { downloadBrowserBlob(artifact.title, file); }
+          catch { toast.error(t("Download failed")); }
+        }}><Download aria-hidden="true" className="h-4 w-4" />{ru ? "Скачать ZIP" : "Download ZIP"}</button>}
+    </div>
+  );
   const extFor = (lang: string) => {
     const map: Record<string, string> = {
       html: "html", css: "css", javascript: "js", js: "js",
