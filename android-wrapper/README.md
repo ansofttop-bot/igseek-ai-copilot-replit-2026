@@ -35,3 +35,20 @@ a reminder and leave the app. Check the system notification tray. With the
 keyboard and Android language set to English, select Russian in Wave, dictate
 two turns, interrupt playback, then end the call. Type another question and
 verify the answer plays without starting the mic. Repeat with permission denied.
+
+## Save generated text on Android
+
+In Chat or Assistant, tap Download on an artifact and choose its destination in
+Android’s system “Save as” picker. The updated APK and site are both required.
+This is a user-selected file, not a storage connection: IGseek does not gain
+folder access or keep a grant. UTF-8 text up to 96 KiB is supported. Script and
+markup names receive a final .txt extension by default. Cancelling writes
+nothing; a success message appears only when the document stream closes.
+Normal browsers keep their download flow. On an old APK, update the app and
+Android System WebView rather than relying on blob downloads.
+
+For a physical-device check, save an artifact containing Cyrillic, emoji and
+line breaks to Downloads, reopen it in a text viewer and compare. Repeat and
+cancel the picker, then retry with a different filename. The instrumentation
+test uses a simulated picker result and a disposable MediaStore document; it
+does not exercise the vendor's picker UI.

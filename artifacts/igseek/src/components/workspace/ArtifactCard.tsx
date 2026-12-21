@@ -3,6 +3,7 @@ import { BookOpen, Download, FileCode } from "lucide-react";
 import { toast } from "sonner";
 import { addFileToUnifiedLibrary } from "@/lib/unified-library";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
+import { saveAndroidText } from "@/lib/save-android-text";
 import type { Artifact } from "@/lib/artifact-payload";
 
 export function ArtifactCard({ artifact, t }: { artifact: Artifact; t: (s: string) => string }) {
@@ -24,10 +25,15 @@ export function ArtifactCard({ artifact, t }: { artifact: Artifact; t: (s: strin
 
   const download = async () => {
     try {
+      const nativeSave = saveAndroidText(filename, artifact.content || "");
+      if (nativeSave) {
+        if (await nativeSave === "saved") toast.success(t("File saved on device."));
+        return;
+      }
       await downloadBrowserFile(filename, undefined, artifact.content || "");
       toast.success(`${t("File downloaded:")} ${filename}`);
     } catch (e: any) {
-      toast.error(e?.message || t("Download failed"));
+      toast.error(t(e?.message || "Download failed"));
     }
   };
 

@@ -5,7 +5,8 @@
 // locally, including the Assistant client boundary ordinarily requiring Firebase.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -278,4 +279,55 @@ test("an artifact-only Assistant turn presents one downloadable file without exe
   const bytes = [];
   for await (const chunk of await download.createReadStream()) bytes.push(chunk);
   assert.equal(Buffer.concat(bytes).toString("utf8"), contents);
+});
+
+test("local note: pick, review, cancel or download a new copy without uploading the note", async t => {
+  const reply = "Итог: всё готово";
+  const { page, chats } = await open(t, {
+    route: "/app?tab=assistant", viewport: { width: 1280, height: 800 },
+    replies: ["event: delta\ndata: " + JSON.stringify(reply) + "\n\nevent: done\ndata: {}\n\n"],
+  });
+  const dir = await mkdtemp(join(tmpdir(), "igseek-note-fixture-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const path = join(dir, "имя.md");
+  const original = "\uFEFFNOTE-PRIVATE-fixture-7319\r\n";
+  const expected = original + "\r\n" + reply;
+  await writeFile(path, original);
+  await page.getByRole("textbox", { name: "Message text" }).fill("Finish my notes");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const opener = page.getByRole("button", { name: "Add reply to a local note" });
+  const panel = page.getByRole("dialog", { name: "Add reply to a local note" });
+  const input = panel.getByLabel("Local note file");
+  const save = panel.getByRole("button", { name: "Download updated copy" });
+  await opener.click();
+  const outbound = [], downloads = [];
+  page.on("request", r => outbound.push([r.url(), r.postData() || ""]));
+  page.on("download", d => downloads.push(d.suggestedFilename()));
+  assert.equal(await save.count(), 0);
+  const picked = page.waitForEvent("filechooser");
+  await panel.getByRole("button", { name: "Choose a note…" }).click();
+  await (await picked).setFiles(path);
+  const preview = panel.getByLabel("Updated note preview");
+  await preview.waitFor();
+  assert.equal(await preview.textContent(), expected);
+  assert.deepEqual(downloads, []);
+  await page.keyboard.press("Escape"); await panel.waitFor({state:"detached"});
+  await opener.click(); assert.equal(await save.count(), 0);
+  await input.setInputFiles(path); await preview.waitFor();
+  await input.setInputFiles({ name: "bad.html", mimeType: "text/html", buffer: Buffer.from("no") });
+  await panel.getByRole("alert").waitFor();
+  assert.equal(await save.count(), 0, "rejected replacements invalidate the earlier preview");
+  await input.setInputFiles(path); await preview.waitFor();
+  const downloadWait = page.waitForEvent("download");
+  await save.click();
+  const download = await downloadWait;
+  assert.equal(download.suggestedFilename(), "имя-igseek.md");
+  const copy = join(dir, download.suggestedFilename());
+  await download.saveAs(copy);
+  assert.deepEqual(await readFile(copy), Buffer.from(expected));
+  assert.deepEqual(await readFile(path), Buffer.from(original), "never overwrite the picked source");
+  assert.equal(chats.length, 1, "no model call to append the reply");
+  assert.ok(!JSON.stringify(outbound).includes("NOTE-PRIVATE-fixture-7319"), "no request contains the note");
+  assert.ok(!await page.evaluate(() => JSON.stringify(localStorage).includes("NOTE-PRIVATE-fixture-7319")), "never persist the note in chat history");
+  assert.deepEqual(downloads, ["имя-igseek.md"]);
 });

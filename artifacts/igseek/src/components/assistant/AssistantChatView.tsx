@@ -5,6 +5,8 @@ import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
 import { useAssistantThreads } from "./useAssistantThreads";
 import { saveAssistantTurn, watchAssistantHistory } from "@/lib/assistant-history";
+import { AssistantLocalNote } from "./AssistantLocalNote";
+import { isBrowserRuntime } from "@/lib/app-runtime";
 import { AssistantSources } from "./AssistantSources";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
@@ -704,7 +706,7 @@ function AssistantThreadView({
                 {m.sourceNames?.length ? <p className="mt-1 max-w-[88%] break-all text-xs text-muted-foreground">{isEn ? "Sources: " : "Источники: "}{m.sourceNames.join(", ")}</p> : null}
                 {m.error && <p role="alert" className="mt-1 text-sm text-destructive">{m.error}</p>}
                 {m.role === "assistant" && !isMsgStreaming && (m.content || m.error || m.stopped) && (
-                  <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                     {m.content && <button
                       type="button"
                       onClick={() => void copyMessage(m.id, m.content)}
@@ -717,6 +719,7 @@ function AssistantThreadView({
                       )}
                       {copiedId === m.id ? (isEn ? "Copied" : "Скопировано") : (isEn ? "Copy" : "Копировать")}
                     </button>}
+                    {m.content && !m.pending && !m.error && !m.stopped && isBrowserRuntime() && <AssistantLocalNote reply={m.content} en={isEn} />}
                     {isLast && !m.sourceTurn && !sources.length && messages[idx - 1]?.role === "user" && (
                       <button
                         type="button"
