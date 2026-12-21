@@ -279,3 +279,37 @@ test("an artifact-only Assistant turn presents one downloadable file without exe
   for await (const chunk of await download.createReadStream()) bytes.push(chunk);
   assert.equal(Buffer.concat(bytes).toString("utf8"), contents);
 });
+
+test("the larger fox opens tasks from the mobile welcome and Assistant header without starting a run", async t => {
+  const { page, chats } = await open(t, { route: "/app?tab=chat", viewport: { width: 390, height: 844 }, touch: true });
+  const fox = page.getByRole("button", { name: "Open tasks", exact: true });
+  const tasks = page.getByRole("dialog", { name: "Tasks", exact: true });
+  await fox.waitFor({ timeout: 90_000 });
+  assert.ok((await fox.boundingBox()).width >= 100, "large fox on the welcome screen");
+  assert.equal(await fox.locator("video").count(), 0, "reduced motion uses a still avatar");
+  await fox.click();
+  await tasks.waitFor();
+  await tasks.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await tasks.waitFor({state:"hidden"});
+  await page.waitForFunction(() => document.activeElement?.hasAttribute("data-fox-task-trigger"));
+  await page.goto(origin + "/app?tab=assistant", { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await fox.waitFor({ timeout: 90_000 });
+  assert.ok((await fox.boundingBox()).width >= 60, "larger Assistant header fox");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fox.locator('video[src*="tail-wag"]').waitFor({state:"attached"});
+  await page.evaluate(() => {
+    const trigger = document.querySelector("[data-fox-task-trigger]");
+    const watcher = new MutationObserver(() => {
+      if (trigger?.getAttribute("data-fox-tapped") === "true") {
+        document.documentElement.dataset.foxTestSawTap = "true";
+        watcher.disconnect();
+      }
+    });
+    if (trigger) watcher.observe(trigger, { attributes: true, attributeFilter: ["data-fox-tapped"] });
+  });
+  await fox.click();
+  await tasks.waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-fox-test-saw-tap"), "true");
+  assert.deepEqual(chats, [], "opening the task overview never starts a run");
+});

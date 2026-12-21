@@ -260,6 +260,8 @@ function fitFlowTaskForFirestore(payload: Record<string, any>): Record<string, a
 
 export function FlowView({
   userId,
+  requestedTask,
+  onLiveTaskId,
   isAuthed,
   onRequireAuth,
   onOpenLibrary,
@@ -270,6 +272,8 @@ export function FlowView({
   model = "instinct",
 }: {
   userId: string | null;
+  requestedTask?: { uid: string; id: string } | null;
+  onLiveTaskId?: (id: string | null) => void;
   isAuthed: boolean;
   onRequireAuth: () => void;
   onOpenLibrary?: () => void;
@@ -282,7 +286,7 @@ export function FlowView({
   const lang = useLang();
   const t = useT();
   const firestoreUserId =
-    userId && userId !== "guest" && !userId.startsWith("local_") && Boolean(auth.currentUser)
+    userId && userId !== "guest" && !userId.startsWith("local_") && auth.currentUser?.uid === userId
       ? userId
       : null;
   const usageUid = firestoreUserId || "guest";
@@ -301,6 +305,13 @@ export function FlowView({
   const tasksRef = useRef<FlowTask[]>([]);
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const appliedTaskRequest = useRef<typeof requestedTask>(null);
+  useEffect(() => {
+    if (!requestedTask || requestedTask === appliedTaskRequest.current || requestedTask.uid !== firestoreUserId) return;
+    if (!tasks.some(task => task.id === requestedTask.id && task.userId === firestoreUserId)) return;
+    appliedTaskRequest.current = requestedTask;
+    setSelectedTaskId(requestedTask.id);
+  }, [firestoreUserId, requestedTask, tasks]);
   const [goalInput, setGoalInput] = useState("");
   const goalComposerRef = useRef<HTMLTextAreaElement | null>(null);
   const syncGoalComposerHeight = useAutoResizeTextarea(goalComposerRef, goalInput, {
@@ -315,6 +326,12 @@ export function FlowView({
   const [isPlanning, setIsPlanning] = useState(false);
   const [isRunningStep, setIsRunningStep] = useState(false);
   const [runningStepId, setRunningStepId] = useState<string | null>(null);
+  const liveTask = firestoreUserId && isRunningStep && runningStepId
+    ? tasks.find(task => task.userId === firestoreUserId && task.status === "running"
+        && task.steps.some(step => step.id === runningStepId && step.status === "running"))?.id ?? null
+    : null;
+  useEffect(() => { onLiveTaskId?.(liveTask); }, [liveTask, onLiveTaskId]);
+  useEffect(() => () => { onLiveTaskId?.(null); }, [onLiveTaskId]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const planAbortRef = useRef<{ controller: AbortController; receipt: PromptReceipt | null } | null>(null);
   const flowVoice = useVoiceInput({
@@ -497,12 +514,19 @@ export function FlowView({
         q,
         (snap: any) => {
           const loaded: FlowTask[] = snap.docs
-            .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+            .map((d: any) => ({ ...(d.data() as any), id: d.id }))
+            .filter((task: FlowTask) => task.userId === firestoreUserId)
             .sort((a: FlowTask, b: FlowTask) => {
               const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
               const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
               return tb - ta;
             });
+          // An empty offline snapshot is not a verified empty account. Retain
+          // the owner-matched cache so an offline task card can open its plan.
+          if (snap.metadata?.fromCache && loaded.length === 0) {
+            if (isInitialLoadRef.current) loadLocalTasks();
+            return;
+          }
           if (isInitialLoadRef.current) {
             isInitialLoadRef.current = false;
             const sanitized = loaded.map((t) => ({
@@ -511,11 +535,11 @@ export function FlowView({
               steps: (t.steps || []).map((s) => (s.status === "running" ? { ...s, status: "pending" as const } : s)),
             }));
             commitTasks(sanitized);
-            if (sanitized.length > 0 && !selectedTaskId) setSelectedTaskId(sanitized[0].id);
+            setSelectedTaskId(current => current && sanitized.some(task => task.id === current) ? current : sanitized[0]?.id ?? null);
           } else {
             const merged = mergeTasksPreservingRunning(loaded);
             commitTasks(merged);
-            if (merged.length > 0 && !selectedTaskId) setSelectedTaskId(merged[0].id);
+            setSelectedTaskId(current => current && merged.some(task => task.id === current) ? current : merged[0]?.id ?? null);
           }
         },
         (error: any) => {
@@ -534,7 +558,13 @@ export function FlowView({
     try {
       const raw = localStorage.getItem(FLOW_STORAGE_KEY);
       if (raw) {
-        const parsed: FlowTask[] = JSON.parse(raw);
+        const stored: unknown = JSON.parse(raw);
+        if (!Array.isArray(stored)) return;
+        // The legacy cache key is shared; never display another account's plans.
+        const owner = firestoreUserId ?? "guest";
+        const parsed = stored.filter((task): task is FlowTask =>
+          !!task && typeof task === "object" && task.userId === owner && Array.isArray(task.steps));
+        if (parsed.length === 0) return;
         if (isInitialLoadRef.current) {
           isInitialLoadRef.current = false;
           const sanitized = parsed.map((t) => ({
@@ -543,11 +573,11 @@ export function FlowView({
             steps: (t.steps || []).map((s) => (s.status === "running" ? { ...s, status: "pending" as const } : s)),
           }));
           commitTasks(sanitized);
-          if (sanitized.length > 0 && !selectedTaskId) setSelectedTaskId(sanitized[0].id);
+          setSelectedTaskId(current => current && sanitized.some(task => task.id === current) ? current : sanitized[0]?.id ?? null);
         } else {
           const merged = mergeTasksPreservingRunning(parsed);
           commitTasks(merged);
-          if (merged.length > 0 && !selectedTaskId) setSelectedTaskId(merged[0].id);
+          setSelectedTaskId(current => current && merged.some(task => task.id === current) ? current : merged[0]?.id ?? null);
         }
       }
     } catch {

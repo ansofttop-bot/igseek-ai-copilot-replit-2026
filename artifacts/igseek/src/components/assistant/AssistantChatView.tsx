@@ -130,6 +130,7 @@ type AssistantChatProps = {
   onOpenModel?: () => void;
   onSelectEffort?: (next: EffortLevel) => void;
   onOpenEngine?: () => void;
+  onOpenTasks?: () => void;
   remoteThreads: AssistantThread[];
 };
 
@@ -157,6 +158,7 @@ function AssistantThreadView({
   onOpenModel,
   onSelectEffort,
   onOpenEngine,
+  onOpenTasks,
   history,
 }: AssistantChatProps & { history: ReturnType<typeof useAssistantThreads> }) {
   const threadId = history.activeId;
@@ -558,6 +560,7 @@ function AssistantThreadView({
       lang={lang}
       isPro={isPro}
       isUltra={isUltra}
+      onOpenTasks={onOpenTasks}
     />
   );
 
