@@ -1,5 +1,5 @@
-import { photoMatches, photoQuery, safePhotoUrl } from "./photo-relevance";
-import { safeFetchPublicUrl } from "./ssrf-guard";
+import { photoMatches, photoQuery, safePhotoUrl } from "./photo-relevance.ts";
+import { safeFetchPublicUrl } from "./ssrf-guard.ts";
 
 type Photo = { title: string; url: string; thumbnail: string; source: string };
 type WikiPage = {
@@ -229,11 +229,12 @@ async function duck(term: string): Promise<Photo[]> {
   return photos;
 }
 
-async function available(url: string) {
+async function available(url: string, signal: AbortSignal) {
   try {
+    if (signal.aborted) return false;
     const options = {
       headers: { ...headers, range: "bytes=0-511", accept: "image/*" },
-      signal: AbortSignal.timeout(6500),
+      signal,
     };
     const parsed = new URL(url);
     const isTrustedCdn =
@@ -264,23 +265,34 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   const seen = new Set<string>();
   let answered = false;
 
-  async function check(candidates: Photo[]) {
+  async function check(groups: Photo[][]) {
+    // Interleave providers so a stale first index cannot hide another provider's hits.
+    // Keep at most six probes in flight, with one shared time budget per stage.
+    const signal = AbortSignal.timeout(6500);
     const unique: Photo[] = [];
-    for (const p of candidates) {
-      if (seen.has(p.url)) continue;
-      seen.add(p.url);
-      unique.push(p);
-      if (unique.length === 6) break;
+    const scheduled = new Set<string>();
+    const longest = Math.max(0, ...groups.map(group => group.length));
+    for (let i = 0; i < longest && unique.length < 12; i++) {
+      for (const group of groups) {
+        const p = group[i];
+        if (!p || seen.has(p.url) || scheduled.has(p.url)) continue;
+        scheduled.add(p.url);
+        unique.push(p);
+        if (unique.length === 12) break;
+      }
     }
-    const checked = await Promise.all(
-      unique.map(async (item) => {
-        if (await available(item.thumbnail)) return item;
-        if (item.thumbnail !== item.url && (await available(item.url)))
+    for (let start = 0; start < unique.length && !signal.aborted; start += 6) {
+      const checked = await Promise.all(unique.slice(start, start + 6).map(async item => {
+        seen.add(item.url);
+        if (await available(item.thumbnail, signal)) return item;
+        if (item.thumbnail !== item.url && await available(item.url, signal))
           return { ...item, thumbnail: item.url };
         return null;
-      }),
-    );
-    return checked.filter((item): item is Photo => item !== null).slice(0, 4);
+      }));
+      const verified = checked.filter((item): item is Photo => item !== null);
+      if (verified.length) return verified.slice(0, 4);
+    }
+    return [];
   }
 
   const languageTerm = term.replace(
@@ -293,7 +305,7 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   ]);
   const article = await articleImage(languageTerm).catch(() => []);
   if (article.length) {
-    const exact = await check(article);
+    const exact = await check([article]);
     if (exact.length) return exact;
     seen.delete(article[0].url);
   }
@@ -302,7 +314,7 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   const candidates = sources.flatMap((source) => {
     if (source.status === "rejected") return [];
     answered = true;
-    return source.value;
+    return [source.value];
   });
   const found = await check(candidates);
   if (found.length) return found;
@@ -316,7 +328,7 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
   const more = alternatives.flatMap((source) => {
     if (source.status === "rejected") return [];
     answered = true;
-    return source.value;
+    return [source.value];
   });
   const verified = await check(more);
   if (verified.length) return verified;

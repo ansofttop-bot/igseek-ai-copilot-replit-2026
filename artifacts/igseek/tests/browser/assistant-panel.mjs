@@ -253,3 +253,29 @@ test("short touch viewports leave the fox in the header and the composer reachab
   assert.deepEqual(chats, []);
   await capture(page, "assistant-landscape-draft");
 });
+
+test("an artifact-only Assistant turn presents one downloadable file without executing its contents", async t => {
+  const contents = "<h1>Local fixture & notes</h1>";
+  const frame = data => "event: artifact\ndata: " + JSON.stringify(data) + "\n\n";
+  const item = { id: "art_test", title: "Meeting notes", language: "html", content: contents };
+  const { page, chats } = await open(t, {
+    route: "/app?tab=assistant", viewport: { width: 390, height: 844 }, touch: true,
+    replies: [frame({ id: "invalid" }) + frame(item) + frame(item) + "event: done\ndata: {}\n\n"],
+  });
+  const feed = page.getByRole("region", { name: "Assistant conversation" });
+  await page.getByRole("textbox", { name: "Message text" }).fill("Create a file with meeting notes");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await feed.getByText("Review the card below.", { exact: true }).waitFor();
+  assert.equal(await feed.getByText("Meeting notes", { exact: true }).count(), 1);
+  assert.equal(await feed.getByRole("heading", { name: "Local fixture & notes" }).count(), 0);
+  assert.equal(await feed.getByRole("alert").count(), 0);
+  assert.equal(chats[0].workspace, "assistant");
+  const downloadWait = page.waitForEvent("download");
+  await feed.getByRole("button", { name: "Download", exact: true }).click();
+  const download = await downloadWait;
+  assert.equal(download.suggestedFilename(), "meeting-notes.html");
+  assert.equal(await download.failure(), null);
+  const bytes = [];
+  for await (const chunk of await download.createReadStream()) bytes.push(chunk);
+  assert.equal(Buffer.concat(bytes).toString("utf8"), contents);
+});
