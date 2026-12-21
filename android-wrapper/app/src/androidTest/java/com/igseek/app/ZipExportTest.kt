@@ -97,6 +97,20 @@ class ZipExportTest {
                 return result.get()
             }
         }
+        val sameFrame = """
+            <!doctype html><meta charset="utf-8"><script>
+            window.fixtureState = 'loaded';
+            window.childReply = null;
+            const port = window.IGseekSaveZip;
+            if (port) {
+                port.addEventListener('message', e => { window.childReply = e.data; });
+                port.postMessage(JSON.stringify({id:'subframe',action:'start',filename:'x.zip',size:22}));
+                window.fixtureState = 'attempted';
+            } else {
+                window.fixtureState = 'no-bridge';
+            }
+            </script>
+        """.trimIndent()
         val html = """
             <!doctype html><meta charset="utf-8"><script>
             window.zipFixture=true;window.replies={};window.childPort='pending';
@@ -108,7 +122,7 @@ class ZipExportTest {
                 if (e.origin === '$foreignOrigin') window.childPort=e.data;
             });
             </script><body><iframe src="$foreignOrigin/child"></iframe>
-            <iframe id="same" src="/same"></iframe></body>
+            <iframe id="same" srcdoc="${android.text.TextUtils.htmlEncode(sameFrame)}"></iframe></body>
         """.trimIndent()
 
         try {
@@ -151,25 +165,14 @@ class ZipExportTest {
                         override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse {
                             val body = when {
                                 r.url.host == "zip-foreign.invalid" -> "<script>parent.postMessage(typeof window.IGseekSaveZip,'$trustedOrigin')</script>"
-                                r.url.host == trusted.host && r.url.path == "/same" -> """<script>
-                                    window.fixtureState = 'loaded';
-                                    window.childReply = null;
-                                    const port = window.IGseekSaveZip;
-                                    if (port) {
-                                        port.addEventListener('message', e => { window.childReply = e.data; });
-                                        port.postMessage(JSON.stringify({id:'subframe',action:'start',filename:'x.zip',size:22}));
-                                        window.fixtureState = 'attempted';
-                                    } else {
-                                        window.fixtureState = 'no-bridge';
-                                    }
-                                </script>"""
-                                r.url.host == trusted.host && r.url.path == "/__zip_save_test" -> html
                                 else -> "<!doctype html><title>unrelated</title>"
                             }
                             return WebResourceResponse("text/html", "utf-8", body.byteInputStream())
                         }
                     }
-                    view.loadUrl(fixtureUrl.toString())
+                    // The preceding app test can register its real service worker.
+                    // Give this fixture the same HTTPS origin without a network navigation it can intercept.
+                    view.loadDataWithBaseURL(fixtureUrl.toString(), html, "text/html", "utf-8", fixtureUrl.toString())
                 }
 
                 awaitJs("location.origin===${JSONObject.quote(trustedOrigin)} && window.zipFixture", "configured trusted fixture")
