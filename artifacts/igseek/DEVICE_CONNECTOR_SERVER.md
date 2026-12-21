@@ -96,3 +96,19 @@ payload is discarded and reconnecting does not deliver it. A delivered task
 still requires its normal local approval and has a separate time limit for the
 result. PostgreSQL still stores pairing, brief handoffs, and receipts; there
 is no offline backlog.
+
+## Sharing the project's PostgreSQL instance
+
+A production DSN may point at the same PostgreSQL instance as IGseek. Set
+`DEVICE_CONNECTOR_DATABASE_URL` only in Vercel Production, as a sensitive
+server variable, and use the database provider's direct or session-pooler
+URI. The public Supabase URL and anon key do not grant PostgreSQL access.
+Never paste a database password or DSN into chat or put it in Git.
+
+Use a dedicated database role that owns the `igseek_connector` schema and
+has only the privileges it needs there. A database administrator must create
+`igseek_connector` with that role as owner before deploying. The connector
+will not create it or fall back to `public`. Do not expose this schema through
+the Supabase Data API or grant access to browser roles. The connector does not move or reuse any `public`
+tables. Keep the Preview DSN pointed at separate non-production storage.
+Redeploy after saving the environment variables.
