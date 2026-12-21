@@ -44,7 +44,7 @@ export async function makeFixture(t) {
   assert.equal(zipped.status, 0, zipped.error?.message || zipped.stderr);
   const bytes = await readFile(resolve(directory,"output",file));
   const requests = [];
-  async function send({path="output/"+file, guest=false, user=owner, body}={}) {
+  async function send({path="output/"+file, guest=false, user=owner, body, claimWithoutReceipt=false, forceNoToolsRetry=false}={}) {
     const previous = globalThis.fetch;
     try {
       globalThis.fetch = async (target, options) => {
@@ -53,9 +53,10 @@ export async function makeFixture(t) {
         const input = JSON.parse(options.body);
         const tools = input.tools?.map(x=>x.function.name) || [];
         requests.push({ tools, messages: input.messages });
+        if (forceNoToolsRetry && tools.length) return new Response("Unsupported function format",{status:422});
         const prior = input.messages.find(m=>m.role==="tool"&&m.tool_call_id==="zip_call");
         const latestUser=input.messages.filter(m=>m.role==="user").at(-1)?.content || "";
-        if (!prior && tools.includes("share_workspace_zip")) return stream({finish_reason:"tool_calls",delta:{tool_calls:[{
+        if (!prior && tools.includes("share_workspace_zip")) return stream({finish_reason:"tool_calls",delta:{...(claimWithoutReceipt ? {content:"I attached a giant file before it existed."} : {}),tool_calls:[{
           index:0, id:"zip_call", type:"function",function:{name:"share_workspace_zip",arguments:JSON.stringify({path})},
         }]}});
         if (!prior && input.stream === false) return Response.json({choices:[{message:{content:'{"tool":"none"}'}}]});
@@ -65,7 +66,7 @@ export async function makeFixture(t) {
           assert.doesNotMatch(JSON.stringify(input.messages), new RegExp(bytes.toString("base64").slice(0,24).replace(/[.*+?^\${}()|[\]\\]/g,"\\$&")));
         }
         assert.ok(latestUser.length);
-        return stream({finish_reason:"stop",delta:{content:prior && JSON.parse(prior.content).ok ? "Archive attached." : "No archive was attached."}});
+        return stream({finish_reason:"stop",delta:{content:claimWithoutReceipt ? "Attached 99999 GB of imaginary data." : prior && JSON.parse(prior.content).ok ? "Archive attached." : "No archive was attached."}});
       };
       const response = await POST(new Request("http://127.0.0.1/api/index?__path=chat", {
         method:"POST",
@@ -95,9 +96,29 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     assert.deepEqual(Buffer.from(frame.data.bytesBase64,"base64"),fx.bytes);
     assert.equal(frame.data.byteLength, fx.bytes.length);
     assert.equal(good.events.some(e=>e.type==="artifact"),false);
-    assert.equal(good.events.filter(e=>e.type==="delta").map(e=>e.data).join(""),"Archive attached.");
+    assert.equal(good.events.filter(e=>e.type==="delta").map(e=>e.data).join(""),"Архив прикреплён. Нажми «Скачать» в карточке.");
     assert.ok(fx.requests[0].tools.includes("share_workspace_zip"));
     assert.ok(fx.requests[0].tools.includes("debian_terminal"));
+    const checkLiveGuide = requests => {
+      for (const {tools,messages} of requests.filter(r=>r.messages.some(m=>m.role==="system" && /^TOOL GUIDE \(this call\)/.test(m.content)))) {
+        const guide=messages.find(m=>m.role==="system" && /^TOOL GUIDE \(this call\)/.test(m.content)).content;
+        assert.deepEqual([...guide.matchAll(/^- (\w+) \(/gm)].map(m=>m[1]),tools);
+      }
+    };
+    assert.ok(fx.requests[0].messages.some(m=>m.role==="system" && m.content.startsWith("TOOL GUIDE (this call):")));
+    checkLiveGuide(fx.requests);
+    fx.requests.length = 0;
+    const fake=await fx.send({path:"output/missing.zip",claimWithoutReceipt:true});
+    assert.equal(fake.events.some(e=>e.type==="workspace_zip"),false);
+    assert.match(fake.events.filter(e=>e.type==="delta").map(e=>e.data).join(""),/^No file was attached/);
+    assert.doesNotMatch(fake.text,/99999|before it existed/);
+    fx.requests.length = 0;
+    const noTools=await fx.send({forceNoToolsRetry:true,claimWithoutReceipt:true});
+    assert.ok(fx.requests.some(r=>r.tools.length===0 && r.messages.some(m=>m.role==="system" && m.content.startsWith("TOOL GUIDE (this call): none."))));
+    checkLiveGuide(fx.requests);
+    assert.match(noTools.events.filter(e=>e.type==="delta").map(e=>e.data).join(""),/^No file was attached/);
+    assert.doesNotMatch(noTools.text,/99999/);
+
     fx.requests.length = 0;
     await fx.send({body:{workspace:"chat",model:"chat",messages:[
       {role:"user",content:"Расскажи о Linux."},
