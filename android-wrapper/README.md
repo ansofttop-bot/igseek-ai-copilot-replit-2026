@@ -43,7 +43,7 @@ Android’s system “Save as” picker. The updated APK and site are both requi
 This is a user-selected file, not a storage connection: IGseek does not gain
 folder access or keep a grant. UTF-8 text up to 96 KiB is supported. Script and
 markup names receive a final .txt extension by default. Cancelling writes
-nothing; a success message appears only when the document stream closes.
+nothing. The artifact card itself shows saving, cancellation, or error and allows retry; it reports success only after the document stream closes.
 Normal browsers keep their download flow. On an old APK, update the app and
 Android System WebView rather than relying on blob downloads.
 

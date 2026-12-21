@@ -255,6 +255,56 @@ test("short touch viewports leave the fox in the header and the composer reachab
   await capture(page, "assistant-landscape-draft");
 });
 
+test("the mobile artifact card reports Android save only after a native reply", async t => {
+  const item = { id: "android_fixture", title: "Mobile note", language: "md", content: "Мобильная заметка 📱" };
+  const { page } = await open(t, {
+    route: "/app?tab=assistant", viewport: { width: 393, height: 873 }, touch: true,
+    replies: ["event: artifact\ndata: " + JSON.stringify(item) + "\n\nevent: done\ndata: {}\n\n"],
+  });
+  await page.evaluate(() => {
+    window.IGseekSaveText = new EventTarget();
+    window.nativeCalls = [];
+    window.IGseekSaveText.postMessage = raw => window.nativeCalls.push({
+      ...JSON.parse(raw), active: navigator.userActivation.isActive,
+    });
+    window.replyToPicker = status => window.IGseekSaveText.dispatchEvent(new MessageEvent("message", {
+      data: JSON.stringify({ id: window.nativeCalls.at(-1)?.id, status }),
+    }));
+  });
+  const downloads = [];
+  page.on("download", d => downloads.push(d.suggestedFilename()));
+  const feed = page.getByRole("region", { name: "Assistant conversation" });
+  await page.getByRole("textbox", { name: "Message text" }).fill("Create a text file.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const button = feed.getByRole("button", { name: "Download", exact: true });
+  const success = feed.getByRole("status").filter({ hasText: "File saved on device." });
+  await button.waitFor();
+  assert.equal(await page.evaluate(() => window.nativeCalls.length), 0);
+  await button.click();
+  await page.waitForFunction(() => window.nativeCalls.length === 1);
+  const call = await page.evaluate(() => window.nativeCalls[0]);
+  assert.equal(call.active, true);
+  assert.equal(call.text, item.content);
+  assert.equal(call.name, "mobile-note.md");
+  assert.equal(await button.isDisabled(), true);
+  assert.equal(await success.count(), 0);
+  await page.evaluate(() => window.replyToPicker("cancelled"));
+  await button.click();
+  await page.waitForFunction(() => window.nativeCalls.length === 2);
+  assert.equal(await success.count(), 0);
+  await page.evaluate(() => window.replyToPicker("saved"));
+  await success.waitFor();
+  await button.click();
+  await page.waitForFunction(() => window.nativeCalls.length === 3);
+  assert.equal(await success.count(), 0);
+  await page.evaluate(() => window.replyToPicker("error"));
+  await feed.getByRole("alert").filter({ hasText: "Could not save the file. Try again." }).waitFor();
+  await page.evaluate(() => { delete window.IGseekSaveText; window.IGseekNativeBridge = {}; });
+  await button.click();
+  await feed.getByRole("alert").filter({ hasText: "Update the Android app and System WebView to save files." }).waitFor();
+  assert.deepEqual(downloads, []);
+});
+
 test("an artifact-only Assistant turn presents one downloadable file without executing its contents", async t => {
   const contents = "<h1>Local fixture & notes</h1>";
   const frame = data => "event: artifact\ndata: " + JSON.stringify(data) + "\n\n";
