@@ -1,5 +1,6 @@
 import { WebImageCard } from "@/components/workspace/WebImageCard";
 import { readWebImageFrame, type WebImagePayload } from "@/lib/web-image-payload";
+import { DeviceConnectorTool } from "@/components/device-connector/DeviceConnectorTool";
 import { AssistantTaskRunner } from "./AssistantTaskRunner";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
@@ -112,6 +113,8 @@ const PRO_EFFORT_PRESETS: Array<{ id: EffortLevel; label: string }> = [
 ];
 
 type AssistantChatProps = {
+  devicePairCode?: string;
+  clearDevicePairCode?: () => void;
   uid: string | null;
   isPro: boolean;
   isUltra?: boolean;
@@ -138,6 +141,7 @@ export function AssistantChatView(props: AssistantChatProps) {
 }
 
 function AssistantThreadView({
+  devicePairCode = "", clearDevicePairCode,
   uid,
   isPro,
   isUltra = false,
@@ -592,6 +596,9 @@ function AssistantThreadView({
         </div>
 
         <div className="flex items-center gap-2">
+          <DeviceConnectorTool uid={uid} isGuest={isGuest} en={isEn}
+            initialCode={devicePairCode} clearCode={() => clearDevicePairCode?.()} onRequireAuth={onRequireAuth}
+            answer={messages.slice().reverse().find(m => m.role === "assistant" && !m.pending && !m.stopped && !m.error && !!m.content.trim())?.content || ""} />
           <AssistantTaskRunner uid={uid} isGuest={isGuest} onRequireAuth={onRequireAuth} en={isEn}
             model={model} ultraModel={isUltra ? ultraModel : undefined} effort={activeEffort} />
           {isPro && onSelectEffort && (

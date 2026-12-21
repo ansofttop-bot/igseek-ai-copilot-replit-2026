@@ -103,7 +103,7 @@ async function buildAll() {
     banner,
   });
   const generatedHandlers = await readFile(liveHandlersPath, "utf8");
-  const requiredExports = ["handleChatPost", "handleSubscriptionRequest", "handleVideoRequest", "verifyFirebaseIdToken", "searchWebImages", "buildSkillsPromptBlock"];
+  const requiredExports = ["handleDeviceConnectorRequest", "handleChatPost", "handleSubscriptionRequest", "handleVideoRequest", "verifyFirebaseIdToken", "searchWebImages", "buildSkillsPromptBlock"];
   for (const exp of requiredExports) {
     if (!generatedHandlers.includes(exp)) {
       throw new Error(`Generated Vercel handler bundle is missing required export: ${exp}`);

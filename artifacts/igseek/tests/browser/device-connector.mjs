@@ -1,0 +1,268 @@
+// Integration test. Requires installed project dependencies, PostgreSQL's initdb and
+// pg_ctl on PATH (or IGSEEK_TEST_PG_BIN), and optional test tools playwright, pngjs, jsqr.
+// Run as a non-root user: node --test artifacts/igseek/tests/browser/device-connector.mjs
+// Set IGSEEK_TEST_CHROMIUM when using an already installed Chromium. No cloud DB or
+// provider account is used. An authenticated loopback listener and a fresh DB are created for this run.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { createServer as tcpServer } from "node:net";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createServer } from "vite";
+import pg from "pg";
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require("playwright");
+const jsQR = require("jsqr"), { PNG } = require("pngjs");
+const exec = promisify(execFile);
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const now = Math.floor(Date.now()/1000);
+const b64 = v => Buffer.from(JSON.stringify(v)).toString("base64url");
+const testToken = uid => b64({ alg: "none", typ: "JWT" }) + "." + b64({ sub: uid, user_id: uid, iat: now, exp: now + 3600, auth_time: now }) + ".local-fixture";
+const accounts = new Map(["fixture_mobile", "fixture_desktop", "fixture_other"].map(uid => [testToken(uid),uid]));
+const otherToken = testToken("fixture_other");
+// Cases run sequentially but use independent owners and independent production rate limits.
+let uid, token;
+const endpoint = "/api/device-connector";
+let temp, data, pool, pgRunning = false, vite, browser, origin, connector;
+const pgCmd = cmd => process.env.IGSEEK_TEST_PG_BIN ? join(process.env.IGSEEK_TEST_PG_BIN, cmd) : cmd;
+const take = r => r.data ?? r;
+async function api(auth, action, params = {}, device = false) {
+  const response = await fetch(origin + endpoint, { method: "POST",
+    headers: { "content-type": "application/json", ...(device ? { "X-IGseek-Device-Token": auth } : { Authorization: "Bearer " + auth }) },
+    body: JSON.stringify({ action, ...params }) });
+  return { status: response.status, body: take(await response.json()) };
+}
+async function ok(...args) {
+  const res = await api(...args);
+  assert.ok(res.status >= 200 && res.status < 300, args[1] + " failed with " + res.status);
+  return res.body;
+}
+async function until(label, f, timeout = 20_000) {
+  const deadline = Date.now() + timeout;
+  do { const value = await f(); if (value) return value; await sleep(160); } while (Date.now() < deadline);
+  throw Error("Timed out: " + label);
+}
+async function state(deviceId, id, status) {
+  return until("stored state: " + status, async () => {
+    const { rows } = await pool.query("SELECT status,detail FROM igseek_connector_tasks WHERE id=$1 AND device_id=$2", [id, deviceId]);
+    const task = rows[0];
+    return task?.status === status && task;
+  });
+}
+before(async () => {
+  temp = await mkdtemp(join(tmpdir(), "igseek-connector-"));
+  data = join(temp, "data");
+  const password = randomBytes(32).toString("base64url"), pwfile = join(temp,"bootstrap-secret");
+  await writeFile(pwfile,password,{mode:0o600});
+  await exec(pgCmd("initdb"), ["-D", data, "-U", "igseek_test", "--auth=scram-sha-256", "--pwfile=" + pwfile, "--no-locale", "-E", "UTF8"]);
+  await rm(pwfile);
+  const probe = tcpServer();
+  await new Promise((ok,fail) => { probe.once("error",fail); probe.listen(0,"127.0.0.1",ok); });
+  const port = probe.address().port;
+  await new Promise((ok,fail) => probe.close(e => e ? fail(e) : ok()));
+  await exec(pgCmd("pg_ctl"), ["-D", data, "-l", join(temp, "postgres.log"), "-o", "-h 127.0.0.1 -p " + port + " -k ''", "-w", "start"])
+    .catch(async e => { throw new Error("Cannot start isolated PostgreSQL: " + await readFile(join(temp,"postgres.log"),"utf8"),{cause:e}); });
+  pgRunning = true;
+  pool = new pg.Pool({ host:"127.0.0.1", port, user:"igseek_test", password, database:"postgres", ssl:false, max:5 });
+  await pool.query("SELECT 1");
+  vite = await createServer({ root, configFile: root + "vite.config.ts", cacheDir: join(temp, "vite"),
+    logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false },
+    plugins: [{ name: "test-device-connector-handler", configureServer(server) {
+      // The exact production Fetch handler processes real network requests. Only
+      // external Firebase ID verification is replaced by local fixture identities.
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url?.split("?")[0] !== endpoint) return next();
+        try {
+          const chunks = []; for await (const chunk of req) chunks.push(chunk);
+          const request = new Request("http://127.0.0.1" + endpoint, { method: req.method,
+            headers: new Headers(Object.entries(req.headers).filter(([,v]) => v !== undefined).map(([k,v]) => [k, String(v)])),
+            body: req.method === "POST" ? Buffer.concat(chunks) : undefined });
+          const response = await connector(request);
+          res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));
+        } catch (e) { next(e); }
+      });
+    } }] });
+  const { createDeviceConnectorHandler } = await vite.ssrLoadModule("/src/lib/device-connector-server.ts");
+  connector = createDeviceConnectorHandler({ pool: () => pool, verifyOwner: async t => accounts.get(t) ?? null,
+    codeSecret: () => "disposable-device-connector-test-secret-not-for-production" });
+  await vite.listen(); origin = "http://127.0.0.1:" + vite.httpServer.address().port;
+  browser = await chromium.launch({ executablePath: process.env.IGSEEK_TEST_CHROMIUM || undefined,
+    args: ["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking","--disable-component-update","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+}, { timeout: 120_000 });
+after(async () => {
+  try { await browser?.close(); } finally { try { await vite?.close(); } finally { try { await pool?.end(); } finally {
+    if (pgRunning) await exec(pgCmd("pg_ctl"), ["-D", data, "-w", "-m", "fast", "stop"]);
+    if (temp) await rm(temp, { recursive: true, force: true });
+  } } }
+});
+
+async function session(t, mode) {
+  const ctx = await browser.newContext({ ...(mode === "mobile" ? devices["Pixel 7"] : { viewport: { width: 1200, height: 900 } }),
+    locale: "en-US", acceptDownloads: true, serviceWorkers: "block", reducedMotion: "reduce" });
+  t.after(() => ctx.close());
+  await ctx.addInitScript(({token, mode}) => {
+    localStorage.setItem("igseek:clean_slate_v6","1"); localStorage.setItem("igseek:has_logged_in","1"); localStorage.setItem("igseek:lang","en");
+    if (mode === "mobile") Object.defineProperty(window,"showSaveFilePicker",{ value:undefined, configurable:true });
+    if (mode === "desktop") Object.defineProperty(window,"showSaveFilePicker",{ configurable:true, value:async ({suggestedName}) => {
+      if (!navigator.userActivation.isActive) throw new DOMException("A user gesture is required", "NotAllowedError");
+      // Chromium's native dialog cannot be selected in headless mode. The chooser
+      // alone is adapted; write/close use a real browser file handle in isolated OPFS.
+      const dir = await navigator.storage.getDirectory();
+      return dir.getFileHandle(suggestedName, { create: true });
+    } });
+  }, {token,mode});
+  await ctx.route("**/*",route => {
+    const u = new URL(route.request().url());
+    // The test uses the app's normal Firebase SDK state observer, backed only by
+    // loopback synthetic credentials. These requests never leave the browser.
+    if (u.hostname === "identitytoolkit.googleapis.com") {
+      const headers = { "access-control-allow-origin":origin, "access-control-allow-methods":"POST,GET,OPTIONS", "access-control-allow-headers":route.request().headers()["access-control-request-headers"] || "*" };
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status:204, headers });
+      const who = { localId:uid, email:"connector@example.invalid", displayName:"Fixture", emailVerified:true, providerUserInfo:[{ providerId:"password", rawId:"connector@example.invalid", email:"connector@example.invalid" }] };
+      if (u.pathname.endsWith("accounts:signInWithPassword")) return route.fulfill({ headers, json:{ ...who, idToken:token, refreshToken:"fixture_refresh", expiresIn:"3600", registered:true } });
+      if (u.pathname.endsWith("accounts:lookup")) return route.fulfill({ headers, json:{ users:[who] } });
+      if (u.pathname.endsWith("/recaptchaConfig")) return route.fulfill({ headers, json:{ recaptchaEnforcementState:[] } });
+      return route.fulfill({ status:400, headers, json:{ error:{ message:"UNSUPPORTED_TEST_PROVIDER_OPERATION" } } });
+    }
+    if (u.origin !== origin) return route.abort("blockedbyclient");
+    if (u.pathname === "/__connector_test_login") return route.fulfill({contentType:"text/html", body:"<!doctype html><title>Local test sign-in</title>"});
+    if (u.pathname.startsWith("/api/") && u.pathname !== endpoint)
+      return route.fulfill({ json:{ ok:true, data:{}, items:[], files:[], projects:[] } });
+    return route.continue();
+  });
+  const p = await ctx.newPage(); p.setDefaultTimeout(22_000);
+  await p.goto(origin + "/__connector_test_login");
+  await p.evaluate(async () => { const m = await import("/src/lib/firebase.ts");
+    await m.signInWithEmailAndPassword(m.auth, "connector@example.invalid", "synthetic-only"); });
+  return p;
+}
+const tid = (p,id) => p.getByTestId(id);
+async function go(p, hash = "") {
+  await p.goto(origin + "/app?tab=assistant" + hash, { waitUntil: "domcontentloaded", timeout: 90_000 });
+}
+async function qrValue(p) {
+  const el = tid(p, "device-pair-qr"); await el.waitFor();
+  return until("QR has readable source pixels", async () => {
+    const {width,height,data} = PNG.sync.read(await el.screenshot());
+    return jsQR(new Uint8ClampedArray(data), width, height)?.data;
+  });
+}
+async function responseOn(p, action, click) {
+  const wait = p.waitForResponse(r => r.url() === origin + endpoint && r.request().postDataJSON()?.action === action);
+  await click(); const r = await wait;
+  assert.ok(r.ok(), action + " returned " + r.status());
+  return take(await r.json());
+}
+async function startPair(p, label) {
+  await go(p);
+  await tid(p,"connector-open").click();
+  await tid(p,"connector-local").click();
+  await tid(p,"device-name").fill(label);
+  const started = await responseOn(p,"pair_start", () => tid(p,"device-pair-start").click());
+  const code = (await tid(p,"device-pair-code").innerText()).trim();
+  assert.match(code, /^\d{8}$/); assert.equal(code, started.code);
+  return { ...started, code };
+}
+async function queue(owner, receiver, deviceId, filename, content) {
+  await tid(owner,"connector-devices").selectOption(deviceId);
+  await tid(owner,"connector-filename").fill(filename);
+  await tid(owner,"connector-text").fill(content);
+  await tid(owner,"connector-send").click();
+  const prior = await pool.query("SELECT count(*)::int AS n FROM igseek_connector_tasks WHERE device_id=$1 AND filename=$2",[deviceId,filename]);
+  assert.equal(prior.rows[0].n,0,"preview alone may not queue a fresh file");
+  const { task } = await responseOn(owner,"task_create", () => tid(owner,"connector-send-confirm").click());
+  assert.equal(task.status,"queued");
+  if (receiver) {
+    await tid(receiver,"device-task-preview").waitFor();
+    assert.equal(await tid(receiver,"device-task-preview").textContent(), content);
+    await state(deviceId,task.id,"awaiting_confirmation");
+  }
+  return task.id;
+}
+for (const mode of ["mobile","desktop"]) test(mode + " pairs from separate account context, previews, stores exact UTF-8 bytes only after approval and revokes", {timeout:180_000}, async t => {
+  uid = "fixture_" + mode; token = testToken(uid);
+  const receiver = await session(t, mode), owner = await session(t, "owner");
+  const pair = await startPair(receiver, mode === "mobile" ? "My Android" : "My Linux PC");
+  const decoded = new URL(await qrValue(receiver));
+  assert.equal(decoded.origin,origin); assert.equal(decoded.pathname,"/app"); assert.equal(decoded.searchParams.get("tab"),"assistant");
+  assert.equal(decoded.hash,"#device-pair=" + pair.code);
+  assert.equal((await api(otherToken,"pair_confirm",{code:pair.code})).status,404);
+  assert.equal((await ok(token,"device_list")).devices.some(d => d.id === pair.deviceId),false);
+
+  if (mode === "mobile") {
+    await go(owner, decoded.hash); await tid(owner,"connector-code").waitFor();
+    assert.equal(await tid(owner,"connector-code").inputValue(),pair.code);
+    assert.equal(new URL(owner.url()).hash,"","pairing fragment must be consumed");
+  } else {
+    await go(owner); await tid(owner,"connector-open").click();
+    await tid(owner,"connector-code").fill(pair.code);
+  }
+  assert.equal((await ok(token,"device_list")).devices.length,0,"viewing the code must not enroll");
+  const enrolled = await responseOn(owner,"pair_confirm",() => tid(owner,"connector-pair").click());
+  assert.equal(enrolled.deviceId,pair.deviceId); await tid(receiver,"device-ready").waitFor();
+  assert.equal((await api(token,"pair_confirm",{code:pair.code})).status,404);
+  const filename = mode + "-заметка.md", content = "  Первая строка\n🛰️ München 漢字\n\nКонец.\n";
+  const downloadEvents = [];
+  receiver.on("download",d => downloadEvents.push(d));
+  const taskId = await queue(owner,receiver,pair.deviceId,filename,content);
+  assert.equal(downloadEvents.length,0,"no download before receiver approval");
+  if (mode === "mobile") {
+    const started = receiver.waitForEvent("download");
+    await tid(receiver,"device-task-save").click();
+    const download = await started;
+    assert.equal(download.suggestedFilename(),filename);
+    const out = join(temp,"received-mobile.md"); await download.saveAs(out);
+    assert.deepEqual(await readFile(out),Buffer.from(content,"utf8"));
+    await tid(receiver,"device-task-user-confirm").waitFor();
+    await state(pair.deviceId,taskId,"awaiting_confirmation");
+    await tid(receiver,"device-task-user-confirm").click();
+    assert.equal((await state(pair.deviceId,taskId,"saved")).detail,"user_confirmed");
+  } else {
+    async function fileBytes() { return receiver.evaluate(async name => {
+      const dir = await navigator.storage.getDirectory();
+      try { return Array.from(new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer())); }
+      catch (e) { if (e.name === "NotFoundError") return null; throw e; }
+    },filename); }
+    assert.equal(await fileBytes(),null,"unapproved task cannot write a file");
+    await tid(receiver,"device-task-save").click();
+    assert.equal((await state(pair.deviceId,taskId,"saved")).detail,"system_write");
+    assert.deepEqual(Buffer.from(await fileBytes()), Buffer.from(content,"utf8"));
+  }
+  await tid(receiver,"device-task-preview").waitFor({state:"detached"});
+  await tid(owner,"connector-refresh").click();
+  const history = tid(owner,"connector-tasks");
+  await history.getByText(mode === "mobile" ? /confirmed the download|подтвердили скачивание/i : /saved on the device|файл записан на устройстве/i).first().waitFor();
+  assert.equal((await api(pair.deviceToken,"task_progress",{taskId,status:"cancelled"},true)).status,409);
+  const denied = await queue(owner,receiver,pair.deviceId,mode+"-declined.txt","Do not write");
+  const previousDownloads = downloadEvents.length;
+  await tid(receiver,"device-task-decline").click(); await state(pair.deviceId,denied,"cancelled");
+  assert.equal(downloadEvents.length,previousDownloads);
+  await tid(receiver,"device-task-preview").waitFor({state:"detached"});
+  await tid(owner,"connector-refresh").click();
+  if (mode === "mobile") {
+    const missing = await queue(owner,receiver,pair.deviceId,"unconfirmed.txt","Download is not a receipt");
+    const downloading = receiver.waitForEvent("download");
+    await tid(receiver,"device-task-save").click(); await downloading;
+    await tid(receiver,"device-task-user-cancel").click();
+    await state(pair.deviceId,missing,"error");
+  }
+  // Close the receiver: queued tasks must expire, not fabricate success.
+  await receiver.close();
+  const offline = await queue(owner,null,pair.deviceId,mode+"-offline.txt","No receiver");
+  await pool.query("UPDATE igseek_connector_tasks SET expires_at=now()-interval '1 second' WHERE id=$1",[offline]);
+  const historyAfter = await ok(token,"task_list",{deviceId:pair.deviceId});
+  assert.equal(historyAfter.tasks.find(t => t.id === offline).status,"expired");
+  const revoked = await queue(owner,null,pair.deviceId,mode+"-revoked.txt","Now revoked");
+  await tid(owner,"connector-revoke").click(); await responseOn(owner,"device_revoke",()=>tid(owner,"connector-revoke-confirm").click());
+  await state(pair.deviceId,revoked,"revoked");
+  assert.equal((await api(pair.deviceToken,"task_next",{},true)).status,401);
+  assert.equal((await ok(token,"device_list")).devices.some(d => d.id === pair.deviceId),false);
+  assert.equal((await api(token,"task_create",{deviceId:pair.deviceId, filename:"none.txt",text:"no"})).status,404);
+});

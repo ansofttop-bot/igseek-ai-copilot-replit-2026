@@ -585,6 +585,20 @@ function writeGuestProjects(projects: Array<{ id: string; name: string; updated_
 
 function Index() {
   const [input, setInput] = useState("");
+  // Keep the pairing code in this route's memory across sign-in, never in storage
+  // or a query string. Merely opening a QR cannot pair or send anything.
+  const [devicePairCode, setDevicePairCode] = useState("");
+  useEffect(() => {
+    const takeCode = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#device-pair=")) return;
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      setDevicePairCode(/^#device-pair=([0-9]{8})$/.exec(hash)?.[1] || "");
+    };
+    takeCode();
+    window.addEventListener("hashchange", takeCode);
+    return () => window.removeEventListener("hashchange", takeCode);
+  }, []);
   const [engineDraft, setEngineDraft] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
   useKeyboardViewport();
@@ -4081,6 +4095,8 @@ function Index() {
                         conversation={
                           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
                             <AssistantChatView
+                              devicePairCode={devicePairCode}
+                              clearDevicePairCode={() => setDevicePairCode("")}
                               remoteThreads={assistantIndex && assistantIndex.uid === user?.id ? assistantIndex.threads : EMPTY_ASSISTANT_THREADS}
                               key={user?.id ?? "guest"}
                               uid={user?.id ?? null}

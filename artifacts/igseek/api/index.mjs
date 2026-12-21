@@ -27,6 +27,7 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleSubscriptionRequest',
   'handleSyncRequest',
   'handleAssistantRequest',
+  'handleDeviceConnectorRequest',
   'startAssistantScheduler',
   'handleVideoRequest',
   'handleWaveTtsPost',
@@ -220,6 +221,7 @@ const routes = {
   '/api/transcribe': handlers.handleTranscribePost,
   '/api/subscription': handlers.handleSubscriptionRequest,
   '/api/sync': handlers.handleSyncRequest,
+  '/api/device-connector': handlers.handleDeviceConnectorRequest,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
         '/api/assistant': handlers.handleAssistantRequest,
