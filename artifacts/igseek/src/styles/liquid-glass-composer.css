@@ -1,38 +1,19 @@
-/* Clear material, not a frosted plate. Only the conversation composer. */
+/* Clear composer: only the backdrop bends, without painting a rim or glow. */
 form.seek-compose {
   --composer-solid: color-mix(in srgb, var(--seek-panel) 74%, var(--seek-bg));
   --composer-clear: rgb(255 255 255 / 8%);
-  --composer-pearl: rgb(255 255 255 / 58%);
-  --composer-return: rgb(135 151 177 / 11%);
-  --composer-rim: rgb(46 57 74 / 13%);
-  --composer-edge: rgb(255 255 255 / 55%);
-  --composer-rim-start: rgb(110 126 148 / 42%);
-  --composer-rim-mid: rgb(141 153 169 / 12%);
-  --composer-rim-end: rgb(93 110 136 / 31%);
-  --composer-depth: rgb(29 44 66 / 19%);
-
   background-color: var(--composer-solid);
-  /* Tight reflection bands at the edges; the center has no paint layer. */
-  background-image:
-    radial-gradient(ellipse 75% 14% at 19% 0%, var(--composer-pearl), transparent 100%),
-    radial-gradient(ellipse 42% 12% at 85% 100%, var(--composer-return), transparent 100%);
-  border-color: var(--composer-rim);
-  box-shadow:
-    inset 0 1px 0 var(--composer-edge),
-    inset 0 -1px 1px var(--composer-return),
-    0 3px 9px -6px var(--composer-depth);
+  background-image: none;
+}
+
+form.seek-compose,
+form.seek-compose:focus-within {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .dark form.seek-compose {
   --composer-clear: rgb(255 255 255 / 3.5%);
-  --composer-pearl: rgb(255 255 255 / 13%);
-  --composer-return: rgb(255 255 255 / 8%);
-  --composer-rim: rgb(255 255 255 / 9%);
-  --composer-edge: rgb(255 255 255 / 19%);
-  --composer-rim-start: rgb(255 255 255 / 31%);
-  --composer-rim-mid: rgb(255 255 255 / 6%);
-  --composer-rim-end: rgb(255 255 255 / 25%);
-  --composer-depth: rgb(0 0 0 / 40%);
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -43,30 +24,7 @@ form.seek-compose {
   }
 }
 
-/* Asymmetric hairline rim, adapted from xenitV1's liquid-glass-skill. */
-@supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-  form.seek-compose::before {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    pointer-events: none;
-    padding: 1px;
-    background: linear-gradient(132deg, var(--composer-rim-start), var(--composer-rim-mid) 42%, var(--composer-rim-end) 100%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask-composite: exclude;
-  }
-}
-
-form.seek-compose:focus-within {
-  border-color: color-mix(in srgb, var(--seek-ink) 52%, var(--composer-rim));
-  box-shadow: inset 0 1px 0 var(--composer-edge), 0 0 0 2px var(--seek-line);
-}
-
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  form.seek-compose::before { content: none; }
   form.seek-compose {
     background: var(--composer-solid);
     -webkit-backdrop-filter: none;
@@ -75,12 +33,10 @@ form.seek-compose:focus-within {
 }
 
 @media (forced-colors: active) {
-  form.seek-compose::before { content: none; }
   form.seek-compose,
   form.seek-compose:focus-within {
     background: Canvas;
     border-color: CanvasText;
-    box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
