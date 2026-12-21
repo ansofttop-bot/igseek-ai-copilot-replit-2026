@@ -850,14 +850,21 @@
 }
 .ig-assistant-header-identity .ig-fox-status { display: block; }
 
-/* Fox task shortcut: stay in the header/hero, not the conversation scroll. */
-.ig-assistant-header-identity:has(.ig-fox-trigger) {
-  --fox-size: clamp(64px, 9dvh, 76px);
+/* Move the complete Assistant header row down, not the avatar in isolation.
+   This selector never matches the normal Chat or Plans header. */
+.seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
+  padding-block-start: clamp(16px, 3.2dvh, 30px);
 }
-.seek-head:has(.ig-assistant-header-identity .ig-fox-trigger) {
-  flex-shrink: 0;
+.ig-assistant-header-identity:has(.ig-fox-trigger) {
+  --fox-size: clamp(96px, 14dvh, 128px);
+}
+.ig-assistant-header-identity .ig-fox-stage[data-fox-state] .ig-fox-video-orb,
+.ig-assistant-header-identity .ig-fox-video {
+  border-radius: 0;
+  outline: none;
 }
 .ig-fox-stage .ig-fox-trigger {
+  position: relative;
   display: grid;
   place-items: center;
   min-width: 44px;
@@ -872,8 +879,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 .seek-shell .ig-fox-stage .ig-fox-trigger:focus-visible {
-  outline: 2px solid var(--seek-link);
-  outline-offset: 2px;
+  outline: none;
+}
+.seek-shell .ig-fox-stage .ig-fox-trigger:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: calc(50% - 10px);
+  border-block-end: 2px solid var(--seek-link);
+  border-radius: 2px;
 }
 .ig-fox-motion {
   position: relative;
@@ -893,33 +907,20 @@
 .ig-fox-motion[data-reacting="true"] > .ig-fox-video:not(.ig-fox-reaction) { visibility: hidden; }
 .ig-fox-motion[data-reacting="true"] > .ig-fox-reaction { visibility: visible; }
 
-.seek-signal--interactive {
-  --fox-hero-size: clamp(124px, 24vw, 148px);
-  min-height: var(--fox-hero-size);
-}
-.ig-fox-stage[data-fox-placement="welcome"] {
-  position: relative;
-  padding: 0;
-}
-.ig-fox-stage[data-fox-placement="welcome"] .ig-fox-video-orb {
-  width: var(--fox-hero-size);
-  height: var(--fox-hero-size);
-  transition: none;
-}
-/* The video has built-in padding; grow the fox, not just its touch box. */
-.ig-fox-stage[data-fox-placement="welcome"] .ig-fox-video {
-  transform: scale(1.2);
-}
 @media (max-height: 32rem) {
-  .ig-assistant-header-identity:has(.ig-fox-trigger) {
-    --fox-size: clamp(24px, calc(100dvh / 8 - 28px), 38px);
+  .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
+    padding-block-start: 4px;
   }
-  .seek-signal--interactive { --fox-hero-size: 68px; }
+  .ig-assistant-header-identity:has(.ig-fox-trigger) {
+    --fox-size: clamp(28px, calc(100dvh / 8 - 28px), 38px);
+  }
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
+  padding-block-start: 0;
 }
 :root[data-ig-keyboard-open] .ig-assistant-header-identity:has(.ig-fox-trigger) {
   --fox-size: clamp(24px, calc(var(--ig-keyboard-height, 100dvh) / 8 - 28px), 38px);
 }
-:root[data-ig-keyboard-open] .seek-signal--interactive { --fox-hero-size: 64px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .ig-fox-trigger[data-fox-tapped="true"] .ig-fox-motion {

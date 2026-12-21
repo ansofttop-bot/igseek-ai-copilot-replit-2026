@@ -1,15 +1,14 @@
 import { StartExamples } from "./StartExamples";
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
 import logo from "@/assets/igseek-logo.png";
-import { AssistantFoxMascot } from "@/components/assistant/AssistantFoxMascot";
 
 // The ribbons taper toward the fox. Keep strokes thin as the canvas grows.
-const Signal = memo(function Signal({ avatar }: { avatar?: ReactNode }) {
+const Signal = memo(function Signal() {
   return (
-    <div className={avatar ? "seek-signal seek-signal--interactive" : "seek-signal"} aria-hidden={avatar ? undefined : true}>
-      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" fill="none" stroke="currentColor" aria-hidden="true">
+    <div className="seek-signal" aria-hidden="true">
+      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" fill="none" stroke="currentColor">
         {Array.from({ length: 16 }, (_, i) => {
           const t = i / 15;
           return (
@@ -27,7 +26,7 @@ const Signal = memo(function Signal({ avatar }: { avatar?: ReactNode }) {
           );
         })}
       </svg>
-      {avatar || <i style={{ maskImage: "url(" + logo + ")" }} />}
+      <i style={{ maskImage: "url(" + logo + ")" }} />
     </div>
   );
 });
@@ -36,12 +35,10 @@ export function Welcome({
   onPick,
   show = true,
   demo,
-  onOpenTasks,
 }: {
   onPick: (s: string) => void;
   show?: boolean;
   demo?: () => void;
-  onOpenTasks?: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -97,9 +94,7 @@ export function Welcome({
   }
   return (
     <section className="seek-welcome">
-      <Signal avatar={onOpenTasks && (
-        <AssistantFoxMascot placement="welcome" lang={lang} onOpenTasks={onOpenTasks} />
-      )} />
+      <Signal />
       <h1>{t("How can I help today?")}</h1>
       {show && (
         <>
