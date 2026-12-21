@@ -280,24 +280,46 @@ test("an artifact-only Assistant turn presents one downloadable file without exe
   assert.equal(Buffer.concat(bytes).toString("utf8"), contents);
 });
 
-test("the larger fox opens tasks from the mobile welcome and Assistant header without starting a run", async t => {
+test("only Assistant has a larger, lower, ring-free animated fox and tasks shortcut", async t => {
   const { page, chats } = await open(t, { route: "/app?tab=chat", viewport: { width: 390, height: 844 }, touch: true });
   const fox = page.getByRole("button", { name: "Open tasks", exact: true });
   const tasks = page.getByRole("dialog", { name: "Tasks", exact: true });
+  const menu = page.locator("header [data-workspace-menu]");
+  await page.locator(".seek-welcome .seek-signal > i").waitFor({ timeout: 90_000 });
+  assert.equal(await fox.count(), 0, "Chat welcome stays as it was before the fox task shortcut");
+  assert.equal(await tasks.count(), 0);
+  const oldMenu = await menu.boundingBox();
+  await capture(page, "chat-restored");
+
+  await page.goto(origin + "/app?tab=assistant", { waitUntil: "domcontentloaded", timeout: 90_000 });
   await fox.waitFor({ timeout: 90_000 });
-  assert.ok((await fox.boundingBox()).width >= 100, "large fox on the welcome screen");
   assert.equal(await fox.locator("video").count(), 0, "reduced motion uses a still avatar");
+  const box = await fox.boundingBox();
+  const assistantMenu = await menu.boundingBox();
+  const settings = await page.getByRole("button", { name: "Assistant settings", exact: true }).boundingBox();
+  assert.ok(box.width >= 106 && box.width === box.height, "significantly larger Assistant fox");
+  assert.ok(box.y >= oldMenu.y + 16 && assistantMenu.y >= oldMenu.y + 30, "the whole header row sits lower");
+  assert.ok(Math.abs((assistantMenu.y + assistantMenu.height / 2) - (settings.y + settings.height / 2)) <= 2,
+    "menu and settings remain on one horizontal rail");
+  assert.deepEqual(await fox.evaluate(el => [el, el.querySelector(".ig-fox-video-orb")].map(node => {
+    const css = getComputedStyle(node);
+    return [css.outlineStyle, css.borderTopWidth, css.boxShadow];
+  })), [["none", "0px", "none"], ["none", "0px", "none"]]);
+
   await fox.click();
   await tasks.waitFor();
   await tasks.getByRole("button", { name: "Sign in", exact: true }).waitFor();
   await page.keyboard.press("Escape");
-  await tasks.waitFor({state:"hidden"});
+  await tasks.waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.activeElement?.hasAttribute("data-fox-task-trigger"));
-  await page.goto(origin + "/app?tab=assistant", { waitUntil: "domcontentloaded", timeout: 90_000 });
-  await fox.waitFor({ timeout: 90_000 });
-  assert.ok((await fox.boundingBox()).width >= 60, "larger Assistant header fox");
+
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await fox.locator('video[src*="tail-wag"]').waitFor({state:"attached"});
+  const blink = fox.locator('video[src*="ear-blink"]');
+  await blink.waitFor({state:"attached"});
+  await page.waitForFunction(() => document.querySelector('header video[src*="ear-blink"]')?.currentTime > 0);
+  await fox.blur();
+  await capture(page, "assistant-fox-no-ring");
   await page.evaluate(() => {
     const trigger = document.querySelector("[data-fox-task-trigger]");
     const watcher = new MutationObserver(() => {

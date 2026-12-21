@@ -655,6 +655,10 @@ function Index() {
     setFoxTasksOpen(true);
   }, []);
   const assistantMode = search.tab === "flow" || (tab === "assistant" && search.mode === "plans") ? "plans" : "conversation";
+  const showAssistantFox = tab === "assistant" && assistantMode === "conversation";
+  useEffect(() => {
+    if (!showAssistantFox) setFoxTasksOpen(false);
+  }, [showAssistantFox]);
   const setTab = useCallback((target: WorkspaceTarget, mode: AssistantWorkspaceMode = "conversation") => {
     const href = workspaceHref(window.location.href, target, mode);
     if (href !== window.location.pathname + window.location.search + window.location.hash) router.history.push(href);
@@ -4072,7 +4076,6 @@ function Index() {
                       <Welcome
                         key="welcome"
                         show={!apkRuntime || welcomeCards}
-                        onOpenTasks={openFoxTasks}
                         onPick={(prompt) => {
                           setInput((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
                           composerRef.current?.focus();
@@ -4550,7 +4553,7 @@ function Index() {
       {camera && <CameraCapture initial={camera} close={() => setCamera(null)}
         nativeCapture={() => pickFiles("camera", true)} attach={file => void attachFiles([file])} />}
       {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !profileOpen && !authOpen && <NotificationPermissionPrompt />}
-      <FoxTasksDialog
+      {showAssistantFox && <FoxTasksDialog
         key={`fox-tasks:${foxUid ?? "guest"}`}
         open={foxTasksOpen}
         onOpenChange={setFoxTasksOpen}
@@ -4561,7 +4564,7 @@ function Index() {
         onSignIn={() => { setFoxTasksOpen(false); setAuthOpen(true); }}
         onOpenTask={openFoxPlan}
         onOpenPlans={() => openFoxPlan()}
-      />
+      />}
       <HomeAssistOverlay
         open={homeAssistOpen}
         onClose={() => setHomeAssistOpen(false)}

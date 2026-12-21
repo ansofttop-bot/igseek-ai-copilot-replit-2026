@@ -189,32 +189,6 @@ export function detectFoxThemeVisuals(): FoxThemeVisuals {
   };
 }
 
-function resolveFoxVideoSrc(state: FoxActivityState, isDark: boolean): string {
-  const prefix = isDark ? "/fox/fox-" : "/fox/fox-light-";
-  switch (state) {
-    case "listening":
-      return `${prefix}listening.mp4`;
-    case "thinking":
-      return `${prefix}thinking.mp4`;
-    case "terminal":
-    case "files":
-    case "workspace":
-      return `${prefix}working.mp4`;
-    case "browser":
-    case "search":
-    case "subagent":
-      return `${prefix}search.mp4`;
-    case "speaking":
-      return `${prefix}speaking.mp4`;
-    case "success":
-      return `${prefix}success.mp4`;
-    case "error":
-    case "idle":
-    default:
-      return `${prefix}idle.mp4`;
-  }
-}
-
 const OPEN_TASKS: Record<string, string> = {
   ru: "Открыть задачи",
   en: "Open tasks",
@@ -229,7 +203,6 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   lang = "ru",
   isPro = false,
   isUltra = false,
-  placement = "assistant",
   onOpenTasks,
 }: {
   state?: FoxActivityState;
@@ -237,17 +210,19 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   lang?: string;
   isPro?: boolean;
   isUltra?: boolean;
-  placement?: "assistant" | "welcome";
   onOpenTasks?: () => void;
 }) {
   const isEn = lang === "en";
   const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
   const label = state === "idle" ? "" : detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
-  const videoSrc = resolveFoxVideoSrc(state, themeVisuals.isDark);
+  // The other activity videos have rings painted into their frames. Keep the
+  // ring-free blink and tail wag here; work states are announced in the caption.
+  const prefix = themeVisuals.isDark ? "/fox/fox-" : "/fox/fox-light-";
+  const videoSrc = `${prefix}ear-blink.mp4`;
   const reducedMotion = useFoxReducedMotion();
   const [tapped, setTapped] = useState(false);
   const openTimer = useRef<number | null>(null);
-  const reactionSrc = themeVisuals.isDark ? "/fox/fox-tail-wag.mp4" : "/fox/fox-light-tail-wag.mp4";
+  const reactionSrc = `${prefix}tail-wag.mp4`;
   const tasksLabel = OPEN_TASKS[lang] || OPEN_TASKS.en;
   function openTasks(event: MouseEvent<HTMLButtonElement>) {
     if (!onOpenTasks || openTimer.current !== null) return;
@@ -308,7 +283,6 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       className="ig-fox-stage"
       data-fox-state={state}
       data-fox-theme={themeVisuals.isDark ? "dark" : "light"}
-      data-fox-placement={placement}
     >
       {onOpenTasks ? (
         <button
@@ -327,7 +301,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
               className="ig-fox-video"
               filter={themeVisuals.videoFilter}
               reactionSrc={reactionSrc}
-              reactOnTap={tapped && (state === "idle" || state === "success" || state === "error")}
+              reactOnTap={tapped}
             />
           </span>
         </button>
@@ -337,7 +311,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
         </div>
       )}
 
-      {placement === "assistant" && <div className="ig-fox-caption">
+      <div className="ig-fox-caption">
         <div className="sr-only">
           <span>IGseek Assistant</span>
           {isUltra ? (
@@ -349,7 +323,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
         <span role="status" aria-atomic="true" className={state === "idle" ? "sr-only" : "ig-fox-status"} title={label}>
           {label}
         </span>
-      </div>}
+      </div>
     </div>
   );
 });
