@@ -12,6 +12,8 @@ import './redesign-2026.css';
 import './styles/tokens-polish.css';
 import './styles/pages.css';
 import './styles/workspace.css';
+import './styles/liquid-glass-composer.css';
+import './styles/liquid-glass-controls.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();

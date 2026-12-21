@@ -1,0 +1,65 @@
+/* Only the shared conversation composer (home, chat and Assistant).
+   Paint the shell itself so the reflection never covers the field or clips its menus. */
+form.seek-compose {
+  --composer-solid: #f2f3f6;
+  --composer-glass: rgb(236 239 245 / 76%);
+  --composer-pearl: rgb(255 255 255 / 90%);
+  --composer-return: rgb(201 214 231 / 28%);
+  --composer-rim: rgb(93 108 129 / 25%);
+  --composer-edge: rgb(255 255 255 / 92%);
+  --composer-depth: rgb(31 42 60 / 13%);
+
+  background-color: var(--composer-solid);
+  background-image:
+    radial-gradient(ellipse 75% 80% at 18% 0%, var(--composer-pearl), transparent 75%),
+    radial-gradient(ellipse 50% 65% at 93% 100%, var(--composer-return), transparent 83%);
+  border-color: var(--composer-rim);
+  box-shadow: inset 0 1px 0 var(--composer-edge), 0 4px 12px -7px var(--composer-depth);
+}
+
+.dark form.seek-compose {
+  --composer-solid: #24262b;
+  --composer-glass: rgb(39 41 47 / 86%);
+  --composer-pearl: rgb(231 238 251 / 12%);
+  --composer-return: rgb(155 182 218 / 8%);
+  --composer-rim: rgb(204 217 239 / 24%);
+  --composer-edge: rgb(249 251 255 / 24%);
+  --composer-depth: rgb(0 0 0 / 46%);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  form.seek-compose {
+    background-color: var(--composer-glass);
+    -webkit-backdrop-filter: blur(9px) saturate(112%);
+    backdrop-filter: blur(9px) saturate(112%);
+  }
+}
+
+form.seek-compose:focus-within {
+  border-color: color-mix(in srgb, var(--seek-ink) 52%, var(--composer-rim));
+  box-shadow: inset 0 1px 0 var(--composer-edge), 0 0 0 2px var(--seek-line);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  form.seek-compose {
+    background: var(--composer-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  form.seek-compose,
+  form.seek-compose:focus-within {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  form.seek-compose:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}

@@ -1,0 +1,53 @@
+/* Painted reflections on compact chat controls. No extra layers, blur or hit targets. */
+@media (not (forced-colors: active)) and (not (prefers-contrast: more)) and (not (prefers-reduced-transparency: reduce)) {
+  .seek-shell :is(.seek-chips, .seek-compose) {
+    --glass-key-light: rgb(255 255 255 / 70%);
+    --glass-return-light: rgb(178 197 220 / 19%);
+    --glass-rim: rgb(255 255 255 / 86%);
+    --glass-edge: rgb(31 40 56 / 13%);
+  }
+
+  .dark .seek-shell :is(.seek-chips, .seek-compose) {
+    --glass-key-light: rgb(255 255 255 / 11%);
+    --glass-return-light: rgb(166 191 221 / 7%);
+    --glass-rim: rgb(255 255 255 / 24%);
+    --glass-edge: rgb(211 223 236 / 13%);
+  }
+
+  /* Keep the native color, geometry, outline and interaction states underneath.
+     A broad upper reflection and a small returning edge follow the curved shape. */
+  .seek-shell :is(
+    .seek-chips > button,
+    .seek-compose > .seek-plus,
+    .seek-compose > .seek-mic[aria-pressed="false"],
+    .seek-compose > .seek-send[type="submit"]
+  ):enabled {
+    background-image:
+      radial-gradient(ellipse at 18% -45%, var(--glass-key-light), transparent 68%),
+      linear-gradient(148deg, transparent 56%, var(--glass-return-light) 100%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-rim),
+      inset 0 0 0 1px var(--glass-edge),
+      inset 0 -1px 1px var(--glass-return-light);
+  }
+
+  .seek-shell .seek-chips > button:enabled:not([aria-pressed="true"], :hover, :active) {
+    background-color: color-mix(in srgb, var(--seek-secondary) 82%, transparent);
+  }
+
+  .seek-shell .seek-chips > button[aria-pressed="true"],
+  .seek-shell .seek-compose > .seek-plus[aria-expanded="true"] {
+    --glass-edge: color-mix(in srgb, var(--seek-link) 55%, transparent);
+  }
+
+  /* Preserve the accent beneath the send icon; never polish the Stop button. */
+  .seek-shell .seek-compose > .seek-send[type="submit"] {
+    --glass-key-light: rgb(255 255 255 / 17%);
+    --glass-return-light: rgb(255 255 255 / 6%);
+    --glass-rim: rgb(255 255 255 / 34%);
+  }
+
+  .seek-shell .seek-compose > .seek-send[type="submit"]:focus-visible {
+    outline-color: var(--seek-on-accent);
+  }
+}
