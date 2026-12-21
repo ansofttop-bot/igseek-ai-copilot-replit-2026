@@ -72,15 +72,24 @@ def run(browser, srv, mobile, screens):
     field = app.get_by_role('textbox', name='Message text')
     url = origin + '/app?tab=assistant'
 
-    def history():
-        app.get_by_role('button', name=re.compile('^Chat history:')).click()
-        return page.get_by_role('dialog', name='Chat history')
+    fox = page.get_by_role('button', name='Open Assistant menu', exact=True)
+    menu = page.get_by_role('dialog', name='Assistant menu', exact=True)
+
+    def history(title=None):
+        fox.click()
+        picker = menu.get_by_role('button', name=re.compile('^Chat history:'))
+        if title:
+            expect(picker).to_have_accessible_name('Chat history: ' + title)
+        picker.click()
+        return page.get_by_role('dialog', name='Chat history', exact=True)
 
     try:
         page.goto(url, wait_until='domcontentloaded')
         expect(feed.get_by_text('Old answer', exact=True)).to_be_visible()
         field.fill('Unsent first draft')
-        app.get_by_role('button', name='New assistant chat', exact=True).click()
+        fox.click()
+        menu.get_by_role('button', name='New assistant chat', exact=True).click()
+        expect(menu).to_have_count(0)
         expect(feed.get_by_text('Old answer', exact=True)).to_have_count(0)
         expect(field).to_have_value('')
         field.fill('Second topic')
@@ -108,9 +117,12 @@ def run(browser, srv, mobile, screens):
         expect(feed.get_by_text('Second topic', exact=True)).to_have_count(1)
         field.fill('Private second draft')
         page.reload(wait_until='domcontentloaded')
-        expect(app.get_by_role('button', name='Chat history: Release notes')).to_be_visible()
         expect(feed.get_by_text('Reply: Second topic', exact=True)).to_be_visible()
         expect(field).to_have_value('Private second draft')
+        selected = history('Release notes').get_by_role('button', name='Release notes', exact=True)
+        expect(selected).to_have_attribute('aria-current', 'true')
+        selected.click()
+        expect(menu).to_have_count(0)
         # The main chat list remains independent of Assistant threads.
         page.get_by_role('button', name='Menu', exact=True).click()
         nav = page.get_by_role('dialog', name='Workspace navigation')
@@ -125,10 +137,9 @@ def run(browser, srv, mobile, screens):
         other = {**user, 'uid': 'local_thread_b', 'displayName': 'Local Grace', 'email': 'grace@example.invalid'}
         page.evaluate("u=>{localStorage.setItem('igseek:local_user',JSON.stringify(u));localStorage.setItem('igseek:has_logged_in','1')}", other)
         page.goto(url, wait_until='domcontentloaded')
-        expect(app.get_by_role('button', name='Chat history: New chat')).to_be_visible()
         expect(field).to_have_value('')
         expect(feed.get_by_text('Reply: Second topic', exact=True)).to_have_count(0)
-        dlg = history()
+        dlg = history('New chat')
         expect(dlg.get_by_role('button', name='Release notes', exact=True)).to_have_count(0)
         expect(dlg.get_by_role('button', name='Old topic', exact=True)).to_have_count(0)
         assert not errors, errors

@@ -45,7 +45,7 @@ import { apiErrorMessage, readApiError } from "@/lib/api-response";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
 import { ToolProgress } from "@/components/workspace/ToolProgress";
 import { Composer } from "@/components/workspace/WorkspaceShell";
-import { AssistantFoxMascot, type FoxActivityState } from "./AssistantFoxMascot";
+import { type FoxActivityState } from "./AssistantFoxMascot";
 import { AssistantPanel, type AssistantPanelTab } from "./AssistantPanel";
 import {
   AssistantWorkspaceCard,
@@ -124,13 +124,14 @@ type AssistantChatProps = {
   ultraModel?: string;
   effort: EffortLevel;
   onOpenPro: () => void;
-  identityHost: HTMLElement | null;
-  settingsHost: HTMLElement | null;
+  controlsHost: HTMLElement | null;
+  onFoxActivity: (activity: {state: FoxActivityState; detail: string}) => void;
+  onCloseFoxMenu: () => void;
+  onReturnToConversation: () => void;
   onRequireAuth: () => void;
   onOpenModel?: () => void;
   onSelectEffort?: (next: EffortLevel) => void;
   onOpenEngine?: () => void;
-  onOpenTasks?: () => void;
   remoteThreads: AssistantThread[];
 };
 
@@ -152,13 +153,14 @@ function AssistantThreadView({
   ultraModel = "",
   effort,
   onOpenPro,
-  identityHost,
-  settingsHost,
+  controlsHost,
+  onFoxActivity,
+  onCloseFoxMenu,
+  onReturnToConversation,
   onRequireAuth,
   onOpenModel,
   onSelectEffort,
   onOpenEngine,
-  onOpenTasks,
   history,
 }: AssistantChatProps & { history: ReturnType<typeof useAssistantThreads> }) {
   const threadId = history.activeId;
@@ -552,94 +554,60 @@ function AssistantThreadView({
               ? "Off"
               : "Low");
 
-  const mascot = (
-    <AssistantFoxMascot
-      state={voice.isRecording ? "listening" : voice.isTranscribing ? "thinking" : foxState}
-      detail={voice.isRecording ? "" : voice.isTranscribing
-        ? (isEn ? "Transcribing…" : "Распознаю речь…") : foxDetail}
-      lang={lang}
-      isPro={isPro}
-      isUltra={isUltra}
-      onOpenTasks={onOpenTasks}
-    />
-  );
+  const visibleFoxState = voice.isRecording ? "listening" : voice.isTranscribing ? "thinking" : foxState;
+  const visibleFoxDetail = voice.isRecording ? "" : voice.isTranscribing
+    ? (isEn ? "Transcribing…" : "Распознаю речь…") : foxDetail;
+  useEffect(() => {
+    onFoxActivity({state: visibleFoxState, detail: visibleFoxDetail});
+  }, [onFoxActivity, visibleFoxState, visibleFoxDetail]);
 
+  const leaveForConversation = () => {
+    onCloseFoxMenu();
+    onReturnToConversation();
+  };
+  const requireAuthFromMenu = () => {
+    onCloseFoxMenu();
+    onRequireAuth();
+  };
+  const menuButton = "ig-fox-menu-button";
   return (
     <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-4 sm:px-6">
-      {/* The thread owns its activity and focus, but the fox and settings live
-          in the fixed workspace header, never inside the scrolling transcript. */}
-      {identityHost && createPortal(mascot, identityHost)}
-      {settingsHost && createPortal(
-        <button
-          type="button"
-          onClick={event => openWorkspace("settings", event.currentTarget)}
-          aria-haspopup="dialog"
-          aria-label={isEn ? "Assistant settings" : "Настройки ассистента"}
-          title={isEn ? "Assistant settings" : "Настройки ассистента"}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
-        >
-          <Settings className="h-4 w-4" strokeWidth={1.5} />
-        </button>,
-        settingsHost,
-      )}
-      {/* Conversation tools */}
-      <div className="ig-assistant-toolbar flex flex-wrap items-center justify-between gap-2 pt-2 pb-1">
-        <div className="inline-flex items-center rounded-lg border border-border bg-surface p-1 text-xs">
-          <AssistantThreadPicker {...history} isEn={isEn} streaming={streaming} />
-          <button
-            type="button"
-            title={isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}
-            aria-haspopup="dialog"
-            onClick={event => openWorkspace("briefing", event.currentTarget)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-          >
-            <Mail className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} />
-            <span className="ig-briefing-label">{isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}</span>
+      {controlsHost && createPortal(
+        <div className="ig-fox-menu-tools" aria-label={isEn ? "Assistant tools" : "Инструменты ассистента"} role="group">
+          <AssistantThreadPicker {...history} focusOnMount={false} isEn={isEn} streaming={streaming}
+            select={id => { history.select(id); leaveForConversation(); }}
+            create={() => { history.create(); leaveForConversation(); }} />
+          {messages.length > 0 && <button type="button" className={menuButton}
+            onClick={() => { history.create(); leaveForConversation(); }}>
+            <SquarePen aria-hidden="true" size={16} />{isEn ? "New assistant chat" : "Новый диалог ассистента"}
+          </button>}
+          <button type="button" className={menuButton} aria-haspopup="dialog"
+            onClick={event => isGuest ? requireAuthFromMenu() : openWorkspace("settings", event.currentTarget)}>
+            <Settings aria-hidden="true" size={16} />{isEn ? "Assistant settings" : "Настройки ассистента"}
           </button>
-        </div>
-
-        <div className="flex items-center gap-2">
+          <button type="button" className={menuButton} aria-haspopup="dialog"
+            onClick={event => isGuest ? requireAuthFromMenu() : openWorkspace("briefing", event.currentTarget)}>
+            <Mail aria-hidden="true" size={16} />{isEn ? "Briefing & Autopilot" : "Брифинг и Автопилот"}
+          </button>
           <DeviceConnectorTool uid={uid} isGuest={isGuest} en={isEn}
-            initialCode={devicePairCode} clearCode={() => clearDevicePairCode?.()} onRequireAuth={onRequireAuth}
+            initialCode={devicePairCode} clearCode={() => clearDevicePairCode?.()} onRequireAuth={requireAuthFromMenu}
             answer={messages.slice().reverse().find(m => m.role === "assistant" && !m.pending && !m.stopped && !m.error && !!m.content.trim())?.content || ""} />
-          <AssistantTaskRunner uid={uid} isGuest={isGuest} onRequireAuth={onRequireAuth} en={isEn}
+          <AssistantTaskRunner uid={uid} isGuest={isGuest} onRequireAuth={requireAuthFromMenu} en={isEn}
             model={model} ultraModel={isUltra ? ultraModel : undefined} effort={activeEffort} />
-          {isPro && onSelectEffort && (
-            <div
-              className="hidden sm:inline-flex items-center rounded-lg border border-border bg-surface p-1 text-[11px]"
-              title={isEn ? "Reasoning effort level" : "Уровень глубины рассуждений"}
-            >
-              {PRO_EFFORT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={effort === preset.id}
-                  onClick={() => onSelectEffort(preset.id)}
-                  className={`h-6 rounded-md px-2 font-mono transition-colors cursor-pointer ${
-                    effort === preset.id
-                      ? "bg-muted font-medium text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={history.create}
-              aria-label={isEn ? "New assistant chat" : "Новый диалог ассистента"}
-              title={isEn ? "New assistant chat" : "Новый диалог ассистента"}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
-            >
-              <SquarePen className="h-4 w-4" strokeWidth={1.5} />
-              <span className="hidden sm:inline">{isEn ? "New" : "Новый"}</span>
-            </button>
-          )}
-        </div>
-      </div>
+          <AssistantSources uid={uid} en={isEn} disabled={streaming} sources={sources} change={setSources}
+            onBackToMessage={leaveForConversation} />
+          {!isPro && <button type="button" className={menuButton} onClick={() => { onCloseFoxMenu(); onOpenPro(); }}>
+            <ArrowUpRight aria-hidden="true" size={16} />{isEn ? "Plans & key" : "Тариф и ключ"}
+          </button>}
+          {isPro && onSelectEffort && <div className="ig-fox-menu-effort" role="group"
+            aria-label={isEn ? "Reasoning effort level" : "Глубина рассуждений"}>
+            <span>{isEn ? "Reasoning effort" : "Глубина рассуждений"}</span>
+            <div>{PRO_EFFORT_PRESETS.map(preset => <button key={preset.id} type="button" aria-pressed={effort === preset.id}
+              onClick={() => onSelectEffort(preset.id)}>{preset.label}</button>)}</div>
+          </div>}
+        </div>,
+        controlsHost,
+      )}
 
       {(history.storageFailed || transcriptNotSaved || draftNotSaved) && <p role="status" className="text-xs text-muted-foreground">
         {isEn ? "Browser storage is unavailable. Recent changes may not survive a reload." : "Хранилище браузера недоступно. После перезагрузки последние изменения могут пропасть."}
@@ -669,8 +637,8 @@ function AssistantThreadView({
               ? "Hi! I’m the IGseek assistant. I can explain a topic, draft a message, or summarize a file you attach."
               : "Привет! Я ассистент IGseek. Помогу разобраться в теме, написать сообщение или кратко пересказать документ."}</p>
             <p>{isEn
-              ? <>Open <strong>Plans</strong> to break a goal into steps, or {isGuest && "sign in and "}choose <strong>Run task</strong> for a report on your files.</>
-              : <>Откройте <strong>«Планы»</strong>, чтобы разбить цель на шаги, или {isGuest && "войдите и "}нажмите <strong>«Запустить задачу»</strong> для отчёта по файлам.</>}</p>
+              ? <>Tap the fox for <strong>Plans</strong>, your chats and Assistant tools.</>
+              : <>Нажмите на лису, чтобы открыть <strong>планы</strong>, диалоги и инструменты ассистента.</>}</p>
           </div>
         ) : (
           messages.map((m, idx) => {
@@ -787,13 +755,6 @@ function AssistantThreadView({
       {/* Exact Same Chat Composer as Main Chat */}
       <div className="seek-foot px-0 pb-2">
         {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
-        <div className="flex items-start justify-between gap-2">
-          <AssistantSources uid={uid} en={isEn} disabled={streaming} sources={sources} change={setSources} />
-          {!isPro && !messages.length && <button type="button" onClick={onOpenPro}
-            className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground">
-            {isEn ? "Plans & key" : "Тариф и ключ"}<ArrowUpRight aria-hidden="true" size={14} />
-          </button>}
-        </div>
         <Composer
           value={input}
           change={setInput}
@@ -856,7 +817,7 @@ function AssistantThreadView({
           returnFocusTo={workspaceTrigger.current}
           onSignIn={() => {
             setWorkspaceTab(null);
-            onRequireAuth();
+            requireAuthFromMenu();
           }}
           onClose={() => setWorkspaceTab(null)}
         />

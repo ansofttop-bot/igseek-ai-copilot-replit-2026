@@ -93,12 +93,13 @@ async function fixture(t, {offline=false,mobile=false}={}) {
 
 test("fox opens a scoped task read only on demand; keyboard close stops it; selecting a card opens that plan without running", {timeout:160_000}, async t=>{
   const {page,flowPosts}=await fixture(t);
-  const fox=page.locator("[data-fox-task-trigger]:visible").first();
+  const fox=page.getByRole("button",{name:"Open Assistant menu",exact:true});
   await fox.waitFor();
   assert.equal(await page.evaluate(()=>window.__foxFixture.queries.length),0);
   await fox.focus(); await page.keyboard.press("Enter");
-  const dialog=page.getByRole("dialog",{name:"Tasks"});
+  const dialog=page.getByRole("dialog",{name:"Assistant menu",exact:true});
   await dialog.getByText("Review proposal",{exact:true}).waitFor();
+  assert.equal(await dialog.getAttribute("data-testid"),"fox-tasks-dialog");
   assert.equal(await dialog.getByText("Other account secret").count(),0);
   assert.equal(await dialog.getByText("Last status: running",{exact:true}).count(),1);
   assert.equal(await dialog.getByText("Running now",{exact:true}).count(),0);
@@ -111,13 +112,16 @@ test("fox opens a scoped task read only on demand; keyboard close stops it; sele
   await dialog.getByRole("button",{name:/Saved report/}).click();
   await page.waitForURL(/mode=plans/);
   await page.getByRole("heading",{name:"Saved report",exact:true}).waitFor();
+  assert.equal(await dialog.isVisible(),false);
+  await fox.waitFor();
+  await page.locator("header [data-workspace-menu]").waitFor();
   assert.equal(flowPosts(),0);
 });
 
 test("mobile fox displays only the exact owner’s local cache and a clear offline label", {timeout:150_000},async t=>{
   const {page,flowPosts}=await fixture(t,{offline:true,mobile:true});
-  await page.locator("[data-fox-task-trigger]:visible").first().tap();
-  const dialog=page.getByRole("dialog",{name:"Tasks"});
+  await page.getByRole("button",{name:"Open Assistant menu",exact:true}).tap();
+  const dialog=page.getByRole("dialog",{name:"Assistant menu",exact:true});
   await dialog.getByText("Local copy. Current statuses haven’t been verified.",{exact:true}).waitFor();
   await dialog.getByText("Review proposal",{exact:true}).waitFor();
   assert.equal(await dialog.getByText("Other account secret").count(),0);

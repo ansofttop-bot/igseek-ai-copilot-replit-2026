@@ -73,17 +73,30 @@ def run(browser, origin, mobile, screens=None):
     page = ctx.new_page()
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     plans_url = "/app?tab=assistant&mode=plans"
-    modes = page.get_by_role("group", name="Assistant mode")
-    conversation = modes.get_by_role("button", name="Conversation", exact=True)
-    plans = modes.get_by_role("button", name="Plans", exact=True)
+    fox = page.get_by_role("button", name=re.compile("^(Open Assistant menu|Открыть меню ассистента)$"))
+    menu = page.get_by_role("dialog", name=re.compile("^(Assistant menu|Меню ассистента)$"))
+    conversation = menu.get_by_role("button", name=re.compile("^(Conversation|Диалог)$"))
+    plans = menu.get_by_role("button", name=re.compile("^(Plans|Планы)$"))
     main = page.locator("main[data-page]")
     goal = page.get_by_role("textbox", name="What should the agent do?")
     step_calls = lambda: [f for f in flows if f["action"] == "run_step"]
 
-    def expect_plans():
+    def expect_mode(selected, other):
         expect(main).to_have_attribute("data-page", "assistant")
-        expect(plans).to_have_attribute("aria-pressed", "true")
-        expect(conversation).to_have_attribute("aria-pressed", "false")
+        fox.click()
+        expect(selected).to_have_attribute("aria-pressed", "true")
+        expect(other).to_have_attribute("aria-pressed", "false")
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
+        expect(fox).to_be_focused()
+
+    def change_mode(target):
+        fox.click()
+        target.click()
+        expect(menu).to_have_count(0)
+
+    def expect_plans():
+        expect_mode(plans, conversation)
         expect(page.get_by_role("textbox", name="Message text")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), "horizontal overflow"
 
@@ -95,14 +108,14 @@ def run(browser, origin, mobile, screens=None):
         # Relocated saved bookmarks: normalise without losing context or adding a
         # history entry. Explicit reload must resolve directly, not via a second tab.
         page.goto(origin + "/app?tab=assistant", wait_until="domcontentloaded")
-        expect(conversation).to_have_attribute("aria-pressed", "true")
+        expect_mode(conversation, plans)
         page.goto(origin + "/app?tab=flow&ref=bookmark#saved", wait_until="domcontentloaded")
         expect_plans()
         current = urlsplit(page.url)
         assert parse_qs(current.query) == {"tab": ["assistant"], "mode": ["plans"], "ref": ["bookmark"]}
         assert current.fragment == "saved"
         page.go_back(wait_until="domcontentloaded")
-        expect(conversation).to_have_attribute("aria-pressed", "true")
+        expect_mode(conversation, plans)
         page.goto(origin + plans_url, wait_until="domcontentloaded")
         expect_plans()
         expect(goal).to_be_visible()
@@ -110,7 +123,7 @@ def run(browser, origin, mobile, screens=None):
             screens.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screens / ("plans-new-mobile.png" if mobile else "plans-new-desktop.png")))
         goal.fill("A plan draft, not a chat message.")
-        conversation.click()
+        change_mode(conversation)
         expect(page.get_by_role("textbox", name="Message text")).to_have_value("")
         page.get_by_role("textbox", name="Message text").fill("A separate conversation draft.")
         page.go_back()
@@ -118,7 +131,7 @@ def run(browser, origin, mobile, screens=None):
         expect(goal).to_have_value("A plan draft, not a chat message.")
         page.go_forward()
         expect(page.get_by_role("textbox", name="Message text")).to_have_value("A separate conversation draft.")
-        plans.click()
+        change_mode(plans)
         expect(goal).to_have_value("A plan draft, not a chat message.")
         assert not chats and not [f for f in flows if f["action"] == "plan"]
 
@@ -162,17 +175,21 @@ def run(browser, origin, mobile, screens=None):
         if screens:
             page.screenshot(path=str(screens / ("plans-mobile.png" if mobile else "plans-desktop.png")))
 
-        conversation.click()
-        expect(conversation).to_have_attribute("aria-pressed", "true")
+        change_mode(conversation)
+        expect_mode(conversation, plans)
         field = page.get_by_role("textbox", name="Message text")
         field.fill("Hello in normal chat")
         page.get_by_role("button", name="Send", exact=True).click()
         expect(page.get_by_text("Local conversation reply.", exact=True)).to_be_visible()
         assert len(chats) == 1 and chats[0]["workspace"] == "assistant" and "assistantTask" not in chats[0]
-        page.get_by_role("button", name="Run task", exact=True).click()
+        fox.click()
+        menu.get_by_role("button", name="Run task", exact=True).click()
         expect(page.get_by_role("dialog", name="Run task")).to_be_visible()
         page.keyboard.press("Escape")
         expect(page.get_by_role("dialog", name="Run task")).to_have_count(0)
+        expect(menu).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
         # Legacy transition payload still opens Plans without replaying work.
         page.evaluate("dispatchEvent(new CustomEvent('igseek:navigate-tab', {detail:'flow'}))")
         expect_plans()
@@ -219,11 +236,11 @@ def run(browser, origin, mobile, screens=None):
         page.evaluate("""record => {localStorage.clear(); localStorage.setItem('igseek:lang', 'ru');
                            localStorage.setItem('igseek:flow_tasks', JSON.stringify([record]));}""", old)
         page.goto(origin + "/app?tab=flow", wait_until="domcontentloaded")
-        expect(page.get_by_role("button", name="Планы", exact=True)).to_have_attribute("aria-pressed", "true")
+        expect_mode(plans, conversation)
         expect(page.get_by_role("heading", name="Сохранённый план", exact=True)).to_be_visible()
         expect(page.get_by_text("Archived result", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Диалог", exact=True).click()
-        expect(page.get_by_role("button", name="Диалог", exact=True)).to_have_attribute("aria-pressed", "true")
+        change_mode(conversation)
+        expect_mode(conversation, plans)
         assert len(chats) == 1 and len(step_calls()) == 1
         assert not errors, errors
     finally:

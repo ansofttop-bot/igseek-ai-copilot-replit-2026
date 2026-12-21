@@ -148,6 +148,11 @@ async function session(t, mode) {
   return p;
 }
 const tid = (p,id) => p.getByTestId(id);
+async function openConnector(p) {
+  await p.getByRole("button", { name: /^(Open Assistant menu|Открыть меню ассистента)$/ }).click();
+  const menu = p.getByRole("dialog", { name: /^(Assistant menu|Меню ассистента)$/ });
+  await menu.getByTestId("connector-open").click();
+}
 async function go(p, hash = "") {
   await p.goto(origin + "/app?tab=assistant" + hash, { waitUntil: "domcontentloaded", timeout: 90_000 });
 }
@@ -167,7 +172,7 @@ async function responseOn(p, action, click, expectedStatus = null) {
 }
 async function startPair(p, label) {
   await go(p);
-  await tid(p,"connector-open").click();
+  await openConnector(p);
   await tid(p,"connector-local").click();
   await tid(p,"device-name").fill(label);
   const started = await responseOn(p,"pair_start", () => tid(p,"device-pair-start").click());
@@ -207,7 +212,7 @@ for (const mode of ["mobile","desktop"]) test(mode + " pairs from separate accou
     assert.equal(await tid(owner,"connector-code").inputValue(),pair.code);
     assert.equal(new URL(owner.url()).hash,"","pairing fragment must be consumed");
   } else {
-    await go(owner); await tid(owner,"connector-open").click();
+    await go(owner); await openConnector(owner);
     await tid(owner,"connector-code").fill(pair.code);
   }
   assert.equal((await ok(token,"device_list")).devices.length,0,"viewing the code must not enroll");
@@ -284,7 +289,7 @@ test("typed browser tasks require receiver consent, carry no file bytes or conne
   uid = "fixture_browser_actions"; token = testToken(uid); accounts.set(token,uid);
   const receiver = await session(t, "mobile"), owner = await session(t, "owner");
   const pair = await startPair(receiver, "Typed Android browser");
-  await go(owner); await tid(owner,"connector-open").click();
+  await go(owner); await openConnector(owner);
   await tid(owner,"connector-code").fill(pair.code);
   await responseOn(owner,"pair_confirm",()=>tid(owner,"connector-pair").click());
   await tid(receiver,"device-ready").waitFor();
@@ -364,7 +369,7 @@ test("terminal disk space is a parameter-free capability, and only its reviewed 
   const owner = await session(t, "owner");
   const pair = await ok(token,"pair_start",{name:"Disk-only terminal",platform:"linux",capabilities:["disk_space"]});
   await ok(token,"pair_confirm",{code:pair.code});
-  await go(owner); await tid(owner,"connector-open").click();
+  await go(owner); await openConnector(owner);
   await tid(owner,"connector-devices").selectOption(pair.deviceId);
   const type = tid(owner,"connector-kind");
   const kinds = await type.locator("option").evaluateAll(opts=>opts.map(o=>o.value));
@@ -410,7 +415,7 @@ test("Windows pairs from the app with disk-space only and never executes the che
     if (new URL(r.url()).pathname === endpoint) browserActions.push(r.postDataJSON());
   });
   await go(setup);
-  await tid(setup,"connector-open").click();
+  await openConnector(setup);
   await tid(setup,"connector-local").click();
   await tid(setup,"device-terminal-mode").selectOption("windows");
   await tid(setup,"device-windows-scope").waitFor();
@@ -479,7 +484,7 @@ test("same phone: one visible panel switches Send and Receive, keeps the real re
   assert.ok(!(await receipt.textContent()).includes(source.toString()));
   const saved = (await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.find(t=>t.id===task.id);
   assert.deepEqual(saved.result,{files:[{name:"same-device.md",size:source.length}]});
-  await phone.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+  await phone.getByRole("dialog",{name:/^(Device connector|Коннектор устройств)$/}).getByRole("button",{name:"Close",exact:true}).click();
   await waitAvailability(pair.deviceId,false);
 });
 
@@ -490,7 +495,7 @@ test("same Linux device: IGseek assistant UI sends a task to the local foregroun
   const setup = await session(t, 'owner');
   const owner = await setup.context().newPage();
   owner.setDefaultTimeout(22_000);
-  await go(setup); await tid(setup,'connector-open').click(); await tid(setup,'connector-local').click();
+  await go(setup); await openConnector(setup); await tid(setup,'connector-local').click();
   await tid(setup,'device-terminal-mode').selectOption('terminal');
   await tid(setup,'device-name').fill('This Linux PC');
   const pair = await responseOn(setup,'pair_start',()=>tid(setup,'device-pair-start').click());

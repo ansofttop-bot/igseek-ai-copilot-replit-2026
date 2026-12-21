@@ -2408,37 +2408,6 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 }
 
 /* The modes share the Assistant shell; only the selected pane is interactive. */
-/* Full-width rail = primary navigation. A quiet underline leaves the filled
-   selection treatment to the editable controls in the pane below. */
-.ig-assistant-modes {
-  display: flex;
-  flex: none;
-  gap: .5rem;
-  width: min(calc(100% - 2 * var(--seek-gutter)), 45rem);
-  margin-inline: auto;
-  border-bottom: 1px solid var(--seek-edge);
-}
-.ig-assistant-modes button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-  min-height: 42px;
-  padding: .35rem .85rem;
-  color: var(--seek-muted);
-  font-size: .9rem;
-  font-weight: 550;
-}
-.ig-assistant-modes button[aria-pressed="true"] { color: var(--seek-link); }
-.ig-assistant-modes button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto .65rem -1px;
-  height: 3px;
-  border-radius: 2px;
-  background: currentColor;
-}
 .ig-assistant-pane:not([hidden]) {
   display: flex;
   flex: 1;
@@ -2591,12 +2560,9 @@ html body .igseek-dialog-content.ig-plan-connections { max-height: calc(var(--ig
   .ig-plan-controls .ig-autonomy button { padding-inline: .2rem; }
 }
 @media (pointer: coarse) {
-  .ig-assistant-modes button, .ig-plan-controls button, .ig-memory-index :is(select,button) { min-height: 44px; }
+  .ig-plan-controls button, .ig-memory-index :is(select,button) { min-height: 44px; }
   .ig-memory-index button:has(> svg:only-child) { min-width: 44px; }
   .ig-plan-controls button[aria-label="GitHub"] { min-width: 44px; justify-content: center; }
-}
-@media (max-height: 32rem) {
-  .ig-assistant-modes button { min-height: 32px; }
 }
 
 .ig-local-page .ig-local-error { color: var(--seek-danger-ink); line-height: 1.5; }

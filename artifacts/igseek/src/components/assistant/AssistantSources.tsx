@@ -4,9 +4,9 @@ import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, D
 import { firebaseClient } from "@/lib/firebase-service";
 import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type SourceDraft } from "@/lib/assistant-sources";
 
-type Props = { uid: string | null; en: boolean; disabled: boolean; sources: SourceDraft[]; change: (next: SourceDraft[]) => void };
+type Props = { uid: string | null; en: boolean; disabled: boolean; sources: SourceDraft[]; change: (next: SourceDraft[]) => void; onBackToMessage?: () => void };
 const button = "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50";
-export function AssistantSources({uid, en, disabled, sources, change}: Props) {
+export function AssistantSources({uid, en, disabled, sources, change, onBackToMessage}: Props) {
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const [items, setItems] = useState<SourceDraft[] | null>(null);
@@ -85,7 +85,7 @@ export function AssistantSources({uid, en, disabled, sources, change}: Props) {
             <button type="button" aria-label={(en ? "Remove " : "Убрать ") + s.name} className={button} disabled={reading} onClick={() => change(sources.filter((_, n) => n !== i))}><X size={14}/></button>
           </div>
         </li>)}</ul>}
-        <DialogClose asChild><button type="button" className={button+" justify-center"}>{en ? "Back to message" : "Вернуться к сообщению"}</button></DialogClose>
+        <DialogClose asChild><button type="button" className={button+" justify-center"} onClick={onBackToMessage}>{en ? "Back to message" : "Вернуться к сообщению"}</button></DialogClose>
       </DialogContent>
     </Dialog>
     {sources.length > 0 && <span className="min-w-0 truncate text-muted-foreground" title={sources.map(s => s.name).join(", ")}>{en ? "This message only: " : "Только для этого сообщения: "}{sources.map(s => s.name).join(", ")}</span>}

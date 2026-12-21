@@ -850,8 +850,8 @@
 }
 .ig-assistant-header-identity .ig-fox-status { display: block; }
 
-/* Move the complete Assistant header row down, not the avatar in isolation.
-   This selector never matches the normal Chat or Plans header. */
+/* Let the fox sit lower in both Assistant views; the sidebar stays up in the corner.
+   The normal Chat header does not use this identity. */
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
   padding-block-start: clamp(16px, 3.2dvh, 30px);
 }
@@ -944,18 +944,8 @@
 }
 .ig-assistant-welcome p + p { margin-top: .5rem; }
 .ig-assistant-welcome strong { font-weight: 600; }
-@media (max-width: 600px) {
-  /* Keep the actions in one row even with a long chat title. The accessible
-     label still names the briefing; history and Run task keep their text. */
-  .ig-assistant-toolbar .ig-briefing-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ig-assistant-toolbar button[aria-haspopup="dialog"]:has(.ig-briefing-label) { justify-content: center; }
-  .ig-assistant-toolbar button:has(.lucide-history) span { max-width: clamp(3rem, 19vw, 6rem); }
-}
-@media (max-height: 32rem) {
-  .ig-assistant-view .ig-assistant-toolbar { padding-block: 0.125rem; }
-}
 @media (pointer: coarse) {
-  .ig-assistant-toolbar button, .seek-head:has(.ig-assistant-header-identity) button { min-width: 44px; min-height: 44px; }
+  .seek-head:has(.ig-assistant-header-identity) button { min-width: 44px; min-height: 44px; }
 }
 
 /* Browsers which overlay the keyboard do not fire max-height media queries.
@@ -965,8 +955,6 @@
   padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
 }
 :root[data-ig-keyboard-open] .seek-head:has(.ig-assistant-header-identity) { margin-bottom: 0; }
-:root[data-ig-keyboard-open] .ig-assistant-toolbar,
-:root[data-ig-keyboard-open] .ig-assistant-toolbar > div:first-child,
 :root[data-ig-keyboard-open] .ig-assistant-view .seek-foot { padding-block: 0; }
 :root[data-ig-keyboard-open] .ig-assistant-view [role="region"] { padding-block: 3px; }
 :root[data-ig-keyboard-open] .ig-assistant-view .seek-compose[data-expanded="true"] { padding-block: 3px; }
@@ -1296,3 +1284,85 @@
 .ig-summary-item[data-state="failed"] .ig-summary-item-status {
   color: #ef4444;
 }
+
+.seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
+  align-self: start;
+  margin-block-start: calc(-1 * clamp(16px, 3.2dvh, 30px));
+}
+@media (max-height: 32rem) {
+  .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
+    margin-block-start: -4px;
+  }
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
+  margin-block-start: 0;
+}
+
+.ig-fox-menu {
+  max-height: min(calc(var(--ig-keyboard-height, 100dvh) - 1.5rem), 42rem);
+}
+.ig-fox-menu-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.ig-fox-menu-modes,
+.ig-fox-menu-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.ig-fox-menu-modes button[aria-pressed="true"],
+.ig-fox-menu-effort button[aria-pressed="true"] {
+  border-color: var(--seek-link);
+  color: var(--seek-link);
+}
+.ig-fox-menu-tools {
+  margin-block: .625rem;
+}
+.ig-fox-menu-tools > button, .ig-fox-menu-tools > div > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .5rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .5rem .65rem;
+  border: 1px solid var(--seek-edge);
+  border-radius: .75rem;
+  color: var(--seek-ink);
+  background: var(--seek-secondary);
+  font-size: .8125rem;
+  text-align: start;
+  white-space: normal;
+}
+.ig-fox-menu-tools > button:hover, .ig-fox-menu-tools > div > button:hover { background: var(--seek-bg); }
+.ig-fox-menu-tools > button > svg, .ig-fox-menu-tools > div > button > svg { flex: 0 0 1rem; }
+.ig-fox-menu-tools > button:focus-visible, .ig-fox-menu-tools > div > button:focus-visible,
+.ig-fox-menu-effort button:focus-visible { outline: 2px solid var(--seek-link); outline-offset: 1px; }
+.ig-fox-menu-tools [data-testid="connector-open"] > span { display: inline; }
+.ig-fox-menu-tools > div:has(> button) { margin: 0; min-width: 0; flex-wrap: wrap; }
+.ig-fox-menu-effort {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .375rem;
+  font-size: .75rem;
+}
+.ig-fox-menu-effort > div { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ig-fox-menu-effort button {
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid var(--seek-edge);
+  border-radius: .5rem;
+}
+.ig-fox-menu-tasks { border-top: 1px solid var(--seek-edge); padding-top: .75rem; }
