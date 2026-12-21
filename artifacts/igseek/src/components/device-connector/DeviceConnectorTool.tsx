@@ -49,7 +49,7 @@ export function DeviceConnectorTool(props: Props) {
     <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl overflow-y-auto overscroll-contain rounded-xl p-4 sm:p-6"
       onCloseAutoFocus={e => { if (trigger.current) { e.preventDefault(); trigger.current.focus(); } }}>
       <div className="space-y-2 pr-5"><DialogTitle>{en ? 'Device connector' : 'Коннектор устройств'}</DialogTitle>
-        <DialogDescription>{en ? 'Send a note to another device, or receive one here. Leave the receiving panel open. No access to other files or apps.' : 'Отправьте заметку на другое устройство или примите её здесь. Для получения оставьте эту панель открытой. Доступа к другим файлам и приложениям нет.'}</DialogDescription></div>
+        <DialogDescription>{en ? 'Send approved tasks to a paired receiver, including another tab on this device. Keep the receiving browser tab visible, or use a foreground desktop companion. No general access to files or apps.' : 'Отправляйте подтверждённые задачи привязанному приёмнику, в том числе в другую вкладку на этом устройстве. Для приёма в браузере держите вкладку видимой; приложение для ПК должно оставаться запущенным. Общего доступа к файлам и приложениям нет.'}</DialogDescription></div>
       {open && <AuthenticatedPanel key={props.isGuest ? 'guest' : props.uid || 'signed-out'} {...props} onRequireAuth={() => {setOpen(false); props.onRequireAuth();}}/>}
     </DialogContent>
   </Dialog>;

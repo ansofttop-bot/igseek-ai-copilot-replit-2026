@@ -71,3 +71,12 @@ traffic-driven data cleanup. Revocation clears pending payloads and recent
 results for the revoked device. The pilot migration is transactional and keeps
 legacy save rows; don't expose the older backend against a v2 database while
 typed tasks or v2 pairings are active.
+
+## Isolated Vercel Preview
+
+Vercel Preview deliberately never falls back to the app's PostgreSQL or
+session secret. Set `DEVICE_CONNECTOR_PREVIEW_DATABASE_URL` to a separate,
+empty TLS PostgreSQL database and `DEVICE_CONNECTOR_PREVIEW_CODE_SECRET`
+to a new random value (scoped to the connector preview branch). Do not use
+a connection string belonging to the production database. The usual Firebase
+sign-in is still required; no Firebase credentials should be sent to a device.

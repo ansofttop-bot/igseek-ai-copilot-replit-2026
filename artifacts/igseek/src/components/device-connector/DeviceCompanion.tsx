@@ -32,7 +32,7 @@ function CompanionSession({ accessToken, en }: Props) {
   const [qr, setQr] = useState<string | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
   const [task, setTask] = useState<BrowserTask | null>(null);
-  const [receiver, setReceiver] = useState<"browser" | "terminal">("browser");
+  const [receiver, setReceiver] = useState<"browser" | "terminal" | "windows">("browser");
   const [enabled, setEnabled] = useState<string[]>([...BROWSER_DEVICE_TASKS]);
   const [terminalEnabled, setTerminalEnabled] = useState<string[]>(["disk_space"]);
   const [tokenExpiry, setTokenExpiry] = useState<number>();
@@ -81,12 +81,14 @@ function CompanionSession({ accessToken, en }: Props) {
   };
   const start = async () => {
     const label = name.trim();
-    const capabilities = receiver === "terminal" ? TERMINAL_DEVICE_TASKS.filter(k => terminalEnabled.includes(k)) : BROWSER_DEVICE_TASKS.filter(k => enabled.includes(k));
+    const capabilities = receiver === "windows" ? ["disk_space" as const]
+      : receiver === "terminal" ? TERMINAL_DEVICE_TASKS.filter(k => terminalEnabled.includes(k))
+      : BROWSER_DEVICE_TASKS.filter(k => enabled.includes(k));
     if (!secure || !accessToken || !DEVICE_NAME.test(label) || !capabilities.length || pair) return;
     const job = begin(); if (!job) return;
     setNotice(null); setReported(null);
     try {
-      const session = readDevicePair(await deviceRequest({ payload: { action: "pair_start", name: label, platform: receiver === "terminal" ? "linux" : platform, capabilities }, ownerToken: accessToken, signal: job.signal }));
+      const session = readDevicePair(await deviceRequest({ payload: { action: "pair_start", name: label, platform: receiver === "windows" ? "windows" : receiver === "terminal" ? "linux" : platform, capabilities }, ownerToken: accessToken, signal: job.signal }));
       if (!job.signal.aborted) setPair(session);
     } catch { if (!job.signal.aborted) setNotice("pair"); }
     finally { finish(job); }
@@ -105,7 +107,7 @@ function CompanionSession({ accessToken, en }: Props) {
   }, [pairCode]);
 
   useEffect(() => {
-    if (!pair || mode !== "ready" || busy || (paired && receiver === "terminal")) return;
+    if (!pair || mode !== "ready" || busy || (paired && receiver !== "browser")) return;
     const { deviceToken, deviceId } = pair;
     let timer: ReturnType<typeof setTimeout>;
     let live = true;
@@ -170,7 +172,7 @@ function CompanionSession({ accessToken, en }: Props) {
 
   useEffect(() => { setChosen([]); setChecked([]); setSkipped(0); }, [task?.id]);
   useEffect(() => {
-    if (!paired || receiver !== "terminal" || !tokenExpiry) return;
+    if (!paired || receiver === "browser" || !tokenExpiry) return;
     const timeout = setTimeout(() => disconnect("revoked"), Math.max(0, tokenExpiry - Date.now()));
     const hide = () => { if (document.hidden) setRevealed(false); };
     document.addEventListener("visibilitychange", hide);
@@ -272,7 +274,7 @@ function CompanionSession({ accessToken, en }: Props) {
     } catch { void settle({status: "error"}); }
   };
   const copySecret = async () => {
-    if (!pair || !paired || receiver !== "terminal" || !revealed || (tokenExpiry && tokenExpiry <= Date.now())) return;
+    if (!pair || !paired || receiver === "browser" || !revealed || (tokenExpiry && tokenExpiry <= Date.now())) return;
     try {
       await navigator.clipboard.writeText(pair.deviceToken);
       setCopyState("copied");
@@ -290,19 +292,23 @@ function CompanionSession({ accessToken, en }: Props) {
   return <section aria-label={tr("Device companion", "Приём задач на устройстве")} className="min-w-0 space-y-3">
     <h3 className="font-semibold">{tr("Receive tasks on this device", "Приём задач на этом устройстве")}</h3>
     <p className="text-sm text-muted-foreground">{tr(
-      "Keep this panel open and the tab visible to receive tasks. Closing it or reloading this page ends this local receiving session. Every action requires local approval.",
-      "Оставьте панель открытой, а вкладку видимой, чтобы получать задачи. Закрытие панели или обновление страницы завершит этот сеанс приёма. Каждое действие нужно подтвердить на устройстве.",
+      "Select a web or desktop receiver. Keep this panel open and the tab visible during pairing. For browser tasks, leave it open to receive requests.",
+      "Выберите браузер или приложение для ПК. Во время привязки оставьте панель открытой, а вкладку видимой. Для приёма задач в браузере панель должна оставаться открытой.",
     )}</p>
     {!secure && <p role="alert">{tr("Open IGseek over HTTPS to pair this device.", "Откройте IGseek по HTTPS, чтобы привязать устройство.")}</p>}
     {secure && !pair && <label className="block text-sm">{tr("Receiving mode", "Режим приёма")}
       <select className="block w-full rounded-lg border border-border bg-background px-2 py-2" data-testid="device-terminal-mode"
         disabled={busy} value={receiver} onChange={event => {
-          const value = event.currentTarget.value === "terminal" ? "terminal" : "browser";
-          if (value === "terminal") setName("Linux terminal"); else if (name === "Linux terminal") setName("Browser");
+          const selected = event.currentTarget.value;
+          const value = selected === "windows" || selected === "terminal" ? selected : "browser";
+          if (value === "windows") setName("Windows PC");
+          else if (value === "terminal") setName("Linux terminal");
+          else if (name === "Linux terminal" || name === "Windows PC") setName("Browser");
           setReceiver(value);
         }}>
         <option value="browser">{tr("This browser", "Этот браузер")}</option>
         <option value="terminal">{tr("Linux terminal (read-only checks)", "Терминал Linux (проверки без изменений)")}</option>
+        <option value="windows">{tr("Windows app (free space only)", "Приложение Windows (только свободное место)")}</option>
       </select>
     </label>}
     {secure && !pair && receiver === "browser" && <fieldset className="space-y-1 rounded-lg border p-2" disabled={busy}>
@@ -319,12 +325,16 @@ function CompanionSession({ accessToken, en }: Props) {
         {k === "disk_space" ? tr("Free space on the PC (no project required)", "Свободное место на ПК (без папки проекта)") : tr("Git status (requires project folder)", "Статус Git (нужна папка проекта)")}</label>)}
       <p className="text-xs text-muted-foreground">{tr("Only these checks can be requested. The local terminal controls execution and result sharing.", "Можно запрашивать только эти проверки. Запуск и передачу результатов контролирует локальный терминал.")}</p>
     </fieldset>}
+    {secure && !pair && receiver === "windows" && <p data-testid="device-windows-scope" className="rounded-lg border p-2 text-sm">{tr(
+      "The Windows companion checks available space on the Windows system drive only. It cannot run commands, open apps or read your files. Approve both the check and result sharing on the PC.",
+      "Приложение Windows проверяет только свободное место на системном диске. Оно не запускает команды, не открывает приложения и не читает файлы. Подтвердите проверку и отправку результата на самом ПК.",
+    )}</p>}
     {secure && !pair && <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void start(); }}>
       <label className="grid flex-1 gap-1 text-sm">{tr("Device name", "Имя устройства")}
         <input data-testid="device-name" value={name} onChange={event => setName(event.currentTarget.value)} maxLength={64}
           className="min-w-0 rounded-lg border border-border bg-background px-2 py-2" />
       </label>
-      <button type="submit" className={button} data-testid="device-pair-start" disabled={busy || !accessToken || !DEVICE_NAME.test(name.trim()) || (receiver === "browser" ? !enabled.length : !terminalEnabled.length)}>
+      <button type="submit" className={button} data-testid="device-pair-start" disabled={busy || !accessToken || !DEVICE_NAME.test(name.trim()) || (receiver === "browser" ? !enabled.length : receiver === "terminal" && !terminalEnabled.length)}>
         {tr("Start pairing", "Начать привязку")}
       </button>
       {name.trim() && !DEVICE_NAME.test(name.trim()) && <p className="w-full text-xs text-muted-foreground">{tr(
@@ -333,18 +343,25 @@ function CompanionSession({ accessToken, en }: Props) {
       )}</p>}
     </form>}
     {pair && !paired && <div className="space-y-2">
-      <p className="text-sm">{tr("On the device sending tasks, scan this QR with its camera app or enter the code in Devices. The code is temporary.",
-        "На устройстве, с которого отправляете задачи, отсканируйте QR штатной камерой или введите код в разделе «Устройства». Код временный.")}</p>
+      <p className="text-sm">{tr("On the sender, scan this QR or enter the code in Devices. On this same device, open Devices in a separate tab and enter the code there. The code is temporary.",
+        "На устройстве отправителя отсканируйте QR или введите код в разделе «Устройства». Если устройство одно, откройте «Устройства» в отдельной вкладке и введите код там. Код временный.")}</p>
       <output data-testid="device-pair-code" className="block select-all font-mono text-lg tracking-[0.3em]">{pair.code}</output>
       {qr && <img data-testid="device-pair-qr" width={240} height={240} className="max-w-full" alt={tr("Pairing QR code", "QR-код привязки")} src={qr} />}
       {qrFailed && <p className="text-xs">{tr("QR unavailable. Use the pairing code above.", "QR недоступен. Используйте код выше.")}</p>}
       <button type="button" className={button} onClick={() => disconnect()}>{tr("Start over", "Начать заново")}</button>
     </div>}
-    {paired && pair && receiver === "terminal" && <div className="space-y-2 rounded-lg border p-3">
-      <h4 data-testid="device-terminal-ready" className="font-medium">{tr("Linux terminal paired", "Терминал Linux привязан")}</h4>
+    {paired && pair && receiver !== "browser" && <div className="space-y-2 rounded-lg border p-3">
+      <h4 data-testid="device-terminal-ready" className="font-medium">{receiver === "windows"
+        ? tr("Windows companion paired", "Приложение Windows привязано")
+        : tr("Linux terminal paired", "Терминал Linux привязан")}</h4>
+      {receiver === "windows" ? <>
+        <p className="text-sm">{tr("On the Windows PC, open PowerShell in the folder containing the IGseek companion. Start it with the address below. Enter the secret only at its hidden prompt.", "На ПК с Windows откройте PowerShell в папке с приложением IGseek и запустите его с адресом ниже. Вводите секрет только после скрытого запроса приложения.")}</p>
+        <pre data-testid="device-windows-invocation" className="whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{".\\IGseek-Connector-Windows-x64.exe --origin " + location.origin}</pre>
+      </> : <>
       <p className="text-sm">{tr("Launch the IGseek terminal receiver from its checkout. It asks for the device secret without echoing it. Only the checks you enabled can run, never from this browser.", "Запустите приёмник из рабочей копии IGseek. Он запросит секрет устройства без отображения при вводе. Можно запускать только разрешённые вами проверки, и не из браузера.")}</p>
       <pre className="whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{`python3 scripts/igseek-terminal.py --origin ${location.origin}`}</pre>
       {terminalEnabled.includes("git_status") && <p className="text-sm">{tr("Add", "Добавьте")} <code>--project /path/to/your/project</code>{tr(" for Git status only. The free-space check works without a project.", " только для проверки статуса Git. Свободное место проверяется без папки проекта.")}</p>}
+      </>}
       <p className="text-sm">{tr("Anyone with this bearer secret can act as this device until it expires (12 hours after pairing) or you disconnect it in Devices. Keep it private: paste it only into the local receiver prompt, never into chat, a URL or command. Copying can leave it on your clipboard.", "Любой, у кого есть этот секрет, может действовать от имени устройства до истечения срока (12 часов после привязки) или отзыва в разделе «Устройства». Вставляйте его только в запрос локального приёмника, не в чат, URL или команду. При копировании секрет может остаться в буфере обмена.")}</p>
       {tokenExpiry && <p className="text-xs">{tr("Expires", "Действует до")}: {new Date(tokenExpiry).toLocaleString(en ? "en-US" : "ru-RU")}</p>}
       <button type="button" className={button} data-testid="device-terminal-reveal" disabled={!!tokenExpiry && Date.now() >= tokenExpiry}

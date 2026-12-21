@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
-import type { Pool, PoolClient } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { z } from "zod";
 import { getPostgresPool } from "../db/postgres";
 import { verifyFirebaseIdToken } from "./auth-server";
@@ -147,6 +147,20 @@ DO $$ BEGIN
       WHERE result_expires_at IS NOT NULL;
   END IF;
 END $$;
+-- v2 databases may already have the Linux-only CHECK. Keep existing browser
+-- and Linux rows, and allow exactly one terminal action on Windows.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='igseek_connector_devices'::regclass
+    AND conname='igseek_connector_devices_v3_capabilities') THEN
+    ALTER TABLE igseek_connector_devices
+      DROP CONSTRAINT IF EXISTS igseek_connector_devices_v2_capabilities,
+      ADD CONSTRAINT igseek_connector_devices_v3_capabilities CHECK (
+        capabilities <@ ARRAY['save_text','choose_text_files','open_https_link']::text[]
+        OR (platform='linux' AND capabilities <@ ARRAY['git_status','disk_space']::text[])
+        OR (platform='windows' AND capabilities = ARRAY['disk_space']::text[])
+      );
+  END IF;
+END $$;
 `;
 
 type Deps = {
@@ -291,8 +305,11 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
   switch (request.action) {
     case "pair_start": {
       const caps = request.capabilities ?? browserCapabilities;
-      if (caps.some(isTerminalCapability) && (request.platform !== "linux" || !caps.every(isTerminalCapability)))
-        return problem(400, "Invalid device capabilities.");
+      if (caps.some(isTerminalCapability)) {
+        const linux = request.platform === "linux" && caps.every(isTerminalCapability);
+        const windows = request.platform === "windows" && caps.length === 1 && caps[0] === "disk_space";
+        if (!linux && !windows) return problem(400, "Invalid device capabilities.");
+      }
       if (!await allow(db, scope + ":start", 8, 600)) return tooMany(600);
       const secret = deps.codeSecret();
       if (!secret) return problem(503, "Device pairing is not configured.");
@@ -386,8 +403,8 @@ async function deviceAction(db: PoolClient, token: string, request: DeviceInput)
   if (!owner) return problem(401, "Device is not authorized.");
   await ownerLock(db, owner);
   // Revocation and progress share the owner lock. Always re-check the token within that lock.
-  const device = (await db.query<{ id: string; paired: boolean; token_expires_at: Date | null; capabilities: TaskKind[] }>(`
-    SELECT id,paired_at IS NOT NULL AS paired,token_expires_at,capabilities FROM igseek_connector_devices WHERE owner_id=$1
+  const device = (await db.query<{ id: string; paired: boolean; token_expires_at: Date | null; capabilities: TaskKind[]; platform: string }>(`
+    SELECT id,paired_at IS NOT NULL AS paired,token_expires_at,capabilities,platform FROM igseek_connector_devices WHERE owner_id=$1
     AND token_hash=$2 AND revoked_at IS NULL AND (token_expires_at>statement_timestamp() OR (paired_at IS NULL AND pair_expires_at>statement_timestamp()))`, [owner, hash])).rows[0];
   if (!device) return problem(401, "Device is not authorized.");
   if (!await allow(db, "device:" + device.id, 36, 60)) return tooMany(60);
@@ -395,7 +412,7 @@ async function deviceAction(db: PoolClient, token: string, request: DeviceInput)
   if (device.paired) await db.query(`UPDATE igseek_connector_devices SET last_seen_at=now()
     WHERE owner_id=$1 AND id=$2 AND (last_seen_at IS NULL OR last_seen_at<now()-interval '10 seconds')`, [owner, device.id]);
   if (request.action === "pair_status") return json({ deviceId: device.id, state: device.paired ? "paired" : "pending",
-    ...(device.token_expires_at ? { tokenExpiresAt: device.token_expires_at.toISOString(), capabilities: device.capabilities } : {}) });
+    ...(device.token_expires_at ? { tokenExpiresAt: device.token_expires_at.toISOString(), capabilities: device.capabilities, platform: device.platform } : {}) });
   if (!device.paired) return problem(403, "Confirm pairing before taking tasks.");
 
   if (request.action === "task_next") {
@@ -447,11 +464,33 @@ function validReceipt(kind: TaskKind, request: Extract<DeviceInput, { action: "t
   }
 }
 
+let previewConnectorPool: Pool | undefined;
+function connectorPool(): Pool {
+  if (process.env.VERCEL_ENV !== "preview") return getPostgresPool();
+  if (!process.env.DEVICE_CONNECTOR_PREVIEW_CODE_SECRET?.trim()) {
+    throw new Error("An isolated connector preview secret is required.");
+  }
+  if (previewConnectorPool) return previewConnectorPool;
+  const url = new URL(process.env.DEVICE_CONNECTOR_PREVIEW_DATABASE_URL || "");
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || !url.username || url.pathname.length < 2) {
+    throw new Error("An isolated connector preview database is required.");
+  }
+  // Whitelist only the connection address and credentials. URL options may
+  // not override TLS verification or control libpq compatibility flags.
+  url.search = "";
+  url.hash = "";
+  previewConnectorPool = new Pool({ connectionString: url.toString(), ssl: { rejectUnauthorized: true },
+    max: 3, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000 });
+  return previewConnectorPool;
+}
+
 export function createDeviceConnectorHandler(deps: Partial<Deps> = {}) {
   const configured: Deps = {
-    pool: getPostgresPool,
+    pool: connectorPool,
     verifyOwner: async token => (await verifyFirebaseIdToken(token))?.uid ?? null,
-    codeSecret: () => process.env.DEVICE_CONNECTOR_CODE_SECRET || process.env.SESSION_SECRET || "",
+    codeSecret: () => process.env.VERCEL_ENV === "preview"
+      ? process.env.DEVICE_CONNECTOR_PREVIEW_CODE_SECRET || ""
+      : process.env.DEVICE_CONNECTOR_CODE_SECRET || process.env.SESSION_SECRET || "",
     ...deps,
   };
   let init: Promise<unknown> | undefined;

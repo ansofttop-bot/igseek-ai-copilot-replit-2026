@@ -369,3 +369,116 @@ test("terminal disk space is a parameter-free capability, and only its reviewed 
   assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks[0].result.output,"Fixture filesystem 12G available\n");
   assert.equal((await ok(otherToken,"task_list",{})).tasks.length,0);
 });
+
+test("Windows pairs from the app with disk-space only and never executes the check in the browser", {timeout: 110_000}, async t => {
+  uid = "fixture_windows_disk"; token = testToken(uid); accounts.set(token,uid);
+  const setup = await session(t, "owner"), owner = await setup.context().newPage();
+  const browserActions = [];
+  setup.on("request", r => {
+    if (new URL(r.url()).pathname === endpoint) browserActions.push(r.postDataJSON());
+  });
+  await go(setup);
+  await tid(setup,"connector-open").click();
+  await tid(setup,"connector-local").click();
+  await tid(setup,"device-terminal-mode").selectOption("windows");
+  await tid(setup,"device-windows-scope").waitFor();
+  assert.equal(await setup.getByRole("checkbox").count(), 0, "Windows must not inherit Linux/Git capability checkboxes");
+  await tid(setup,"device-name").fill("My Windows PC");
+  const pair = await responseOn(setup,"pair_start", () => tid(setup,"device-pair-start").click());
+  assert.deepEqual(browserActions.find(a => a.action === "pair_start"), {
+    action:"pair_start", name:"My Windows PC", platform:"windows", capabilities:["disk_space"],
+  });
+  const pairingUrl = new URL(await qrValue(setup));
+  assert.equal(pairingUrl.hash, "#device-pair=" + pair.code);
+  assert.ok(!pairingUrl.href.includes(pair.deviceToken), "QR must not include the native credential");
+  await go(owner, pairingUrl.hash);
+  assert.equal((await ok(token,"device_list")).devices.some(d => d.id === pair.deviceId), false);
+  await responseOn(owner,"pair_confirm", ()=>tid(owner,"connector-pair").click());
+  await setup.bringToFront();
+  await tid(setup,"device-terminal-ready").waitFor();
+  const invocation = await tid(setup,"device-windows-invocation").textContent();
+  assert.equal(invocation, ".\\IGseek-Connector-Windows-x64.exe --origin " + origin);
+  assert.equal(await tid(setup,"device-terminal-secret").count(), 0);
+  await tid(setup,"device-terminal-reveal").click();
+  assert.equal(await tid(setup,"device-terminal-secret").inputValue(), pair.deviceToken);
+  await tid(setup,"device-terminal-reveal").click();
+  assert.equal(await tid(setup,"device-terminal-secret").count(), 0);
+  assert.ok(!setup.url().includes(pair.deviceToken));
+  const select = tid(owner,"connector-devices");
+  await select.selectOption(pair.deviceId);
+  assert.deepEqual(await tid(owner,"connector-kind").locator("option").evaluateAll(opts => opts.map(o => o.value)), ["disk_space"]);
+  await tid(owner,"connector-send").click();
+  assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.length, 0);
+  const { task } = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
+  assert.equal(task.kind,"disk_space");
+  await sleep(2800);
+  assert.ok(browserActions.every(a => a.action !== "task_next" && a.action !== "task_progress"));
+  assert.equal(await tid(setup,"device-ready").count(), 0);
+});
+
+test("same device: two tabs in one profile receive a typed file-name task and show its receipt", {timeout: 110_000}, async t => {
+  uid = "fixture_same_device"; token = testToken(uid); accounts.set(token,uid);
+  const receiver = await session(t, "owner");
+  const pair = await startPair(receiver, "Receiver in this browser");
+  const owner = await receiver.context().newPage();
+  assert.equal(owner.context(), receiver.context());
+  await go(owner); await tid(owner,"connector-open").click();
+  await tid(owner,"connector-code").fill(pair.code);
+  await responseOn(owner,"pair_confirm",()=>tid(owner,"connector-pair").click());
+  await tid(owner,"connector-devices").selectOption(pair.deviceId);
+  await tid(owner,"connector-kind").selectOption("choose_text_files");
+  await tid(owner,"connector-send").click();
+  const { task } = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
+  await receiver.bringToFront();
+  await state(pair.deviceId,task.id,"awaiting_confirmation");
+  const source = Buffer.from("The original bytes stay on this device.");
+  await tid(receiver,"device-task-choose-files").setInputFiles({name:"same-device.md",mimeType:"text/plain",buffer:source});
+  await tid(receiver,"device-task-chosen-files").getByRole("checkbox",{name:/same-device\.md/}).check();
+  await responseOn(receiver,"task_progress",()=>tid(receiver,"device-task-share-files").click());
+  assert.equal((await state(pair.deviceId,task.id,"completed")).detail,"user_shared");
+  await owner.bringToFront();
+  await tid(owner,"connector-refresh").click();
+  const receipt = tid(owner,"connector-file-result");
+  await receipt.waitFor();
+  assert.match(await receipt.textContent(), /same-device\.md/);
+  assert.ok(!(await receipt.textContent()).includes(source.toString()));
+  const saved = (await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.find(t=>t.id===task.id);
+  assert.deepEqual(saved.result,{files:[{name:"same-device.md",size:source.length}]});
+});
+
+test("same Linux device: IGseek assistant UI sends a task to the local foreground connector and renders real disk result", { timeout: 125_000, skip: !process.env.IGSEEK_SAME_DEVICE_CLI || !process.env.IGSEEK_SAME_DEVICE_DRIVER }, async t => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  uid = 'fixture_same_linux'; token = testToken(uid); accounts.set(token,uid);
+  const setup = await session(t, 'owner');
+  const owner = await setup.context().newPage();
+  owner.setDefaultTimeout(22_000);
+  await go(setup); await tid(setup,'connector-open').click(); await tid(setup,'connector-local').click();
+  await tid(setup,'device-terminal-mode').selectOption('terminal');
+  await tid(setup,'device-name').fill('This Linux PC');
+  const pair = await responseOn(setup,'pair_start',()=>tid(setup,'device-pair-start').click());
+  await go(owner,'#device-pair=' + pair.code);
+  await responseOn(owner,'pair_confirm',()=>tid(owner,'connector-pair').click());
+  await tid(setup,'device-terminal-ready').waitFor(); await tid(setup,'device-terminal-reveal').click();
+  const sameDeviceToken = await tid(setup,'device-terminal-secret').inputValue();
+  assert.equal(sameDeviceToken, pair.deviceToken);
+  await tid(owner,'connector-devices').selectOption(pair.deviceId);
+  await tid(owner,'connector-kind').selectOption('disk_space');
+  await tid(owner,'connector-send').click();
+  const { task }=await responseOn(owner,'task_create',()=>tid(owner,'connector-send-confirm').click());
+  const cli=spawn('python3',[process.env.IGSEEK_SAME_DEVICE_DRIVER, process.env.IGSEEK_SAME_DEVICE_CLI,origin],{stdio:['pipe','pipe','pipe']});
+  t.after(()=>{if(cli.exitCode===null)cli.kill('SIGTERM');});
+  let out='', err=''; cli.stdout.on('data',x=>{out+=x;}); cli.stderr.on('data',x=>{err+=x;});
+  const done=once(cli,'close'); cli.stdin.write(JSON.stringify({token:sameDeviceToken})+'\n');
+  await until('real local df output preview',()=>{
+    if(cli.exitCode!==null) throw Error(err||'local cli exited');
+    return out.includes('local-df-ready');
+  },35_000);
+  const before = (await ok(token,'task_list',{deviceId:pair.deviceId})).tasks.find(x=>x.id===task.id);
+  assert.equal(before.status,'awaiting_confirmation'); assert.equal(before.result,undefined);
+  cli.stdin.end('send\n');
+  assert.equal((await done)[0],0,err);
+  await tid(owner,'connector-refresh').click();
+  const result = tid(owner,'connector-disk-output'); await result.waitFor();
+  assert.match(await result.innerText(),/Filesystem/);
+});

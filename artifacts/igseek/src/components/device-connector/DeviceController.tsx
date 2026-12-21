@@ -25,7 +25,7 @@ const taskLabels: Record<DeviceTaskKind, [string, string]> = {
   save_text: ['Save a text file', 'Сохранить текстовый файл'],
   choose_text_files: ['Request selected file names', 'Запросить имена выбранных файлов'],
   open_https_link: ['Open a public HTTPS link', 'Открыть публичную HTTPS-ссылку'],
-  disk_space: ['Check free space (Linux terminal)', 'Свободное место на ПК (терминал Linux)'],
+  disk_space: ['Check free space (desktop companion)', 'Свободное место на ПК'],
   git_status: ['Check Git status (Linux terminal)', 'Проверить статус Git (терминал Linux)'],
 };
 const supports = (device: Device, kind: DeviceTaskKind) => device.capabilities ? device.capabilities.includes(kind) : kind === 'save_text';
@@ -196,8 +196,8 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
     </div>
     {local ? <DeviceCompanion accessToken={accessToken} ownerKey={ownerKey} en={en} /> : <>
       <section className={card}>
-        <h3 className="font-semibold">{en ? 'Pair another device' : 'Подключить другое устройство'}</h3>
-        <p className={note}>{en ? 'Sign in to the same IGseek account on both devices. On the other device choose “Receive on this device”. Scan its QR with your camera, or enter its code here. Confirm only a code shown on a device you control.' : 'Войдите на обоих устройствах в один аккаунт IGseek. На другом устройстве выберите «Принимать на этом устройстве». Отсканируйте его QR камерой или введите код здесь. Подтверждайте только код со своего устройства.'}</p>
+        <h3 className="font-semibold">{en ? 'Pair a receiver' : 'Подключить приёмник'}</h3>
+        <p className={note}>{en ? 'Open “Receive on this device” in another tab or on another device signed into the same IGseek account. Scan its QR or enter its code here. Confirm only a code from a receiver you control.' : 'Откройте «Принимать на этом устройстве» в другой вкладке или на другом устройстве в том же аккаунте IGseek. Отсканируйте QR или введите код здесь. Подтверждайте только код своего приёмника.'}</p>
         <label className="block text-sm">{en ? '8-digit code' : '8-значный код'}
           <input data-testid="connector-code" className={field} inputMode="numeric" autoComplete="off" maxLength={8} spellCheck={false} value={code} disabled={busy}
             onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))} />
@@ -251,7 +251,7 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
           {url && !link && <span className={note}>{en ? 'Use a public HTTPS address without credentials or private links.' : 'Укажите публичный HTTPS-адрес без логина, пароля и приватных ссылок.'}</span>}
         </label>}
         {activeKind === 'choose_text_files' && <p className={note}>{en ? 'The receiving browser lets you select .txt/.md files. Only names and sizes you approve are returned; no paths or contents.' : 'В браузере на устройстве выберите файлы .txt/.md. Вернутся только одобренные вами имена и размеры, без путей и содержимого.'}</p>}
-        {activeKind === 'disk_space' && <p className={note}>{en ? 'The Linux receiver checks free space on the root filesystem. No project folder or custom command is needed. The terminal controls permission to run and share.' : 'Приёмник Linux проверит свободное место в корневой файловой системе. Папка проекта и произвольная команда не нужны. Разрешение на проверку и передачу результата выдаётся в терминале.'}</p>}
+        {activeKind === 'disk_space' && <p className={note}>{en ? 'On Linux the companion checks the root filesystem; on Windows it checks the system drive. No project path or custom command is sent. The companion controls permission to check and share.' : 'На Linux проверяется корневая файловая система, на Windows — системный диск. Путь к проекту и команда не передаются. Проверка и отправка результата подтверждаются в приложении на ПК.'}</p>}
         {activeKind === 'git_status' && <p className={note}>{en ? 'Requires the IGseek Linux terminal receiver. It asks for consent to check Git status in the project chosen locally and asks before sharing output. The browser does not run Git.' : 'Нужен приёмник IGseek для терминала Linux. Он запросит согласие на проверку статуса Git в проекте, выбранном локально, и отдельное согласие на отправку вывода. Браузер Git не запускает.'}</p>}
         {!preview ? <button type="button" data-testid="connector-send" className={primary} disabled={busy || !!revoke || !device || !payload} onClick={() => { if (device && payload) setPreview({device, payload}); }}>{en ? 'Review task' : 'Проверить задачу'}</button> :
           <div className="space-y-2 rounded-lg border p-3">
@@ -266,7 +266,7 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
               <p className={note}>{en ? 'IGseek will relay this address to that browser. It opens only if you click there. The site may redirect you. Loading the page is not verified.' : 'IGseek передаст этот адрес в браузер устройства. Новая вкладка откроется только после нажатия там. Сайт может перенаправить вас. Загрузка страницы не проверяется.'}</p>
             </>}
             {preview.payload.kind === 'choose_text_files' && <p className={note}>{en ? 'Share selected file names and sizes back to your IGseek account only after reviewing them on the receiving device. Private names should stay unchecked.' : 'Отправка имён и размеров выбранных файлов в ваш аккаунт IGseek начнётся только после проверки на устройстве. Не отмечайте приватные имена.'}</p>}
-            {preview.payload.kind === 'disk_space' && <p className={note}>{en ? 'Request a free-space check on this Linux PC’s root filesystem. No files are read or listed and no project path is sent.' : 'Запросить свободное место в корневой файловой системе этого ПК Linux. Файлы не читаются и не перечисляются; путь к проекту не отправляется.'}</p>}
+            {preview.payload.kind === 'disk_space' && <p className={note}>{en ? 'Request available space on this PC’s system drive or root filesystem. No files are read or listed and no project path is sent.' : 'Запросить свободное место на системном диске или в корневой файловой системе этого ПК. Файлы не читаются и не перечисляются, путь к проекту не отправляется.'}</p>}
             {preview.payload.kind === 'git_status' && <p className={note}>{en ? 'Request the status of the Git project picked in the Linux terminal, not a command or project path. Approved output can contain local file names.' : 'Это запрос статуса Git для проекта, выбранного в терминале Linux, а не передача команды или пути. Одобренный вывод может содержать имена локальных файлов.'}</p>}
             <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={() => setPreview(null)}>{en ? 'Edit' : 'Изменить'}</button>
               <button type="button" data-testid="connector-send-confirm" className={primary} disabled={busy} onClick={() => void act(async () => {

@@ -273,3 +273,40 @@ test("HTTPS validation is lexical; executable, local, nonstandard, and credentia
     assert.equal(normalizeConnectorHttpsLink(url), null, url);
   }
 });
+
+test("Windows disk-only pairing upgrades a v2 database without widening terminal scopes", { skip: !pool }, async () => {
+  const who = "test-windows-disk";
+  // Simulate an existing v2 database; its old CHECK rejected Windows disk_space.
+  await pool!.query("ALTER TABLE igseek_connector_devices DROP CONSTRAINT igseek_connector_devices_v3_capabilities");
+  await pool!.query("ALTER TABLE igseek_connector_devices ADD CONSTRAINT igseek_connector_devices_v2_capabilities CHECK (capabilities <@ ARRAY['save_text','choose_text_files','open_https_link']::text[] OR (platform='linux' AND capabilities <@ ARRAY['git_status','disk_space']::text[]))");
+  const cold = createDeviceConnectorHandler({ pool: () => pool!, verifyOwner: async token => token === who ? who : null,
+    codeSecret: () => "local test key - never production" });
+  const api = async (data: Payload, token = who) => {
+    const reply = await cold(new Request("https://test.invalid/api/device-connector", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(token === who ? { authorization: "Bearer " + who } : { "x-igseek-device-token": token }) },
+      body: JSON.stringify(data),
+    }));
+    return { status: reply.status, data: await reply.json() };
+  };
+  for (const caps of [["git_status"], ["disk_space", "save_text"], ["git_status", "disk_space"]])
+    assert.equal((await api({ action: "pair_start", name: "Windows", platform: "windows", capabilities: caps })).status, 400);
+  const started = await api({ action: "pair_start", name: "Windows PC", platform: "windows", capabilities: ["disk_space"] });
+  assert.equal(started.status, 200);
+  const { deviceId, deviceToken, code } = started.data;
+  assert.equal((await api({ action: "pair_confirm", code })).status, 200);
+  const receiver = (await api({ action: "pair_status" }, deviceToken)).data;
+  assert.equal(receiver.platform, "windows");
+  assert.deepEqual(receiver.capabilities, ["disk_space"]);
+  assert.equal((await api({ action: "task_create", deviceId, kind: "git_status" })).status, 409);
+  assert.equal((await api({ action: "task_create", deviceId, kind: "disk_space", path: "D:" })).status, 400);
+  const job = await api({ action: "task_create", deviceId, kind: "disk_space" });
+  assert.equal(job.status, 200);
+  const taskId = job.data.task.id;
+  assert.equal((await api({ action: "task_next" }, deviceToken)).data.task.kind, "disk_space");
+  assert.equal((await api({ action: "task_progress", status: "awaiting_confirmation", taskId }, deviceToken)).status, 200);
+  assert.equal((await api({ action: "task_progress", status: "completed", taskId, detail: "terminal_exit", result: { output: "Available: 100 bytes" } }, deviceToken)).status, 200);
+  assert.deepEqual((await api({ action: "task_list", deviceId })).data.tasks[0].result, { output: "Available: 100 bytes" });
+  assert.equal((await api({ action: "device_revoke", deviceId })).status, 200);
+  assert.equal((await api({ action: "task_next" }, deviceToken)).status, 401);
+});
