@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zip_export_title">Сохранить ZIP-файл?</string>
+    <string name="zip_export_choose">Выбрать место сохранения</string>
+</resources>

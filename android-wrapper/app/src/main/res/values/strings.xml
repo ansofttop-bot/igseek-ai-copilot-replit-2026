@@ -8,4 +8,6 @@
     <string name="widget_open">Open</string>
     <string name="widget_new_chat">New chat</string>
     <string name="widget_tagline">AI copilot for creators &amp; builders</string>
+    <string name="zip_export_title">Save ZIP file?</string>
+    <string name="zip_export_choose">Choose where to save</string>
 </resources>
