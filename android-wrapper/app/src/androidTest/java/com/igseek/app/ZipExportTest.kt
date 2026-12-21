@@ -18,6 +18,7 @@ import android.webkit.WebViewClient
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -65,6 +66,15 @@ class ZipExportTest {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         val inst = InstrumentationRegistry.getInstrumentation()
         val context = inst.targetContext
+        assertTrue("Android System WebView must support origin-scoped messages",
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+        val trusted = Uri.parse(context.getString(R.string.app_web_url))
+        assertEquals("https", trusted.scheme)
+        assertFalse("The app must configure an exact HTTPS host", trusted.host.isNullOrBlank())
+        val fixtureUrl = trusted.buildUpon().path("/__zip_save_test").clearQuery().fragment(null).build()
+        val trustedOrigin = "https://${trusted.host}" +
+            if (trusted.port in 1..65535 && trusted.port != 443) ":${trusted.port}" else ""
+        val foreignOrigin = "https://zip-foreign.invalid"
         val resolver = context.contentResolver
         val doc = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "igseek-zip-test-${UUID.randomUUID()}.zip")
@@ -89,14 +99,15 @@ class ZipExportTest {
         }
         val html = """
             <!doctype html><meta charset="utf-8"><script>
-            window.replies={};window.childPort='pending';
+            window.zipFixture=true;window.replies={};window.childPort='pending';
+            window.IGseekNativeBridge?.pageReady?.();
             if(window.IGseekSaveZip) IGseekSaveZip.addEventListener('message', e => {
                 const r=JSON.parse(e.data);window.replies[r.id]=r.status;
             });
             window.addEventListener('message', e => {
-                if (e.origin === 'https://other.invalid') window.childPort=e.data;
+                if (e.origin === '$foreignOrigin') window.childPort=e.data;
             });
-            </script><body><iframe src="https://other.invalid/child"></iframe>
+            </script><body><iframe src="$foreignOrigin/child"></iframe>
             <iframe id="same" src="/same"></iframe></body>
         """.trimIndent()
 
@@ -114,12 +125,15 @@ class ZipExportTest {
                     assertTrue(done.await(10, TimeUnit.SECONDS))
                     return value.get()
                 }
-                fun awaitJs(js: String) {
+                fun awaitJs(js: String, description: String = js) {
                     repeat(100) {
                         if (evaluate("!!($js)") == "true") return
                         Thread.sleep(100)
                     }
-                    fail("Timed out: $js")
+                    fail("Timed out: $description " + evaluate(
+                        "[location.origin,document.readyState,!!window.zipFixture,typeof window.IGseekSaveZip,window.childPort," +
+                            "document.querySelector('#same')?.contentWindow?.fixtureState]",
+                    ))
                 }
                 fun clickNative(text: String) {
                     repeat(100) {
@@ -136,21 +150,33 @@ class ZipExportTest {
                     view.webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse {
                             val body = when {
-                                r.url.host == "other.invalid" -> "<script>parent.postMessage(typeof IGseekSaveZip,'*')</script>"
-                                r.url.path == "/same" -> """<script>
-                                    window.ready=false;
-                                    IGseekSaveZip.postMessage(JSON.stringify({id:'subframe',action:'start',filename:'x.zip',size:22}));
-                                    window.ready=true;
+                                r.url.host == "zip-foreign.invalid" -> "<script>parent.postMessage(typeof window.IGseekSaveZip,'$trustedOrigin')</script>"
+                                r.url.host == trusted.host && r.url.path == "/same" -> """<script>
+                                    window.fixtureState = 'loaded';
+                                    window.childReply = null;
+                                    const port = window.IGseekSaveZip;
+                                    if (port) {
+                                        port.addEventListener('message', e => { window.childReply = e.data; });
+                                        port.postMessage(JSON.stringify({id:'subframe',action:'start',filename:'x.zip',size:22}));
+                                        window.fixtureState = 'attempted';
+                                    } else {
+                                        window.fixtureState = 'no-bridge';
+                                    }
                                 </script>"""
-                                else -> html
+                                r.url.host == trusted.host && r.url.path == "/__zip_save_test" -> html
+                                else -> "<!doctype html><title>unrelated</title>"
                             }
                             return WebResourceResponse("text/html", "utf-8", body.byteInputStream())
                         }
                     }
-                    view.loadUrl("https://igseekai.vercel.app/__zip_save_test")
+                    view.loadUrl(fixtureUrl.toString())
                 }
 
-                awaitJs("window.IGseekSaveZip && window.childPort==='undefined' && document.querySelector('#same')?.contentWindow.ready")
+                awaitJs("location.origin===${JSONObject.quote(trustedOrigin)} && window.zipFixture", "configured trusted fixture")
+                awaitJs("typeof window.IGseekSaveZip?.postMessage==='function'", "origin-scoped bridge on the trusted main frame")
+                awaitJs("window.childPort==='undefined'", "foreign origin never receives the native message object")
+                awaitJs("['attempted','no-bridge'].includes(document.querySelector('#same')?.contentWindow?.fixtureState)",
+                    "trusted iframe attempted a request if the bridge was injected, or had no bridge")
                 fun send(id: String, data: ByteArray, expected: String) {
                     fun post(value: JSONObject) {
                         evaluate("IGseekSaveZip.postMessage(${JSONObject.quote(value.toString())})")
@@ -169,6 +195,8 @@ class ZipExportTest {
                 val choose = context.getString(R.string.zip_export_choose)
                 val zip = sampleZip()
                 send("wrong-file", ByteArray(31), "invalid")
+                // Round trip in the main frame proves the child did not reserve a transfer.
+                assertEquals("true", evaluate("document.querySelector('#same').contentWindow.childReply===null"))
                 assertEquals(0, launches.get())
                 send("cancel-dialog", zip, "awaiting-user")
                 clickNative(context.getString(android.R.string.cancel))
