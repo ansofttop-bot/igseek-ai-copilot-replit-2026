@@ -49,7 +49,7 @@ export function DeviceConnectorTool(props: Props) {
     <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl overflow-y-auto overscroll-contain rounded-xl p-4 sm:p-6"
       onCloseAutoFocus={e => { if (trigger.current) { e.preventDefault(); trigger.current.focus(); } }}>
       <div className="space-y-2 pr-5"><DialogTitle>{en ? 'Device connector' : 'Коннектор устройств'}</DialogTitle>
-        <DialogDescription>{en ? 'Send approved tasks to a paired receiver, including another tab on this device. Keep the receiving browser tab visible, or use a foreground desktop companion. No general access to files or apps.' : 'Отправляйте подтверждённые задачи привязанному приёмнику, в том числе в другую вкладку на этом устройстве. Для приёма в браузере держите вкладку видимой; приложение для ПК должно оставаться запущенным. Общего доступа к файлам и приложениям нет.'}</DialogDescription></div>
+        <DialogDescription>{en ? 'Tasks are sent only to a running receiver. On this device, switch between Send and Receive in this dialog without closing it and keep IGseek in the foreground. No general access to files or apps.' : 'Задачи отправляются только работающему приёмнику. На одном устройстве переключайтесь между отправкой и приёмом в этом окне и держите IGseek на экране. Общего доступа к файлам и приложениям нет.'}</DialogDescription></div>
       {open && <AuthenticatedPanel key={props.isGuest ? 'guest' : props.uid || 'signed-out'} {...props} onRequireAuth={() => {setOpen(false); props.onRequireAuth();}}/>}
     </DialogContent>
   </Dialog>;

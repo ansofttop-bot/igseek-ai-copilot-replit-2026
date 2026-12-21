@@ -7,7 +7,7 @@ import {
 } from "@/lib/device-companion";
 import { BROWSER_DEVICE_TASKS, TERMINAL_DEVICE_TASKS, MAX_SHARED_FILES, publicHttpsDestination, selectedTextFileMetadata, type SharedTextFile } from "@/lib/device-task-browser";
 
-type Props = { accessToken: string; en: boolean; ownerKey?: string };
+type Props = { accessToken: string; en: boolean; ownerKey?: string; panelActive?: boolean };
 type Mode = "ready" | "fallback" | "receipt";
 type Notice = "pair" | "expired" | "connection" | "revoked" | "withdrawn" | "save" | "report" | "no-picker";
 const POLL = 2_500;
@@ -24,7 +24,7 @@ export function DeviceCompanion(props: Props) {
   return <CompanionSession key={props.ownerKey ?? "device"} {...props} />;
 }
 
-function CompanionSession({ accessToken, en }: Props) {
+function CompanionSession({ accessToken, en, panelActive = true }: Props) {
   const platform = detectDevicePlatform(typeof navigator === "undefined" ? "" : navigator.userAgent);
   const [name, setName] = useState(platform === "browser" ? "" : platform === "macos" ? "Mac" : platform === "android" ? "Android" : platform === "linux" ? "Linux PC" : "Windows PC");
   const [pair, setPair] = useState<DevicePair | null>(null);
@@ -50,6 +50,8 @@ function CompanionSession({ accessToken, en }: Props) {
   const [reported, setReported] = useState<DeviceOutcome | null>(null);
   const operation = useRef<AbortController | null>(null);
   const confirmationRef = useRef(0);
+
+  useEffect(() => { if (!panelActive) { setRevealed(false); setCopyState(null); } }, [panelActive]);
 
   const secure = typeof location !== "undefined" && secureDeviceOrigin(location.origin);
   const tr = (english: string, russian: string) => en ? english : russian;
@@ -199,13 +201,13 @@ function CompanionSession({ accessToken, en }: Props) {
   };
 
   const settle = async (result: DeviceOutcome) => {
-    if (!task || !pair) return;
+    if (!panelActive || !task || !pair) return;
     const job = begin(); if (!job) return;
     try { await report(task, result, job, pair); } finally { finish(job); }
   };
 
   const save = async () => {
-    if (!task || task.kind !== "save_text" || !pair || mode !== "ready" || document.visibilityState !== "visible") return;
+    if (!panelActive || !task || task.kind !== "save_text" || !pair || mode !== "ready" || document.visibilityState !== "visible") return;
     if (Date.now() - confirmationRef.current > FRESH || Date.now() >= task.expiresAt) { setNotice("connection"); setVerified(0); return; }
     const job = begin(); if (!job) return;
     setNotice(null);
@@ -243,7 +245,7 @@ function CompanionSession({ accessToken, en }: Props) {
   };
 
   const ready = !!verified && Date.now() - verified <= FRESH && !!task && Date.now() < task.expiresAt && !busy;
-  const fresh = () => !!task && !!pair && !operation.current && mode === "ready" && document.visibilityState === "visible"
+  const fresh = () => panelActive && !!task && !!pair && !operation.current && mode === "ready" && document.visibilityState === "visible"
     && Date.now() - confirmationRef.current <= FRESH && Date.now() < task.expiresAt;
   const share = async () => {
     if (!task || task.kind !== "choose_text_files" || !pair || !fresh()) return;
@@ -274,7 +276,7 @@ function CompanionSession({ accessToken, en }: Props) {
     } catch { void settle({status: "error"}); }
   };
   const copySecret = async () => {
-    if (!pair || !paired || receiver === "browser" || !revealed || (tokenExpiry && tokenExpiry <= Date.now())) return;
+    if (!panelActive || !pair || !paired || receiver === "browser" || !revealed || (tokenExpiry && tokenExpiry <= Date.now())) return;
     try {
       await navigator.clipboard.writeText(pair.deviceToken);
       setCopyState("copied");
@@ -292,8 +294,8 @@ function CompanionSession({ accessToken, en }: Props) {
   return <section aria-label={tr("Device companion", "Приём задач на устройстве")} className="min-w-0 space-y-3">
     <h3 className="font-semibold">{tr("Receive tasks on this device", "Приём задач на этом устройстве")}</h3>
     <p className="text-sm text-muted-foreground">{tr(
-      "Select a web or desktop receiver. Keep this panel open and the tab visible during pairing. For browser tasks, leave it open to receive requests.",
-      "Выберите браузер или приложение для ПК. Во время привязки оставьте панель открытой, а вкладку видимой. Для приёма задач в браузере панель должна оставаться открытой.",
+      "Keep IGseek in the foreground on your phone. You can switch between Send and Receive in this dialog without stopping the browser receiver. Closing the dialog stops it.",
+      "На телефоне держите IGseek открытым на экране. Можно переключаться между отправкой и приёмом в этом окне, не прерывая приём. Если закрыть окно, приём в браузере остановится.",
     )}</p>
     {!secure && <p role="alert">{tr("Open IGseek over HTTPS to pair this device.", "Откройте IGseek по HTTPS, чтобы привязать устройство.")}</p>}
     {secure && !pair && <label className="block text-sm">{tr("Receiving mode", "Режим приёма")}
@@ -343,8 +345,8 @@ function CompanionSession({ accessToken, en }: Props) {
       )}</p>}
     </form>}
     {pair && !paired && <div className="space-y-2">
-      <p className="text-sm">{tr("On the sender, scan this QR or enter the code in Devices. On this same device, open Devices in a separate tab and enter the code there. The code is temporary.",
-        "На устройстве отправителя отсканируйте QR или введите код в разделе «Устройства». Если устройство одно, откройте «Устройства» в отдельной вкладке и введите код там. Код временный.")}</p>
+      <p className="text-sm">{tr("On the sender, scan this QR or enter the code in Devices. On the same device, switch to Send in this dialog and enter the code without closing it. The code is temporary.",
+        "На устройстве отправителя отсканируйте QR или введите код в разделе «Устройства». Если устройство одно, переключитесь на отправку в этом окне и введите код, не закрывая окно. Код временный.")}</p>
       <output data-testid="device-pair-code" className="block select-all font-mono text-lg tracking-[0.3em]">{pair.code}</output>
       {qr && <img data-testid="device-pair-qr" width={240} height={240} className="max-w-full" alt={tr("Pairing QR code", "QR-код привязки")} src={qr} />}
       {qrFailed && <p className="text-xs">{tr("QR unavailable. Use the pairing code above.", "QR недоступен. Используйте код выше.")}</p>}
@@ -366,7 +368,7 @@ function CompanionSession({ accessToken, en }: Props) {
       {tokenExpiry && <p className="text-xs">{tr("Expires", "Действует до")}: {new Date(tokenExpiry).toLocaleString(en ? "en-US" : "ru-RU")}</p>}
       <button type="button" className={button} data-testid="device-terminal-reveal" disabled={!!tokenExpiry && Date.now() >= tokenExpiry}
         onClick={() => {setRevealed(!revealed); setCopyState(null);}}>{revealed ? tr("Hide secret", "Скрыть секрет") : tr("Reveal device secret", "Показать секрет устройства")}</button>
-      {revealed && <div className="flex flex-wrap gap-2">
+      {panelActive && revealed && <div className="flex flex-wrap gap-2">
         <input data-testid="device-terminal-secret" aria-label={tr("Device bearer secret", "Секрет устройства")} readOnly value={pair.deviceToken} autoComplete="off" spellCheck={false} className="w-full rounded border bg-background p-2 font-mono text-xs" />
         <button type="button" className={button} data-testid="device-terminal-copy" onClick={() => void copySecret()}>{tr("Copy secret", "Копировать секрет")}</button>
         {copyState && <p role="status" className="text-sm">{copyState === "copied" ? tr("Copied to clipboard.", "Скопировано в буфер обмена.") : tr("Copy manually from the field.", "Скопируйте вручную из поля.")}</p>}

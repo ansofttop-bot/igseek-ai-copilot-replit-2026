@@ -20,6 +20,9 @@ const legacyOwner = "test-pilot";
 const legacyDevice = randomUUID();
 const legacyTask = randomUUID();
 const legacyReceipt = randomUUID();
+const legacyClaimedDevice = randomUUID();
+const legacyClaimedTask = randomUUID();
+const legacyClaimedToken = randomBytes(32).toString("base64url");
 const legacyToken = randomBytes(32).toString("base64url");
 before(async () => {
   if (!pool) return;
@@ -33,6 +36,15 @@ before(async () => {
     VALUES($1,$2,$3,'old.md','queued',NULL,'old bytes',now()+interval '10 min',NULL),
       ($4,$2,$3,'prior.txt','saved','system_write',NULL,now()+interval '10 min',now())`,
     [legacyTask, legacyOwner, legacyDevice, legacyReceipt]);
+  await pool.query("UPDATE igseek_connector_tasks SET offered_at=now() WHERE id=$1", [legacyTask]);
+  await pool.query(`
+    INSERT INTO igseek_connector_devices(id,owner_id,name,platform,token_hash,pair_expires_at,paired_at,token_expires_at)
+    VALUES($1,$2,'Previously acknowledged receiver','browser',$3,now()+interval '10 min',now(),now()+interval '12 hours')`,
+    [legacyClaimedDevice, legacyOwner, createHash("sha256").update(legacyClaimedToken).digest("hex")]);
+  await pool.query(`
+    INSERT INTO igseek_connector_tasks(id,owner_id,device_id,filename,status,text_data,offered_at,expires_at)
+    VALUES($1,$2,$3,'acknowledged.md','awaiting_confirmation','previously reviewed',now(),now()+interval '10 min')`,
+    [legacyClaimedTask, legacyOwner, legacyClaimedDevice]);
 });
 after(async () => { await pool?.end(); });
 
@@ -73,6 +85,7 @@ test("isolated PG: single-use pairing, cross-account isolation, scoped offers an
   const devices = await call({ action: "device_list" });
   assert.equal(devices.data.devices[0].id, aId);
   assert.deepEqual((await call({ action: "device_list" }, "test-alien")).data.devices, []);
+  assert.deepEqual((await call({ action: "task_next" }, aToken, true)).data, { task: null });
   const content = "Привет 📱\n\uFEFFстрока\r\n";
   const request = { action: "task_create", deviceId: aId, filename: "note.md", text: content };
   assert.equal((await call(request, "test-alien")).status, 404);
@@ -136,6 +149,7 @@ test("isolated PG: invalid codes are rate-limited, expiry cannot be bypassed", {
   assert.equal((await call({ action: "pair_status" }, pair.deviceToken, true)).status, 401);
   pair = (await call({ action: "pair_start", name: "New", platform: "android" }, owner)).data;
   assert.equal((await call({ action: "pair_confirm", code: pair.code }, owner)).status, 200);
+  assert.deepEqual((await call({ action: "task_next" }, pair.deviceToken, true)).data, { task: null });
   const task = (await call({ action: "task_create", deviceId: pair.deviceId, filename: "x.txt", text: "gone" }, owner)).data.task;
   await call({ action: "task_next" }, pair.deviceToken, true);
   await pool!.query("UPDATE igseek_connector_tasks SET expires_at=now()-interval '1 second' WHERE id=$1", [task.id]);
@@ -156,17 +170,21 @@ test("request validation without a database", async () => {
   assert.equal((await call({ action: "device_list" }, "test-alpha", false, { "x-igseek-device-token": "mixed-auth" })).status, 401);
 });
 
-test("pilot migration preserves old active and finished save_text rows across repeated initialization", { skip: !pool }, async () => {
+test("pilot migration preserves acknowledged work and receipts, but expires even previously offered legacy jobs without acknowledgement", { skip: !pool }, async () => {
   const { data: { devices } } = await call({ action: "device_list" }, legacyOwner);
   assert.deepEqual(devices.find((row: { id: string }) => row.id === legacyDevice)?.capabilities, ["save_text"]);
   const before = (await call({ action: "task_list", deviceId: legacyDevice }, legacyOwner)).data.tasks;
   assert.equal(before.find((row: { id: string }) => row.id === legacyReceipt)?.detail, "system_write");
-  assert.deepEqual((await call({ action: "task_next" }, legacyToken, true)).data.task, {
-    id: legacyTask, kind: "save_text", filename: "old.md", text: "old bytes", status: "queued",
-    expiresAt: before.find((row: { id: string }) => row.id === legacyTask).expiresAt,
-  });
-  assert.equal((await call({ action: "task_progress", taskId: legacyTask, status: "awaiting_confirmation" }, legacyToken, true)).status, 200);
-  assert.equal((await call({ action: "task_progress", taskId: legacyTask, status: "saved", detail: "system_write" }, legacyToken, true)).status, 200);
+  const expired = before.find((row: { id: string }) => row.id === legacyTask);
+  assert.equal(expired.status, "expired");
+  assert.equal(expired.deliveryError, "DEVICE_OFFLINE");
+  assert.equal((await pool!.query("SELECT text_data FROM igseek_connector_tasks WHERE id=$1", [legacyTask])).rows[0].text_data, null);
+  assert.deepEqual((await call({ action: "task_next" }, legacyToken, true)).data, { task: null });
+  const offered = (await call({ action: "task_next" }, legacyClaimedToken, true)).data.task;
+  assert.equal(offered.id, legacyClaimedTask);
+  assert.equal(offered.status, "awaiting_confirmation");
+  assert.equal(offered.text, "previously reviewed");
+  assert.equal((await call({ action: "task_progress", taskId: legacyClaimedTask, status: "saved", detail: "system_write" }, legacyClaimedToken, true)).status, 200);
   assert.equal((await call({ action: "task_create", deviceId: legacyDevice, filename: "again.md", text: "legacy request" }, legacyOwner)).status, 200);
   assert.equal((await call({ action: "task_create", deviceId: legacyDevice, kind: "choose_text_files" }, legacyOwner)).status, 409);
   const cold = createDeviceConnectorHandler({
@@ -177,7 +195,7 @@ test("pilot migration preserves old active and finished save_text rows across re
     body: '{"action":"task_list"}',
   }));
   assert.equal(reply.status, 200);
-  assert.equal((await reply.json()).tasks.length, 3);
+  assert.equal((await reply.json()).tasks.length, 4);
 });
 
 test("typed tasks deliver only allowed parameters and accept kind-specific consent receipts", { skip: !pool }, async () => {
@@ -190,6 +208,7 @@ test("typed tasks deliver only allowed parameters and accept kind-specific conse
     const { data: paired } = await call({ action: "pair_status" }, start.data.deviceToken, true);
     assert.equal(confirmed.data.tokenExpiresAt, paired.tokenExpiresAt);
     assert.ok(Date.parse(paired.tokenExpiresAt) > Date.now() + (11 * 3_600_000));
+    assert.deepEqual((await call({ action: "task_next" }, start.data.deviceToken, true)).data, { task: null });
     return { id: start.data.deviceId, token: start.data.deviceToken, capabilities: paired.capabilities };
   };
   const b = await pair("browser");
@@ -216,7 +235,8 @@ test("typed tasks deliver only allowed parameters and accept kind-specific conse
   assert.equal((await progress(b.token, git.id, "awaiting_confirmation")).status, 404);
   assert.equal((await progress(a.token, git.id, "awaiting_confirmation")).status, 409);
   const offered = (await next(a.token)).data.task;
-  assert.deepEqual(offered, { id: git.id, kind: "git_status", status: "queued", expiresAt: git.expiresAt });
+  assert.deepEqual(offered, { id: git.id, kind: "git_status", status: "queued", expiresAt: offered.expiresAt });
+  assert.ok(Date.parse(offered.expiresAt) >= Date.parse(git.expiresAt));
   const res = { detail: "terminal_exit", result: { output: "## main\n M src/file.ts\n" } };
   assert.equal((await progress(a.token, git.id, "completed", res)).status, 409);
   assert.equal((await progress(a.token, git.id, "awaiting_confirmation")).status, 200);
@@ -300,6 +320,7 @@ test("Windows disk-only pairing upgrades a v2 database without widening terminal
   assert.deepEqual(receiver.capabilities, ["disk_space"]);
   assert.equal((await api({ action: "task_create", deviceId, kind: "git_status" })).status, 409);
   assert.equal((await api({ action: "task_create", deviceId, kind: "disk_space", path: "D:" })).status, 400);
+  assert.deepEqual((await api({ action: "task_next" }, deviceToken)).data, { task: null });
   const job = await api({ action: "task_create", deviceId, kind: "disk_space" });
   assert.equal(job.status, 200);
   const taskId = job.data.task.id;
@@ -309,4 +330,70 @@ test("Windows disk-only pairing upgrades a v2 database without widening terminal
   assert.deepEqual((await api({ action: "task_list", deviceId })).data.tasks[0].result, { output: "Available: 100 bytes" });
   assert.equal((await api({ action: "device_revoke", deviceId })).status, 200);
   assert.equal((await api({ action: "task_next" }, deviceToken)).status, 401);
+});
+
+test("live delivery rejects stale presence and never replays unacknowledged payloads; acknowledged work can finish", { skip: !pool }, async () => {
+  const who = "test-live";
+  const paired = await call({ action: "pair_start", name: "Live receiver", platform: "browser" }, who);
+  const { deviceId, deviceToken, code } = paired.data;
+  assert.equal((await call({ action: "pair_confirm", code }, who)).status, 200);
+  assert.equal((await call({ action: "pair_status" }, deviceToken, true)).status, 200);
+  const isOnline = async () => (await call({ action: "device_list" }, who)).data.devices[0].online;
+  const poll = () => call({ action: "task_next" }, deviceToken, true);
+  const ack = (id: string) => call({ action: "task_progress", taskId: id, status: "awaiting_confirmation" }, deviceToken, true);
+  const make = (rest: Record<string, unknown> = {}) => call({ action: "task_create", deviceId,
+    filename: "note.txt", text: "private live content", ...rest }, who);
+  const stalePresence = () => pool!.query("UPDATE igseek_connector_devices SET last_poll_at=statement_timestamp()-interval '9 seconds' WHERE id=$1", [deviceId]);
+  const pastOffer = (id: string) => pool!.query("UPDATE igseek_connector_tasks SET claim_expires_at=statement_timestamp()-interval '1 second' WHERE id=$1", [id]);
+  const history = async (id: string) => (await call({ action: "task_list", deviceId }, who)).data.tasks.find((t: { id: string }) => t.id === id);
+
+  assert.equal(await isOnline(), false, "pair_status is never a receiving heartbeat");
+  const offline = await make();
+  assert.equal(offline.status, 409);
+  assert.deepEqual(offline.data, { error: "Device is offline. Keep the receiver open and try again.", code: "DEVICE_OFFLINE" });
+  assert.equal((await pool!.query("SELECT count(*)::int AS count FROM igseek_connector_tasks WHERE device_id=$1", [deviceId])).rows[0].count, 0);
+  assert.deepEqual((await poll()).data, { task: null });
+  assert.equal(await isOnline(), true);
+  await stalePresence();
+  assert.equal(await isOnline(), false);
+  assert.equal((await make()).data.code, "DEVICE_OFFLINE");
+  assert.equal((await pool!.query("SELECT count(*)::int AS count FROM igseek_connector_tasks WHERE device_id=$1", [deviceId])).rows[0].count, 0);
+  await poll();
+
+  const made = await make();
+  assert.equal(made.status, 200);
+  const task = made.data.task;
+  assert.ok(Date.parse(task.claimExpiresAt) < Date.parse(task.expiresAt) - 590_000);
+  assert.equal(task.text, undefined);
+  // The server offered it, but a lost HTTP response/no receiver ack must not
+  // turn a live delivery into a task that can be replayed later.
+  assert.equal((await poll()).data.task.id, task.id);
+  await pastOffer(task.id);
+  await stalePresence();
+  assert.equal((await ack(task.id)).status, 409);
+  assert.deepEqual((await poll()).data, { task: null });
+  const missed = await history(task.id);
+  assert.equal(missed.status, "expired");
+  assert.equal(missed.deliveryError, "DEVICE_OFFLINE");
+  assert.deepEqual((await pool!.query("SELECT text_data,target_url,claimed_at FROM igseek_connector_tasks WHERE id=$1", [task.id])).rows[0],
+    { text_data: null, target_url: null, claimed_at: null });
+
+  const link = (await call({ action: "task_create", deviceId, kind: "open_https_link", url: "https://example.com/live" }, who)).data.task;
+  await pastOffer(link.id);
+  assert.deepEqual((await poll()).data, { task: null });
+  assert.equal((await history(link.id)).deliveryError, "DEVICE_OFFLINE");
+  assert.equal((await pool!.query("SELECT target_url FROM igseek_connector_tasks WHERE id=$1", [link.id])).rows[0].target_url, null);
+
+  const next = (await make()).data.task;
+  const first = (await poll()).data.task;
+  assert.equal(first.id, next.id);
+  assert.equal((await ack(next.id)).status, 200);
+  await pastOffer(next.id);
+  await stalePresence();
+  const reread = (await poll()).data.task;
+  assert.equal(reread.id, next.id);
+  assert.equal(reread.status, "awaiting_confirmation");
+  assert.equal(reread.expiresAt, first.expiresAt, "receiver deadline is stable after its first offer");
+  assert.equal((await history(next.id)).deliveryError, undefined);
+  assert.equal((await call({ action: "task_progress", taskId: next.id, status: "saved", detail: "system_write" }, deviceToken, true)).status, 200);
 });

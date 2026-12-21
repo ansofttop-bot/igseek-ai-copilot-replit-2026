@@ -7,6 +7,10 @@ import { normalizeConnectorHttpsLink } from "./device-connector-link";
 
 const MAX_TEXT_BYTES = 96 * 1024;
 const MAX_REQUEST_BYTES = MAX_TEXT_BYTES * 6 + 4096;
+// Receivers poll every 2.5–3 s. Presence is a short lease, never established
+// by pairing/status reads. An offer is not claimed until the receiver acks it.
+const RECEIVING_LEASE_SECONDS = 8;
+const CLAIM_WINDOW_SECONDS = 6;
 const deviceId = z.string().uuid();
 const platforms = z.enum(["android", "linux", "windows", "macos", "browser"]);
 const detail = z.enum(["system_write", "user_confirmed", "terminal_exit", "user_shared", "browser_open_requested"]);
@@ -161,6 +165,22 @@ DO $$ BEGIN
       );
   END IF;
 END $$;
+ALTER TABLE igseek_connector_devices ADD COLUMN IF NOT EXISTS last_poll_at timestamptz;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='igseek_connector_tasks'::regclass
+    AND attname='claim_expires_at' AND NOT attisdropped) THEN
+    ALTER TABLE igseek_connector_tasks ADD COLUMN claim_expires_at timestamptz, ADD COLUMN claimed_at timestamptz;
+    -- The prior server marked only offered_at before returning an HTTP response.
+    -- Preserve acknowledged work, but never replay unacknowledged legacy tasks.
+    UPDATE igseek_connector_tasks SET claimed_at=COALESCE(offered_at,created_at)
+      WHERE status='awaiting_confirmation';
+    UPDATE igseek_connector_tasks SET status='expired',text_data=NULL,target_url=NULL,
+      claim_expires_at=statement_timestamp(),finished_at=statement_timestamp()
+      WHERE status='queued';
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS igseek_connector_claim_expiry_idx ON igseek_connector_tasks(claim_expires_at)
+  WHERE status='queued';
 `;
 
 type Deps = {
@@ -172,6 +192,7 @@ type Deps = {
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const problem = (status: number, error: string) => json({ error }, status);
+const deviceOffline = () => json({ error: "Device is offline. Keep the receiver open and try again.", code: "DEVICE_OFFLINE" }, 409);
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 const codeHash = (secret: string, owner: string, code: string) =>
   createHmac("sha256", secret).update("igseek-device-pair-v1\0").update(owner).update("\0").update(code).digest("hex");
@@ -215,6 +236,7 @@ async function parseBody(request: Request): Promise<Input> {
 type TaskRow = {
   id: string; device_id: string; filename: string | null; text_data: string | null; status: string; kind: TaskKind;
   detail: string | null; expires_at: Date; offered: boolean; target_url: string | null;
+  claim_expires_at: Date | null; claimed_at: Date | null;
   result_data: z.infer<typeof taskResult> | null; result_expires_at: Date | null; same_result: boolean;
 };
 
@@ -223,6 +245,8 @@ function publicTask(row: TaskRow) {
     id: row.id, deviceId: row.device_id, kind: row.kind,
     ...(row.filename !== null ? { filename: row.filename } : {}),
     status: row.status, expiresAt: row.expires_at.toISOString(),
+    ...(row.status === "queued" && row.claim_expires_at ? { claimExpiresAt: row.claim_expires_at.toISOString() } : {}),
+    ...(row.status === "expired" && row.claim_expires_at && !row.claimed_at ? { deliveryError: "DEVICE_OFFLINE" } : {}),
     ...(row.detail ? { detail: row.detail } : {}),
     ...(row.result_data ? { result: row.result_data, resultExpiresAt: row.result_expires_at?.toISOString() } : {}),
   };
@@ -235,7 +259,8 @@ async function sweep(pool: Pool) {
     WITH due_tasks AS (
       SELECT t.id FROM igseek_connector_tasks t JOIN igseek_connector_devices d ON d.id=t.device_id
       WHERE t.status IN ('queued','awaiting_confirmation')
-        AND (t.expires_at <= now() OR d.token_expires_at <= now())
+        AND (t.expires_at <= now() OR d.token_expires_at <= now()
+          OR (t.status='queued' AND (t.claim_expires_at IS NULL OR t.claim_expires_at<=now())))
       ORDER BY t.expires_at LIMIT 100 FOR UPDATE OF t SKIP LOCKED
     ), scrubbed AS (
       UPDATE igseek_connector_tasks t SET status='expired', text_data=NULL, target_url=NULL, finished_at=now()
@@ -288,12 +313,16 @@ async function expireForOwner(db: PoolClient, owner: string) {
   await db.query(`UPDATE igseek_connector_tasks t SET status='expired',text_data=NULL,target_url=NULL,finished_at=now()
     FROM igseek_connector_devices d WHERE t.owner_id=$1 AND d.id=t.device_id
       AND t.status IN ('queued','awaiting_confirmation')
-      AND (t.expires_at <= statement_timestamp() OR d.token_expires_at <= statement_timestamp())`, [owner]);
+      AND (t.expires_at <= statement_timestamp() OR d.token_expires_at <= statement_timestamp()
+        OR (t.status='queued' AND (t.claim_expires_at IS NULL OR t.claim_expires_at<=statement_timestamp())))`, [owner]);
   await db.query(`UPDATE igseek_connector_tasks SET result_data=NULL,result_expires_at=NULL
     WHERE owner_id=$1 AND result_expires_at<=statement_timestamp()`, [owner]);
 }
 async function getOwnerDevice(db: PoolClient, owner: string, id: string) {
-  return (await db.query<{ id: string; capabilities: TaskKind[] }>("SELECT id,capabilities FROM igseek_connector_devices WHERE owner_id=$1 AND id=$2 AND revoked_at IS NULL AND token_expires_at>statement_timestamp()", [owner, id])).rows[0];
+  return (await db.query<{ id: string; capabilities: TaskKind[]; online: boolean }>(`
+    SELECT id,capabilities,COALESCE(last_poll_at>statement_timestamp()-make_interval(secs=>$3),false) AS online
+    FROM igseek_connector_devices WHERE owner_id=$1 AND id=$2 AND revoked_at IS NULL AND token_expires_at>statement_timestamp()`,
+    [owner, id, RECEIVING_LEASE_SECONDS])).rows[0];
 }
 
 async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, deps: Deps): Promise<Response> {
@@ -347,12 +376,14 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       return row ? json({ deviceId: row.id, state: "paired", tokenExpiresAt: row.token_expires_at.toISOString() }) : problem(404, "Pairing code is invalid or expired.");
     }
     case "device_list": {
-      const devices = (await db.query<{ id: string; name: string; platform: string; last_seen_at: Date | null; capabilities: TaskKind[] }>(`
-        SELECT id,name,platform,last_seen_at,capabilities FROM igseek_connector_devices
+      const devices = (await db.query<{ id: string; name: string; platform: string; last_seen_at: Date | null; capabilities: TaskKind[]; online: boolean }>(`
+        SELECT id,name,platform,last_seen_at,capabilities,
+          COALESCE(last_poll_at>statement_timestamp()-make_interval(secs=>$2),false) AS online
+        FROM igseek_connector_devices
         WHERE owner_id=$1 AND token_expires_at>statement_timestamp() AND revoked_at IS NULL
-        ORDER BY paired_at DESC LIMIT 8`, [owner])).rows.map(device => ({
+        ORDER BY paired_at DESC LIMIT 8`, [owner, RECEIVING_LEASE_SECONDS])).rows.map(device => ({
           id: device.id, name: device.name, platform: device.platform, capabilities: device.capabilities,
-          lastSeenAt: device.last_seen_at?.toISOString() ?? null,
+          lastSeenAt: device.last_seen_at?.toISOString() ?? null, online: device.online,
         }));
       return json({ devices });
     }
@@ -373,19 +404,26 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       if (!device) return problem(404, "Device not found.");
       const kind = request.kind ?? "save_text";
       if (!device.capabilities.includes(kind)) return problem(409, "Device does not support this task.");
+      if (!device.online) return deviceOffline();
       const row = (await db.query<TaskRow>(`
-        INSERT INTO igseek_connector_tasks (id,owner_id,device_id,kind,filename,text_data,target_url,status,expires_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',statement_timestamp()+interval '10 minutes')
+        INSERT INTO igseek_connector_tasks (id,owner_id,device_id,kind,filename,text_data,target_url,status,expires_at,claim_expires_at)
+        SELECT $1,d.owner_id,d.id,$4,$5,$6,$7,'queued',statement_timestamp()+interval '10 minutes',
+          LEAST(statement_timestamp()+make_interval(secs=>$8),d.last_poll_at+make_interval(secs=>$9))
+        FROM igseek_connector_devices d WHERE d.owner_id=$2 AND d.id=$3 AND d.revoked_at IS NULL
+          AND d.token_expires_at>statement_timestamp() AND d.last_poll_at>statement_timestamp()-make_interval(secs=>$9)
         ON CONFLICT (device_id) WHERE status IN ('queued','awaiting_confirmation') DO NOTHING
-        RETURNING id,device_id,kind,filename,status,expires_at,detail`,
+        RETURNING id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at`,
         [randomUUID(), owner, request.deviceId, kind, "filename" in request ? request.filename : null,
-          "text" in request ? request.text : null, "url" in request ? request.url : null])).rows[0];
-      return row ? json({ task: publicTask(row) }) : problem(409, "This device already has an active task.");
+          "text" in request ? request.text : null, "url" in request ? request.url : null,
+          CLAIM_WINDOW_SECONDS, RECEIVING_LEASE_SECONDS])).rows[0];
+      if (row) return json({ task: publicTask(row) });
+      return (await getOwnerDevice(db, owner, request.deviceId))?.online
+        ? problem(409, "This device already has an active task.") : deviceOffline();
     }
     case "task_list": {
       if (request.deviceId && !await getOwnerDevice(db, owner, request.deviceId)) return problem(404, "Device not found.");
       const rows = (await db.query<TaskRow>(`
-        SELECT id,device_id,kind,filename,status,expires_at,detail,
+        SELECT id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at,
           CASE WHEN result_expires_at>statement_timestamp() THEN result_data END AS result_data,
           result_expires_at
         FROM igseek_connector_tasks WHERE owner_id=$1 AND ($2::uuid IS NULL OR device_id=$2)
@@ -416,9 +454,16 @@ async function deviceAction(db: PoolClient, token: string, request: DeviceInput)
   if (!device.paired) return problem(403, "Confirm pairing before taking tasks.");
 
   if (request.action === "task_next") {
-    const row = (await db.query<TaskRow>(`UPDATE igseek_connector_tasks SET offered_at=COALESCE(offered_at,now())
-      WHERE owner_id=$1 AND device_id=$2 AND kind=ANY($3::text[])
-      AND status IN ('queued','awaiting_confirmation') AND expires_at>statement_timestamp()
+    await db.query(`UPDATE igseek_connector_devices SET last_poll_at=statement_timestamp()
+      WHERE owner_id=$1 AND id=$2`, [owner, device.id]);
+    // The offer timestamp starts the existing completion TTL, but only the
+    // acknowledgement below claims delivery. If this response is dropped,
+    // a reconnect after claim_expires_at still must not see the payload.
+    const row = (await db.query<TaskRow>(`UPDATE igseek_connector_tasks SET
+        offered_at=COALESCE(offered_at,statement_timestamp()),
+        expires_at=CASE WHEN offered_at IS NULL THEN statement_timestamp()+interval '10 minutes' ELSE expires_at END
+      WHERE owner_id=$1 AND device_id=$2 AND kind=ANY($3::text[]) AND expires_at>statement_timestamp()
+      AND (status='awaiting_confirmation' OR (status='queued' AND claim_expires_at>statement_timestamp()))
       RETURNING id,kind,filename,text_data,target_url,status,expires_at`, [owner, device.id, device.capabilities])).rows[0];
     return json({ task: row ? { id: row.id, kind: row.kind, status: row.status, expiresAt: row.expires_at.toISOString(),
       ...(row.kind === "save_text" ? { filename: row.filename, text: row.text_data } : {}),
@@ -429,7 +474,7 @@ async function deviceAction(db: PoolClient, token: string, request: DeviceInput)
   const args = [owner, device.id, request.taskId] as const;
   const encodedResult = request.result ? JSON.stringify(request.result) : null;
   const row = (await db.query<TaskRow>(`
-    SELECT id,device_id,kind,filename,status,expires_at,detail,offered_at IS NOT NULL AS offered,
+    SELECT id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at,offered_at IS NOT NULL AS offered,
       CASE WHEN result_expires_at>statement_timestamp() THEN result_data END AS result_data, result_expires_at,
       result_data IS NOT DISTINCT FROM $4::jsonb AS same_result
     FROM igseek_connector_tasks WHERE owner_id=$1 AND device_id=$2 AND id=$3`, [...args, encodedResult])).rows[0];
@@ -441,14 +486,18 @@ async function deviceAction(db: PoolClient, token: string, request: DeviceInput)
   if (!row.offered || row.status !== expected) return problem(409, "Task cannot move to this status.");
   const updated = (await db.query<TaskRow>(`UPDATE igseek_connector_tasks
     SET status=$4,detail=$5,result_data=$6::jsonb,
+      claimed_at=CASE WHEN $4='awaiting_confirmation' THEN COALESCE(claimed_at,statement_timestamp()) ELSE claimed_at END,
       result_expires_at=CASE WHEN $6::jsonb IS NULL THEN NULL ELSE statement_timestamp()+interval '10 minutes' END,
       text_data=CASE WHEN $4='awaiting_confirmation' THEN text_data ELSE NULL END,
       target_url=CASE WHEN $4='awaiting_confirmation' THEN target_url ELSE NULL END,
       finished_at=CASE WHEN $4='awaiting_confirmation' THEN NULL ELSE now() END
     WHERE owner_id=$1 AND device_id=$2 AND id=$3 AND expires_at>statement_timestamp()
-    RETURNING id,device_id,kind,filename,status,expires_at,detail,result_data,result_expires_at`,
+      AND (status<>'queued' OR claim_expires_at>statement_timestamp())
+    RETURNING id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at,result_data,result_expires_at`,
     [...args, request.status, request.detail ?? null, encodedResult])).rows[0];
-  return updated ? json({ task: publicTask(updated) }) : problem(409, "Task expired.");
+  if (updated) return json({ task: publicTask(updated) });
+  await expireForOwner(db, owner);
+  return problem(409, "Task expired.");
 }
 
 function validReceipt(kind: TaskKind, request: Extract<DeviceInput, { action: "task_progress" }>): boolean {
@@ -464,33 +513,40 @@ function validReceipt(kind: TaskKind, request: Extract<DeviceInput, { action: "t
   }
 }
 
-let previewConnectorPool: Pool | undefined;
+class ConnectorNotConfigured extends Error {}
+
+let hostedConnectorPool: Pool | undefined;
+function connectorSecret(): string {
+  const env = process.env.VERCEL_ENV;
+  if (env === "preview") return process.env.DEVICE_CONNECTOR_PREVIEW_CODE_SECRET?.trim() || "";
+  if (env === "production") return process.env.DEVICE_CONNECTOR_CODE_SECRET?.trim() || "";
+  return process.env.DEVICE_CONNECTOR_CODE_SECRET || process.env.SESSION_SECRET || "";
+}
 function connectorPool(): Pool {
-  if (process.env.VERCEL_ENV !== "preview") return getPostgresPool();
-  if (!process.env.DEVICE_CONNECTOR_PREVIEW_CODE_SECRET?.trim()) {
-    throw new Error("An isolated connector preview secret is required.");
+  const env = process.env.VERCEL_ENV;
+  if (env !== "preview" && env !== "production") return getPostgresPool();
+  if (!connectorSecret()) throw new ConnectorNotConfigured();
+  if (hostedConnectorPool) return hostedConnectorPool;
+  const connectionString = (env === "preview" ? process.env.DEVICE_CONNECTOR_PREVIEW_DATABASE_URL
+    : process.env.DEVICE_CONNECTOR_DATABASE_URL) || "";
+  const url = URL.canParse(connectionString) ? new URL(connectionString) : null;
+  if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || !url.username || url.pathname.length < 2) {
+    throw new ConnectorNotConfigured();
   }
-  if (previewConnectorPool) return previewConnectorPool;
-  const url = new URL(process.env.DEVICE_CONNECTOR_PREVIEW_DATABASE_URL || "");
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || !url.username || url.pathname.length < 2) {
-    throw new Error("An isolated connector preview database is required.");
-  }
-  // Whitelist only the connection address and credentials. URL options may
-  // not override TLS verification or control libpq compatibility flags.
+  // Only explicitly configured connector storage. URL options may not
+  // override certificate validation or control libpq compatibility flags.
   url.search = "";
   url.hash = "";
-  previewConnectorPool = new Pool({ connectionString: url.toString(), ssl: { rejectUnauthorized: true },
+  hostedConnectorPool = new Pool({ connectionString: url.toString(), ssl: { rejectUnauthorized: true },
     max: 3, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000 });
-  return previewConnectorPool;
+  return hostedConnectorPool;
 }
 
 export function createDeviceConnectorHandler(deps: Partial<Deps> = {}) {
   const configured: Deps = {
     pool: connectorPool,
     verifyOwner: async token => (await verifyFirebaseIdToken(token))?.uid ?? null,
-    codeSecret: () => process.env.VERCEL_ENV === "preview"
-      ? process.env.DEVICE_CONNECTOR_PREVIEW_CODE_SECRET || ""
-      : process.env.DEVICE_CONNECTOR_CODE_SECRET || process.env.SESSION_SECRET || "",
+    codeSecret: connectorSecret,
     ...deps,
   };
   let init: Promise<unknown> | undefined;
@@ -544,6 +600,7 @@ export function createDeviceConnectorHandler(deps: Partial<Deps> = {}) {
       } finally { db.release(); }
     } catch (error) {
       if (error instanceof InvalidBody) return problem(error.status, error.message);
+      if (error instanceof ConnectorNotConfigured) return json({error: "Device connector storage is not configured.", code: "CONNECTOR_NOT_CONFIGURED"}, 503);
       // Do not log request content, tokens, codes, auth claims, or database errors that might contain them.
       return problem(503, "The device connector is temporarily unavailable.");
     }

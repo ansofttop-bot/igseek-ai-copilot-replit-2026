@@ -3,8 +3,8 @@ import { DeviceCompanion } from './DeviceCompanion';
 
 import { MAX_SHARED_FILES, MAX_SHARED_FILE_SIZE, publicHttpsDestination, safeTextFilename, type DeviceTaskKind } from '@/lib/device-task-browser';
 
-type Device = { id: string; name: string; platform: string; lastSeenAt?: string; capabilities?: string[] };
-type Task = { id: string; deviceId: string; filename?: string; kind?: DeviceTaskKind; status: string; expiresAt: string; detail?: string; result?: unknown; resultExpiresAt?: string };
+type Device = { id: string; name: string; platform: string; lastSeenAt?: string; online?: boolean; capabilities?: string[] };
+type Task = { id: string; deviceId: string; filename?: string; kind?: DeviceTaskKind; status: string; expiresAt: string; claimExpiresAt?: string; deliveryError?: string; detail?: string; result?: unknown; resultExpiresAt?: string };
 type Payload = { kind: 'save_text'; filename: string; text: string }
   | { kind: 'open_https_link'; url: string }
   | { kind: 'git_status' | 'disk_space' | 'choose_text_files' };
@@ -31,9 +31,16 @@ const taskLabels: Record<DeviceTaskKind, [string, string]> = {
 const supports = (device: Device, kind: DeviceTaskKind) => device.capabilities ? device.capabilities.includes(kind) : kind === 'save_text';
 const targetLabel = (d: Device) => `${d.name} · ${d.platform} · ${d.id.slice(-6)}`;
 
+const offlineText = (en: boolean) => en
+  ? 'Device is unavailable. Open its receiver and try again. No task was sent.'
+  : 'Устройство недоступно. Откройте приёмник и повторите. Задача не отправлена.';
+
 function statusLabel(task: Task, en: boolean) {
+  if (task.deliveryError === 'DEVICE_OFFLINE') return en
+    ? 'Not delivered: the device stopped responding. No action was started.'
+    : 'Не доставлено: устройство перестало отвечать. Действие не началось.';
   switch (task.status) {
-    case 'queued': return en ? 'Queued; not yet received' : 'В очереди: устройство ещё не получило задачу';
+    case 'queued': return en ? 'Delivering now; the device has not accepted it yet' : 'Идёт доставка: устройство ещё не приняло задачу';
     case 'awaiting_confirmation': return en ? 'Received; waiting for your approval on the device' : 'Получено: ждёт подтверждения на устройстве';
     case 'saved':
       if (task.detail === 'system_write') return en ? 'Saved on the device' : 'Файл записан на устройстве';
@@ -73,11 +80,12 @@ function TaskReceipt({ task, en }: { task: Task; en: boolean }) {
 }
 
 class HttpError extends Error {
-  constructor(public readonly status: number) { super('Connector request failed'); }
+  constructor(public readonly status: number, public readonly code?: string) { super('Connector request failed'); }
 }
 
 export function DeviceController({ accessToken, ownerKey, en, initialCode, answer, onSignIn, onCodeUsed }: Props) {
   const [local, setLocal] = useState(false);
+  const [keepReceiver, setKeepReceiver] = useState(false);
   const [code, setCode] = useState(initialCode);
   const [devices, setDevices] = useState<Device[]>([]);
   const [selected, setSelected] = useState('');
@@ -92,6 +100,7 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [deliveryFailed, setDeliveryFailed] = useState(false);
   const [readError, setReadError] = useState('');
   const lock = useRef(false);
   const session = useRef<AbortController | null>(null);
@@ -108,6 +117,10 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
     const status = err instanceof HttpError ? err.status : 0;
     if (status === 401 || status === 403) return en ? 'Your session is not authorized. Sign in again.' : 'Сессия не авторизована. Войдите в IGseek снова.';
     if (status === 404) return en ? 'This code or device is no longer available. Check the code or refresh the list.' : 'Код или устройство недоступны. Проверьте код или обновите список.';
+    if (err instanceof HttpError && err.status === 409 && err.code === 'DEVICE_OFFLINE') return offlineText(en);
+    if (err instanceof HttpError && err.status === 503 && err.code === 'CONNECTOR_NOT_CONFIGURED') return en
+      ? 'Device connector storage is not set up yet. Pairing is unavailable.'
+      : 'Хранилище коннектора ещё не настроено. Привязка устройств недоступна.';
     if (status === 409) return en ? 'A task or pairing request is already in progress. Refresh the list.' : 'Задача или подключение уже в процессе. Обновите список.';
     if (status === 429) return en ? 'Too many requests. Wait before retrying.' : 'Слишком много попыток. Попробуйте позже.';
     if (status === 400 || status === 413) return en ? 'The request was rejected. Check the name, text and code.' : 'Запрос отклонён. Проверьте имя файла, текст и код.';
@@ -122,7 +135,11 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
       body: JSON.stringify({ action, ...fields }),
     });
-    if (!response.ok) throw new HttpError(response.status);
+    if (!response.ok) {
+      // Only a known machine code changes client behavior. Never display response bodies.
+      const error = (response.status === 409 || response.status === 503) ? await response.json().catch(() => null) : null;
+      throw new HttpError(response.status, error?.code === 'DEVICE_OFFLINE' || error?.code === 'CONNECTOR_NOT_CONFIGURED' ? error.code : undefined);
+    }
     return await response.json() as T;
   }, [accessToken]);
 
@@ -158,19 +175,39 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
     return () => clearTimeout(wake);
   }, [tasks]);
   const pending = tasks.some(isPending);
+  const hasDevices = devices.length > 0;
   useEffect(() => {
-    if (!pending || !accessToken) return;
+    if (local || (!pending && !hasDevices) || !accessToken) return;
     const tick = () => { if (!document.hidden && !lock.current) void refresh(); };
     const timer = window.setInterval(tick, 6000);
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [pending, accessToken, refresh]);
+  }, [pending, hasDevices, local, accessToken, refresh]);
+  const nextClaim = tasks.reduce((next, task) => {
+    const expiry = task.status === 'queued' ? Date.parse(task.claimExpiresAt || '') : NaN;
+    return Number.isFinite(expiry) && expiry > Date.now() ? Math.min(next, expiry) : next;
+  }, Infinity);
+  useEffect(() => {
+    if (local || !Number.isFinite(nextClaim)) return;
+    const wake = window.setTimeout(() => {
+      if (!document.hidden && !lock.current) void refresh();
+    }, Math.max(0, nextClaim - Date.now()) + 100);
+    return () => clearTimeout(wake);
+  }, [local, nextClaim, refresh]);
 
   const act = async (op: () => Promise<void>) => {
     if (lock.current || !accessToken) return;
-    lock.current = true; setBusy(true); setFeedback(''); setError('');
+    lock.current = true; setBusy(true); setFeedback(''); setError(''); setDeliveryFailed(false);
     try { await op(); }
-    catch (e) { if (!session.current?.signal.aborted) setError(describeError(e)); }
+    catch (e) {
+      if (!session.current?.signal.aborted) {
+        setError(describeError(e));
+        if (e instanceof HttpError && e.code === 'DEVICE_OFFLINE') {
+          setDeliveryFailed(true);
+          void refresh();
+        }
+      }
+    }
     finally { lock.current = false; if (!session.current?.signal.aborted) setBusy(false); }
   };
 
@@ -191,13 +228,17 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
 
   return <div className="min-w-0 space-y-3">
     <div role="group" aria-label={en ? 'Connector mode' : 'Режим коннектора'} className="flex flex-wrap gap-2">
-      <button type="button" className={local ? button : primary} aria-pressed={!local} disabled={busy} onClick={() => setLocal(false)}>{en ? 'Send a task' : 'Отправить задачу'}</button>
-      <button type="button" data-testid="connector-local" className={local ? primary : button} aria-pressed={local} disabled={busy} onClick={() => {setLocal(true); setPreview(null); setRevoke(null);}}>{en ? 'Receive on this device' : 'Принимать на этом устройстве'}</button>
+      <button type="button" data-testid="connector-send-mode" className={local ? button : primary} aria-pressed={!local} disabled={busy} onClick={() => {
+        setLocal(false);
+        if (local) void refresh();
+      }}>{en ? 'Send a task' : 'Отправить задачу'}</button>
+      <button type="button" data-testid="connector-local" className={local ? primary : button} aria-pressed={local} disabled={busy} onClick={() => {setKeepReceiver(true); setLocal(true); setPreview(null); setRevoke(null);}}>{en ? 'Receive on this device' : 'Принимать на этом устройстве'}</button>
     </div>
-    {local ? <DeviceCompanion accessToken={accessToken} ownerKey={ownerKey} en={en} /> : <>
+    {keepReceiver && <div hidden={!local}><DeviceCompanion accessToken={accessToken} ownerKey={ownerKey} en={en} panelActive={local} /></div>}
+    {!local && <>
       <section className={card}>
         <h3 className="font-semibold">{en ? 'Pair a receiver' : 'Подключить приёмник'}</h3>
-        <p className={note}>{en ? 'Open “Receive on this device” in another tab or on another device signed into the same IGseek account. Scan its QR or enter its code here. Confirm only a code from a receiver you control.' : 'Откройте «Принимать на этом устройстве» в другой вкладке или на другом устройстве в том же аккаунте IGseek. Отсканируйте QR или введите код здесь. Подтверждайте только код своего приёмника.'}</p>
+        <p className={note}>{en ? 'Open “Receive on this device”, then enter its pairing code here. Both sides must use the same IGseek account. On one phone, switch between Receive and Send in this dialog; do not close it.' : 'Откройте «Принимать на этом устройстве», затем введите код привязки здесь. Обе стороны должны быть в одном аккаунте IGseek. На одном телефоне переключайтесь между приёмом и отправкой, не закрывая это окно.'}</p>
         <label className="block text-sm">{en ? '8-digit code' : '8-значный код'}
           <input data-testid="connector-code" className={field} inputMode="numeric" autoComplete="off" maxLength={8} spellCheck={false} value={code} disabled={busy}
             onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))} />
@@ -217,6 +258,13 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
             {devices.map(d => <option key={d.id} value={d.id}>{targetLabel(d)}</option>)}
           </select>
         </label>
+        {device && <p className={note} data-testid="connector-presence" data-online={device.online === undefined ? 'unknown' : String(device.online)}>
+          {readError || device.online === undefined
+            ? (en ? 'Connection status unknown.' : 'Статус подключения неизвестен.')
+            : device.online
+              ? (en ? 'Receiver connected recently.' : 'Приёмник недавно был на связи.')
+              : (en ? 'Device unavailable. Open the receiver before sending.' : 'Устройство недоступно. Перед отправкой откройте приёмник.')}
+        </p>}
         {!!device && !preview && !revoke && <button type="button" data-testid="connector-revoke" disabled={busy} className={button} onClick={() => setRevoke(device)}>{en ? 'Disconnect device…' : 'Отключить устройство…'}</button>}
         {revoke && <div className="space-y-2 rounded-lg border p-3">
           <p>{en ? 'Revoke access and stop pending tasks for' : 'Отозвать доступ и остановить ожидающие задачи для'} <strong>{targetLabel(revoke)}</strong>?</p>
@@ -273,11 +321,12 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
                 const {task} = await api<{task: Task}>('task_create', {deviceId: preview.device.id, ...preview.payload});
                 if (!task?.id || task.deviceId !== preview.device.id || (task.kind || 'save_text') !== preview.payload.kind) throw new Error('No acknowledgement');
                 setTasks(old => [task, ...old.filter(x => x.id !== task.id)]); setPreview(null); setText('');
-                setFeedback(en ? 'Task submitted. Check its receipt below.' : 'Задача отправлена. Статус появится ниже.'); await refresh();
+                await refresh();
               })}>{en ? 'Confirm and send' : 'Подтвердить и отправить'}</button></div>
           </div>}
+        {deliveryFailed && <p role="alert" data-testid="connector-send-offline" className="text-sm text-destructive">{error}</p>}
       </section>
-      {(error || feedback) && <p role={error ? 'alert' : 'status'} className={error ? 'text-sm text-destructive' : 'text-sm'}>{error || feedback}</p>}
+      {!deliveryFailed && (error || feedback) && <p role={error ? 'alert' : 'status'} className={error ? 'text-sm text-destructive' : 'text-sm'}>{error || feedback}</p>}
       <section className={card} data-testid="connector-tasks">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{en ? 'Task receipts' : 'Задачи и этапы'}</h3>
           <button type="button" className={button} data-testid="connector-refresh" disabled={busy || loading} onClick={() => void refresh()}>{loading ? (en ? 'Refreshing…' : 'Обновление…') : (en ? 'Refresh' : 'Обновить')}</button></div>
@@ -287,7 +336,9 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
           <span className="font-medium">{t.filename || label(t.kind || 'save_text')}</span> · {devices.find(d => d.id === t.deviceId)?.name || t.deviceId.slice(-6)}
           <div>{statusLabel(t, en)}</div>
           <TaskReceipt task={t} en={en}/>
-          {isPending(t) && t.expiresAt && !Number.isNaN(Date.parse(t.expiresAt)) && <small className={note}>{en ? 'Expires' : 'Действует до'}: {new Date(t.expiresAt).toLocaleString(en ? 'en-US' : 'ru-RU')}</small>}
+          {isPending(t) && !Number.isNaN(Date.parse((t.status === 'queued' ? t.claimExpiresAt : t.expiresAt) || '')) && <small className={note}>
+            {en ? 'Expires' : 'Действует до'}: {new Date((t.status === 'queued' ? t.claimExpiresAt : t.expiresAt)!).toLocaleString(en ? 'en-US' : 'ru-RU')}
+          </small>}
         </li>)}</ul>
       </section>
     </>}

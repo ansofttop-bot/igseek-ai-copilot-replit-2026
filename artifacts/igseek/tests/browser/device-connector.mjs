@@ -44,10 +44,14 @@ async function ok(...args) {
   assert.ok(res.status >= 200 && res.status < 300, args[1] + " failed with " + res.status);
   return res.body;
 }
-async function until(label, f, timeout = 20_000) {
+async function until(label, f, timeout = 20_000, interval = 160) {
   const deadline = Date.now() + timeout;
-  do { const value = await f(); if (value) return value; await sleep(160); } while (Date.now() < deadline);
+  do { const value = await f(); if (value) return value; await sleep(interval); } while (Date.now() < deadline);
   throw Error("Timed out: " + label);
+}
+async function waitAvailability(deviceId, online) {
+  return until(online ? "receiver polled recently" : "receiver presence expired", async () =>
+    (await ok(token,"device_list")).devices.find(d => d.id === deviceId)?.online === online, 18_000, 850);
 }
 async function state(deviceId, id, status) {
   return until("stored state: " + status, async () => {
@@ -154,10 +158,11 @@ async function qrValue(p) {
     return jsQR(new Uint8ClampedArray(data), width, height)?.data;
   });
 }
-async function responseOn(p, action, click) {
+async function responseOn(p, action, click, expectedStatus = null) {
   const wait = p.waitForResponse(r => r.url() === origin + endpoint && r.request().postDataJSON()?.action === action);
   await click(); const r = await wait;
-  assert.ok(r.ok(), action + " returned " + r.status());
+  if (expectedStatus === null) assert.ok(r.ok(), action + " returned " + r.status());
+  else assert.equal(r.status(), expectedStatus, action + " returned " + r.status());
   return take(await r.json());
 }
 async function startPair(p, label) {
@@ -177,6 +182,7 @@ async function queue(owner, receiver, deviceId, filename, content) {
   await tid(owner,"connector-send").click();
   const prior = await pool.query("SELECT count(*)::int AS n FROM igseek_connector_tasks WHERE device_id=$1 AND filename=$2",[deviceId,filename]);
   assert.equal(prior.rows[0].n,0,"preview alone may not queue a fresh file");
+  await waitAvailability(deviceId,true);
   const { task } = await responseOn(owner,"task_create", () => tid(owner,"connector-send-confirm").click());
   assert.equal(task.status,"queued");
   if (receiver) {
@@ -253,15 +259,23 @@ for (const mode of ["mobile","desktop"]) test(mode + " pairs from separate accou
     await tid(receiver,"device-task-user-cancel").click();
     await state(pair.deviceId,missing,"error");
   }
-  // Close the receiver: queued tasks must expire, not fabricate success.
+  // Closing the actual browser receiver lets its presence lapse. Sender must get
+  // a definitive error without an API-created task or a receiver-side action.
   await receiver.close();
-  const offline = await queue(owner,null,pair.deviceId,mode+"-offline.txt","No receiver");
-  await pool.query("UPDATE igseek_connector_tasks SET expires_at=now()-interval '1 second' WHERE id=$1",[offline]);
-  const historyAfter = await ok(token,"task_list",{deviceId:pair.deviceId});
-  assert.equal(historyAfter.tasks.find(t => t.id === offline).status,"expired");
-  const revoked = await queue(owner,null,pair.deviceId,mode+"-revoked.txt","Now revoked");
+  await waitAvailability(pair.deviceId,false);
+  const offlineName = mode+"-offline.txt";
+  await tid(owner,"connector-devices").selectOption(pair.deviceId);
+  await tid(owner,"connector-filename").fill(offlineName);
+  await tid(owner,"connector-text").fill("No receiver");
+  await tid(owner,"connector-send").click();
+  const refused = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click(),409);
+  assert.equal(refused.code,"DEVICE_OFFLINE");
+  const error = tid(owner,"connector-send-offline");
+  await error.waitFor();
+  assert.match(await error.textContent(), /unavailable|недоступно/i);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM igseek_connector_tasks WHERE device_id=$1 AND filename=$2",[pair.deviceId,offlineName])).rows[0].n,0);
+  await owner.getByRole("button",{name:/^(Edit|Изменить)$/i}).click();
   await tid(owner,"connector-revoke").click(); await responseOn(owner,"device_revoke",()=>tid(owner,"connector-revoke-confirm").click());
-  await state(pair.deviceId,revoked,"revoked");
   assert.equal((await api(pair.deviceToken,"task_next",{},true)).status,401);
   assert.equal((await ok(token,"device_list")).devices.some(d => d.id === pair.deviceId),false);
   assert.equal((await api(token,"task_create",{deviceId:pair.deviceId, filename:"none.txt",text:"no"})).status,404);
@@ -289,6 +303,7 @@ test("typed browser tasks require receiver consent, carry no file bytes or conne
     await tid(owner,"connector-send").click();
     const before = await ok(token,"task_list",{deviceId:pair.deviceId});
     assert.ok(!before.tasks.some(task=>task.kind===kind),"sender preview cannot queue a task");
+    await waitAvailability(pair.deviceId,true);
     const { task } = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
     assert.equal(task.kind,kind); assert.equal(task.status,"queued");
     await state(pair.deviceId,task.id,"awaiting_confirmation");
@@ -358,6 +373,8 @@ test("terminal disk space is a parameter-free capability, and only its reviewed 
   await type.selectOption("disk_space");
   await tid(owner,"connector-send").click();
   assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.length,0);
+  assert.equal((await ok(pair.deviceToken,"task_next",{},true)).task,null);
+  await waitAvailability(pair.deviceId,true);
   const { task }=await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
   assert.equal(task.kind,"disk_space"); assert.equal(task.status,"queued");
   const pending=(await ok(pair.deviceToken,"task_next",{},true)).task;
@@ -368,6 +385,21 @@ test("terminal disk space is a parameter-free capability, and only its reviewed 
   await ok(pair.deviceToken,"task_progress",{taskId:task.id,status:"completed",detail:"terminal_exit",result:{output:"Fixture filesystem 12G available\n"}},true);
   assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks[0].result.output,"Fixture filesystem 12G available\n");
   assert.equal((await ok(otherToken,"task_list",{})).tasks.length,0);
+
+  // The receiver's most recent heartbeat can be fresh when sending, even if it
+  // has just stopped. A short in-flight delivery must report failure rather
+  // than wait for the next reconnection or falsely show this task as delivered.
+  await tid(owner,"connector-refresh").click();
+  await tid(owner,"connector-send").click();
+  assert.equal((await ok(pair.deviceToken,"task_next",{},true)).task,null);
+  const { task:raced }=await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
+  assert.equal(raced.kind,"disk_space");
+  assert.ok(Date.parse(raced.claimExpiresAt) > Date.now());
+  await tid(owner,"connector-tasks").getByText(/Not delivered|Не доставлено/i).waitFor();
+  const expired=(await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.find(x=>x.id===raced.id);
+  assert.equal(expired.status,"expired");
+  assert.equal(expired.deliveryError,"DEVICE_OFFLINE");
+  assert.equal((await ok(pair.deviceToken,"task_next",{},true)).task,null,"a late reconnect must not get the expired task");
 });
 
 test("Windows pairs from the app with disk-space only and never executes the check in the browser", {timeout: 110_000}, async t => {
@@ -401,49 +433,54 @@ test("Windows pairs from the app with disk-space only and never executes the che
   assert.equal(await tid(setup,"device-terminal-secret").count(), 0);
   await tid(setup,"device-terminal-reveal").click();
   assert.equal(await tid(setup,"device-terminal-secret").inputValue(), pair.deviceToken);
-  await tid(setup,"device-terminal-reveal").click();
+  await tid(setup,"connector-send-mode").click();
   assert.equal(await tid(setup,"device-terminal-secret").count(), 0);
+  await tid(setup,"connector-local").click();
+  assert.equal(await tid(setup,"device-terminal-secret").count(), 0, "returning to Receive must not restore a revealed secret");
   assert.ok(!setup.url().includes(pair.deviceToken));
   const select = tid(owner,"connector-devices");
   await select.selectOption(pair.deviceId);
   assert.deepEqual(await tid(owner,"connector-kind").locator("option").evaluateAll(opts => opts.map(o => o.value)), ["disk_space"]);
   await tid(owner,"connector-send").click();
   assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.length, 0);
-  const { task } = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
-  assert.equal(task.kind,"disk_space");
+  const refused = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click(),409);
+  assert.equal(refused.code,"DEVICE_OFFLINE");
+  assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.length,0);
   await sleep(2800);
   assert.ok(browserActions.every(a => a.action !== "task_next" && a.action !== "task_progress"));
   assert.equal(await tid(setup,"device-ready").count(), 0);
 });
 
-test("same device: two tabs in one profile receive a typed file-name task and show its receipt", {timeout: 110_000}, async t => {
+test("same phone: one visible panel switches Send and Receive, keeps the real receiver live, and shows its receipt", {timeout: 110_000}, async t => {
   uid = "fixture_same_device"; token = testToken(uid); accounts.set(token,uid);
-  const receiver = await session(t, "owner");
-  const pair = await startPair(receiver, "Receiver in this browser");
-  const owner = await receiver.context().newPage();
-  assert.equal(owner.context(), receiver.context());
-  await go(owner); await tid(owner,"connector-open").click();
-  await tid(owner,"connector-code").fill(pair.code);
-  await responseOn(owner,"pair_confirm",()=>tid(owner,"connector-pair").click());
-  await tid(owner,"connector-devices").selectOption(pair.deviceId);
-  await tid(owner,"connector-kind").selectOption("choose_text_files");
-  await tid(owner,"connector-send").click();
-  const { task } = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
-  await receiver.bringToFront();
+  const phone = await session(t, "mobile");
+  const pair = await startPair(phone, "Receiver on this phone");
+  await tid(phone,"connector-send-mode").click();
+  await tid(phone,"connector-code").fill(pair.code);
+  await responseOn(phone,"pair_confirm",()=>tid(phone,"connector-pair").click());
+  await tid(phone,"connector-devices").selectOption(pair.deviceId);
+  await tid(phone,"connector-kind").selectOption("choose_text_files");
+  await tid(phone,"connector-send").click();
+  await waitAvailability(pair.deviceId,true);
+  assert.equal(await tid(phone,"device-task-choose-files").isVisible(),false);
+  const { task } = await responseOn(phone,"task_create",()=>tid(phone,"connector-send-confirm").click());
   await state(pair.deviceId,task.id,"awaiting_confirmation");
+  assert.equal(await tid(phone,"device-task-choose-files").isVisible(),false,"receiver must run but be hidden in Send");
+  await tid(phone,"connector-local").click();
   const source = Buffer.from("The original bytes stay on this device.");
-  await tid(receiver,"device-task-choose-files").setInputFiles({name:"same-device.md",mimeType:"text/plain",buffer:source});
-  await tid(receiver,"device-task-chosen-files").getByRole("checkbox",{name:/same-device\.md/}).check();
-  await responseOn(receiver,"task_progress",()=>tid(receiver,"device-task-share-files").click());
+  await tid(phone,"device-task-choose-files").setInputFiles({name:"same-device.md",mimeType:"text/plain",buffer:source});
+  await tid(phone,"device-task-chosen-files").getByRole("checkbox",{name:/same-device\.md/}).check();
+  await responseOn(phone,"task_progress",()=>tid(phone,"device-task-share-files").click());
   assert.equal((await state(pair.deviceId,task.id,"completed")).detail,"user_shared");
-  await owner.bringToFront();
-  await tid(owner,"connector-refresh").click();
-  const receipt = tid(owner,"connector-file-result");
+  await tid(phone,"connector-send-mode").click();
+  const receipt = tid(phone,"connector-file-result");
   await receipt.waitFor();
   assert.match(await receipt.textContent(), /same-device\.md/);
   assert.ok(!(await receipt.textContent()).includes(source.toString()));
   const saved = (await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.find(t=>t.id===task.id);
   assert.deepEqual(saved.result,{files:[{name:"same-device.md",size:source.length}]});
+  await phone.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+  await waitAvailability(pair.deviceId,false);
 });
 
 test("same Linux device: IGseek assistant UI sends a task to the local foreground connector and renders real disk result", { timeout: 125_000, skip: !process.env.IGSEEK_SAME_DEVICE_CLI || !process.env.IGSEEK_SAME_DEVICE_DRIVER }, async t => {
@@ -465,11 +502,12 @@ test("same Linux device: IGseek assistant UI sends a task to the local foregroun
   await tid(owner,'connector-devices').selectOption(pair.deviceId);
   await tid(owner,'connector-kind').selectOption('disk_space');
   await tid(owner,'connector-send').click();
-  const { task }=await responseOn(owner,'task_create',()=>tid(owner,'connector-send-confirm').click());
   const cli=spawn('python3',[process.env.IGSEEK_SAME_DEVICE_DRIVER, process.env.IGSEEK_SAME_DEVICE_CLI,origin],{stdio:['pipe','pipe','pipe']});
   t.after(()=>{if(cli.exitCode===null)cli.kill('SIGTERM');});
   let out='', err=''; cli.stdout.on('data',x=>{out+=x;}); cli.stderr.on('data',x=>{err+=x;});
   const done=once(cli,'close'); cli.stdin.write(JSON.stringify({token:sameDeviceToken})+'\n');
+  await waitAvailability(pair.deviceId,true);
+  const { task }=await responseOn(owner,'task_create',()=>tid(owner,'connector-send-confirm').click());
   await until('real local df output preview',()=>{
     if(cli.exitCode!==null) throw Error(err||'local cli exited');
     return out.includes('local-df-ready');

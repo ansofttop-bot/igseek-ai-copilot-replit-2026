@@ -72,7 +72,7 @@ results for the revoked device. The pilot migration is transactional and keeps
 legacy save rows; don't expose the older backend against a v2 database while
 typed tasks or v2 pairings are active.
 
-## Isolated Vercel Preview
+## Isolated Vercel deployments
 
 Vercel Preview deliberately never falls back to the app's PostgreSQL or
 session secret. Set `DEVICE_CONNECTOR_PREVIEW_DATABASE_URL` to a separate,
@@ -80,3 +80,19 @@ empty TLS PostgreSQL database and `DEVICE_CONNECTOR_PREVIEW_CODE_SECRET`
 to a new random value (scoped to the connector preview branch). Do not use
 a connection string belonging to the production database. The usual Firebase
 sign-in is still required; no Firebase credentials should be sent to a device.
+
+Vercel Production likewise requires the dedicated `DEVICE_CONNECTOR_DATABASE_URL`
+and `DEVICE_CONNECTOR_CODE_SECRET`. It never uses the application’s default pool
+or a Preview secret. Until configured, it reports that pairing is unavailable.
+
+## Online-only delivery
+
+A paired device is shown as online only while its receiver is actively
+checking for a task. If the receiver is unavailable, the send request fails
+with `409 DEVICE_OFFLINE` and there is nothing to retry or deliver later.
+An in-flight offer is allowed only a brief window to reach a receiver that
+was online when the owner sent it. If that window closes before receipt, the
+payload is discarded and reconnecting does not deliver it. A delivered task
+still requires its normal local approval and has a separate time limit for the
+result. PostgreSQL still stores pairing, brief handoffs, and receipts; there
+is no offline backlog.
