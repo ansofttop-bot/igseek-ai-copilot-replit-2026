@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ArrowRight, Check, ChevronRight, CircleAlert, ClipboardList, Clock3, ListTodo } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Clock3, ListChecks, ListTodo, MessagesSquare } from "lucide-react";
 import { limit } from "firebase/firestore";
 import { auth, db, collection, onAuthStateChanged, onSnapshot, orderBy, query, where } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useT } from "@/lib/i18n";
+import type { AssistantWorkspaceMode } from "@/lib/workspace-navigation";
 import { FOX_FLOW_CACHE_KEY, FOX_FLOW_QUERY_LIMIT, foxTaskGroups, readFoxFlowCache, summarizeFoxFlowTask, type FoxTask } from "@/lib/fox-task-summary";
 
 type Source = "server" | "sample" | "local";
@@ -16,7 +18,9 @@ type Props = {
   liveTaskId?: string | null;
   onSignIn: () => void;
   onOpenTask: (taskId: string) => void;
-  onOpenPlans: () => void;
+  mode: AssistantWorkspaceMode;
+  onChangeMode: (next: AssistantWorkspaceMode) => void;
+  controlsRef: (node: HTMLDivElement | null) => void;
   returnFocusTo?: RefObject<HTMLButtonElement | null>;
 };
 
@@ -138,7 +142,7 @@ function TaskCard({ task, t, en, live, onOpen }: {task: FoxTask; t: DialogCopy; 
   </li>;
 }
 
-function FoxTasksBody({uid, en, liveTaskId, onSignIn, onOpenTask, onOpenPlans}: Pick<Props, "uid" | "en" | "liveTaskId" | "onSignIn" | "onOpenTask" | "onOpenPlans">) {
+function FoxTasksBody({uid, en, liveTaskId, onSignIn, onOpenTask}: Pick<Props, "uid" | "en" | "liveTaskId" | "onSignIn" | "onOpenTask">) {
   const [revision, setRevision] = useState(0);
   const load = useOwnerFlowTasks(uid, revision);
   const t: DialogCopy = (ru, reply) => en ? reply : ru;
@@ -148,7 +152,7 @@ function FoxTasksBody({uid, en, liveTaskId, onSignIn, onOpenTask, onOpenPlans}: 
   </div>;
   const groups = load.status === "ready" ? foxTaskGroups(load.tasks, liveTaskId) : null;
   return <>
-    <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-1">
+    <div className="min-h-0 space-y-4">
       {load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">{t("Загружаем ваши задачи…", "Loading your tasks…")}</p>}
       {load.status === "error" && <div className="space-y-2">
         <p role="alert" className="text-sm text-destructive">{t("Не удалось загрузить список задач.", "Could not load your tasks.")}</p>
@@ -168,22 +172,17 @@ function FoxTasksBody({uid, en, liveTaskId, onSignIn, onOpenTask, onOpenPlans}: 
           <ul className="space-y-2">{groups[key].map(task => <TaskCard key={task.id} task={task} t={t} en={en} live={task.id === liveTaskId} onOpen={() => onOpenTask(task.id)} />)}</ul>
         </section> : null)}
     </div>
-    <footer className="border-t border-border pt-3">
-      <button type="button" className={`${button} w-full justify-between`} data-testid="fox-tasks-plans" onClick={onOpenPlans}>
-        {t("Все планы", "All plans")} <ArrowRight size={16} aria-hidden="true" />
-      </button>
-    </footer>
   </>;
 }
 
-export function FoxTasksDialog({open, onOpenChange, uid, en, liveTaskId, onSignIn, onOpenTask, onOpenPlans, returnFocusTo}: Props) {
+export function FoxTasksDialog({open, onOpenChange, uid, en, liveTaskId, onSignIn, onOpenTask, mode, onChangeMode, controlsRef, returnFocusTo}: Props) {
+  const t = useT();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const fallbackTrigger = useRef<HTMLElement | null>(null);
   const leave = (action: () => void) => { onOpenChange(false); action(); };
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent data-testid="fox-tasks-dialog"
-      style={{ maxHeight: "min(74dvh, 36rem)" }}
-      className="flex w-[calc(100%-1.25rem)] max-w-md flex-col gap-3 rounded-2xl p-4 sm:p-5"
+      className="ig-fox-menu flex w-[calc(100%-1.25rem)] max-w-md flex-col gap-3 rounded-2xl p-4 sm:p-5"
       onOpenAutoFocus={event => {
         if (document.activeElement instanceof HTMLElement) fallbackTrigger.current = document.activeElement;
         if (titleRef.current) { event.preventDefault(); titleRef.current.focus({preventScroll: true}); }
@@ -195,13 +194,25 @@ export function FoxTasksDialog({open, onOpenChange, uid, en, liveTaskId, onSignI
       }}>
       <header className="space-y-1 pe-8">
         <DialogTitle ref={titleRef} tabIndex={-1} className="flex items-center gap-2">
-          <ClipboardList size={19} aria-hidden="true" className="text-primary" /> {en ? "Tasks" : "Задачи"}
+          {en ? "Assistant menu" : "Меню ассистента"}
         </DialogTitle>
-        <DialogDescription>{en ? "Your IGseek plans, live activity and last recorded statuses." : "Ваши планы IGseek, текущая работа и последние сохранённые статусы."}</DialogDescription>
+        <DialogDescription className="sr-only">{en ? "Switch views, open Assistant tools or see recent and running tasks." : "Переключайте режимы, открывайте инструменты и смотрите текущие и недавние задачи."}</DialogDescription>
       </header>
-      {open && <FoxTasksBody key={uid ?? "guest"} uid={uid} en={en} liveTaskId={liveTaskId}
-        onSignIn={() => leave(onSignIn)} onOpenPlans={() => leave(onOpenPlans)}
-        onOpenTask={id => leave(() => onOpenTask(id))} />}
+      {open && <div className="ig-fox-menu-scroll">
+        <div className="ig-fox-menu-modes" role="group" aria-label={t("Assistant mode")}>
+          {([["conversation", "Conversation", MessagesSquare], ["plans", "Plans", ListChecks]] as const).map(([id, label, Icon]) =>
+            <button key={id} type="button" className={button} aria-pressed={mode === id} onClick={() => leave(() => onChangeMode(id))}>
+              <Icon aria-hidden="true" size={16} />{t(label)}
+            </button>
+          )}
+        </div>
+        <div ref={controlsRef} />
+        <section className="ig-fox-menu-tasks" aria-labelledby="ig-fox-tasks-heading">
+          <h3 id="ig-fox-tasks-heading" className="mb-3 text-sm font-semibold">{en ? "Tasks" : "Задачи"}</h3>
+          <FoxTasksBody key={uid ?? "guest"} uid={uid} en={en} liveTaskId={liveTaskId}
+            onSignIn={() => leave(onSignIn)} onOpenTask={id => leave(() => onOpenTask(id))} />
+        </section>
+      </div>}
     </DialogContent>
   </Dialog>;
 }

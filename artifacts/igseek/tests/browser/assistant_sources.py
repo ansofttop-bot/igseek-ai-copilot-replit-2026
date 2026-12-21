@@ -70,9 +70,18 @@ def run(browser, origin, mobile):
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(origin+"/app?tab=assistant",wait_until="domcontentloaded")
         view = page.locator(".ig-assistant-view")
-        btn = view.get_by_role("button",name="Attach sources",exact=True)
-        btn.click()
-        dlg = page.get_by_role("dialog")
+        fox = page.get_by_role("button",name="Open Assistant menu",exact=True)
+        menu = page.get_by_role("dialog",name="Assistant menu",exact=True)
+        btn = menu.get_by_role("button",name="Attach sources",exact=True)
+        dlg = page.get_by_role("dialog",name="Attach sources",exact=True)
+        def open_sources():
+            fox.click()
+            btn.click()
+        def back_to_message():
+            dlg.get_by_role("button",name="Back to message").click()
+            expect(dlg).to_have_count(0)
+            expect(menu).to_have_count(0)
+        open_sources()
         file = dlg.locator("input[type=file]")
         def pick(name, content):
             file.set_input_files({"name":name, "mimeType":"text/plain", "buffer":content})
@@ -93,8 +102,11 @@ def run(browser, origin, mobile):
         dlg.get_by_role("button",name="My Library").click()
         expect(dlg.get_by_role("button",name="scan.pdf")).to_have_count(0)
         dlg.get_by_role("button",name="lab-notes.pdf",exact=True).click()
-        dlg.get_by_role("button",name="Back to message").click()
-        expect(view.get_by_role("button",name="Sources (2)")).to_be_visible()
+        back_to_message()
+        fox.click()
+        expect(menu.get_by_role("button",name="Sources (2)",exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
         field = view.get_by_role("textbox")
         # Action-shaped words must not start GitHub/video/tools when sources are selected.
         field.fill("Create a video: compare the two fixture numbers in prose instead.")
@@ -103,7 +115,9 @@ def run(browser, origin, mobile):
         assert bodies[-1]["assistantSources"] == [{"name":"agenda.md","text":displayed},
             {"name":"lab-notes.pdf","text":"SOURCE_FIXTURE library 31."}]
         assert len(bodies[-1]["messages"])==1
+        fox.click()
         expect(btn).to_be_visible()
+        page.keyboard.press("Escape")
         expect(view.get_by_role("button",name="Retry",exact=True)).to_have_count(0)
         field.fill("Hello again")
         view.get_by_role("button",name="Send",exact=True).click()
@@ -112,17 +126,21 @@ def run(browser, origin, mobile):
         assert "assistantSources" not in bodies[-1]
         assert not page.evaluate("()=>Object.values(localStorage).some(v => v.includes('SOURCE_FIXTURE'))")
         # A new conversation aborts the old pending turn and clears its sources.
-        btn.click()
+        open_sources()
         expect(dlg).to_be_visible()
         pick("pending.txt", b"SOURCE_FIXTURE pending")
         expect(dlg.get_by_role("button",name="Remove pending.txt")).to_be_visible()
-        dlg.get_by_role("button",name="Back to message").click()
+        back_to_message()
         field.fill("Hold source request")
         view.get_by_role("button",name="Send",exact=True).click()
         expect(view.get_by_role("button",name="Stop",exact=True)).to_be_visible()
         expect(view.get_by_text("Sources: pending.txt",exact=True)).to_be_visible()
-        view.get_by_role("button",name="New assistant chat").click()
+        fox.click()
+        menu.get_by_role("button",name="New assistant chat",exact=True).click()
+        expect(menu).to_have_count(0)
+        fox.click()
         expect(btn).to_be_visible()
+        page.keyboard.press("Escape")
         expect(view.get_by_text("Hold source request", exact=True)).to_have_count(0)
         assert len(held) == 1
         held[0].fulfill(content_type="text/event-stream",body='event: delta\ndata: "late source reply"\n\nevent: done\ndata: 1\n\n')

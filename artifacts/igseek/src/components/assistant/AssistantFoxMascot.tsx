@@ -190,11 +190,11 @@ export function detectFoxThemeVisuals(): FoxThemeVisuals {
 }
 
 const OPEN_TASKS: Record<string, string> = {
-  ru: "Открыть задачи",
-  en: "Open tasks",
-  es: "Abrir tareas",
-  fr: "Ouvrir les tâches",
-  ar: "فتح المهام",
+  ru: "Открыть меню ассистента",
+  en: "Open Assistant menu",
+  es: "Abrir el menú del asistente",
+  fr: "Ouvrir le menu de l’assistant",
+  ar: "فتح قائمة المساعد",
 };
 
 export const AssistantFoxMascot = memo(function AssistantFoxMascot({

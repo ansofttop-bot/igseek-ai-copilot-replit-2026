@@ -52,15 +52,25 @@ def check(browser, origin, width, height, lang, theme, screens):
         field = page.get_by_role("textbox", name=choose("Message text", "Текст сообщения"), exact=True)
         btn = lambda name: page.get_by_role("button", name=name, exact=True)
         voice = btn(choose("Voice input", "Голосовой ввод"))
-        settings = btn(choose("Assistant settings", "Настройки ассистента"))
-        task = btn(choose("Run task", "Запустить задачу"))
-        plans, chat = btn(choose("Plans", "Планы")), btn(choose("Conversation", "Диалог"))
+        fox_button = btn(choose("Open Assistant menu", "Открыть меню ассистента"))
+        menu = page.get_by_role("dialog", name=choose("Assistant menu", "Меню ассистента"), exact=True)
+        menu_btn = lambda label: menu.get_by_role("button", name=label, exact=True)
+        settings = menu_btn(choose("Assistant settings", "Настройки ассистента"))
+        task = menu_btn(choose("Run task", "Запустить задачу"))
+        plans = menu_btn(choose("Plans", "Планы"))
+        chat = menu_btn(choose("Conversation", "Диалог"))
+        history = menu_btn(choose("Chat history: New chat", "История диалогов: Новый диалог"))
+
+        def close_menu():
+            page.keyboard.press("Escape")
+            expect(menu).to_have_count(0)
+            expect(fox_button).to_be_focused()
 
         def check_new():
             expect(welcome).to_have_count(1)
             expect(welcome).to_contain_text(choose("file you attach", "пересказать документ"))
-            for label in (choose("Plans", "«Планы»"), choose("Run task", "«Запустить задачу»")):
-                expect(welcome).to_contain_text(label)
+            expect(welcome).to_contain_text(choose("Tap the fox for", "Нажмите на лису"))
+            expect(welcome).to_contain_text(choose("Plans", "планы"))
             expect(feed.get_by_role("button")).to_have_count(0)
             expect(feed.locator(".ig-fox-stage")).to_have_count(0)
             expect(fox).to_have_count(1)
@@ -71,48 +81,61 @@ def check(browser, origin, width, height, lang, theme, screens):
             expect(caption).to_have_class("sr-only")
             assert caption.evaluate("el => el.getBoundingClientRect().height <= 1")
             expect(field).to_have_value("")
-            expect(btn(choose("Plans & key", "Тариф и ключ"))).to_be_visible()
+            expect(fox_button).to_be_visible()
+            for label in (choose("Plans & key", "Тариф и ключ"), choose("Run task", "Запустить задачу"),
+                          choose("Assistant settings", "Настройки ассистента")):
+                expect(btn(label)).to_have_count(0)
             expect(page.get_by_text(re.compile("^(Ready|Готов к работе)$"))).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
             rect = fox.locator(".ig-fox-video-orb").bounding_box()
             assert abs(rect["x"] + rect["width"]/2 - width/2) < 2, rect
             assert rect["y"] + rect["height"] <= feed.bounding_box()["y"]
             assert field.bounding_box()["y"] + field.bounding_box()["height"] <= height
-            for control in (voice, settings, task):
-                expect(control).to_be_in_viewport()
-            if touch:
-                assert settings.bounding_box()["width"] >= 44 and settings.bounding_box()["height"] >= 44
+            expect(voice).to_be_in_viewport()
+            expect(fox_button).to_be_in_viewport()
         check_new()
         if screens:
             screens.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screens / f"assistant-{lang}-{theme}-{width}x{height}.png"), animations="disabled")
         # Normal motion requests the shipped theme-specific fox, not a copied
         # avatar. A browser without an MP4 decoder may fall back to the poster.
-        media = "/fox/fox-" + ("light-" if theme == "light" else "") + "idle.mp4"
+        media = "/fox/fox-" + ("light-" if theme == "light" else "") + "ear-blink.mp4"
         with page.expect_request(lambda request: urlsplit(request.url).path == media):
             page.emulate_media(reduced_motion="no-preference")
         page.emulate_media(reduced_motion="reduce")
         expect(fox.locator("img")).to_have_attribute("src", "/fox/fox-logo.png")
         assert page.evaluate("k => JSON.parse(localStorage.getItem(k)||'[]').length", f"igseek:assistant-chat:v1:{uid}") == 0
-        expect(btn(choose("Chat history: New chat", "История диалогов: Новый диалог"))).to_be_visible()
+        fox_button.click()
+        expect(history).to_be_visible()
+        expect(menu_btn(choose("Plans & key", "Тариф и ключ"))).to_be_visible()
+        if touch:
+            assert settings.bounding_box()["width"] >= 44 and settings.bounding_box()["height"] >= 44
+        close_menu()
 
         voice.click()
         expect(fox).to_have_attribute("data-fox-state", "listening")
         expect(fox.get_by_role("status")).to_have_text(choose("Listening…", "Слушаю запрос…"))
         btn(choose("Stop recording", "Остановить запись")).click()
         expect(fox).to_have_attribute("data-fox-state", "idle")
+        fox_button.click()
         settings.click()
         expect(page.get_by_test_id("tab-settings")).to_have_attribute("aria-pressed", "true")
         page.keyboard.press("Escape")
         expect(settings).to_be_focused()
         task.click()
-        expect(page.get_by_role("dialog", name=choose("Run task", "Запустить задачу"))).to_be_visible()
+        task_dialog = page.get_by_role("dialog", name=choose("Run task", "Запустить задачу"), exact=True)
+        expect(task_dialog).to_be_visible()
         page.keyboard.press("Escape")
+        expect(task_dialog).to_have_count(0)
+        expect(task).to_be_focused()
         plans.click()
+        expect(menu).to_have_count(0)
+        expect(fox_button).to_be_visible()
+        expect(field).to_be_hidden()
+        fox_button.click()
         expect(plans).to_have_attribute("aria-pressed", "true")
-        expect(fox).to_have_count(0)
-        expect(settings).to_have_count(0)
         chat.click()
+        expect(menu).to_have_count(0)
         check_new()
         page.reload(wait_until="domcontentloaded")
         check_new()
@@ -146,10 +169,14 @@ def check(browser, origin, width, height, lang, theme, screens):
         expect(welcome).to_have_count(0)
         rows = page.evaluate("k => JSON.parse(localStorage.getItem(k))", f"igseek:assistant-chat:v1:{uid}")
         assert [m["role"] for m in rows] == ["user","assistant"]
-        btn(choose("New assistant chat", "Новый диалог ассистента")).click()
+        fox_button.click()
+        menu_btn(choose("New assistant chat", "Новый диалог ассистента")).click()
+        expect(menu).to_have_count(0)
         check_new()
-        btn(choose("Chat history: New chat", "История диалогов: Новый диалог")).click()
-        page.get_by_role("dialog").get_by_role("button", name=prompt, exact=True).click()
+        fox_button.click()
+        history.click()
+        page.get_by_role("dialog", name=choose("Chat history", "История диалогов"), exact=True).get_by_role("button", name=prompt, exact=True).click()
+        expect(menu).to_have_count(0)
         expect(feed.get_by_text("Local fixture reply.", exact=True)).to_be_visible()
         expect(welcome).to_have_count(0)
         page.goto(origin + "/app?tab=chat", wait_until="domcontentloaded")

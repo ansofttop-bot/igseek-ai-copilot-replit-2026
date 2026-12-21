@@ -3,6 +3,7 @@ import type { Artifact } from "@/lib/artifact-payload";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
 import * as MemoryDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
+import { AssistantFoxMascot, type FoxActivityState } from "@/components/assistant/AssistantFoxMascot";
 import { FoxTasksDialog } from "@/components/assistant/FoxTasksDialog";
 import { isWorkspaceTarget, validateWorkspaceSearch, workspaceHref, type AssistantWorkspaceMode, type WorkspaceTab as TabId, type WorkspaceTarget } from "@/lib/workspace-navigation";
 import type { AssistantThread } from "@/lib/assistant-threads";
@@ -641,8 +642,8 @@ function Index() {
   const router = useRouter();
   const search = Route.useSearch();
   const tab: TabId = search.tab === "flow" ? "assistant" : search.tab ?? (search.assistant === 1 ? "assistant" : "chat");
-  const [assistantIdentityHost, setAssistantIdentityHost] = useState<HTMLDivElement | null>(null);
-  const [assistantSettingsHost, setAssistantSettingsHost] = useState<HTMLDivElement | null>(null);
+  const [foxControlsHost, setFoxControlsHost] = useState<HTMLDivElement | null>(null);
+  const [foxActivity, setFoxActivity] = useState<{state: FoxActivityState; detail: string}>({state: "idle", detail: ""});
   const [foxTasksOpen, setFoxTasksOpen] = useState(false);
   const [liveFlowTaskId, setLiveFlowTaskId] = useState<string | null>(null);
   const [requestedFlowTask, setRequestedFlowTask] = useState<{ uid: string; id: string } | null>(null);
@@ -655,10 +656,17 @@ function Index() {
     setFoxTasksOpen(true);
   }, []);
   const assistantMode = search.tab === "flow" || (tab === "assistant" && search.mode === "plans") ? "plans" : "conversation";
-  const showAssistantFox = tab === "assistant" && assistantMode === "conversation";
+  const showAssistantFox = tab === "assistant";
   useEffect(() => {
-    if (!showAssistantFox) setFoxTasksOpen(false);
+    if (!showAssistantFox) {
+      setFoxTasksOpen(false);
+      setFoxActivity({state: "idle", detail: ""});
+    }
   }, [showAssistantFox]);
+  useEffect(() => {
+    // Links may still open the pairing dialog directly. A code is not approval.
+    if (showAssistantFox && devicePairCode) openFoxTasks();
+  }, [showAssistantFox, devicePairCode, openFoxTasks, user?.id]);
   const setTab = useCallback((target: WorkspaceTarget, mode: AssistantWorkspaceMode = "conversation") => {
     const href = workspaceHref(window.location.href, target, mode);
     if (href !== window.location.pathname + window.location.search + window.location.hash) router.history.push(href);
@@ -4030,14 +4038,14 @@ function Index() {
             ) : (
               tab === "assistant" ? (
                 <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)}
-                  identity={assistantMode === "conversation" ? (
+                  identity={
                     <div className="ig-assistant-header-identity">
                       <h1 className="sr-only">{t("Assistant")}</h1>
-                      <div ref={setAssistantIdentityHost} />
+                      <AssistantFoxMascot state={foxActivity.state} detail={foxActivity.detail} lang={lang}
+                        isPro={subscriptionState.isPro} isUltra={Boolean(subscriptionState.isUltra)} onOpenTasks={openFoxTasks} />
                     </div>
-                  ) : undefined}>
-                  {assistantMode === "conversation" && <div ref={setAssistantSettingsHost} />}
-                </Header>
+                  }
+                />
               ) : (
                 <Header
                   back={() => go("more")}
@@ -4114,7 +4122,7 @@ function Index() {
                       <AssistantWorkspace
                         key={user.id}
                         mode={assistantMode}
-                        changeMode={next => setTab("assistant", next)}
+                        prepareConversation={foxTasksOpen}
                         conversation={
                           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
                             <AssistantChatView
@@ -4131,13 +4139,14 @@ function Index() {
                               ultraModel={ultraModel}
                               effort={subscriptionState.isPro ? effort : "low"}
                               onOpenPro={() => openProfileTab("subscription")}
-                              identityHost={assistantIdentityHost}
-                              settingsHost={assistantSettingsHost}
+                              controlsHost={foxControlsHost}
+                              onFoxActivity={setFoxActivity}
+                              onCloseFoxMenu={() => setFoxTasksOpen(false)}
+                              onReturnToConversation={() => setTab("assistant", "conversation")}
                               onRequireAuth={() => setAuthOpen(true)}
                               onOpenModel={showModel}
                               onSelectEffort={setEffort}
                               onOpenEngine={() => setTab("engine")}
-                              onOpenTasks={openFoxTasks}
                             />
                           </Suspense>
                         }
@@ -4563,7 +4572,9 @@ function Index() {
         returnFocusTo={foxTrigger}
         onSignIn={() => { setFoxTasksOpen(false); setAuthOpen(true); }}
         onOpenTask={openFoxPlan}
-        onOpenPlans={() => openFoxPlan()}
+        mode={assistantMode}
+        onChangeMode={next => setTab("assistant", next)}
+        controlsRef={setFoxControlsHost}
       />}
       <HomeAssistOverlay
         open={homeAssistOpen}

@@ -98,6 +98,27 @@ async function capture(page, name) {
 const calls = page => page.evaluate(() => window.panelFixture.calls.map(c => c.action));
 const fireFocus = page => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
+const foxTrigger = page => page.getByRole("button", { name: "Open Assistant menu", exact: true });
+const foxMenu = page => page.getByRole("dialog", { name: "Assistant menu", exact: true });
+const assistantActions = [
+  "Conversation", "Plans", /^Chat history:/, "Assistant settings", "Briefing & Autopilot",
+  "Devices", "Run task", "Attach sources", "Plans & key",
+];
+const action = (scope, name) => scope.getByRole("button", { name, exact: typeof name === "string" });
+async function openFoxMenu(page) {
+  await foxTrigger(page).click();
+  const menu = foxMenu(page);
+  await menu.waitFor();
+  assert.equal(await menu.getAttribute("data-testid"), "fox-tasks-dialog");
+  return menu;
+}
+async function assertNoStandaloneActions(page) {
+  for (const name of assistantActions) {
+    assert.equal(await action(page, name).count(), 0, `standalone Assistant control: ${name}`);
+  }
+}
+
+
 test("review, edit, save and execute require separate user actions; a pending save protects the edited draft", async t => {
   const { page, dialog } = await open(t);
   const item = dialog.getByTestId(`button-plan-${plan.id}`);
@@ -181,7 +202,6 @@ test("the Assistant composer keeps drafts across Settings and retries an interru
     route: "/app?tab=assistant", viewport: { width: 390, height: 844 },
     replies: ['event: delta\ndata: "Partial fixture reply"\n\nevent: stream_warning\ndata: {}\n\nevent: done\ndata: {}\n\n', 'event: delta\ndata: "Complete fixture reply"\n\nevent: done\ndata: {}\n\n'],
   });
-  const settings = page.getByRole("button", { name: "Assistant settings", exact: true });
   const composer = page.getByRole("textbox", { name: "Message text", exact: true });
   const feed = page.getByRole("region", { name: "Assistant conversation" });
   await feed.locator("[data-assistant-welcome]").waitFor({ timeout: 90_000 });
@@ -189,10 +209,15 @@ test("the Assistant composer keeps drafts across Settings and retries an interru
   assert.equal(await composer.inputValue(), "");
   const draft = "Summarize this local test draft";
   await composer.fill(draft);
-  await settings.click();
+  const menu = await openFoxMenu(page);
+  await action(menu, "Assistant settings").click();
   assert.equal(await dialog.getByTestId("tab-settings").getAttribute("aria-pressed"), "true");
   await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Assistant settings");
+  await menu.waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Assistant settings");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.hasAttribute("data-fox-task-trigger"));
   assert.equal(await composer.inputValue(), draft);
   assert.deepEqual(chats, []);
   await capture(page, "assistant-mobile-editable-draft");
@@ -239,8 +264,12 @@ test("short touch viewports leave the fox in the header and the composer reachab
   const { page, chats } = await open(t, { route: "/app?tab=assistant", viewport: { width: 740, height: 360 }, touch: true });
   const feed = page.getByRole("region", { name: "Assistant conversation" });
   await feed.waitFor({ timeout: 90_000 });
-  const settings = page.getByRole("button", { name: "Assistant settings", exact: true });
-  const bounds = await settings.boundingBox(); assert.ok(bounds.width >= 44 && bounds.height >= 44);
+  const fox = foxTrigger(page);
+  await fox.waitFor();
+  const bounds = await fox.boundingBox(); assert.ok(bounds.width >= 44 && bounds.height >= 44);
+  const sidebar = page.locator("header [data-workspace-menu]");
+  const sideBounds = await sidebar.boundingBox();
+  assert.ok(sideBounds && sideBounds.x + sideBounds.width < bounds.x);
   const composer = page.getByRole("textbox", { name: "Message text" });
   await feed.locator("[data-assistant-welcome]").waitFor();
   assert.equal(await feed.locator(".ig-fox-stage").count(), 0);
@@ -250,6 +279,22 @@ test("short touch viewports leave the fox in the header and the composer reachab
     const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight;
   }), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await assertNoStandaloneActions(page);
+  const menu = await openFoxMenu(page);
+  const menuBounds = await menu.boundingBox();
+  assert.ok(menuBounds && menuBounds.y >= 0 && menuBounds.y + menuBounds.height <= 361,
+    "the menu stays inside the short touch viewport");
+  await action(menu, "Devices").click();
+  const devices = page.getByRole("dialog", { name: "Device connector", exact: true });
+  await devices.waitFor();
+  await page.keyboard.press("Escape");
+  await devices.waitFor({ state: "hidden" });
+  await menu.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Devices");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.hasAttribute("data-fox-task-trigger"));
+  assert.equal(await composer.inputValue(), "");
   assert.deepEqual(chats, []);
   await capture(page, "assistant-landscape-draft");
 });
@@ -280,38 +325,75 @@ test("an artifact-only Assistant turn presents one downloadable file without exe
   assert.equal(Buffer.concat(bytes).toString("utf8"), contents);
 });
 
-test("only Assistant has a larger, lower, ring-free animated fox and tasks shortcut", async t => {
+test("only Assistant has the animated fox menu and it owns every Assistant action on mobile", async t => {
   const { page, chats } = await open(t, { route: "/app?tab=chat", viewport: { width: 390, height: 844 }, touch: true });
-  const fox = page.getByRole("button", { name: "Open tasks", exact: true });
-  const tasks = page.getByRole("dialog", { name: "Tasks", exact: true });
-  const menu = page.locator("header [data-workspace-menu]");
+  const fox = foxTrigger(page);
+  const tasks = foxMenu(page);
+  const sidebar = page.locator("header [data-workspace-menu]");
   await page.locator(".seek-welcome .seek-signal > i").waitFor({ timeout: 90_000 });
   assert.equal(await fox.count(), 0, "Chat welcome stays as it was before the fox task shortcut");
   assert.equal(await tasks.count(), 0);
-  const oldMenu = await menu.boundingBox();
+  const oldMenu = await sidebar.boundingBox();
   await capture(page, "chat-restored");
 
   await page.goto(origin + "/app?tab=assistant", { waitUntil: "domcontentloaded", timeout: 90_000 });
   await fox.waitFor({ timeout: 90_000 });
   assert.equal(await fox.locator("video").count(), 0, "reduced motion uses a still avatar");
   const box = await fox.boundingBox();
-  const assistantMenu = await menu.boundingBox();
-  const settings = await page.getByRole("button", { name: "Assistant settings", exact: true }).boundingBox();
+  const sidebarBox = await sidebar.boundingBox();
   assert.ok(box.width >= 106 && box.width === box.height, "significantly larger Assistant fox");
-  assert.ok(box.y >= oldMenu.y + 16 && assistantMenu.y >= oldMenu.y + 30, "the whole header row sits lower");
-  assert.ok(Math.abs((assistantMenu.y + assistantMenu.height / 2) - (settings.y + settings.height / 2)) <= 2,
-    "menu and settings remain on one horizontal rail");
+  assert.ok(box.y >= oldMenu.y + 16, "Assistant fox sits lower than regular Chat header");
+  assert.ok(sidebarBox && sidebarBox.x < 32 && sidebarBox.y < 32 && sidebarBox.x + sidebarBox.width < box.x,
+    "Assistant sidebar remains at the upper left and is not mixed with its actions");
+  await assertNoStandaloneActions(page);
+  await sidebar.tap();
+  const navigation = page.getByRole("dialog", { name: "Workspace navigation", exact: true });
+  await navigation.waitFor();
+  assert.equal(await tasks.isVisible(), false, "sidebar does not open the Assistant menu");
+  await page.keyboard.press("Escape");
+  await navigation.waitFor({ state: "hidden" });
   assert.deepEqual(await fox.evaluate(el => [el, el.querySelector(".ig-fox-video-orb")].map(node => {
     const css = getComputedStyle(node);
     return [css.outlineStyle, css.borderTopWidth, css.boxShadow];
   })), [["none", "0px", "none"], ["none", "0px", "none"]]);
 
-  await fox.click();
+  const composer = page.getByRole("textbox", { name: "Message text" });
+  const draft = "Keep this draft when I switch modes";
+  await composer.fill(draft);
+  await fox.tap();
   await tasks.waitFor();
+  for (const name of assistantActions) await action(tasks, name).waitFor();
   await tasks.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+
+  // Nested tools open independently without sending or clearing the draft.
+  await action(tasks, "Attach sources").click();
+  const sources = page.getByRole("dialog", { name: "Attach sources", exact: true });
+  await sources.getByRole("button", { name: "Back to message", exact: true }).click();
+  await sources.waitFor({ state: "hidden" });
+  await tasks.waitFor({ state: "hidden" });
+  assert.equal(await composer.inputValue(), draft);
+  assert.deepEqual(chats, []);
+
+  await openFoxMenu(page);
+  await action(tasks, "Plans").click();
+  await page.waitForURL(/mode=plans/);
+  await tasks.waitFor({ state: "hidden" });
+  await fox.waitFor();
+  await sidebar.waitFor();
+  assert.equal(await composer.isVisible(), false, "the conversation is not visible in Plans");
+  await assertNoStandaloneActions(page);
+  await openFoxMenu(page);
+  await action(tasks, "Conversation").click();
+  await composer.waitFor();
+  await tasks.waitFor({ state: "hidden" });
+  assert.equal(await composer.inputValue(), draft);
+  await assertNoStandaloneActions(page);
+
+  await openFoxMenu(page);
   await page.keyboard.press("Escape");
   await tasks.waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.activeElement?.hasAttribute("data-fox-task-trigger"));
+  await composer.fill("");
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await fox.locator('video[src*="tail-wag"]').waitFor({state:"attached"});
