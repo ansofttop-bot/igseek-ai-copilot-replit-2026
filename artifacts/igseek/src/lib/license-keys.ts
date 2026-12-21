@@ -126,6 +126,16 @@ const DAYS_TO_DURATION_CODE: Record<number, string> = Object.fromEntries(
  * Pre-registered Pro key hashes mapped to their exact duration in days.
  */
 export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-21: one-time Pro keys.
+  ["dd21e18955a63fb4a75010b951d467c0814b29bb528deb3c1b03cda0f61c0fa6", 30],
+  ["88e8e19b3be2b63cf320de4119ec775476b8599e94fd99c0e42129192f507133", 30],
+  ["7300e8514a2bc4cf7f73558abf901d0ed99468237e3b559884b27bbfc2443943", 30],
+  ["f18a02af288650fcb608e8f5af3dec114e5c24b5c35fac87184e4fb49246bbc2", 30],
+  ["4a73ee77242325c0b49fc79132e9427607fc25da8b051e57e3512a067ede319e", 30],
+  ["c95f3ea9ce703103dff9754ef85cf3c0c6813bedf0a53bfa1ad1062499fbab2a", 7],
+  ["8f3ccce8cfd9b1099bec44b5d01c99338c51abfef520a27a5b1c317dafe084d6", 7],
+  ["0ea42f1a739ab6bd45eabe5bd7a5cb84df3807624ef4450a11a30f1e84ed5399", 3],
+  ["c1c7a8d23f0e76071b96a9620ab08668d72935b4f08a7b86e83ed437883b5301", 3],
   // 2026-12-19: eight weekly Pro keys and one three-day key.
   ["44ebffc1650568ac2c3a433e19f3619f578260ccc1861d8af9acc974dd9f5345", 7],
   ["1c33a5ad82f94314a1fd75cbad5ebf38fd46ee2d36abb9665742aea1605b2904", 7],
@@ -266,6 +276,16 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
  * Plaintext keys are never bundled in source code.
  */
 export const ULTRA_LICENSE_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-21: one-time Ultra keys.
+  ["528d3fb2b7d8c6c36d8bda2b2c2d6b17479177ae060ed24004642d5a76903276", 30],
+  ["94d69c6ff3cd74b7f26a67d4bfe4a66501d8a89e74d11acbab91201fbf385315", 30],
+  ["d3ffeb6a43b6203ef4695cced748b60ba0dfd2a731ac2fbdbed9cb5867d07830", 30],
+  ["d4c559cacd02be89620c3d28e6f551f572e1d44be3401339b5934d9c8269fa07", 30],
+  ["82ea6a15cd2d6ca4971dc2dd27d91588cd2782b81588775b97b3793537696000", 30],
+  ["ceefca6f0d1ca5e1bf8d5eb0e7094f5ae25a49cd2172d2db8cbfc5fb0746dd14", 7],
+  ["c6ab9cccce0fd9dbb47e32551c43e6f49b19a2af308655ae862c43e1994a460e", 7],
+  ["cae8da4167817e65f1a47fbd5646cf5f39d3121143758d45d14b68a869acce7f", 7],
+  ["4bcb9dab23c32358b5decf6db5ac06a9588986ea1e8ad2a0d0115d77e9021270", 3],
   // 2026-12-19: eight weekly Ultra keys and one two-day key.
   ["9e6b340055c406e3b93459754465e58b70da251e0f9b9715c68b9dd7db637ec7", 7],
   ["3abf3154a169a2c5b847cba928a134c3e2db13f04325f5ba16c85281dafbefd3", 7],
