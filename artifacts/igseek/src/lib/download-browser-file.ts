@@ -10,6 +10,10 @@ export async function downloadBrowserFile(name: string, source: string | undefin
     throw new Error("File content is unavailable");
   }
 
+  downloadBrowserBlob(name, blob);
+}
+
+export function downloadBrowserBlob(name: string, blob: Blob): void {
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = objectUrl;

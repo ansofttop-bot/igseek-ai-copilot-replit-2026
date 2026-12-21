@@ -31,6 +31,12 @@ const glyphs = {
       <circle cx="13" cy="13" r="2" />
     </>
   ),
+  share_workspace_zip: (
+    <>
+      <rect x="4" y="4" width="18" height="18" rx="3" />
+      <path d="M13 4v10m-3 0 3 3 3-3M8 20h10" />
+    </>
+  ),
   create_artifact: (
     <>
       <path d="M5 22V4h10l5 5v13zM15 4v6h5" />

@@ -1,10 +1,8 @@
-export type Artifact = {
-  id: string;
-  title: string;
-  language: string;
-  content: string;
-  description?: string;
-};
+type ArtifactBase = { id: string; title: string; description?: string };
+export type Artifact = ArtifactBase & (
+  { kind?: undefined; language: string; content: string; byteLength?: undefined } |
+  { kind: "workspace_zip"; language: "zip"; content: ""; byteLength: number }
+);
 
 // Artifact bodies from the SSE stream are offered only as explicit downloads.
 // Do not truncate silently or render the generated file as HTML.

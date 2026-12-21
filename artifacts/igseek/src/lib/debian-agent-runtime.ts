@@ -66,20 +66,24 @@ async function pruneStaleDebianScopes(currentSafe: string): Promise<void> {
   }
 }
 
+export function debianWorkspacePaths(scope?: string | null) {
+  const safe = sanitizeScope(scope);
+  const homeDir = path.join(DEBIAN_ROOT, safe);
+  const workspaceDir = path.join(homeDir, "workspace");
+  return { homeDir, workspaceDir, downloadsDir: path.join(workspaceDir, "downloads") };
+}
+
 export async function ensureDebianWorkspace(scope?: string | null): Promise<{
   homeDir: string;
   workspaceDir: string;
   downloadsDir: string;
 }> {
-  const safe = sanitizeScope(scope);
-  const homeDir = path.join(DEBIAN_ROOT, safe);
-  const workspaceDir = path.join(homeDir, "workspace");
-  const downloadsDir = path.join(workspaceDir, "downloads");
-  await fs.mkdir(downloadsDir, { recursive: true });
-  await fs.mkdir(path.join(workspaceDir, "scripts"), { recursive: true });
-  await fs.mkdir(path.join(workspaceDir, "tmp"), { recursive: true });
-  void pruneStaleDebianScopes(safe);
-  return { homeDir, workspaceDir, downloadsDir };
+  const paths = debianWorkspacePaths(scope);
+  await fs.mkdir(paths.downloadsDir, { recursive: true });
+  await fs.mkdir(path.join(paths.workspaceDir, "scripts"), { recursive: true });
+  await fs.mkdir(path.join(paths.workspaceDir, "tmp"), { recursive: true });
+  void pruneStaleDebianScopes(sanitizeScope(scope));
+  return paths;
 }
 
 function resolveWorkspacePath(workspaceDir: string, relPath?: string): string {

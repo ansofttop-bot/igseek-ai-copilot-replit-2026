@@ -62,6 +62,7 @@ import {
 import { getModelRuntimeInstruction } from "../../lib/model-instructions";
 import { runSubagentTask } from "../../lib/subagent-runtime";
 import { getCanonicalSystemPrompt } from "../../config/global-system-prompt";
+import { chatWorkspaceOwnerScope, publishWorkspaceZip } from "../../lib/workspace-zip-server";
 import {
   formatActivityDetail,
   runDebianBrowser,
@@ -490,6 +491,20 @@ const DEBIAN_TERMINAL_TOOL = {
         timeout_ms: { type: "number", description: "Optional timeout in ms (1000..25000)." },
       },
       required: ["command"],
+    },
+  },
+};
+
+const SHARE_WORKSPACE_ZIP_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "share_workspace_zip",
+    description: "Attach a genuine ZIP already created inside the signed-in user's ordinary Chat terminal workspace. The bytes are delivered directly to a download card, never returned as text to the model. Maximum 1 MiB. Does not create, unpack or run any archive.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string", description: "Existing .zip path relative to /workspace, e.g. output/project.zip, or /workspace/output/project.zip." } },
+      required: ["path"],
+      additionalProperties: false,
     },
   },
 };
@@ -1261,6 +1276,17 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(создай|сделай|подготовь|экспортируй|упакуй|упаков|запакуй|запаков|положи|запиши|выгрузи|оформи|скинь|дай|отдай|пришли|сформируй|собери).{0,40}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|\.[a-z0-9]{1,5}\b)|сохрани.{0,30}(как файл|в файл|файлом)|в\s+виде\s+файла|как\s+файл|в\s+файл|файлом\b|файл\s+с\s+кодом|код\s+в\s+файл|скачай|скачать\s+файл|артефакт|artifact|downloadable\s+file|(create|pack|save|put|export|write|package|wrap).{0,24}(file|artifact|document|spreadsheet)|as\s+a\s+file|into\s+a\s+file|(напиши|создай|сделай|сгенерируй|набросай|разработай|собери|write|build|create|make|generate|code).{0,40}(программ\w*|скрипт\w*|приложени\w*|игр[уыа]\b|веб-?страниц\w*|страниц[уы]\b|сайт\w*|лендинг\w*|калькулятор\w*|бот[ау]?\b|парсер\w*|утилит\w*|модул\w*|библиотек\w*|компонент\w*|program|script|app|application|game|web\s*page|landing\s*page|calculator|bot|parser|utility|component|tool)|(напиши|создай|сделай|сгенерируй|write|build|create|generate).{0,30}(код|code).{0,24}(на\s+|in\s+)?(c\+\+|cpp|c#|python|питон|js|javascript|ts|typescript|html|css|rust|go|golang|java|kotlin|swift|php|ruby|bash|sh|sql)/i.test(
                 intentProbeText,
               );
+            const asksForZip = (text: string) => {
+              const action = /(?:созда|собер|сдела|выгруз|сохран|прикреп|упаку|запаку|пришл|отправ|скинь|отда|скача|передай|дай|\bbuild\b|\bcreate\b|\bdownload\b|\battach\b|\bsend\b|\bexport\b|\bpack\b|\bshare\b)/i;
+              const informational = /^(?:что такое|как (?:мне |самостоятельно )?(?:созда|собра|выгруз|сдела|прикреп|скача)|what (?:is|are)\b|how (?:to|do i|can i)\b)/i;
+              const denied = /(?:\b(?:cancel|abort)\b|\b(?:do not|don['’]t|never|not)\s+(?:build|create|download|attach|send|export|pack|share)\b|(?:^|\s)(?:отмени|отставить|не\s+(?:надо|нужно|созда|собир|сдела|выгруж|прикреп|отправ|скачи|присыл)))/i;
+              return /(?:\bzip\b|(?:^|[^а-яё])зип(?:[^а-яё]|$))/i.test(text) &&
+                action.test(text) && !informational.test(text.trim()) && !denied.test(text);
+            };
+            const previousUser = cleanMessages.filter(message => message.role === "user").at(-2);
+            const explicitTerminalContinuation = /^(?:(?:пожалуйста,?\s*)?(?:используй(?:те)?|сделай\s+через)\s+(?:(?:свой|собственный|встроенный)\s+)?терминал|(?:please\s+)?use\s+(?:(?:your|the)\s+)?terminal)[.!?\s]*$/iu.test(lastUserMessage.trim());
+            const wantsWorkspaceZip = parsed.workspace === "chat" && (asksForZip(lastUserMessage) ||
+              (explicitTerminalContinuation && Boolean(previousUser && asksForZip(stripImageDataUrls(previousUser.content)))));
             const wantsWebSearch =
               effectiveWebSearch ||
               /(найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
@@ -1656,6 +1682,10 @@ ${memoryRowsForPrompt
   .join("\n")}`)
               : "";
 
+            const chatArchiveOwner = wantsWorkspaceZip ? authed?.id : undefined;
+            // Only ZIP work uses an isolated scope. Other terminal and file
+            // requests continue using their existing workspaces.
+            const chatToolScope = chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : undefined;
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
               wantsCalendar &&
@@ -1678,7 +1708,8 @@ ${memoryRowsForPrompt
                     ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
                       ? [FILE_TRANSLATOR_TOOL]
                       : []),
-                    ...(wantsArtifact ? [ARTIFACT_TOOL] : []),
+                    ...(wantsArtifact && !wantsWorkspaceZip ? [ARTIFACT_TOOL] : []),
+                    ...(wantsWorkspaceZip && chatArchiveOwner ? [SHARE_WORKSPACE_ZIP_TOOL] : []),
                     ...(wantsImageGen ? [IMAGE_TOOL] : []),
                     ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
                     ...(wantsWebImage && !requestedPhoto ? [WEB_IMAGE_TOOL] : []),
@@ -1764,6 +1795,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               activeToolNames.has("create_artifact") ? "When the user asks to pack, save, export, or create code/text as a file, ALWAYS call create_artifact ONCE with the complete file content, filename/title, and language. After calling create_artifact, do not repeat the full code in chat text — just confirm briefly." : "",
               activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
               activeToolNames.has("suggest_tab_transition") ? "For IDE, Assistant: Plans or Library navigation, call suggest_tab_transition." : "",
+              activeToolNames.has("share_workspace_zip")
+                ? "For the requested ZIP, call share_workspace_zip with the actual .zip path in this account's Chat terminal workspace, using the terminal first if it is available and the archive needs to be created. Do not output Base64, archive bytes, markdown download URLs, or create_artifact text instead. If the file is absent, explain and ask the user to recreate it in the Chat terminal."
+                : wantsWorkspaceZip
+                  ? "A genuine ZIP download from the Chat terminal requires sign-in. Do not output Base64, archive bytes or a made-up download link."
+                  : "",
               activeToolNames.has("debian_terminal") ? "For real Linux shell commands, code execution, or CLI tasks, call debian_terminal directly." : "",
               activeToolNames.has("debian_files") ? "For workspace filesystem operations (list, read, write, move, copy, delete, search), call debian_files." : "",
               activeToolNames.has("debian_browser") ? "For opening web pages, following links, submitting forms, extracting page data, or downloading files, call debian_browser." : "",
@@ -2639,6 +2675,7 @@ ${capabilityRules.join("\n")}\n`
                 "search_and_read_library",
                 "search_and_read_memory",
                 "create_artifact",
+                "share_workspace_zip",
                 "send_push_notification",
                 "manage_calendar_event",
                 "manage_google_task",
@@ -2707,6 +2744,7 @@ ${capabilityRules.join("\n")}\n`
 
               let toolRound = 0;
               let artifactCreatedInTurn = false;
+              let zipAttached = false;
               const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
               const failedToolCounts = new Map<string, number>();
               let offered = activeToolNames;
@@ -2727,7 +2765,16 @@ ${capabilityRules.join("\n")}\n`
                 ];
 
                 const executeTool = async (tc: ToolCall) => {
-                  if (tc.function.name === "create_artifact") {
+                  if (tc.function.name === "share_workspace_zip") {
+                    let result: Awaited<ReturnType<typeof publishWorkspaceZip>>;
+                    try {
+                      result = zipAttached
+                        ? { ok: false, error: "This turn already attached a ZIP." }
+                        : await publishWorkspaceZip(chatArchiveOwner, parseToolArgsSafe(tc.function.arguments), send, streamAbort.signal);
+                    } catch { result = { ok: false, error: "Choose an existing .zip path in the Chat terminal workspace." }; }
+                    if (result.ok) { zipAttached = true; artifactCreatedInTurn = true; }
+                    followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
+                  } else if (tc.function.name === "create_artifact") {
                     try {
                       let parsedArgs: {
                         title?: string;
@@ -3758,7 +3805,7 @@ ${capabilityRules.join("\n")}\n`
                         cwd?: string;
                         timeout_ms?: number;
                       };
-                      const scope = authed?.id || "guest_workspace";
+                      const scope = chatToolScope || authed?.id || "guest_workspace";
                       const result = await runDebianTerminal({
                         scope,
                         command: String(parsedArgs.command || ""),
@@ -3789,7 +3836,7 @@ ${capabilityRules.join("\n")}\n`
                         start_line?: number;
                         end_line?: number;
                       };
-                      const scope = authed?.id || "guest_workspace";
+                      const scope = chatToolScope || authed?.id || "guest_workspace";
                       const result = await runDebianFileManager({
                         scope,
                         action: (parsedArgs.action || "list") as DebianFileAction,
@@ -3938,13 +3985,14 @@ ${capabilityRules.join("\n")}\n`
                   const nextTools = baseNextTools.filter((t) => {
                     const name = t.function.name;
                     if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
+                    if (name === "share_workspace_zip" && zipAttached) return false;
                     if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
                       return false;
                     }
                     if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
                       return false;
                     }
-                    const maxFailures = name.startsWith("debian_") ? 3 : 1;
+                    const maxFailures = name.startsWith("debian_") || name === "share_workspace_zip" ? 3 : 1;
                     if ((failedToolCounts.get(name) ?? 0) >= maxFailures) {
                       return false;
                     }
