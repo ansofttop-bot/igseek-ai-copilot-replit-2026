@@ -101,6 +101,7 @@ router.all("/assistant", bridge(async (request) => {
 }));
 router.get("/assistant/oauth/callback", bridge((handlers as unknown as {handleAssistantRequest:Handler}).handleAssistantRequest));
 router.get("/photo-search", bridge((handlers as unknown as { handlePhotoSearch: Handler }).handlePhotoSearch));
+router.all("/telegram/igseek", bridge((handlers as unknown as { handleTelegramIgseek: Handler }).handleTelegramIgseek));
 router.get("/skills", bridge((handlers as unknown as { handleSkillsRequest: Handler }).handleSkillsRequest));
 router.all("/flow", bridge(handlers.handleFlowRequest as Handler));
 router.all("/memory", bridge(handlers.handleMemoryRequest as Handler));

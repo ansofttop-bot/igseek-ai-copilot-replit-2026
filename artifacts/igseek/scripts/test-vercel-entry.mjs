@@ -12,6 +12,7 @@ for(const api of [rootApi,appApi]){
   assert.equal((await api.GET(new Request("https://example.invalid/api/index?__path=assistant/cron"))).status,401);
   assert.equal((await api.POST(new Request("https://example.invalid/api/index?__path=assistant",{method:"POST",body:JSON.stringify({action:"status"})}))).status,401);
   assert.deepEqual(await (await api.GET(new Request("https://example.invalid/api/health"))).json(),{ok:true});
+  assert.equal((await api.POST(new Request("https://example.invalid/api/index?__path=telegram/igseek",{method:"POST"}))).status,404);
   const studio=await api.GET(new Request("https://example.invalid/api/video/studio"));
   assert.equal(studio.status,200);
   const sandbox=studio.headers.get("content-security-policy")?.split(";").find(d=>d.trim().startsWith("sandbox "));

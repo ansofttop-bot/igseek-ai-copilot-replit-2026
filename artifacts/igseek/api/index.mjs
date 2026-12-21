@@ -27,6 +27,7 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleSubscriptionRequest',
   'handleSyncRequest',
   'handleAssistantRequest',
+  'handleTelegramIgseek',
   'startAssistantScheduler',
   'handleVideoRequest',
   'handleWaveTtsPost',
@@ -213,6 +214,7 @@ async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
 
 const routes = {
   '/api/chat': handlers.handleChatPost,
+  '/api/telegram/igseek': handlers.handleTelegramIgseek,
   '/api/memory': handlers.handleMemoryRequest,
   '/api/library': handlers.handleLibraryRequest,
   '/api/flow': handlers.handleFlowRequest,
