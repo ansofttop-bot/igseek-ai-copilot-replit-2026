@@ -31,6 +31,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private val deviceBridge by lazy { DeviceBridge(this) }
+    private val zipExportBridge by lazy {
+        ZipExportBridge(this) {
+            biometricLockOverlay == null && !biometricPromptActive &&
+                (!isBiometricLockEnabled() || biometricUnlocked)
+        }
+    }
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var activePopupDialog: Dialog? = null
@@ -728,6 +734,7 @@ class MainActivity : AppCompatActivity() {
             configureSettings(settings, isPopup = false)
             addJavascriptInterface(nativeBridge, "IGseekNativeBridge")
             deviceBridge.attach(this, Uri.parse(targetUrl))
+            zipExportBridge.attach(this, Uri.parse(targetUrl))
             cookieManager.setAcceptThirdPartyCookies(this, true)
 
             // Same background as the page: no white flash while the first frame is drawn.
@@ -749,6 +756,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    zipExportBridge.documentChanged()
                     deviceBridge.stop()
                 }
 
@@ -858,6 +866,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        zipExportBridge.documentChanged()
         deviceBridge.shutdown()
         super.onDestroy()
     }
