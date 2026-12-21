@@ -1,9 +1,15 @@
+import { publicHttpsDestination, safeTextFilename, type DeviceTaskKind, type SharedTextFile } from "./device-task-browser.ts";
+
 export type DevicePlatform = "linux" | "windows" | "macos" | "android" | "browser";
-export type DevicePair = { deviceId: string; code: string; deviceToken: string; expiresAt: number };
+export type DevicePair = { deviceId: string; code: string; deviceToken: string; expiresAt: number; tokenExpiresAt?: number };
 export type DeviceTask = { id: string; filename: string; text: string; status: "queued" | "awaiting_confirmation"; expiresAt: number };
-export type DeviceOutcome = { status: "saved"; detail: "system_write" | "user_confirmed" } | { status: "cancelled" | "error" };
+export type BrowserTask = (DeviceTask & { kind: "save_text" })
+  | (Pick<DeviceTask, "id" | "status" | "expiresAt"> & ({ kind: "choose_text_files" } | { kind: "open_https_link"; url: string }));
+export type DeviceOutcome = { status: "saved"; detail: "system_write" | "user_confirmed" } | { status: "cancelled" | "error" }
+  | { status: "completed"; detail: "user_shared"; result: {files: SharedTextFile[]} }
+  | { status: "completed"; detail: "browser_open_requested" };
 export type DeviceProgress = DeviceOutcome | { status: "awaiting_confirmation" };
-type PairStart = { action: "pair_start"; name: string; platform: DevicePlatform };
+type PairStart = { action: "pair_start"; name: string; platform: DevicePlatform; capabilities?: DeviceTaskKind[] };
 type TokenAction = { action: "pair_status" | "task_next" } | ({ action: "task_progress"; taskId: string } & DeviceProgress);
 export const DEVICE_MAX_BYTES = 96 * 1024;
 const ID = /^[A-Za-z0-9_-]{1,96}$/;
@@ -45,18 +51,25 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 export function readDevicePair(value: unknown): DevicePair {
-  const { deviceId, code, deviceToken, expiresAt } = object(value);
+  const { deviceId, code, deviceToken, expiresAt, tokenExpiresAt } = object(value);
   const expiry = typeof expiresAt === "string" ? Date.parse(expiresAt) : expiresAt;
   if (typeof deviceId !== "string" || !ID.test(deviceId) || typeof code !== "string" || !CODE.test(code) ||
       typeof deviceToken !== "string" || !TOKEN.test(deviceToken) ||
       typeof expiry !== "number" || !Number.isFinite(expiry) || expiry < 1) throw Error("Invalid pairing response");
-  return { deviceId, code, deviceToken, expiresAt: expiry };
+  const tokenExpiry = typeof tokenExpiresAt === "string" ? Date.parse(tokenExpiresAt) : NaN;
+  return { deviceId, code, deviceToken, expiresAt: expiry, ...(Number.isFinite(tokenExpiry) ? {tokenExpiresAt: tokenExpiry} : {}) };
 }
 
 export function readDevicePairStatus(value: unknown, deviceId: string): "pending" | "paired" {
   const body = object(value);
   if (body.deviceId !== deviceId || (body.state !== "pending" && body.state !== "paired")) throw Error("Invalid pairing status");
   return body.state;
+}
+
+export function readDeviceTokenExpiry(value: unknown): number | undefined {
+  const expiry = object(value).tokenExpiresAt;
+  const time = typeof expiry === "string" ? Date.parse(expiry) : NaN;
+  return Number.isFinite(time) ? time : undefined;
 }
 
 export function secureDeviceOrigin(origin: string): boolean {
@@ -74,20 +87,30 @@ export function devicePairUrl(origin: string, code: string): string {
   return url.href;
 }
 
-function safeFilename(filename: string): boolean {
-  return filename.length <= 100 && /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_. -]*\.(txt|md)$/iu.test(filename) &&
-    !filename.includes("..") && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\./iu.test(filename);
-}
-
 export function readDeviceTask(value: unknown): DeviceTask | null {
   const { task } = object(value);
   if (task === null) return null;
   const { id, filename, text, status, expiresAt } = object(task);
   const expiry = typeof expiresAt === "string" ? Date.parse(expiresAt) : NaN;
-  if (typeof id !== "string" || !ID.test(id) || typeof filename !== "string" || !safeFilename(filename) ||
+  if (typeof id !== "string" || !ID.test(id) || typeof filename !== "string" || !safeTextFilename(filename) ||
       typeof text !== "string" || !text || /[\u0000\uD800-\uDFFF]/u.test(text) || text.length > DEVICE_MAX_BYTES || new TextEncoder().encode(text).length > DEVICE_MAX_BYTES ||
       (status !== "queued" && status !== "awaiting_confirmation") || !Number.isFinite(expiry)) throw Error("Invalid text task");
   return { id, filename, text, status, expiresAt: expiry };
+}
+
+export function readBrowserTask(value: unknown): BrowserTask | null {
+  const { task } = object(value);
+  if (task === null) return null;
+  const { kind, id, status, expiresAt, url } = object(task);
+  if (kind === undefined || kind === "save_text") {
+    const save = readDeviceTask(value);
+    return save && { ...save, kind: "save_text" };
+  }
+  const expiry = typeof expiresAt === "string" ? Date.parse(expiresAt) : NaN;
+  if (typeof id !== "string" || !ID.test(id) || (status !== "queued" && status !== "awaiting_confirmation") || !Number.isFinite(expiry)) throw Error("Invalid browser task");
+  if (kind === "choose_text_files") return { id, status, expiresAt: expiry, kind };
+  if (kind === "open_https_link" && typeof url === "string" && publicHttpsDestination(url)) return { id, status, expiresAt: expiry, kind, url };
+  throw Error("Unsupported browser task");
 }
 
 export type DeviceSavePicker = (options: {

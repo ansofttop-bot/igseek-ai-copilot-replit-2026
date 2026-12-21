@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import {
-  detectDevicePlatform, devicePairUrl, deviceRequest, readDevicePair, readDevicePairStatus, readDeviceTask, writeDeviceTask,
+  detectDevicePlatform, devicePairUrl, deviceRequest, readDevicePair, readDevicePairStatus, readDeviceTokenExpiry, readBrowserTask, readDeviceTask, writeDeviceTask,
   type DeviceSavePicker,
 } from "../src/lib/device-companion.ts";
+
+import { MAX_SHARED_FILES, MAX_SHARED_FILE_SIZE, publicHttpsDestination, selectedTextFileMetadata } from "../src/lib/device-task-browser.ts";
 
 const pair = { deviceId: "device_fixture", code: "01230001", deviceToken: "a".repeat(43), expiresAt: "2030-01-01T10:00:00Z" };
 const fixture = { id: "task_fixture", filename: "заметка.md", text: "# Тест\r\nHello", status: "awaiting_confirmation", expiresAt: "2030-01-01T10:00:00Z" };
@@ -76,4 +78,34 @@ test("cancel or blocked picker never opens/writes a file; failed close isn't a s
     async createWritable() { return { async write(){}, async close() { throw Error("disk"); }, async abort() { aborted = true; } }; },
   }), signal(), async () => {}), /disk/);
   assert.equal(aborted, true);
+});
+
+test("browser only accepts its scoped task kinds and public-looking HTTPS destinations", () => {
+  const block = {id: fixture.id, status: fixture.status, expiresAt: fixture.expiresAt};
+  assert.equal(readBrowserTask({task: fixture})?.kind, "save_text");
+  assert.equal(readBrowserTask({task: {...block, kind: "choose_text_files"}})?.kind, "choose_text_files");
+  assert.throws(() => readBrowserTask({task: {...block, kind: "git_status"}}));
+  assert.throws(() => readBrowserTask({task: {...block, kind: "disk_space"}}));
+  const eligible = publicHttpsDestination("https://openai.com:443/research");
+  assert.equal(eligible, "https://openai.com/research");
+  assert.equal(readBrowserTask({task: {...block, kind: "open_https_link", url: eligible}})?.kind, "open_https_link");
+  for (const url of ["https://127.0.0.1/a", "https://[::1]/a", "https://printer.local", "https://example.com:8443",
+    "https://foo@example.com", "https://openai.com?secret=x", "https://openai.com#private", "http://openai.com"]) {
+    assert.equal(publicHttpsDestination(url), null);
+    assert.throws(() => readBrowserTask({task: {...block, kind: "open_https_link", url}}));
+  }
+  assert.equal(readDeviceTokenExpiry({tokenExpiresAt: pair.expiresAt}), Date.parse(pair.expiresAt));
+  assert.equal(readDeviceTokenExpiry({expiresAt: pair.expiresAt}), undefined);
+});
+
+test("file input handling retains bounded safe metadata only and never reads content or paths", () => {
+  const forbidden = () => { throw Error("not needed for metadata"); };
+  const sensitive: Pick<File, "name" | "size"> & Partial<File> = {
+    name: "заметка.md", size: 125, get webkitRelativePath() { return forbidden(); },
+    get arrayBuffer() { return forbidden(); }, get text() { return forbidden(); },
+  };
+  assert.deepEqual(selectedTextFileMetadata([sensitive, {name: "malware.exe", size: 7},
+    {name: ".secret.txt", size: 9}, {name: "unbounded.txt", size: MAX_SHARED_FILE_SIZE + 1}]),
+  [{name: "заметка.md", size: 125}]);
+  assert.equal(selectedTextFileMetadata(Array.from({length: 100}, (_, i) => ({name: "file" + i + ".txt", size: 0}))).length, MAX_SHARED_FILES);
 });

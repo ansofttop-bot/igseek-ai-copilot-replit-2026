@@ -266,3 +266,106 @@ for (const mode of ["mobile","desktop"]) test(mode + " pairs from separate accou
   assert.equal((await ok(token,"device_list")).devices.some(d => d.id === pair.deviceId),false);
   assert.equal((await api(token,"task_create",{deviceId:pair.deviceId, filename:"none.txt",text:"no"})).status,404);
 });
+test("typed browser tasks require receiver consent, carry no file bytes or connector secrets", {timeout: 150_000}, async t => {
+  uid = "fixture_browser_actions"; token = testToken(uid); accounts.set(token,uid);
+  const receiver = await session(t, "mobile"), owner = await session(t, "owner");
+  const pair = await startPair(receiver, "Typed Android browser");
+  await go(owner); await tid(owner,"connector-open").click();
+  await tid(owner,"connector-code").fill(pair.code);
+  await responseOn(owner,"pair_confirm",()=>tid(owner,"connector-pair").click());
+  await tid(receiver,"device-ready").waitFor();
+  await tid(owner,"connector-devices").selectOption(pair.deviceId);
+
+  let externalRequests = 0, targetHeaders;
+  const target = "https://example.org/igseek-review-fixture";
+  await receiver.context().route(target, async route => {
+    externalRequests++;
+    targetHeaders = await route.request().allHeaders();
+    await route.fulfill({ contentType:"text/html", body:"<!doctype html><p>Local review fixture</p>" });
+  });
+  async function createTask(kind, prepare=async()=>{}) {
+    await tid(owner,"connector-kind").selectOption(kind);
+    await prepare();
+    await tid(owner,"connector-send").click();
+    const before = await ok(token,"task_list",{deviceId:pair.deviceId});
+    assert.ok(!before.tasks.some(task=>task.kind===kind),"sender preview cannot queue a task");
+    const { task } = await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
+    assert.equal(task.kind,kind); assert.equal(task.status,"queued");
+    await state(pair.deviceId,task.id,"awaiting_confirmation");
+    return task.id;
+  }
+  async function serverTask(id) {
+    return (await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.find(t=>t.id===id);
+  }
+
+  const open = await createTask("open_https_link",()=>tid(owner,"connector-url").fill(target));
+  const link = tid(receiver,"device-task-open-link");
+  await link.waitFor();
+  assert.equal(externalRequests,0,"preview must not fetch target");
+  await receiver.evaluate(()=>{
+    const actual=window.open.bind(window); window.fixtureOpenCalls=[];
+    window.open=(...args)=>{window.fixtureOpenCalls.push(args);return actual(...args);};
+  });
+  const tabOpened = receiver.context().waitForEvent("page");
+  await link.click();
+  const opened = await tabOpened;
+  const offer = (await receiver.evaluate(()=>window.fixtureOpenCalls))[0];
+  assert.deepEqual(offer.slice(0,2),[target,"_blank"]);
+  assert.match(offer[2],/\bnoopener\b/);
+  assert.match(offer[2],/\bnoreferrer\b/);
+  await until("browser requested only the approved target",()=>externalRequests===1);
+  assert.equal(targetHeaders.authorization,undefined);
+  assert.equal(targetHeaders["x-igseek-device-token"],undefined);
+  assert.equal(targetHeaders.referer,undefined);
+  assert.equal((await state(pair.deviceId,open,"completed")).detail,"browser_open_requested");
+  assert.equal((await serverTask(open)).result,undefined);
+  await opened.close(); await receiver.bringToFront();
+  await link.waitFor({state:"detached"});
+  await tid(owner,"connector-refresh").click();
+
+  const files = await createTask("choose_text_files");
+  const selected = {name:"share-fixture.md",mimeType:"text/plain",buffer:Buffer.from("BYTES-MUST-STAY-LOCAL-843991 🌱")};
+  const ignored = {name:"not-shared.txt",mimeType:"text/plain",buffer:Buffer.from("NOT-SHARED-843991")};
+  const sent = [];
+  receiver.on("request",r=>{if(r.url()===origin+endpoint) sent.push(r.postData()??"");});
+  const input = tid(receiver,"device-task-choose-files");
+  await input.waitFor({state:"attached"});
+  assert.equal(await input.getAttribute("multiple"),"");
+  await input.setInputFiles([selected,ignored]);
+  const preview=tid(receiver,"device-task-chosen-files");
+  await preview.waitFor();
+  await preview.getByRole("checkbox",{name:/share-fixture\.md/}).check();
+  await preview.getByRole("checkbox",{name:/not-shared\.txt/}).uncheck();
+  assert.equal((await serverTask(files)).status,"awaiting_confirmation");
+  assert.ok(sent.every(data=>!data.includes("BYTES-MUST-STAY-LOCAL-843991")&&!data.includes("NOT-SHARED-843991")));
+  await tid(receiver,"device-task-share-files").click();
+  assert.equal((await state(pair.deviceId,files,"completed")).detail,"user_shared");
+  assert.deepEqual((await serverTask(files)).result,{files:[{name:selected.name,size:selected.buffer.length}]});
+  assert.ok(sent.every(data=>!data.includes("BYTES-MUST-STAY-LOCAL-843991")&&!data.includes("NOT-SHARED-843991")&&!data.includes("not-shared.txt")));
+});
+
+test("terminal disk space is a parameter-free capability, and only its reviewed receipt reaches the owner", {timeout: 100_000}, async t => {
+  uid = "fixture_terminal_disk"; token = testToken(uid); accounts.set(token,uid);
+  const owner = await session(t, "owner");
+  const pair = await ok(token,"pair_start",{name:"Disk-only terminal",platform:"linux",capabilities:["disk_space"]});
+  await ok(token,"pair_confirm",{code:pair.code});
+  await go(owner); await tid(owner,"connector-open").click();
+  await tid(owner,"connector-devices").selectOption(pair.deviceId);
+  const type = tid(owner,"connector-kind");
+  const kinds = await type.locator("option").evaluateAll(opts=>opts.map(o=>o.value));
+  assert.ok(kinds.includes("disk_space"));
+  assert.ok(!kinds.includes("git_status")&&!kinds.includes("open_https_link"));
+  await type.selectOption("disk_space");
+  await tid(owner,"connector-send").click();
+  assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks.length,0);
+  const { task }=await responseOn(owner,"task_create",()=>tid(owner,"connector-send-confirm").click());
+  assert.equal(task.kind,"disk_space"); assert.equal(task.status,"queued");
+  const pending=(await ok(pair.deviceToken,"task_next",{},true)).task;
+  assert.deepEqual(Object.keys(pending).sort(),["expiresAt","id","kind","status"]);
+  assert.equal(pending.kind,"disk_space");
+  await ok(pair.deviceToken,"task_progress",{taskId:task.id,status:"awaiting_confirmation"},true);
+  assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks[0].result,undefined);
+  await ok(pair.deviceToken,"task_progress",{taskId:task.id,status:"completed",detail:"terminal_exit",result:{output:"Fixture filesystem 12G available\n"}},true);
+  assert.equal((await ok(token,"task_list",{deviceId:pair.deviceId})).tasks[0].result.output,"Fixture filesystem 12G available\n");
+  assert.equal((await ok(otherToken,"task_list",{})).tasks.length,0);
+});

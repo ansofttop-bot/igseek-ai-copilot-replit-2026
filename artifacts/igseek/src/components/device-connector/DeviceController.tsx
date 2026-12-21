@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DeviceCompanion } from './DeviceCompanion';
 
-type Device = { id: string; name: string; platform: string; lastSeenAt?: string };
-type Task = { id: string; deviceId: string; filename: string; status: string; expiresAt: string; detail?: string };
-type Draft = { device: Device; filename: string; text: string };
+import { MAX_SHARED_FILES, MAX_SHARED_FILE_SIZE, publicHttpsDestination, safeTextFilename, type DeviceTaskKind } from '@/lib/device-task-browser';
+
+type Device = { id: string; name: string; platform: string; lastSeenAt?: string; capabilities?: string[] };
+type Task = { id: string; deviceId: string; filename?: string; kind?: DeviceTaskKind; status: string; expiresAt: string; detail?: string; result?: unknown; resultExpiresAt?: string };
+type Payload = { kind: 'save_text'; filename: string; text: string }
+  | { kind: 'open_https_link'; url: string }
+  | { kind: 'git_status' | 'disk_space' | 'choose_text_files' };
+type Draft = { device: Device; payload: Payload };
 type Props = {
   accessToken: string | null; ownerKey?: string; en: boolean; initialCode: string; answer: string;
   onSignIn?: () => void; onCodeUsed?: () => void;
@@ -15,8 +20,15 @@ const primary = 'min-h-10 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium 
 const card = 'space-y-3 rounded-xl border border-border p-3 sm:p-4';
 const note = 'text-xs text-muted-foreground';
 const isPending = (t: Task) => t.status === 'queued' || t.status === 'awaiting_confirmation';
-const nameValid = (s: string) => s.length <= 100 && /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_. -]*\.(txt|md)$/iu.test(s)
-  && !s.includes('..') && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\./iu.test(s);
+const kinds: DeviceTaskKind[] = ['save_text', 'choose_text_files', 'open_https_link', 'disk_space', 'git_status'];
+const taskLabels: Record<DeviceTaskKind, [string, string]> = {
+  save_text: ['Save a text file', 'Сохранить текстовый файл'],
+  choose_text_files: ['Request selected file names', 'Запросить имена выбранных файлов'],
+  open_https_link: ['Open a public HTTPS link', 'Открыть публичную HTTPS-ссылку'],
+  disk_space: ['Check free space (Linux terminal)', 'Свободное место на ПК (терминал Linux)'],
+  git_status: ['Check Git status (Linux terminal)', 'Проверить статус Git (терминал Linux)'],
+};
+const supports = (device: Device, kind: DeviceTaskKind) => device.capabilities ? device.capabilities.includes(kind) : kind === 'save_text';
 const targetLabel = (d: Device) => `${d.name} · ${d.platform} · ${d.id.slice(-6)}`;
 
 function statusLabel(task: Task, en: boolean) {
@@ -27,12 +39,37 @@ function statusLabel(task: Task, en: boolean) {
       if (task.detail === 'system_write') return en ? 'Saved on the device' : 'Файл записан на устройстве';
       if (task.detail === 'user_confirmed') return en ? 'You confirmed the download on the device' : 'Вы подтвердили скачивание на устройстве';
       return en ? 'Device reported the file saved' : 'Устройство сообщило о сохранении';
+    case 'completed':
+      if (task.detail === 'browser_open_requested') return en ? 'New tab requested; loading not verified' : 'Запрошено открытие вкладки. Загрузка страницы не проверялась';
+      if (task.detail === 'user_shared') return en ? 'File names and sizes shared after local approval' : 'Имена и размеры файлов отправлены после подтверждения на устройстве';
+      if (task.detail === 'terminal_exit') return en ? 'Terminal returned its result' : 'Терминал передал результат';
+      return en ? 'Device reported completion; result unverified' : 'Устройство сообщило о завершении; результат не проверен';
     case 'cancelled': return en ? 'Cancelled on the device' : 'Отменено на устройстве';
     case 'expired': return en ? 'Expired without a receipt' : 'Срок задачи истёк без подтверждения';
     case 'revoked': return en ? 'Device access revoked' : 'Доступ к устройству отозван';
     case 'error': return en ? 'Device reported a failure' : 'Устройство сообщило об ошибке';
     default: return en ? 'Unknown state; saving is not confirmed' : 'Неизвестный статус: сохранение не подтверждено';
   }
+}
+
+function TaskReceipt({ task, en }: { task: Task; en: boolean }) {
+  if ((task.resultExpiresAt && Date.parse(task.resultExpiresAt) <= Date.now()) || task.status !== 'completed' || !task.result || typeof task.result !== 'object') return null;
+  const result = task.result as Record<string, unknown>;
+  if ((task.kind === 'git_status' || task.kind === 'disk_space') && task.detail === 'terminal_exit' && typeof result.output === 'string') {
+    return <pre data-testid={task.kind === 'git_status' ? 'connector-git-output' : 'connector-disk-output'} tabIndex={0} className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-xs">
+      {result.output.slice(0, 16384)}
+    </pre>;
+  }
+  if (task.kind === 'choose_text_files' && task.detail === 'user_shared' && Array.isArray(result.files)) {
+    const files = result.files.slice(0, MAX_SHARED_FILES).flatMap(f =>
+      f && typeof f.name === 'string' && safeTextFilename(f.name) && Number.isSafeInteger(f.size) && f.size >= 0 && f.size <= MAX_SHARED_FILE_SIZE
+        ? [{name: f.name as string, size: f.size as number}] : [],
+    );
+    return <ul data-testid="connector-file-result" className="mt-2 space-y-1">
+      {files.map((f, index) => <li key={index}>{f.name} ({f.size.toLocaleString(en ? 'en-US' : 'ru-RU')} {en ? 'bytes' : 'байт'})</li>)}
+    </ul>;
+  }
+  return null;
 }
 
 class HttpError extends Error {
@@ -45,6 +82,8 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
   const [devices, setDevices] = useState<Device[]>([]);
   const [selected, setSelected] = useState('');
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [kind, setKind] = useState<DeviceTaskKind>('save_text');
+  const [url, setUrl] = useState('');
   const [filename, setFilename] = useState('note.txt');
   const [text, setText] = useState('');
   const [preview, setPreview] = useState<Draft | null>(null);
@@ -97,7 +136,7 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
       if (!Array.isArray(d.devices) || !Array.isArray(t.tasks)) throw new Error('Invalid response');
       setDevices(d.devices);
       setSelected(id => d.devices.some(device => device.id === id) ? id : '');
-      setPreview(p => p && d.devices.some(device => device.id === p.device.id) ? p : null);
+      setPreview(p => p && d.devices.some(device => device.id === p.device.id && supports(device, p.payload.kind)) ? p : null);
       setRevoke(p => p && d.devices.some(device => device.id === p.id) ? p : null);
       setTasks(t.tasks);
       setReadError('');
@@ -106,6 +145,18 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
     } finally { if (rev === readSerial.current && !session.current?.signal.aborted) setLoading(false); }
   }, [accessToken, api, describeError]);
   useEffect(() => { void refresh(); return () => { ++readSerial.current; }; }, [refresh]);
+  useEffect(() => {
+    const expiry = tasks.reduce((next, task) => {
+      const t = task.result ? Date.parse(task.resultExpiresAt || '') : NaN;
+      return Number.isFinite(t) ? Math.min(next, t) : next;
+    }, Infinity);
+    if (!Number.isFinite(expiry)) return;
+    const wake = window.setTimeout(() => {
+      const now = Date.now();
+      setTasks(list => list.map(t => t.result && Date.parse(t.resultExpiresAt || '') <= now ? {...t, result: undefined} : t));
+    }, Math.max(0, expiry - Date.now()) + 15);
+    return () => clearTimeout(wake);
+  }, [tasks]);
   const pending = tasks.some(isPending);
   useEffect(() => {
     if (!pending || !accessToken) return;
@@ -124,8 +175,15 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
   };
 
   const device = devices.find(d => d.id === selected);
+  const available = device ? kinds.filter(k => supports(device, k)) : kinds;
+  const activeKind = available.includes(kind) ? kind : available[0];
   const bytes = new TextEncoder().encode(text).length;
-  const valid = !!device && nameValid(filename) && !!text.trim() && !text.includes('\0') && bytes <= 96 * 1024;
+  const invalidText = /[\u0000\uD800-\uDFFF]/u.test(text) || bytes > 96 * 1024;
+  const link = publicHttpsDestination(url.trim());
+  const payload: Payload | null = activeKind === 'save_text' ? safeTextFilename(filename) && text.trim() && !invalidText ? {kind: 'save_text', filename, text} : null
+    : activeKind === 'open_https_link' ? link ? {kind: 'open_https_link', url: link} : null
+    : activeKind === 'git_status' || activeKind === 'disk_space' || activeKind === 'choose_text_files' ? {kind: activeKind} : null;
+  const label = (k: DeviceTaskKind) => taskLabels[k]?.[en ? 0 : 1] || (en ? 'Device task' : 'Задача для устройства');
   if (!accessToken) return <div className={card}>
     <p>{en ? 'Sign in to your IGseek account to pair devices. No device has been linked.' : 'Войдите в аккаунт IGseek для подключения устройств. Устройство пока не связано.'}</p>
     {onSignIn && <button type="button" className={primary} onClick={onSignIn}>{en ? 'Sign in' : 'Войти'}</button>}
@@ -152,9 +210,9 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
         })}>{en ? 'Confirm pairing' : 'Подтвердить подключение'}</button>
       </section>
       <section className={card}>
-        <h3 className="font-semibold">{en ? 'Save a text file' : 'Сохранить текстовый файл'}</h3>
+        <h3 className="font-semibold">{en ? 'Send a task' : 'Отправить задачу'}</h3>
         <label className="block text-sm">{en ? 'Destination device' : 'Устройство назначения'}
-          <select data-testid="connector-devices" className={field} value={selected} disabled={busy || !!preview || !!revoke} onChange={e => setSelected(e.target.value)}>
+          <select data-testid="connector-devices" className={field} value={selected} disabled={busy || !!preview || !!revoke} onChange={e => { setSelected(e.target.value); setKind(kinds.find(k => { const next = devices.find(d => d.id === e.target.value); return next && supports(next, k); }) || 'save_text'); }}>
             <option value="">{en ? 'Choose a device…' : 'Выберите устройство…'}</option>
             {devices.map(d => <option key={d.id} value={d.id}>{targetLabel(d)}</option>)}
           </select>
@@ -170,6 +228,12 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
               setFeedback(en ? 'Device access revoked.' : 'Доступ устройства отозван.'); await refresh();
             })}>{en ? 'Confirm disconnect' : 'Подтвердить отключение'}</button></div>
         </div>}
+        <label className="block text-sm">{en ? 'Task type' : 'Тип задачи'}
+          <select data-testid="connector-kind" className={field} disabled={busy || !!preview || available.length === 0} value={activeKind || ''} onChange={e => setKind(e.target.value as DeviceTaskKind)}>
+            {available.map(k => <option key={k} value={k}>{label(k)}</option>)}
+          </select>
+        </label>
+        {activeKind === 'save_text' && <>
         <label className="block text-sm">{en ? 'File name (.txt or .md)' : 'Имя файла (.txt или .md)'}
           <input data-testid="connector-filename" className={field} disabled={busy || !!preview} maxLength={100} value={filename} onChange={e => setFilename(e.target.value)} />
         </label>
@@ -180,16 +244,34 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
           <button type="button" data-testid="connector-use-answer" disabled={busy || !!preview || !answer} className={button} onClick={() => setText(answer)}>{en ? 'Use last assistant answer' : 'Вставить последний ответ ассистента'}</button>
           <span className={note}>{(bytes / 1024).toFixed(1)} / 96 KiB</span>
         </div>
-        {(!nameValid(filename) || bytes > 98304 || text.includes('\0')) && <p className={note}>{en ? 'Use a plain file name (.txt or .md) and up to 96 KiB of plain text.' : 'Укажите простое имя файла (.txt или .md) и не более 96 КиБ обычного текста.'}</p>}
-        {!preview ? <button type="button" data-testid="connector-send" className={primary} disabled={busy || !!revoke || !valid} onClick={() => { if (device && valid) setPreview({device, filename, text}); }}>{en ? 'Review task' : 'Проверить задачу'}</button> :
+        {(!safeTextFilename(filename) || invalidText) && <p className={note}>{en ? 'Use a plain file name (.txt or .md) and up to 96 KiB of plain text.' : 'Укажите простое имя файла (.txt или .md) и не более 96 КиБ обычного текста.'}</p>}
+        </>}
+        {activeKind === 'open_https_link' && <label className="block space-y-1 text-sm">{en ? 'Public HTTPS address' : 'Публичный HTTPS-адрес'}
+          <input data-testid="connector-url" className={field} type="url" inputMode="url" autoComplete="off" spellCheck={false} disabled={busy || !!preview} maxLength={2048} value={url} onChange={e => setUrl(e.target.value)} />
+          {url && !link && <span className={note}>{en ? 'Use a public HTTPS address without credentials or private links.' : 'Укажите публичный HTTPS-адрес без логина, пароля и приватных ссылок.'}</span>}
+        </label>}
+        {activeKind === 'choose_text_files' && <p className={note}>{en ? 'The receiving browser lets you select .txt/.md files. Only names and sizes you approve are returned; no paths or contents.' : 'В браузере на устройстве выберите файлы .txt/.md. Вернутся только одобренные вами имена и размеры, без путей и содержимого.'}</p>}
+        {activeKind === 'disk_space' && <p className={note}>{en ? 'The Linux receiver checks free space on the root filesystem. No project folder or custom command is needed. The terminal controls permission to run and share.' : 'Приёмник Linux проверит свободное место в корневой файловой системе. Папка проекта и произвольная команда не нужны. Разрешение на проверку и передачу результата выдаётся в терминале.'}</p>}
+        {activeKind === 'git_status' && <p className={note}>{en ? 'Requires the IGseek Linux terminal receiver. It asks for consent to check Git status in the project chosen locally and asks before sharing output. The browser does not run Git.' : 'Нужен приёмник IGseek для терминала Linux. Он запросит согласие на проверку статуса Git в проекте, выбранном локально, и отдельное согласие на отправку вывода. Браузер Git не запускает.'}</p>}
+        {!preview ? <button type="button" data-testid="connector-send" className={primary} disabled={busy || !!revoke || !device || !payload} onClick={() => { if (device && payload) setPreview({device, payload}); }}>{en ? 'Review task' : 'Проверить задачу'}</button> :
           <div className="space-y-2 rounded-lg border p-3">
-            <p className="break-words">{en ? 'Send' : 'Отправить'} <strong>{preview.filename}</strong> → <strong>{targetLabel(preview.device)}</strong></p>
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">{preview.text}</pre>
-            <p className={note}>{en ? 'IGseek will relay the full text and file name to this device before you approve saving there.' : 'IGseek передаст весь показанный текст и имя файла на это устройство до того, как вы подтвердите сохранение на нём.'}</p>
+            <p className="break-words"><strong>{label(preview.payload.kind)}</strong> → <strong>{targetLabel(preview.device)}</strong></p>
+            {preview.payload.kind === 'save_text' && <>
+              <p className="break-words">{preview.payload.filename}</p>
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">{preview.payload.text}</pre>
+              <p className={note}>{en ? 'IGseek will relay the full text and file name to this device before you approve saving there.' : 'IGseek передаст весь показанный текст и имя файла на это устройство до того, как вы подтвердите сохранение на нём.'}</p>
+            </>}
+            {preview.payload.kind === 'open_https_link' && <>
+              <p className="break-all font-mono text-sm">{preview.payload.url}</p>
+              <p className={note}>{en ? 'IGseek will relay this address to that browser. It opens only if you click there. The site may redirect you. Loading the page is not verified.' : 'IGseek передаст этот адрес в браузер устройства. Новая вкладка откроется только после нажатия там. Сайт может перенаправить вас. Загрузка страницы не проверяется.'}</p>
+            </>}
+            {preview.payload.kind === 'choose_text_files' && <p className={note}>{en ? 'Share selected file names and sizes back to your IGseek account only after reviewing them on the receiving device. Private names should stay unchecked.' : 'Отправка имён и размеров выбранных файлов в ваш аккаунт IGseek начнётся только после проверки на устройстве. Не отмечайте приватные имена.'}</p>}
+            {preview.payload.kind === 'disk_space' && <p className={note}>{en ? 'Request a free-space check on this Linux PC’s root filesystem. No files are read or listed and no project path is sent.' : 'Запросить свободное место в корневой файловой системе этого ПК Linux. Файлы не читаются и не перечисляются; путь к проекту не отправляется.'}</p>}
+            {preview.payload.kind === 'git_status' && <p className={note}>{en ? 'Request the status of the Git project picked in the Linux terminal, not a command or project path. Approved output can contain local file names.' : 'Это запрос статуса Git для проекта, выбранного в терминале Linux, а не передача команды или пути. Одобренный вывод может содержать имена локальных файлов.'}</p>}
             <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={() => setPreview(null)}>{en ? 'Edit' : 'Изменить'}</button>
               <button type="button" data-testid="connector-send-confirm" className={primary} disabled={busy} onClick={() => void act(async () => {
-                const {task} = await api<{task: Task}>('task_create', {deviceId: preview.device.id, filename: preview.filename, text: preview.text});
-                if (!task?.id || task.deviceId !== preview.device.id) throw new Error('No acknowledgement');
+                const {task} = await api<{task: Task}>('task_create', {deviceId: preview.device.id, ...preview.payload});
+                if (!task?.id || task.deviceId !== preview.device.id || (task.kind || 'save_text') !== preview.payload.kind) throw new Error('No acknowledgement');
                 setTasks(old => [task, ...old.filter(x => x.id !== task.id)]); setPreview(null); setText('');
                 setFeedback(en ? 'Task submitted. Check its receipt below.' : 'Задача отправлена. Статус появится ниже.'); await refresh();
               })}>{en ? 'Confirm and send' : 'Подтвердить и отправить'}</button></div>
@@ -202,8 +284,9 @@ export function DeviceController({ accessToken, ownerKey, en, initialCode, answe
         {readError && <p role="alert" className="text-sm text-destructive">{readError}</p>}
         {!tasks.length && !loading && !readError && <p className={note}>{en ? 'No recent tasks.' : 'Недавних задач нет.'}</p>}
         <ul className="space-y-2">{tasks.map(t => <li key={t.id} className="break-words rounded-lg bg-muted/50 p-2 text-sm">
-          <span className="font-medium">{t.filename}</span> · {devices.find(d => d.id === t.deviceId)?.name || t.deviceId.slice(-6)}
+          <span className="font-medium">{t.filename || label(t.kind || 'save_text')}</span> · {devices.find(d => d.id === t.deviceId)?.name || t.deviceId.slice(-6)}
           <div>{statusLabel(t, en)}</div>
+          <TaskReceipt task={t} en={en}/>
           {isPending(t) && t.expiresAt && !Number.isNaN(Date.parse(t.expiresAt)) && <small className={note}>{en ? 'Expires' : 'Действует до'}: {new Date(t.expiresAt).toLocaleString(en ? 'en-US' : 'ru-RU')}</small>}
         </li>)}</ul>
       </section>

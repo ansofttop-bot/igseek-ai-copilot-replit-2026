@@ -15,7 +15,7 @@ Owner calls use `Authorization: Bearer <Firebase ID token>`:
 `X-IGseek-Device-Token`: `pair_status`, `task_next`, and `task_progress`.
 Never send both credentials. An expired or revoked token returns 401.
 
-Only a plain TXT/Markdown file is supported (maximum 96 KiB of UTF-8).
+The original save_text action supports TXT/Markdown (maximum 96 KiB of UTF-8).
 The filename is a suggestion, not a path. There is at most one active task
 per paired device; it expires in 10 minutes. Opening a task is not approval.
 The companion must still ask the person on that device before saving. Terminal
@@ -41,3 +41,33 @@ cluster. The fixture accepts only `IGSEEK_CONNECTOR_TEST_PORT` (high port),
 `IGSEEK_CONNECTOR_TEST_PASSWORD`, and the test user `igseek_fixture`; it
 does not read the app's Postgres configuration. The tests verify creation,
 confirmation, owner isolation, revocation, TTL, strict task states, and receipts.
+
+## Typed tasks (protocol v2)
+
+Each newly paired browser advertises `save_text`, `choose_text_files` and
+`open_https_link`. A foreground Linux client instead pairs with a declared
+subset of `git_status` and `disk_space`. Other task kinds fail closed. Existing
+pilot pairings preserve only `save_text`; pair again to get the new capabilities.
+The older `task_create` shape without `kind` still means `save_text`.
+
+| Task kind | Create parameters | Completed receipt after local confirmation |
+| --- | --- | --- |
+| `save_text` | `filename` and `text` | Existing `saved` flow |
+| `git_status` | None | `completed`, `terminal_exit`, `result:{output}` |
+| `disk_space` | None | `completed`, `terminal_exit`, `result:{output}` |
+| `choose_text_files` | None | `completed`, `user_shared`, `result:{files:[{name,size}]}` |
+| `open_https_link` | `url` | `completed`, `browser_open_requested`, no result |
+
+Local terminal output is limited to 16 KiB, and must be treated as untrusted
+plain text. File inventory shares only the name and size of up to 20 selected
+TXT/Markdown files, not paths or file content. Link validation is lexical:
+HTTPS with a public-looking hostname, no credentials, query, fragment,
+non-default port or IP literals. The server never resolves, fetches or verifies
+the destination. “Open requested” doesn't mean the browser loaded the page.
+
+Short results are visible only within the pairing's owning account and expire
+ten minutes after completion; an expired result isn't returned even before
+traffic-driven data cleanup. Revocation clears pending payloads and recent
+results for the revoked device. The pilot migration is transactional and keeps
+legacy save rows; don't expose the older backend against a v2 database while
+typed tasks or v2 pairings are active.
