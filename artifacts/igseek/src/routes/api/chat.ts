@@ -1,6 +1,7 @@
+import { buildChatToolGuide, describeDownloadOutcome, type DownloadOutcome } from "../../lib/chat-tool-guide";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { explicitPhotoSubject } from "../../lib/photo-relevance";
+import { chatVisualIntent, currentVisualRequest } from "../../lib/chat-visual-intent";
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
 import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
@@ -62,6 +63,8 @@ import {
 import { getModelRuntimeInstruction } from "../../lib/model-instructions";
 import { runSubagentTask } from "../../lib/subagent-runtime";
 import { getCanonicalSystemPrompt } from "../../config/global-system-prompt";
+import { beginFileHandoff, disposeFileHandoff, publishWorkspaceFile } from "../../lib/workspace-file-server";
+import { asksForDocumentOutput } from "../../lib/workspace-file";
 import { chatWorkspaceOwnerScope, publishWorkspaceZip } from "../../lib/workspace-zip-server";
 import {
   formatActivityDetail,
@@ -482,7 +485,7 @@ const DEBIAN_TERMINAL_TOOL = {
   type: "function" as const,
   function: {
     name: "debian_terminal",
-    description: "Execute a real bash/shell command inside the agent's Debian Linux workspace (/workspace). Use for running Python/Node scripts, calculations, data processing, CLI utilities, curl, git, testing code, or inspecting the Linux environment. Returns real stdout, stderr, and exitCode.",
+    description: "Use the existing workspace for a requested local calculation, data transformation or check. Do not assume a utility is installed. Read ok, exitCode, stdout and stderr. This is not a web, account or device integration and does not attach files.",
     parameters: {
       type: "object",
       properties: {
@@ -492,6 +495,15 @@ const DEBIAN_TERMINAL_TOOL = {
       },
       required: ["command"],
     },
+  },
+};
+
+const SHARE_WORKSPACE_FILE_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "share_workspace_file",
+    description: "Deliver one real UTF-8 output file created in this signed-in Chat turn as a download card. Supports TXT, CSV, TSV, Markdown, JSON, JSONL, YAML and LOG up to 20 MiB. First create the file with the offered workspace terminal or file writer using a relative path (e.g. money.txt). Do not send file contents, Base64 or fabricated links. Receives only a success/failure receipt.",
+    parameters: { type:"object",properties:{path:{type:"string",description:"Relative path to the completed output file, e.g. money.txt"}},required:["path"],additionalProperties:false },
   },
 };
 
@@ -832,7 +844,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -853,6 +865,13 @@ async function callKeyVault24DeepSeek(
     execProfile,
     hasHeavyTool ? { preserveRecentChars: 24_000 } : undefined,
   );
+  // The actual provider payload is authoritative. Tool lists can shrink after
+  // a successful call or disappear on compatibility retries.
+  if (options?.chatToolGuide) {
+    const boundary = normalizedMessages.findIndex(message => message.role !== "system");
+    normalizedMessages.splice(boundary < 0 ? normalizedMessages.length : boundary, 0,
+      { role: "system", content: buildChatToolGuide(tools) });
+  }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
   const safeMaxTokens = isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
@@ -948,51 +967,6 @@ function parseToolArgsSafe<T extends Record<string, unknown>>(rawArgs: string): 
   }
 }
 
-function salvageTruncatedArtifactArgs(rawArgs: string): {
-  title: string;
-  language: string;
-  content: string;
-  description?: string;
-} | null {
-  const s = String(rawArgs || "");
-  if (!s.includes('"content"')) return null;
-  const extractField = (key: string): string | undefined => {
-    const m = s.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
-    if (!m) return undefined;
-    try {
-      return JSON.parse(`"${m[1]}"`) as string;
-    } catch {
-      return m[1].replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"');
-    }
-  };
-  const contentKeyIdx = s.indexOf('"content"');
-  const colonIdx = s.indexOf(":", contentKeyIdx);
-  const firstQuote = colonIdx >= 0 ? s.indexOf('"', colonIdx + 1) : -1;
-  if (firstQuote < 0) return null;
-  let rawContent = s.slice(firstQuote + 1);
-  // Trim trailing partial escape or closing JSON fragments if present
-  rawContent = rawContent.replace(/"\s*,?\s*(?:"description"\s*:[\s\S]*)?\}?\s*$/, "");
-  rawContent = rawContent.replace(/\\+$/, "");
-  let content = rawContent;
-  try {
-    content = JSON.parse(`"${rawContent}"`) as string;
-  } catch {
-    content = rawContent
-      .replace(/\\n/g, "\n")
-      .replace(/\\r/g, "\r")
-      .replace(/\\t/g, "\t")
-      .replace(/\\"/g, '"')
-      .replace(/\\\\/g, "\\");
-  }
-  if (!content.trim()) return null;
-  return {
-    title: extractField("title") || "Artifact",
-    language: extractField("language") || "text",
-    content,
-    description: extractField("description"),
-  };
-}
-
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
@@ -1030,16 +1004,17 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const token = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7) : "";
 
 
-        const lastUserMessage = stripImageDataUrls(
-          [...cleanMessages].reverse().find((m) => m.role === "user")?.content ?? "",
-        );
-
-        const directPhoto = !isEngineRequest && !parsed.imageMode && !parsed.enhancePrompt
-          ? explicitPhotoSubject(lastUserMessage.trim()) : null;
-        const directImage = !isEngineRequest && !parsed.enhancePrompt && (parsed.imageMode ||
-          /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
-          /^(?:сгенерируй|создай|нарисуй)\s+(?:мне\s+)?(?:фото|картинк[уи]|изображение|иллюстрацию)\s+/i.test(lastUserMessage.trim()) ||
-          /^(?:generate|create|draw)\s+(?:an?\s+)?(?:image|picture|photo)\s+/i.test(lastUserMessage.trim()));
+        const rawUserTurn = [...cleanMessages].reverse().find(m => m.role === "user")?.content ?? "";
+        const lastUserMessage = stripImageDataUrls(rawUserTurn);
+        const visualPrompt = currentVisualRequest(rawUserTurn);
+        const hasEditableImageContext =
+          Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) ||
+          Boolean(parsed.userAttachments?.some(a => a.dataUrl?.startsWith("data:image/"))) ||
+          cleanMessages.some(m => m.role === "user" && m.content.includes("](data:image/"));
+        const visualIntent = chatVisualIntent(visualPrompt, parsed.imageMode, hasEditableImageContext);
+        const canUseVisual = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
+        const directPhoto = canUseVisual ? visualIntent.photo : null;
+        const directImage = canUseVisual && visualIntent.direct;
         if (!keyvault24Key && (isolatedTurn || (!directPhoto && !directImage))) {
           return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
         }
@@ -1168,7 +1143,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 stopKeepAlive();
               }
             };
-            const send = (event: string, data: string) => {
+            let downloadOutcome: DownloadOutcome | null = null;
+            const emitFrame = (event: string, data: string) => {
               if (streamClosed) return;
               try {
                 controller.enqueue(encoder.encode(`event: ${event}\ndata: ${data}\n\n`));
@@ -1176,6 +1152,13 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 streamClosed = true;
                 stopKeepAlive();
               }
+            };
+            const send = (event: string, data: string) => {
+              // Providers can emit prose before a tool call (or even without
+              // making one). For an explicit workspace download never stream
+              // that unverified claim or allow it into saved chat history.
+              if (downloadOutcome && (event === "delta" || event === "reasoning")) return;
+              emitFrame(event, data);
             };
             const safeClose = () => {
               if (streamClosed) return;
@@ -1199,10 +1182,6 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(library|библиотек|файл|документ|отч[её]т|презентац|таблиц|pdf|doc|docx|ppt|pptx|xls|xlsx|rtf|odt|архив|zip|прочитай|изучи|что там)/i.test(
                 lastUserMessage,
               );
-            const hasEditableImageContext =
-              Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) ||
-              Boolean(parsed.userAttachments?.some((a) => a.dataUrl?.startsWith("data:image/"))) ||
-              cleanMessages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("data:image/"));
             const hasFileTranslatorContext =
               mentionsFileOrLibrary ||
               Boolean(parsed.userAttachments?.length) ||
@@ -1236,19 +1215,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
               safeClose();
               return;
             }
-            const wantsImageGen = !requestedPhoto &&
-              /(нарисуй|сгенерируй|нагенерируй|нарисовать|сгенерировать|сфоткай|изобрази|визуализируй|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration)|make.{0,16}(image|picture|photo|art|logo))/i.test(
-                intentProbeText,
-              );
-            const wantsImageEdit =
-              hasEditableImageContext &&
-              /(отредактир|измени|поменяй|перекрас|убери|удали|добав|замен|отретуш|улучш|сделай.{0,24}(фон|цвет|стил|темн|светл|размыт|ч[её]рно|красн|син|другой)|перерисуй|дорисуй|референс|по фото|по референсу|edit|modify|change|remove|add|replace|restyle|retouch|background|photoshop|в стиле|на фото|эту картин|это фото|изображен)/i.test(
-                intentProbeText,
-              );
-            const wantsWebImage = Boolean(requestedPhoto) ||
-              /(покажи.{0,24}(фото|фотк|картин|изображ|снимк|как выгляд)|как выглядит|как выглядят|найди.{0,24}(фото|фотк|картин|изображ|снимк)|поищи.{0,24}(фото|фотк|картин|изображ|снимк)|скинь.{0,20}(фото|фотк|картин|изображ)|пришли.{0,20}(фото|фотк|картин|изображ)|отправь.{0,20}(фото|фотк|картин|изображ)|выведи.{0,20}(фото|фотк|картин|изображ)|прикрепи.{0,20}(фото|фотк|картин|изображ)|покажи.{0,18}(схем|черт[её]ж)|фотографи[июя]\s+\S|show.{0,18}(photo|picture|image|pic)|what does.{0,24}look like|find.{0,18}(photo|image|picture|pic)|search.{0,18}(photo|image|picture|pic)|send.{0,16}(photo|image|picture|pic))/i.test(
-                intentProbeText,
-              );
+            const wantsImageGen = canUseVisual && visualIntent.generate;
+            const wantsImageEdit = canUseVisual && visualIntent.edit;
+            const wantsWebImage = canUseVisual && visualIntent.search;
             const wantsGmail =
               /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|непрочитанн|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|проверь.{0,14}почт|покажи.{0,14}письм|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
                 intentProbeText,
@@ -1309,6 +1278,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(файлов\w*\s+(менеджер|систем)|workspace|воркспейс|создай\s+(папк|директори|каталог)|список\s+файлов|покажи\s+файлы|прочитай\s+файл|удали\s+файл|переименуй\s+файл|перемести\s+файл|file\s+manager|list\s+files|read\s+file|write\s+file|create\s+folder|mkdir\b)/i.test(
                 intentProbeText,
               );
+            const wantsWorkspaceFile = parsed.workspace === "chat" && !wantsWorkspaceZip && wantsDebianFiles &&
+              (asksForDocumentOutput(visualPrompt) || (explicitTerminalContinuation && Boolean(previousUser && asksForDocumentOutput(currentVisualRequest(previousUser.content)))));
             const wantsDebianBrowser =
               /https?:\/\/[^\s]+/i.test(intentProbeText) ||
               /(открой\s+(сайт|страниц|ссылк|веб|браузер)|зайди\s+на\s+|перейди\s+(по\s+ссылк|на\s+сайт|на\s+страниц)|посмотри\s+(сайт|страниц|по\s+ссылк)|проверь\s+(сайт|страниц|ссылк)|спарси|скачай\s+(файл\s+)?с\s+(сайт|ссылк|url)|браузер\s+агент|в\s+браузере|кликни\s+по|заполни\s+форм|open\s+(url|site|website|page|link)|browse\s+to|visit\s+(site|url|page)|scrape\b|fetch\s+page|agent\s+browser)/i.test(
@@ -1500,7 +1471,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               let imageDelivered = false;
               let finishImage: ((ok: boolean) => void) | undefined;
               try {
-                const rawImgPrompt = lastUserMessage
+                const rawImgPrompt = visualPrompt
                   .replace(/^\/(img|imagine)\s+/i, "")
                   .trim() || "minimal modern editorial artwork";
                 const refImages = (parsed.userAttachments ?? [])
@@ -1683,9 +1654,10 @@ ${memoryRowsForPrompt
               : "";
 
             const chatArchiveOwner = wantsWorkspaceZip ? authed?.id : undefined;
-            // Only ZIP work uses an isolated scope. Other terminal and file
-            // requests continue using their existing workspaces.
-            const chatToolScope = chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : undefined;
+            const fileHandoff = wantsWorkspaceFile && authed?.id ? beginFileHandoff(authed.id) : undefined;
+            // Documents are generated in a new private scope for this turn,
+            // ZIP retains its account scope; ordinary workspaces stay unchanged.
+            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : undefined);
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
               wantsCalendar &&
@@ -1708,7 +1680,8 @@ ${memoryRowsForPrompt
                     ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
                       ? [FILE_TRANSLATOR_TOOL]
                       : []),
-                    ...(wantsArtifact && !wantsWorkspaceZip ? [ARTIFACT_TOOL] : []),
+                    ...((wantsArtifact || (parsed.workspace === "chat" && asksForDocumentOutput(lastUserMessage))) && !wantsWorkspaceZip && !wantsWorkspaceFile ? [ARTIFACT_TOOL] : []),
+                    ...(fileHandoff ? [SHARE_WORKSPACE_FILE_TOOL] : []),
                     ...(wantsWorkspaceZip && chatArchiveOwner ? [SHARE_WORKSPACE_ZIP_TOOL] : []),
                     ...(wantsImageGen ? [IMAGE_TOOL] : []),
                     ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
@@ -1779,38 +1752,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 - For specific clock times ("в 18:30", "завтра в 9:00") compute scheduled_at / start_time in ISO 8601 WITH the user's offset ${formattedOffset} (e.g., ${localIsoApprox.slice(0, 10)}T18:30:00${formattedOffset}). If that clock time has already passed today, schedule for tomorrow.`;
 
             const activeToolNames = new Set(activeTools.map((tool) => tool.function.name));
-            const capabilityRules = [
-              activeToolNames.has("generate_image") ? "For image requests, call generate_image." : "",
-              activeToolNames.has("edit_image") ? "For edits to the supplied image, call edit_image." : "",
-              activeToolNames.has("find_web_image") ? "For requested real-world photos, call find_web_image." : "",
-              activeToolNames.has("send_push_notification") ? "For push notifications and reminders, call send_push_notification." : "",
-              activeToolNames.has("translate_file_with_deepseek") ? "For attached document interpretation, call translate_file_with_deepseek." : "",
-              activeToolNames.has("search_and_read_library") ? "For files in Library, call search_and_read_library." : "",
-              activeToolNames.has("manage_memory") || activeToolNames.has("search_and_read_memory")
-                ? "For personal memory operations, call the matching memory tool."
-                : "",
-              activeToolNames.has("manage_gmail") ? "For ANY email/Gmail request (sort inbox, read, search, draft, send, delete emails), ALWAYS call manage_gmail so the user gets the Gmail sign-in/confirmation card." : "",
-              activeToolNames.has("manage_calendar_event") ? "For ANY calendar/date/meeting/schedule request, ALWAYS call manage_calendar_event so the user gets the Google Calendar sign-in/confirmation card." : "",
-              activeToolNames.has("manage_google_task") ? "For ANY Google Tasks / to-do list request, ALWAYS call manage_google_task so the user gets the Google Tasks sign-in/confirmation card." : "",
-              activeToolNames.has("create_artifact") ? "When the user asks to pack, save, export, or create code/text as a file, ALWAYS call create_artifact ONCE with the complete file content, filename/title, and language. After calling create_artifact, do not repeat the full code in chat text — just confirm briefly." : "",
-              activeToolNames.has("web_search") ? "For current information, call web_search and cite sources." : "",
-              activeToolNames.has("suggest_tab_transition") ? "For IDE, Assistant: Plans or Library navigation, call suggest_tab_transition." : "",
-              activeToolNames.has("share_workspace_zip")
-                ? "For the requested ZIP, call share_workspace_zip with the actual .zip path in this account's Chat terminal workspace, using the terminal first if it is available and the archive needs to be created. Do not output Base64, archive bytes, markdown download URLs, or create_artifact text instead. If the file is absent, explain and ask the user to recreate it in the Chat terminal."
-                : wantsWorkspaceZip
-                  ? "A genuine ZIP download from the Chat terminal requires sign-in. Do not output Base64, archive bytes or a made-up download link."
-                  : "",
-              activeToolNames.has("debian_terminal") ? "For real Linux shell commands, code execution, or CLI tasks, call debian_terminal directly." : "",
-              activeToolNames.has("debian_files") ? "For workspace filesystem operations (list, read, write, move, copy, delete, search), call debian_files." : "",
-              activeToolNames.has("debian_browser") ? "For opening web pages, following links, submitting forms, extracting page data, or downloading files, call debian_browser." : "",
-              activeToolNames.has("spawn_subagent") ? "To delegate focused subtasks (research, coding, QA, Debian automation, parallel analysis) to specialized subagents you create, call spawn_subagent with a clear role and task." : "",
-              activeToolNames.has("refuse_unsupported_request") ? "Use refuse_unsupported_request for actions the platform cannot perform." : "",
-            ].filter(Boolean);
-            const capabilities = activeTools.length > 0
-              ? `\n\nAVAILABLE TOOLS FOR THIS TURN: ${[...activeToolNames].join(", ")}.
-Only these tools are callable in this turn. Ignore tools mentioned in older instructions if they are not listed here.
-${capabilityRules.join("\n")}\n`
-              : "";
+            const requestedWorkspaceFile = wantsWorkspaceFile;
+            if (wantsWorkspaceZip || requestedWorkspaceFile) {
+              downloadOutcome = { kind: wantsWorkspaceZip ? "zip" : "file", signedIn: Boolean(authed), attached: false };
+            }
+            const finishDownloadReply = () => {
+              if (!downloadOutcome) return null;
+              const answer = describeDownloadOutcome(downloadOutcome, /[а-яё]/i.test(lastUserMessage));
+              emitFrame("delta", JSON.stringify(answer));
+              return answer;
+            };
 
             const fastAgentInstruction: Record<AgentId, string> = {
               universal: "Be a capable general assistant. Answer directly and clearly.",
@@ -1983,8 +1934,8 @@ ${capabilityRules.join("\n")}\n`
             const systemMessage: ChatMessage = {
               role: "system",
               content: isEngineRequest
-                ? `${effectiveSystemCore}${engineContextBlock}${capabilities}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
-                : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${capabilities}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
+                ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
+                : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
             };
 
             // Stage 1 Cognitive Verification Pass for IGseek Instinct (non-effort intelligence upgrade)
@@ -2338,6 +2289,7 @@ ${capabilityRules.join("\n")}\n`
                   fastTextOnly: fastTextOnlyRequest,
                   tier: effectiveTierTag,
                   effort: parsed.reasoningEffort,
+                  chatToolGuide: true,
                 },
               );
             }
@@ -2401,6 +2353,7 @@ ${capabilityRules.join("\n")}\n`
                         fastTextOnly: fastTextOnlyRequest,
                         tier: effectiveTierTag,
                         effort: parsed.reasoningEffort,
+                        chatToolGuide: true,
                       },
                     );
                   }
@@ -2431,6 +2384,7 @@ ${capabilityRules.join("\n")}\n`
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
+                          chatToolGuide: true,
                         },
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
@@ -2463,6 +2417,7 @@ ${capabilityRules.join("\n")}\n`
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
+                          chatToolGuide: true,
                         },
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
@@ -2477,7 +2432,7 @@ ${capabilityRules.join("\n")}\n`
                     }
                     // Never substitute internal reasoning for the final answer. Try a fast JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
@@ -2589,7 +2544,7 @@ ${capabilityRules.join("\n")}\n`
                   { role: "user" as const, content: lastUserMessage },
                 ];
                 const quickOutcome = await runStream(fallbackMessages, [], true);
-                finalAssistantText = quickOutcome.assistantText;
+                finalAssistantText = finishDownloadReply() ?? quickOutcome.assistantText;
                 send("done", "1");
                 safeClose();
                 if (authed && lastUserMessage) {
@@ -2676,6 +2631,7 @@ ${capabilityRules.join("\n")}\n`
                 "search_and_read_memory",
                 "create_artifact",
                 "share_workspace_zip",
+                "share_workspace_file",
                 "send_push_notification",
                 "manage_calendar_event",
                 "manage_google_task",
@@ -2745,6 +2701,7 @@ ${capabilityRules.join("\n")}\n`
               let toolRound = 0;
               let artifactCreatedInTurn = false;
               let zipAttached = false;
+              let fileAttached = false;
               const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
               const failedToolCounts = new Map<string, number>();
               let offered = activeToolNames;
@@ -2765,7 +2722,16 @@ ${capabilityRules.join("\n")}\n`
                 ];
 
                 const executeTool = async (tc: ToolCall) => {
-                  if (tc.function.name === "share_workspace_zip") {
+                  if (tc.function.name === "share_workspace_file") {
+                    let result: Awaited<ReturnType<typeof publishWorkspaceFile>>;
+                    try {
+                      result = fileAttached
+                        ? {ok:false,error:"This turn already attached a file."}
+                        : await publishWorkspaceFile(fileHandoff,parseToolArgsSafe(tc.function.arguments),send,streamAbort.signal);
+                    } catch { result={ok:false,error:"Could not attach the requested file."}; }
+                    if (result.ok) {fileAttached=true; artifactCreatedInTurn=true;}
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
+                  } else if (tc.function.name === "share_workspace_zip") {
                     let result: Awaited<ReturnType<typeof publishWorkspaceZip>>;
                     try {
                       result = zipAttached
@@ -2776,20 +2742,10 @@ ${capabilityRules.join("\n")}\n`
                     followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
                   } else if (tc.function.name === "create_artifact") {
                     try {
-                      let parsedArgs: {
-                        title?: string;
-                        language?: string;
-                        content?: string;
-                        description?: string;
-                      };
-                      let wasSalvaged = false;
-                      try {
-                        parsedArgs = parseToolArgsSafe(tc.function.arguments);
-                      } catch (parseErr) {
-                        const salvaged = salvageTruncatedArtifactArgs(tc.function.arguments);
-                        if (!salvaged) throw parseErr;
-                        parsedArgs = salvaged;
-                        wasSalvaged = true;
+                      const parsedArgs = JSON.parse(tc.function.arguments) as Record<string, unknown> | null;
+                      if (!parsedArgs || typeof parsedArgs.title !== "string" || !parsedArgs.title.trim() ||
+                          typeof parsedArgs.language !== "string" || !parsedArgs.language.trim() || typeof parsedArgs.content !== "string") {
+                        throw new Error("Provide complete JSON with a title, language and full text content; no file was attached.");
                       }
                       const artifact = {
                         id: tc.id,
@@ -2807,7 +2763,6 @@ ${capabilityRules.join("\n")}\n`
                         tool_call_id: tc.id,
                         content: JSON.stringify({
                           ok: true,
-                          ...(wasSalvaged ? { truncated: true } : {}),
                           message: `Артефакт «${artifact.title}» создан и показан пользователю карточкой. Не вызывай create_artifact повторно и не дублируй код в тексте — просто кратко подтверди.`,
                         }),
                       });
@@ -3971,7 +3926,14 @@ ${capabilityRules.join("\n")}\n`
                     await executeTool(tc);
                     const result = followupMessages.at(-1);
                     if (result?.role === "tool" && result.tool_call_id === tc.id) {
-                      ok = JSON.parse(result.content).ok === true;
+                      const receipt = JSON.parse(result.content);
+                      ok = receipt.ok === true;
+                      if (downloadOutcome && (name === "share_workspace_zip" || name === "share_workspace_file")) {
+                        if (ok) downloadOutcome.attached = true;
+                        else if (typeof receipt.error === "string" && /exceeds|too large/i.test(receipt.error)) {
+                          downloadOutcome.limit = receipt.error.match(/\b\d+ MiB\b/)?.[0];
+                        }
+                      }
                     }
                     if (!ok) failedToolCounts.set(name, (failedToolCounts.get(name) ?? 0) + 1);
                   } finally {
@@ -3986,13 +3948,14 @@ ${capabilityRules.join("\n")}\n`
                     const name = t.function.name;
                     if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
                     if (name === "share_workspace_zip" && zipAttached) return false;
+                    if (name === "share_workspace_file" && fileAttached) return false;
                     if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
                       return false;
                     }
                     if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
                       return false;
                     }
-                    const maxFailures = name.startsWith("debian_") || name === "share_workspace_zip" ? 3 : 1;
+                    const maxFailures = name.startsWith("debian_") || name.startsWith("share_workspace_") ? 3 : 1;
                     if ((failedToolCounts.get(name) ?? 0) >= maxFailures) {
                       return false;
                     }
@@ -4034,19 +3997,13 @@ ${capabilityRules.join("\n")}\n`
                 }
               }
 
-              let imageDispatchedInTool = Boolean(
-                lastGeneratedImageState && lastGeneratedImageState.sameTurn,
-              );
-              const explicitImageIntent =
-                !isEngineRequest &&
-                !imageDispatchedInTool &&
-                !wantsWebImage &&
-                (wantsImageEdit ||
-                  /(нарисуй|сгенерируй|нарисовать|сгенерировать|сфоткай|создай.{0,28}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр|баннер|рисун)|сделай.{0,24}(картин|изображ|фото|фотк|арт|открыт|лого|аватар|постер|обложк|иллюстр)|скинь.{0,18}(фото|фотк|картин|арт)|пришли.{0,18}(фото|фотк|картин|арт)|отправь.{0,18}(фото|фотк|картин|арт)|draw\b|generate.{0,20}(image|pic|photo|art|logo)|create.{0,20}(image|picture|photo|art|logo|poster|illustration))/i.test(
-                    lastUserMessage,
-                  ));
+              // Recovery is the same operation as a routed image tool, not a
+              // second intent detector. Never retry a failed image operation.
+              const explicitImageIntent = (wantsImageGen || wantsImageEdit) &&
+                !lastGeneratedImageState?.sameTurn &&
+                !failedToolCounts.has("generate_image") && !failedToolCounts.has("edit_image");
 
-              if (explicitImageIntent && lastUserMessage) {
+              if (explicitImageIntent && visualPrompt) {
                 if (!await beginFreeImageGeneration()) {
                   send(
                     "image_limit",
@@ -4061,12 +4018,12 @@ ${capabilityRules.join("\n")}\n`
                   let finishFallback: ((ok: boolean) => void) | undefined;
                   try {
                     const fallbackPrompt =
-                      lastUserMessage
+                      visualPrompt
                         .replace(
                           /^(пожалуйста[, ]*)?(нарисуй|сгенерируй|создай|сделай|скинь|пришли|отправь|покажи|отредактируй|измени|draw|generate|create)\s+(мне\s+)?(пожалуйста\s+)?(картинку|изображение|фотографию|фото|фотку|арт|иллюстрацию|рисунок|image|photo|picture)?\s*/i,
                           "",
                         )
-                        .trim() || lastUserMessage.trim();
+                        .trim() || visualPrompt;
                     const imageTitle = fallbackPrompt.slice(0, 64) || "Generated image";
                     finishFallback = startTool(isProUser && wantsImageEdit ? "edit_image" : "generate_image");
                     send("image_start", JSON.stringify({ title: imageTitle, prompt: fallbackPrompt }));
@@ -4190,6 +4147,7 @@ ${capabilityRules.join("\n")}\n`
                   images: [], unavailable: photoUnavailable,
                 }));
               }
+              finalAssistantText = finishDownloadReply() ?? finalAssistantText;
               send("done", "1");
               safeClose();
               if (authed && lastUserMessage && !memoryMutatedInTool) {
@@ -4208,7 +4166,7 @@ ${capabilityRules.join("\n")}\n`
                 return;
               }
               console.error("stream error", err);
-              if (!lastGeneratedImageDataUrl && !finalAssistantText) {
+              if (!lastGeneratedImageDataUrl && !finalAssistantText && !downloadOutcome?.attached) {
                 // Never issue a second paid request after the 30-second response budget.
                 const errDetail = sanitizeErrorForUser(
                   err instanceof Error ? err.message : "",
@@ -4219,9 +4177,12 @@ ${capabilityRules.join("\n")}\n`
                   : errDetail;
                 send("error", JSON.stringify(userFacingError));
               } else {
+                finishDownloadReply();
                 send("done", "1");
               }
               safeClose();
+            } finally {
+              await disposeFileHandoff(fileHandoff);
             }
           },
         });

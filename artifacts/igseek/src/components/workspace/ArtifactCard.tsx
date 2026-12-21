@@ -1,8 +1,10 @@
+import { legacyFilename, saveChatFile } from "@/lib/save-chat-file";
+import { WorkspaceFileCard } from "./WorkspaceFileCard";
 import { motion } from "motion/react";
 import { BookOpen, Download, FileArchive, FileCode } from "lucide-react";
 import { toast } from "sonner";
 import { addFileToUnifiedLibrary } from "@/lib/unified-library";
-import { downloadBrowserBlob, downloadBrowserFile } from "@/lib/download-browser-file";
+import { downloadBrowserBlob } from "@/lib/download-browser-file";
 import type { Artifact } from "@/lib/artifact-payload";
 import { workspaceZipBlob } from "@/lib/workspace-zip-client";
 import { isApkRuntime } from "@/lib/app-runtime";
@@ -12,6 +14,7 @@ export function ArtifactCard({ artifact, t, archiveOwner }: {
   artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null;
 }) {
   const ru = useLang() === "ru";
+  if (artifact.kind === "workspace_file") return <WorkspaceFileCard artifact={artifact} owner={archiveOwner} ru={ru} />;
   const isZip = artifact.kind === "workspace_zip";
   const apk = isZip && isApkRuntime();
   const liveArchive = isZip && !apk ? workspaceZipBlob(artifact, archiveOwner) : undefined;
@@ -44,19 +47,13 @@ export function ArtifactCard({ artifact, t, archiveOwner }: {
     };
     return map[lang.toLowerCase()] ?? "txt";
   };
-  const slug = artifact.title
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0400-\u04ff]+/gi, "-")
-    .replace(/^-+|-+$/g, "") || "artifact";
-  const filename = `${slug}.${extFor(artifact.language)}`;
-
-  const download = async () => {
+  const filename=legacyFilename(artifact.title,extFor(artifact.language));
+  const download=async()=>{
     try {
-      await downloadBrowserFile(filename, undefined, artifact.content || "");
-      toast.success(`${t("File downloaded:")} ${filename}`);
-    } catch (e: any) {
-      toast.error(e?.message || t("Download failed"));
-    }
+      if(typeof artifact.content!=="string") throw Error();
+      const result=await saveChatFile(new File([artifact.content],filename,{type:"text/plain;charset=utf-8"}));
+      if(result==="unsupported")toast.error(ru?"Этот APK не сохраняет файлы. Откройте чат в браузере.":"This APK cannot save files. Open the chat in your browser.");
+    } catch {toast.error(t("Download failed"));}
   };
 
   const saveToLibrary = async () => {
@@ -101,10 +98,10 @@ export function ArtifactCard({ artifact, t, archiveOwner }: {
           type="button"
           onClick={download}
           title={t("Download")}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
         >
           <Download className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{t("Download")}</span>
+          <span>{t("Download")}</span>
         </button>
       </div>
     </motion.div>

@@ -1,8 +1,11 @@
+import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-file-client";
+import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import type { Artifact } from "@/lib/artifact-payload";
 import { discardWorkspaceZipsExcept, readWorkspaceZipFrame } from "@/lib/workspace-zip-client";
 import { ZIP_FRAME_EVENT } from "@/lib/workspace-zip";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
+import { generatedPictureFile, saveChatFile } from "@/lib/save-chat-file";
 import * as MemoryDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
 import { AssistantFoxMascot, type FoxActivityState } from "@/components/assistant/AssistantFoxMascot";
@@ -777,7 +780,7 @@ function Index() {
   }, []);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  useEffect(() => { discardWorkspaceZipsExcept(user?.id); }, [user?.id]);
+  useEffect(() => { discardWorkspaceZipsExcept(user?.id); selectFileOwner(user?.id); }, [user?.id]);
   const [generatingChatIds, setGeneratingChatIds] = useState<Set<string>>(new Set());
   const generatingChatIdsRef = useRef<Set<string>>(generatingChatIds);
   generatingChatIdsRef.current = generatingChatIds;
@@ -2600,6 +2603,7 @@ function Index() {
 
       const reader = streamBody.getReader();
       const sse = new SseDecoder();
+      const receiveWorkspaceFile = createWorkspaceFileReceiver(user?.id);
       let receivedDone = false;
       let partialWarning = false;
       let contentBuf = "";
@@ -2632,6 +2636,14 @@ function Index() {
                   currentAssistantMsg.reasoning = reasoningBuf;
                   updateLiveUi();
                 } catch {  }
+              } else if (currentEvent === WORKSPACE_FILE_EVENT) {
+                if (!controller.signal.aborted) {
+                  const art = receiveWorkspaceFile(raw);
+                  if (art) {
+                    currentAssistantMsg.artifacts = [...(currentAssistantMsg.artifacts ?? []), art];
+                    updateLiveUi(true);
+                  }
+                }
               } else if (currentEvent === ZIP_FRAME_EVENT) {
                 if (!controller.signal.aborted && !currentAssistantMsg.artifacts?.some(a => a.kind === "workspace_zip")) {
                   const art = readWorkspaceZipFrame(raw, user?.id);
@@ -2643,7 +2655,7 @@ function Index() {
               } else if (currentEvent === "artifact") {
                 try {
                   const art = JSON.parse(raw) as Artifact;
-                  if (art?.kind === "workspace_zip") continue; // ZIP is accepted only from its dedicated validated event.
+                  if (art?.kind === "workspace_zip" || art?.kind === "workspace_file") continue; // ZIP is accepted only from its dedicated validated event.
                   currentAssistantMsg.artifacts = [...(currentAssistantMsg.artifacts ?? []), art];
                   updateLiveUi();
                   // Persist immediately so chat artifacts are available in Library even
@@ -5086,19 +5098,14 @@ const EngineMarkdown = memo(function EngineMarkdown({ content }: { content: stri
 
 function GeneratedImageCard({ image }: { image: GeneratedImage }) {
   const t = useT();
+  const ru=useLang()==="ru";
   if (!image?.dataUrl) return null;
-  const filename =
-    (image.title || "image")
-      .toLowerCase()
-      .replace(/[^a-z0-9\u0400-\u04ff]+/gi, "-")
-      .replace(/^-+|-+$/g, "") || "image";
-  const download = () => {
-    const a = document.createElement("a");
-    a.href = image.dataUrl;
-    a.download = `${filename}.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+  const download=async()=>{
+    try {
+      const file=generatedPictureFile(image.title||"image",image.dataUrl);
+      const result=await saveChatFile(file);
+      if(result==="unsupported")toast.error(ru?"Этот APK не сохраняет изображения. Откройте чат в браузере.":"This APK cannot save images. Open the chat in your browser.");
+    } catch { toast.error(t("Download failed")); }
   };
   return (
     <motion.div
@@ -5122,7 +5129,7 @@ function GeneratedImageCard({ image }: { image: GeneratedImage }) {
         <button
           type="button"
           onClick={download}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
         >
           <Download className="h-3.5 w-3.5" />
           <span>{t("Download")}</span>
@@ -7815,7 +7822,7 @@ function LibraryView({
         }
         if (Array.isArray(m.artifacts)) {
           for (const art of m.artifacts) {
-            if (art.kind === "workspace_zip") continue; // live downloads are not plaintext Library items
+            if (art.kind === "workspace_zip" || art.kind === "workspace_file") continue; // live downloads are not plaintext Library items
             list.push({
               id: art.id || `${m.id}_art`,
               name: art.title

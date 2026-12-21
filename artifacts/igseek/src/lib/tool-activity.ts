@@ -3,6 +3,7 @@
 export const toolNames = [
   "create_artifact",
   "share_workspace_zip",
+  "share_workspace_file",
   "generate_image",
   "edit_image",
   "web_search",
