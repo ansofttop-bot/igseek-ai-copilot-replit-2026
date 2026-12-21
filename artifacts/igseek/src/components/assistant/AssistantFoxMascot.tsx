@@ -1,5 +1,5 @@
-import { memo, useEffect, useState } from "react";
-import { FoxMedia } from "./FoxMedia";
+import { memo, useEffect, useRef, useState, type MouseEvent } from "react";
+import { FoxMedia, useFoxReducedMotion } from "./FoxMedia";
 
 export type FoxActivityState =
   | "idle"
@@ -215,23 +215,63 @@ function resolveFoxVideoSrc(state: FoxActivityState, isDark: boolean): string {
   }
 }
 
+const OPEN_TASKS: Record<string, string> = {
+  ru: "Открыть задачи",
+  en: "Open tasks",
+  es: "Abrir tareas",
+  fr: "Ouvrir les tâches",
+  ar: "فتح المهام",
+};
+
 export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   state = "idle",
   detail,
   lang = "ru",
   isPro = false,
   isUltra = false,
+  placement = "assistant",
+  onOpenTasks,
 }: {
   state?: FoxActivityState;
   detail?: string;
   lang?: string;
   isPro?: boolean;
   isUltra?: boolean;
+  placement?: "assistant" | "welcome";
+  onOpenTasks?: () => void;
 }) {
   const isEn = lang === "en";
   const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
   const label = state === "idle" ? "" : detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
   const videoSrc = resolveFoxVideoSrc(state, themeVisuals.isDark);
+  const reducedMotion = useFoxReducedMotion();
+  const [tapped, setTapped] = useState(false);
+  const openTimer = useRef<number | null>(null);
+  const reactionSrc = themeVisuals.isDark ? "/fox/fox-tail-wag.mp4" : "/fox/fox-light-tail-wag.mp4";
+  const tasksLabel = OPEN_TASKS[lang] || OPEN_TASKS.en;
+  function openTasks(event: MouseEvent<HTMLButtonElement>) {
+    if (!onOpenTasks || openTimer.current !== null) return;
+    // Safari doesn't always focus clicked buttons. Give the dialog a reliable
+    // return-focus target without moving the surrounding conversation.
+    event.currentTarget.focus({ preventScroll: true });
+    if (reducedMotion) {
+      onOpenTasks();
+      return;
+    }
+    setTapped(true);
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      setTapped(false);
+      onOpenTasks();
+    }, 205);
+  }
+
+  useEffect(() => () => {
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     const syncTheme = () => {
@@ -268,12 +308,36 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       className="ig-fox-stage"
       data-fox-state={state}
       data-fox-theme={themeVisuals.isDark ? "dark" : "light"}
+      data-fox-placement={placement}
     >
-      <div className="ig-fox-orb-wrap ig-fox-video-orb">
-        <FoxMedia src={videoSrc} className="ig-fox-video" filter={themeVisuals.videoFilter} />
-      </div>
+      {onOpenTasks ? (
+        <button
+          type="button"
+          className="ig-fox-trigger"
+          data-fox-task-trigger
+          data-fox-tapped={tapped}
+          aria-label={tasksLabel}
+          aria-haspopup="dialog"
+          title={tasksLabel}
+          onClick={openTasks}
+        >
+          <span className="ig-fox-orb-wrap ig-fox-video-orb">
+            <FoxMedia
+              src={videoSrc}
+              className="ig-fox-video"
+              filter={themeVisuals.videoFilter}
+              reactionSrc={reactionSrc}
+              reactOnTap={tapped && (state === "idle" || state === "success" || state === "error")}
+            />
+          </span>
+        </button>
+      ) : (
+        <div className="ig-fox-orb-wrap ig-fox-video-orb">
+          <FoxMedia src={videoSrc} className="ig-fox-video" filter={themeVisuals.videoFilter} />
+        </div>
+      )}
 
-      <div className="ig-fox-caption">
+      {placement === "assistant" && <div className="ig-fox-caption">
         <div className="sr-only">
           <span>IGseek Assistant</span>
           {isUltra ? (
@@ -285,7 +349,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
         <span role="status" aria-atomic="true" className={state === "idle" ? "sr-only" : "ig-fox-status"} title={label}>
           {label}
         </span>
-      </div>
+      </div>}
     </div>
   );
 });

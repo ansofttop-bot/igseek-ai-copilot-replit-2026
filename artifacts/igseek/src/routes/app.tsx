@@ -3,6 +3,7 @@ import type { Artifact } from "@/lib/artifact-payload";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
 import * as MemoryDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
+import { FoxTasksDialog } from "@/components/assistant/FoxTasksDialog";
 import { isWorkspaceTarget, validateWorkspaceSearch, workspaceHref, type AssistantWorkspaceMode, type WorkspaceTab as TabId, type WorkspaceTarget } from "@/lib/workspace-navigation";
 import type { AssistantThread } from "@/lib/assistant-threads";
 import { splitUserContent, historyFiles } from "@/lib/drawer-history";
@@ -642,11 +643,29 @@ function Index() {
   const tab: TabId = search.tab === "flow" ? "assistant" : search.tab ?? (search.assistant === 1 ? "assistant" : "chat");
   const [assistantIdentityHost, setAssistantIdentityHost] = useState<HTMLDivElement | null>(null);
   const [assistantSettingsHost, setAssistantSettingsHost] = useState<HTMLDivElement | null>(null);
+  const [foxTasksOpen, setFoxTasksOpen] = useState(false);
+  const [liveFlowTaskId, setLiveFlowTaskId] = useState<string | null>(null);
+  const [requestedFlowTask, setRequestedFlowTask] = useState<{ uid: string; id: string } | null>(null);
+  const foxTrigger = useRef<HTMLButtonElement | null>(null);
+  const foxUid = !isGuest && user?.id && subscriptionFirebaseAuth.currentUser?.uid === user.id ? user.id : null;
+  const openFoxTasks = useCallback(() => {
+    const active = document.activeElement;
+    foxTrigger.current = active instanceof HTMLButtonElement && active.hasAttribute("data-fox-task-trigger")
+      ? active : document.querySelector<HTMLButtonElement>("[data-fox-task-trigger]");
+    setFoxTasksOpen(true);
+  }, []);
   const assistantMode = search.tab === "flow" || (tab === "assistant" && search.mode === "plans") ? "plans" : "conversation";
   const setTab = useCallback((target: WorkspaceTarget, mode: AssistantWorkspaceMode = "conversation") => {
     const href = workspaceHref(window.location.href, target, mode);
     if (href !== window.location.pathname + window.location.search + window.location.hash) router.history.push(href);
   }, [router]);
+  const openFoxPlan = useCallback((taskId?: string) => {
+    if (!foxUid) { setAuthOpen(true); return; }
+    if (taskId) setRequestedFlowTask({ uid: foxUid, id: taskId });
+    else setRequestedFlowTask(null);
+    setFoxTasksOpen(false);
+    setTab("assistant", "plans");
+  }, [foxUid, setTab]);
   useEffect(() => {
     if (search.tab === "flow") router.history.replace(workspaceHref(window.location.href, "flow"));
   }, [search.tab, router]);
@@ -4053,6 +4072,7 @@ function Index() {
                       <Welcome
                         key="welcome"
                         show={!apkRuntime || welcomeCards}
+                        onOpenTasks={openFoxTasks}
                         onPick={(prompt) => {
                           setInput((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
                           composerRef.current?.focus();
@@ -4114,12 +4134,15 @@ function Index() {
                               onOpenModel={showModel}
                               onSelectEffort={setEffort}
                               onOpenEngine={() => setTab("engine")}
+                              onOpenTasks={openFoxTasks}
                             />
                           </Suspense>
                         }
                         plans={
                           <FlowView
                             userId={user?.id ?? null}
+                            requestedTask={requestedFlowTask}
+                            onLiveTaskId={setLiveFlowTaskId}
                             isAuthed={isAuthed}
                             onRequireAuth={() => setAuthOpen(true)}
                             onOpenLibrary={() => setTab("library")}
@@ -4527,6 +4550,18 @@ function Index() {
       {camera && <CameraCapture initial={camera} close={() => setCamera(null)}
         nativeCapture={() => pickFiles("camera", true)} attach={file => void attachFiles([file])} />}
       {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !profileOpen && !authOpen && <NotificationPermissionPrompt />}
+      <FoxTasksDialog
+        key={`fox-tasks:${foxUid ?? "guest"}`}
+        open={foxTasksOpen}
+        onOpenChange={setFoxTasksOpen}
+        uid={foxUid}
+        en={lang !== "ru"}
+        liveTaskId={foxUid ? liveFlowTaskId : null}
+        returnFocusTo={foxTrigger}
+        onSignIn={() => { setFoxTasksOpen(false); setAuthOpen(true); }}
+        onOpenTask={openFoxPlan}
+        onOpenPlans={() => openFoxPlan()}
+      />
       <HomeAssistOverlay
         open={homeAssistOpen}
         onClose={() => setHomeAssistOpen(false)}

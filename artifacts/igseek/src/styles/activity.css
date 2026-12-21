@@ -849,6 +849,92 @@
   font-size: 12px; font-weight: 550; letter-spacing: 0;
 }
 .ig-assistant-header-identity .ig-fox-status { display: block; }
+
+/* Fox task shortcut: stay in the header/hero, not the conversation scroll. */
+.ig-assistant-header-identity:has(.ig-fox-trigger) {
+  --fox-size: clamp(64px, 9dvh, 76px);
+}
+.seek-head:has(.ig-assistant-header-identity .ig-fox-trigger) {
+  flex-shrink: 0;
+}
+.ig-fox-stage .ig-fox-trigger {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9999px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.seek-shell .ig-fox-stage .ig-fox-trigger:focus-visible {
+  outline: 2px solid var(--seek-link);
+  outline-offset: 2px;
+}
+.ig-fox-motion {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ig-fox-stage[data-fox-theme="dark"] .ig-fox-motion { mix-blend-mode: screen; }
+.ig-fox-stage[data-fox-theme="light"] .ig-fox-motion { mix-blend-mode: multiply; }
+.ig-fox-stage[data-fox-theme] .ig-fox-motion .ig-fox-video { mix-blend-mode: normal; }
+.ig-fox-motion .ig-fox-reaction {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.ig-fox-motion[data-reacting="true"] > .ig-fox-video:not(.ig-fox-reaction) { visibility: hidden; }
+.ig-fox-motion[data-reacting="true"] > .ig-fox-reaction { visibility: visible; }
+
+.seek-signal--interactive {
+  --fox-hero-size: clamp(124px, 24vw, 148px);
+  min-height: var(--fox-hero-size);
+}
+.ig-fox-stage[data-fox-placement="welcome"] {
+  position: relative;
+  padding: 0;
+}
+.ig-fox-stage[data-fox-placement="welcome"] .ig-fox-video-orb {
+  width: var(--fox-hero-size);
+  height: var(--fox-hero-size);
+  transition: none;
+}
+/* The video has built-in padding; grow the fox, not just its touch box. */
+.ig-fox-stage[data-fox-placement="welcome"] .ig-fox-video {
+  transform: scale(1.2);
+}
+@media (max-height: 32rem) {
+  .ig-assistant-header-identity:has(.ig-fox-trigger) {
+    --fox-size: clamp(24px, calc(100dvh / 8 - 28px), 38px);
+  }
+  .seek-signal--interactive { --fox-hero-size: 68px; }
+}
+:root[data-ig-keyboard-open] .ig-assistant-header-identity:has(.ig-fox-trigger) {
+  --fox-size: clamp(24px, calc(var(--ig-keyboard-height, 100dvh) / 8 - 28px), 38px);
+}
+:root[data-ig-keyboard-open] .seek-signal--interactive { --fox-hero-size: 64px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ig-fox-trigger[data-fox-tapped="true"] .ig-fox-motion {
+    animation: ig-fox-tap 205ms cubic-bezier(.25, .6, .32, 1);
+  }
+  @keyframes ig-fox-tap {
+    0% { transform: scale(.96); }
+    55% { transform: translateY(-4px) scale(1.055); }
+    100% { transform: none; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ig-fox-motion .ig-fox-video { transition: none; }
+}
+
 .ig-assistant-welcome {
   width: fit-content; max-width: min(88%, 31rem);
   border: 1px solid var(--seek-edge); border-radius: .85rem;
