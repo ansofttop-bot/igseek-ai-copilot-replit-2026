@@ -482,3 +482,23 @@ test("same Linux device: IGseek assistant UI sends a task to the local foregroun
   const result = tid(owner,'connector-disk-output'); await result.waitFor();
   assert.match(await result.innerText(),/Filesystem/);
 });
+
+test("Docs iPhone installation button shows Safari steps without downloading a file", {timeout: 100_000}, async t => {
+  uid = 'fixture_docs_iphone'; token = testToken(uid); accounts.set(token,uid);
+  const page = await session(t,'mobile');
+  await page.addInitScript(()=>localStorage.setItem('igseek:lang','ru'));
+  await page.goto(origin+'/app?tab=docs',{ waitUntil:'domcontentloaded', timeout:90_000 });
+  const button = tid(page,'docs-install-iphone');
+  await button.waitFor();
+  assert.match(await button.textContent(), /Скачать на iPhone/);
+  const steps=page.locator('#docs-iphone-setup');
+  assert.equal(await steps.isVisible(),false);
+  let downloads=0; page.on('download',()=>{downloads++;});
+  await button.click();
+  assert.equal(await button.getAttribute('aria-expanded'),'true');
+  assert.equal(await steps.isVisible(),true);
+  assert.match(await steps.textContent(), /Safari.*Поделиться.*На экран.*Домой/);
+  await button.click();
+  assert.equal(await steps.isVisible(),false);
+  assert.equal(downloads,0);
+});
