@@ -10,6 +10,7 @@ export { handleGitHubAuth } from "./routes/api/auth-github";
 export { handleSubscriptionRequest } from "./routes/api/subscription";
 export { handleSyncRequest } from "./routes/api/sync";
 export { handleAssistantRequest } from "./lib/assistant-server";
+export { handleDeviceConnectorRequest } from "./lib/device-connector-server";
 export { startAssistantScheduler } from "./lib/assistant-server/background";
 export {
   handleChatWithVideoOrTextPost,

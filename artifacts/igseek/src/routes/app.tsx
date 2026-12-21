@@ -585,6 +585,20 @@ function writeGuestProjects(projects: Array<{ id: string; name: string; updated_
 
 function Index() {
   const [input, setInput] = useState("");
+  // Keep the pairing code in this route's memory across sign-in, never in storage
+  // or a query string. Merely opening a QR cannot pair or send anything.
+  const [devicePairCode, setDevicePairCode] = useState("");
+  useEffect(() => {
+    const takeCode = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#device-pair=")) return;
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      setDevicePairCode(/^#device-pair=([0-9]{8})$/.exec(hash)?.[1] || "");
+    };
+    takeCode();
+    window.addEventListener("hashchange", takeCode);
+    return () => window.removeEventListener("hashchange", takeCode);
+  }, []);
   const [engineDraft, setEngineDraft] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
   useKeyboardViewport();
@@ -4081,6 +4095,8 @@ function Index() {
                         conversation={
                           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
                             <AssistantChatView
+                              devicePairCode={devicePairCode}
+                              clearDevicePairCode={() => setDevicePairCode("")}
                               remoteThreads={assistantIndex && assistantIndex.uid === user?.id ? assistantIndex.threads : EMPTY_ASSISTANT_THREADS}
                               key={user?.id ?? "guest"}
                               uid={user?.id ?? null}
@@ -10430,6 +10446,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
 function DocsView({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
   const t = useT();
   const inWebView = isEmbeddedWebView();
+  const [showIPhoneSetup, setShowIPhoneSetup] = useState(false);
   const [activeDoc, setActiveDoc] = useState<{
     type: LegalDocType;
     title: string;
@@ -10473,6 +10490,26 @@ function DocsView({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
           ) : undefined
         }
       />
+
+      <div className="ig-page-card mb-4 rounded-xl border border-border bg-surface p-4">
+        <button
+          type="button"
+          data-testid="docs-install-iphone"
+          aria-expanded={showIPhoneSetup}
+          aria-controls="docs-iphone-setup"
+          onClick={() => setShowIPhoneSetup(open => !open)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface-elevated px-3.5 text-sm font-semibold text-foreground hover:border-brand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          <Smartphone aria-hidden="true" className="h-4 w-4 text-brand" />
+          {t("Download on iPhone")}
+        </button>
+        <p className="mt-2 text-sm text-muted-foreground">{t("Add IGseek to your Home Screen, without downloading a file.")}</p>
+        <ol id="docs-iphone-setup" hidden={!showIPhoneSetup} className="mt-3 list-decimal space-y-1.5 ps-5 text-sm">
+          <li>{t("Open this IGseek website in Safari on your iPhone.")}</li>
+          <li>{t("Tap Share, then Add to Home Screen.")}</li>
+          <li>{t("Enable Open as Web App if shown, then tap Add.")}</li>
+        </ol>
+      </div>
 
       <div className="ig-doc-list">
         {docs.map((d) =>
