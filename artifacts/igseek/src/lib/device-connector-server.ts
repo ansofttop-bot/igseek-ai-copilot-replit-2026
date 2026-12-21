@@ -64,8 +64,19 @@ type Input = z.infer<typeof input>;
 type DeviceInput = Extract<Input, { action: "pair_status" | "task_next" | "task_progress" }>;
 type OwnerInput = Exclude<Input, DeviceInput>;
 
-const schemaSQL = `
-CREATE TABLE IF NOT EXISTS igseek_connector_devices (
+type StorageMode = "private" | "legacy";
+type Tables = Readonly<{ devices: string; tasks: string; limits: string }>;
+const legacyTables: Tables = {
+  devices: "igseek_connector_devices", tasks: "igseek_connector_tasks", limits: "igseek_connector_limits",
+};
+const privateTables: Tables = {
+  devices: "igseek_connector.igseek_connector_devices",
+  tasks: "igseek_connector.igseek_connector_tasks",
+  limits: "igseek_connector.igseek_connector_limits",
+};
+type ConnectorConnection = { query: PoolClient["query"]; tables: Tables };
+const schemaSQL = (tables: Tables) => `
+CREATE TABLE IF NOT EXISTS ${tables.devices} (
   id uuid PRIMARY KEY,
   owner_id text NOT NULL,
   name text NOT NULL,
@@ -80,11 +91,11 @@ CREATE TABLE IF NOT EXISTS igseek_connector_devices (
   revoked_at timestamptz,
   UNIQUE (id, owner_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS igseek_connector_code_idx ON igseek_connector_devices (owner_id,code_hash) WHERE code_hash IS NOT NULL;
-CREATE INDEX IF NOT EXISTS igseek_connector_devices_owner_idx ON igseek_connector_devices(owner_id);
-CREATE INDEX IF NOT EXISTS igseek_connector_pending_expiry_idx ON igseek_connector_devices(pair_expires_at) WHERE paired_at IS NULL;
-CREATE INDEX IF NOT EXISTS igseek_connector_token_expiry_idx ON igseek_connector_devices(token_expires_at) WHERE revoked_at IS NULL AND paired_at IS NOT NULL;
-CREATE TABLE IF NOT EXISTS igseek_connector_tasks (
+CREATE UNIQUE INDEX IF NOT EXISTS igseek_connector_code_idx ON ${tables.devices} (owner_id,code_hash) WHERE code_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS igseek_connector_devices_owner_idx ON ${tables.devices}(owner_id);
+CREATE INDEX IF NOT EXISTS igseek_connector_pending_expiry_idx ON ${tables.devices}(pair_expires_at) WHERE paired_at IS NULL;
+CREATE INDEX IF NOT EXISTS igseek_connector_token_expiry_idx ON ${tables.devices}(token_expires_at) WHERE revoked_at IS NULL AND paired_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS ${tables.tasks} (
   id uuid PRIMARY KEY,
   owner_id text NOT NULL,
   device_id uuid NOT NULL,
@@ -96,33 +107,33 @@ CREATE TABLE IF NOT EXISTS igseek_connector_tasks (
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   finished_at timestamptz,
-  FOREIGN KEY (device_id, owner_id) REFERENCES igseek_connector_devices(id, owner_id),
+  FOREIGN KEY (device_id, owner_id) REFERENCES ${tables.devices}(id, owner_id),
   CHECK ((status IN ('queued','awaiting_confirmation')) = (text_data IS NOT NULL)),
   CHECK ((status = 'saved') = (detail IS NOT NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS igseek_connector_one_active_idx ON igseek_connector_tasks(device_id) WHERE status IN ('queued','awaiting_confirmation');
-CREATE INDEX IF NOT EXISTS igseek_connector_tasks_owner_idx ON igseek_connector_tasks(owner_id,created_at DESC);
-CREATE INDEX IF NOT EXISTS igseek_connector_active_expiry_idx ON igseek_connector_tasks(expires_at) WHERE status IN ('queued','awaiting_confirmation');
-CREATE INDEX IF NOT EXISTS igseek_connector_finished_idx ON igseek_connector_tasks(finished_at) WHERE finished_at IS NOT NULL;
-CREATE TABLE IF NOT EXISTS igseek_connector_limits (
+CREATE UNIQUE INDEX IF NOT EXISTS igseek_connector_one_active_idx ON ${tables.tasks}(device_id) WHERE status IN ('queued','awaiting_confirmation');
+CREATE INDEX IF NOT EXISTS igseek_connector_tasks_owner_idx ON ${tables.tasks}(owner_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS igseek_connector_active_expiry_idx ON ${tables.tasks}(expires_at) WHERE status IN ('queued','awaiting_confirmation');
+CREATE INDEX IF NOT EXISTS igseek_connector_finished_idx ON ${tables.tasks}(finished_at) WHERE finished_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS ${tables.limits} (
   scope text PRIMARY KEY, expires_at timestamptz NOT NULL, hits integer NOT NULL
 );
 -- Deny direct access via REST/public database roles (app's table-owning role is trusted).
-ALTER TABLE igseek_connector_devices ENABLE ROW LEVEL SECURITY;
-ALTER TABLE igseek_connector_tasks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE igseek_connector_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${tables.devices} ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${tables.tasks} ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${tables.limits} ENABLE ROW LEVEL SECURITY;
 -- The pilot has an existing v1 schema. Preserve its rows and replace only the
 -- previous save-only constraints under the same advisory schema lock.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='igseek_connector_tasks'::regclass
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='${tables.tasks}'::regclass
     AND conname='igseek_connector_tasks_v2_shape') THEN
-    ALTER TABLE igseek_connector_devices
+    ALTER TABLE ${tables.devices}
       ADD COLUMN IF NOT EXISTS capabilities text[] NOT NULL DEFAULT ARRAY['save_text']::text[],
       ADD CONSTRAINT igseek_connector_devices_v2_capabilities CHECK (
         capabilities <@ ARRAY['save_text','choose_text_files','open_https_link']::text[]
         OR (platform='linux' AND capabilities <@ ARRAY['git_status','disk_space']::text[])
       ), ADD CONSTRAINT igseek_connector_devices_v2_capability_count CHECK (cardinality(capabilities) BETWEEN 1 AND 3);
-    ALTER TABLE igseek_connector_tasks
+    ALTER TABLE ${tables.tasks}
       ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'save_text',
       ADD COLUMN IF NOT EXISTS target_url text,
       ADD COLUMN IF NOT EXISTS result_data jsonb,
@@ -132,7 +143,7 @@ DO $$ BEGIN
       DROP CONSTRAINT IF EXISTS igseek_connector_tasks_detail_check,
       DROP CONSTRAINT IF EXISTS igseek_connector_tasks_check,
       DROP CONSTRAINT IF EXISTS igseek_connector_tasks_check1;
-    ALTER TABLE igseek_connector_tasks ADD CONSTRAINT igseek_connector_tasks_v2_shape CHECK (
+    ALTER TABLE ${tables.tasks} ADD CONSTRAINT igseek_connector_tasks_v2_shape CHECK (
       kind IN ('save_text','git_status','disk_space','choose_text_files','open_https_link')
       AND status IN ('queued','awaiting_confirmation','saved','cancelled','error','expired','revoked','completed')
       AND ((kind='save_text') = (filename IS NOT NULL))
@@ -147,16 +158,16 @@ DO $$ BEGIN
       AND (result_data IS NULL OR (status='completed' AND kind IN ('git_status','disk_space','choose_text_files')))
       AND ((result_expires_at IS NOT NULL) = (result_data IS NOT NULL))
     );
-    CREATE INDEX IF NOT EXISTS igseek_connector_result_expiry_idx ON igseek_connector_tasks(result_expires_at)
+    CREATE INDEX IF NOT EXISTS igseek_connector_result_expiry_idx ON ${tables.tasks}(result_expires_at)
       WHERE result_expires_at IS NOT NULL;
   END IF;
 END $$;
 -- v2 databases may already have the Linux-only CHECK. Keep existing browser
 -- and Linux rows, and allow exactly one terminal action on Windows.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='igseek_connector_devices'::regclass
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='${tables.devices}'::regclass
     AND conname='igseek_connector_devices_v3_capabilities') THEN
-    ALTER TABLE igseek_connector_devices
+    ALTER TABLE ${tables.devices}
       DROP CONSTRAINT IF EXISTS igseek_connector_devices_v2_capabilities,
       ADD CONSTRAINT igseek_connector_devices_v3_capabilities CHECK (
         capabilities <@ ARRAY['save_text','choose_text_files','open_https_link']::text[]
@@ -165,21 +176,21 @@ DO $$ BEGIN
       );
   END IF;
 END $$;
-ALTER TABLE igseek_connector_devices ADD COLUMN IF NOT EXISTS last_poll_at timestamptz;
+ALTER TABLE ${tables.devices} ADD COLUMN IF NOT EXISTS last_poll_at timestamptz;
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='igseek_connector_tasks'::regclass
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='${tables.tasks}'::regclass
     AND attname='claim_expires_at' AND NOT attisdropped) THEN
-    ALTER TABLE igseek_connector_tasks ADD COLUMN claim_expires_at timestamptz, ADD COLUMN claimed_at timestamptz;
+    ALTER TABLE ${tables.tasks} ADD COLUMN claim_expires_at timestamptz, ADD COLUMN claimed_at timestamptz;
     -- The prior server marked only offered_at before returning an HTTP response.
     -- Preserve acknowledged work, but never replay unacknowledged legacy tasks.
-    UPDATE igseek_connector_tasks SET claimed_at=COALESCE(offered_at,created_at)
+    UPDATE ${tables.tasks} SET claimed_at=COALESCE(offered_at,created_at)
       WHERE status='awaiting_confirmation';
-    UPDATE igseek_connector_tasks SET status='expired',text_data=NULL,target_url=NULL,
+    UPDATE ${tables.tasks} SET status='expired',text_data=NULL,target_url=NULL,
       claim_expires_at=statement_timestamp(),finished_at=statement_timestamp()
       WHERE status='queued';
   END IF;
 END $$;
-CREATE INDEX IF NOT EXISTS igseek_connector_claim_expiry_idx ON igseek_connector_tasks(claim_expires_at)
+CREATE INDEX IF NOT EXISTS igseek_connector_claim_expiry_idx ON ${tables.tasks}(claim_expires_at)
   WHERE status='queued';
 `;
 
@@ -187,6 +198,7 @@ type Deps = {
   pool: () => Pool;
   verifyOwner: (token: string) => Promise<string | null>;
   codeSecret: () => string;
+  storage: StorageMode;
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
@@ -254,78 +266,78 @@ function publicTask(row: TaskRow) {
 
 // A bounded opportunistic sweep removes expired content even if its owner does not return.
 // It runs outside owner transactions, and never waits on rows other callers are changing.
-async function sweep(pool: Pool) {
-  await pool.query(`
+async function sweep(db: ConnectorConnection) {
+  await db.query(`
     WITH due_tasks AS (
-      SELECT t.id FROM igseek_connector_tasks t JOIN igseek_connector_devices d ON d.id=t.device_id
+      SELECT t.id FROM ${db.tables.tasks} t JOIN ${db.tables.devices} d ON d.id=t.device_id
       WHERE t.status IN ('queued','awaiting_confirmation')
         AND (t.expires_at <= now() OR d.token_expires_at <= now()
           OR (t.status='queued' AND (t.claim_expires_at IS NULL OR t.claim_expires_at<=now())))
       ORDER BY t.expires_at LIMIT 100 FOR UPDATE OF t SKIP LOCKED
     ), scrubbed AS (
-      UPDATE igseek_connector_tasks t SET status='expired', text_data=NULL, target_url=NULL, finished_at=now()
+      UPDATE ${db.tables.tasks} t SET status='expired', text_data=NULL, target_url=NULL, finished_at=now()
       FROM due_tasks WHERE t.id=due_tasks.id
     ), due_results AS (
-      SELECT id FROM igseek_connector_tasks WHERE result_expires_at<=now() AND finished_at>now()-interval '7 days'
+      SELECT id FROM ${db.tables.tasks} WHERE result_expires_at<=now() AND finished_at>now()-interval '7 days'
       ORDER BY result_expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
     ), scrubbed_results AS (
-      UPDATE igseek_connector_tasks t SET result_data=NULL,result_expires_at=NULL FROM due_results WHERE t.id=due_results.id
+      UPDATE ${db.tables.tasks} t SET result_data=NULL,result_expires_at=NULL FROM due_results WHERE t.id=due_results.id
     ), old_tasks AS (
-      SELECT id FROM igseek_connector_tasks WHERE finished_at <= now() - interval '7 days'
+      SELECT id FROM ${db.tables.tasks} WHERE finished_at <= now() - interval '7 days'
       ORDER BY finished_at LIMIT 100 FOR UPDATE SKIP LOCKED
     ), removed AS (
-      DELETE FROM igseek_connector_tasks t USING old_tasks WHERE t.id=old_tasks.id
+      DELETE FROM ${db.tables.tasks} t USING old_tasks WHERE t.id=old_tasks.id
     ), stale_tokens AS (
-      SELECT id FROM igseek_connector_devices
+      SELECT id FROM ${db.tables.devices}
       WHERE revoked_at IS NULL AND paired_at IS NOT NULL AND token_expires_at<=now()
       ORDER BY token_expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
     ), expired_tokens AS (
-      UPDATE igseek_connector_devices d SET revoked_at=now(),token_hash=NULL,code_hash=NULL
+      UPDATE ${db.tables.devices} d SET revoked_at=now(),token_hash=NULL,code_hash=NULL
       FROM stale_tokens WHERE d.id=stale_tokens.id
     ), stale_pairs AS (
-      SELECT id FROM igseek_connector_devices
+      SELECT id FROM ${db.tables.devices}
       WHERE (paired_at IS NULL AND pair_expires_at<=now()) OR revoked_at<=now()-interval '7 days'
       ORDER BY pair_expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
     ), expired_pairs AS (
-      DELETE FROM igseek_connector_devices d USING stale_pairs WHERE d.id=stale_pairs.id
-        AND NOT EXISTS (SELECT 1 FROM igseek_connector_tasks t WHERE t.device_id=d.id)
+      DELETE FROM ${db.tables.devices} d USING stale_pairs WHERE d.id=stale_pairs.id
+        AND NOT EXISTS (SELECT 1 FROM ${db.tables.tasks} t WHERE t.device_id=d.id)
     ), stale_limits AS (
-      SELECT scope FROM igseek_connector_limits WHERE expires_at <= now() - interval '1 day'
+      SELECT scope FROM ${db.tables.limits} WHERE expires_at <= now() - interval '1 day'
       LIMIT 100 FOR UPDATE SKIP LOCKED
     )
-    DELETE FROM igseek_connector_limits l USING stale_limits WHERE l.scope=stale_limits.scope
+    DELETE FROM ${db.tables.limits} l USING stale_limits WHERE l.scope=stale_limits.scope
   `);
 }
 
-async function ownerLock(db: PoolClient, owner: string) {
+async function ownerLock(db: ConnectorConnection, owner: string) {
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["igseek-connector-v1:" + owner]);
 }
-async function allow(db: PoolClient, scope: string, max: number, seconds: number) {
+async function allow(db: ConnectorConnection, scope: string, max: number, seconds: number) {
   const result = await db.query<{ hits: number }>(`
-    INSERT INTO igseek_connector_limits (scope,hits,expires_at) VALUES ($1,1,now()+make_interval(secs=>$2))
+    INSERT INTO ${db.tables.limits} AS existing (scope,hits,expires_at) VALUES ($1,1,now()+make_interval(secs=>$2))
     ON CONFLICT (scope) DO UPDATE SET
-      hits=CASE WHEN igseek_connector_limits.expires_at<=now() THEN 1 ELSE LEAST(igseek_connector_limits.hits+1,$3+1) END,
-      expires_at=CASE WHEN igseek_connector_limits.expires_at<=now() THEN EXCLUDED.expires_at ELSE igseek_connector_limits.expires_at END
+      hits=CASE WHEN existing.expires_at<=now() THEN 1 ELSE LEAST(existing.hits+1,$3+1) END,
+      expires_at=CASE WHEN existing.expires_at<=now() THEN EXCLUDED.expires_at ELSE existing.expires_at END
     RETURNING hits`, [scope, seconds, max]);
   return result.rows[0].hits <= max;
 }
-async function expireForOwner(db: PoolClient, owner: string) {
-  await db.query(`UPDATE igseek_connector_tasks t SET status='expired',text_data=NULL,target_url=NULL,finished_at=now()
-    FROM igseek_connector_devices d WHERE t.owner_id=$1 AND d.id=t.device_id
+async function expireForOwner(db: ConnectorConnection, owner: string) {
+  await db.query(`UPDATE ${db.tables.tasks} t SET status='expired',text_data=NULL,target_url=NULL,finished_at=now()
+    FROM ${db.tables.devices} d WHERE t.owner_id=$1 AND d.id=t.device_id
       AND t.status IN ('queued','awaiting_confirmation')
       AND (t.expires_at <= statement_timestamp() OR d.token_expires_at <= statement_timestamp()
         OR (t.status='queued' AND (t.claim_expires_at IS NULL OR t.claim_expires_at<=statement_timestamp())))`, [owner]);
-  await db.query(`UPDATE igseek_connector_tasks SET result_data=NULL,result_expires_at=NULL
+  await db.query(`UPDATE ${db.tables.tasks} SET result_data=NULL,result_expires_at=NULL
     WHERE owner_id=$1 AND result_expires_at<=statement_timestamp()`, [owner]);
 }
-async function getOwnerDevice(db: PoolClient, owner: string, id: string) {
+async function getOwnerDevice(db: ConnectorConnection, owner: string, id: string) {
   return (await db.query<{ id: string; capabilities: TaskKind[]; online: boolean }>(`
     SELECT id,capabilities,COALESCE(last_poll_at>statement_timestamp()-make_interval(secs=>$3),false) AS online
-    FROM igseek_connector_devices WHERE owner_id=$1 AND id=$2 AND revoked_at IS NULL AND token_expires_at>statement_timestamp()`,
+    FROM ${db.tables.devices} WHERE owner_id=$1 AND id=$2 AND revoked_at IS NULL AND token_expires_at>statement_timestamp()`,
     [owner, id, RECEIVING_LEASE_SECONDS])).rows[0];
 }
 
-async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, deps: Deps): Promise<Response> {
+async function ownerAction(db: ConnectorConnection, owner: string, request: OwnerInput, deps: Deps): Promise<Response> {
   await ownerLock(db, owner);
   await expireForOwner(db, owner);
   const scope = "owner:" + owner;
@@ -345,7 +357,7 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       const count = (await db.query<{ pending: number; paired: number }>(`
         SELECT count(*) FILTER(WHERE paired_at IS NULL AND pair_expires_at>statement_timestamp())::int AS pending,
         count(*) FILTER(WHERE token_expires_at>statement_timestamp())::int AS paired
-        FROM igseek_connector_devices WHERE owner_id=$1 AND revoked_at IS NULL`, [owner])).rows[0];
+        FROM ${db.tables.devices} WHERE owner_id=$1 AND revoked_at IS NULL`, [owner])).rows[0];
       if (count.pending >= 3 || count.paired >= 8) return problem(409, "Device limit reached. Finish a pairing or remove a device.");
       const id = randomUUID();
       const token = randomBytes(32).toString("base64url");
@@ -353,7 +365,7 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       for (let attempt = 0; attempt < 4; attempt++) {
         const code = String(randomInt(100_000_000)).padStart(8, "0");
         const row = (await db.query<{ pair_expires_at: Date }>(`
-          INSERT INTO igseek_connector_devices (id,owner_id,name,platform,token_hash,code_hash,pair_expires_at,capabilities)
+          INSERT INTO ${db.tables.devices} (id,owner_id,name,platform,token_hash,code_hash,pair_expires_at,capabilities)
           VALUES ($1,$2,$3,$4,$5,$6,statement_timestamp()+interval '10 minutes',$7)
           ON CONFLICT (owner_id,code_hash) WHERE code_hash IS NOT NULL DO NOTHING
           RETURNING pair_expires_at`, [id, owner, request.name, request.platform, hash, codeHash(secret, owner, code), caps])).rows[0];
@@ -366,11 +378,11 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       const secret = deps.codeSecret();
       if (!secret) return problem(503, "Device pairing is not configured.");
       const count = await db.query<{ total: number }>(`
-        SELECT count(*)::int AS total FROM igseek_connector_devices
+        SELECT count(*)::int AS total FROM ${db.tables.devices}
         WHERE owner_id=$1 AND token_expires_at>statement_timestamp() AND revoked_at IS NULL`, [owner]);
       if (count.rows[0].total >= 8) return problem(409, "Device limit reached. Remove an existing device first.");
       const row = (await db.query<{ id: string; token_expires_at: Date }>(`
-        UPDATE igseek_connector_devices SET paired_at=now(),token_expires_at=statement_timestamp()+interval '12 hours',code_hash=NULL
+        UPDATE ${db.tables.devices} SET paired_at=now(),token_expires_at=statement_timestamp()+interval '12 hours',code_hash=NULL
         WHERE owner_id=$1 AND code_hash=$2 AND pair_expires_at>statement_timestamp() AND paired_at IS NULL AND revoked_at IS NULL
         RETURNING id,token_expires_at`, [owner, codeHash(secret, owner, request.code)])).rows[0];
       return row ? json({ deviceId: row.id, state: "paired", tokenExpiresAt: row.token_expires_at.toISOString() }) : problem(404, "Pairing code is invalid or expired.");
@@ -379,7 +391,7 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       const devices = (await db.query<{ id: string; name: string; platform: string; last_seen_at: Date | null; capabilities: TaskKind[]; online: boolean }>(`
         SELECT id,name,platform,last_seen_at,capabilities,
           COALESCE(last_poll_at>statement_timestamp()-make_interval(secs=>$2),false) AS online
-        FROM igseek_connector_devices
+        FROM ${db.tables.devices}
         WHERE owner_id=$1 AND token_expires_at>statement_timestamp() AND revoked_at IS NULL
         ORDER BY paired_at DESC LIMIT 8`, [owner, RECEIVING_LEASE_SECONDS])).rows.map(device => ({
           id: device.id, name: device.name, platform: device.platform, capabilities: device.capabilities,
@@ -389,12 +401,12 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
     }
     case "device_revoke": {
       const row = (await db.query(`
-        UPDATE igseek_connector_devices SET revoked_at=now(),token_hash=NULL,code_hash=NULL
+        UPDATE ${db.tables.devices} SET revoked_at=now(),token_hash=NULL,code_hash=NULL
         WHERE owner_id=$1 AND id=$2 AND revoked_at IS NULL RETURNING id`, [owner, request.deviceId])).rows[0];
       if (!row) return problem(404, "Device not found.");
-      await db.query(`UPDATE igseek_connector_tasks SET status='revoked',text_data=NULL,target_url=NULL,finished_at=now()
+      await db.query(`UPDATE ${db.tables.tasks} SET status='revoked',text_data=NULL,target_url=NULL,finished_at=now()
         WHERE owner_id=$1 AND device_id=$2 AND status IN ('queued','awaiting_confirmation')`, [owner, request.deviceId]);
-      await db.query(`UPDATE igseek_connector_tasks SET result_data=NULL,result_expires_at=NULL
+      await db.query(`UPDATE ${db.tables.tasks} SET result_data=NULL,result_expires_at=NULL
         WHERE owner_id=$1 AND device_id=$2 AND result_data IS NOT NULL`, [owner, request.deviceId]);
       return json({ ok: true });
     }
@@ -406,10 +418,10 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
       if (!device.capabilities.includes(kind)) return problem(409, "Device does not support this task.");
       if (!device.online) return deviceOffline();
       const row = (await db.query<TaskRow>(`
-        INSERT INTO igseek_connector_tasks (id,owner_id,device_id,kind,filename,text_data,target_url,status,expires_at,claim_expires_at)
+        INSERT INTO ${db.tables.tasks} (id,owner_id,device_id,kind,filename,text_data,target_url,status,expires_at,claim_expires_at)
         SELECT $1,d.owner_id,d.id,$4,$5,$6,$7,'queued',statement_timestamp()+interval '10 minutes',
           LEAST(statement_timestamp()+make_interval(secs=>$8),d.last_poll_at+make_interval(secs=>$9))
-        FROM igseek_connector_devices d WHERE d.owner_id=$2 AND d.id=$3 AND d.revoked_at IS NULL
+        FROM ${db.tables.devices} d WHERE d.owner_id=$2 AND d.id=$3 AND d.revoked_at IS NULL
           AND d.token_expires_at>statement_timestamp() AND d.last_poll_at>statement_timestamp()-make_interval(secs=>$9)
         ON CONFLICT (device_id) WHERE status IN ('queued','awaiting_confirmation') DO NOTHING
         RETURNING id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at`,
@@ -426,40 +438,40 @@ async function ownerAction(db: PoolClient, owner: string, request: OwnerInput, d
         SELECT id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at,
           CASE WHEN result_expires_at>statement_timestamp() THEN result_data END AS result_data,
           result_expires_at
-        FROM igseek_connector_tasks WHERE owner_id=$1 AND ($2::uuid IS NULL OR device_id=$2)
+        FROM ${db.tables.tasks} WHERE owner_id=$1 AND ($2::uuid IS NULL OR device_id=$2)
         ORDER BY created_at DESC LIMIT 40`, [owner, request.deviceId ?? null])).rows;
       return json({ tasks: rows.map(publicTask) });
     }
   }
 }
 
-async function deviceAction(db: PoolClient, token: string, request: DeviceInput): Promise<Response> {
+async function deviceAction(db: ConnectorConnection, token: string, request: DeviceInput): Promise<Response> {
   const hash = tokenHash(token);
   const owner = (await db.query<{ owner_id: string }>(`
-    SELECT owner_id FROM igseek_connector_devices WHERE token_hash=$1 AND revoked_at IS NULL
+    SELECT owner_id FROM ${db.tables.devices} WHERE token_hash=$1 AND revoked_at IS NULL
     AND (token_expires_at>statement_timestamp() OR (paired_at IS NULL AND pair_expires_at>statement_timestamp()))`, [hash])).rows[0]?.owner_id;
   if (!owner) return problem(401, "Device is not authorized.");
   await ownerLock(db, owner);
   // Revocation and progress share the owner lock. Always re-check the token within that lock.
   const device = (await db.query<{ id: string; paired: boolean; token_expires_at: Date | null; capabilities: TaskKind[]; platform: string }>(`
-    SELECT id,paired_at IS NOT NULL AS paired,token_expires_at,capabilities,platform FROM igseek_connector_devices WHERE owner_id=$1
+    SELECT id,paired_at IS NOT NULL AS paired,token_expires_at,capabilities,platform FROM ${db.tables.devices} WHERE owner_id=$1
     AND token_hash=$2 AND revoked_at IS NULL AND (token_expires_at>statement_timestamp() OR (paired_at IS NULL AND pair_expires_at>statement_timestamp()))`, [owner, hash])).rows[0];
   if (!device) return problem(401, "Device is not authorized.");
   if (!await allow(db, "device:" + device.id, 36, 60)) return tooMany(60);
   await expireForOwner(db, owner);
-  if (device.paired) await db.query(`UPDATE igseek_connector_devices SET last_seen_at=now()
+  if (device.paired) await db.query(`UPDATE ${db.tables.devices} SET last_seen_at=now()
     WHERE owner_id=$1 AND id=$2 AND (last_seen_at IS NULL OR last_seen_at<now()-interval '10 seconds')`, [owner, device.id]);
   if (request.action === "pair_status") return json({ deviceId: device.id, state: device.paired ? "paired" : "pending",
     ...(device.token_expires_at ? { tokenExpiresAt: device.token_expires_at.toISOString(), capabilities: device.capabilities, platform: device.platform } : {}) });
   if (!device.paired) return problem(403, "Confirm pairing before taking tasks.");
 
   if (request.action === "task_next") {
-    await db.query(`UPDATE igseek_connector_devices SET last_poll_at=statement_timestamp()
+    await db.query(`UPDATE ${db.tables.devices} SET last_poll_at=statement_timestamp()
       WHERE owner_id=$1 AND id=$2`, [owner, device.id]);
     // The offer timestamp starts the existing completion TTL, but only the
     // acknowledgement below claims delivery. If this response is dropped,
     // a reconnect after claim_expires_at still must not see the payload.
-    const row = (await db.query<TaskRow>(`UPDATE igseek_connector_tasks SET
+    const row = (await db.query<TaskRow>(`UPDATE ${db.tables.tasks} SET
         offered_at=COALESCE(offered_at,statement_timestamp()),
         expires_at=CASE WHEN offered_at IS NULL THEN statement_timestamp()+interval '10 minutes' ELSE expires_at END
       WHERE owner_id=$1 AND device_id=$2 AND kind=ANY($3::text[]) AND expires_at>statement_timestamp()
@@ -477,14 +489,14 @@ async function deviceAction(db: PoolClient, token: string, request: DeviceInput)
     SELECT id,device_id,kind,filename,status,expires_at,detail,claim_expires_at,claimed_at,offered_at IS NOT NULL AS offered,
       CASE WHEN result_expires_at>statement_timestamp() THEN result_data END AS result_data, result_expires_at,
       result_data IS NOT DISTINCT FROM $4::jsonb AS same_result
-    FROM igseek_connector_tasks WHERE owner_id=$1 AND device_id=$2 AND id=$3`, [...args, encodedResult])).rows[0];
+    FROM ${db.tables.tasks} WHERE owner_id=$1 AND device_id=$2 AND id=$3`, [...args, encodedResult])).rows[0];
   if (!row || !device.capabilities.includes(row.kind)) return problem(404, "Task not found.");
   if (!validReceipt(row.kind, request)) return problem(400, "Invalid task receipt.");
   if (row.status === request.status && row.detail === (request.detail ?? null) && row.same_result)
     return json({ task: publicTask(row) });
   const expected = request.status === "awaiting_confirmation" ? "queued" : "awaiting_confirmation";
   if (!row.offered || row.status !== expected) return problem(409, "Task cannot move to this status.");
-  const updated = (await db.query<TaskRow>(`UPDATE igseek_connector_tasks
+  const updated = (await db.query<TaskRow>(`UPDATE ${db.tables.tasks}
     SET status=$4,detail=$5,result_data=$6::jsonb,
       claimed_at=CASE WHEN $4='awaiting_confirmation' THEN COALESCE(claimed_at,statement_timestamp()) ELSE claimed_at END,
       result_expires_at=CASE WHEN $6::jsonb IS NULL THEN NULL ELSE statement_timestamp()+interval '10 minutes' END,
@@ -514,6 +526,63 @@ function validReceipt(kind: TaskKind, request: Extract<DeviceInput, { action: "t
 }
 
 class ConnectorNotConfigured extends Error {}
+
+// Hosted deployments are given only their existing database address and a
+// dedicated login. An administrator provisions the sole schema ahead of time.
+// Requiring ownership avoids taking over a similarly named application schema.
+async function requirePrivateSchema(db: ConnectorConnection) {
+  const result = await db.query<{ owned: boolean }>(`
+    SELECT pg_catalog.pg_get_userbyid(nspowner)=current_user AS owned
+    FROM pg_catalog.pg_namespace WHERE nspname='igseek_connector'
+      AND current_user NOT IN ('anon','authenticated','service_role')`);
+  if (!result.rows[0]?.owned) throw new ConnectorNotConfigured();
+  await db.query("REVOKE ALL ON SCHEMA igseek_connector FROM PUBLIC");
+}
+
+async function restrictPrivateTables(db: ConnectorConnection) {
+  const tableList = [db.tables.devices, db.tables.tasks, db.tables.limits].join(", ");
+  await db.query(`
+    REVOKE ALL ON TABLE ${tableList} FROM PUBLIC;
+    DO $$ DECLARE role_name text; relation_name text; BEGIN
+      FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=role_name) THEN
+          EXECUTE pg_catalog.format('REVOKE ALL ON SCHEMA igseek_connector FROM %I',role_name);
+          EXECUTE pg_catalog.format('REVOKE ALL ON TABLE ${tableList} FROM %I',role_name);
+          IF pg_catalog.has_schema_privilege(role_name,'igseek_connector','USAGE,CREATE') THEN
+            RAISE EXCEPTION 'Connector schema must not be accessible to API roles';
+          END IF;
+          FOREACH relation_name IN ARRAY ARRAY['${db.tables.devices}','${db.tables.tasks}','${db.tables.limits}'] LOOP
+            IF pg_catalog.has_table_privilege(role_name,relation_name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+              RAISE EXCEPTION 'Connector tables must not be accessible to API roles';
+            END IF;
+          END LOOP;
+        END IF;
+      END LOOP;
+    END $$;`);
+}
+
+async function connectorTransaction<T>(pool: Pool, mode: StorageMode, action: (db: ConnectorConnection) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (mode === "private") {
+      // No project schemas; catalog functions win over schema-local names.
+      // Use explicit table qualification as well so a temp table cannot mask
+      // an absent connector table. SET LOCAL also works with transaction pools.
+      await client.query("SET LOCAL search_path TO pg_catalog, igseek_connector, pg_temp");
+    }
+    const result = await action({
+      query: client.query.bind(client) as PoolClient["query"],
+      tables: mode === "private" ? privateTables : legacyTables,
+    });
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
+}
+
 
 let hostedConnectorPool: Pool | undefined;
 function connectorSecret(): string {
@@ -547,6 +616,7 @@ export function createDeviceConnectorHandler(deps: Partial<Deps> = {}) {
     pool: connectorPool,
     verifyOwner: async token => (await verifyFirebaseIdToken(token))?.uid ?? null,
     codeSecret: connectorSecret,
+    storage: process.env.VERCEL_ENV === "preview" || process.env.VERCEL_ENV === "production" ? "private" : "legacy",
     ...deps,
   };
   let init: Promise<unknown> | undefined;
@@ -570,34 +640,19 @@ export function createDeviceConnectorHandler(deps: Partial<Deps> = {}) {
       const pool = configured.pool();
       // Fresh deployments may have several processes initializing together. The schema lock
       // is transactional and serializes the idempotent DDL across cold starts.
-      init ??= (async () => {
-        const client = await pool.connect();
-        try {
-          await client.query("BEGIN");
-          await client.query("SELECT pg_advisory_xact_lock(hashtextextended('igseek-connector-schema-v1', 0))");
-          await client.query(schemaSQL);
-          await client.query("COMMIT");
-        } catch (error) {
-          await client.query("ROLLBACK").catch(() => undefined);
-          throw error;
-        } finally { client.release(); }
-      })().catch(error => { init = undefined; throw error; });
+      init ??= connectorTransaction(pool, configured.storage, async db => {
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended('igseek-connector-schema-v1', 0))");
+        if (configured.storage === "private") await requirePrivateSchema(db);
+        await db.query(schemaSQL(db.tables));
+        if (configured.storage === "private") await restrictPrivateTables(db);
+      }).catch(error => { init = undefined; throw error; });
       await init;
       if (Date.now() >= nextSweep) {
         nextSweep = Date.now() + 30_000;
-        await sweep(pool);
+        await connectorTransaction(pool, configured.storage, sweep);
       }
-      const db = await pool.connect();
-      try {
-        await db.query("BEGIN");
-        const result = isDevice ? await deviceAction(db, deviceToken!, data) :
-          await ownerAction(db, owner!, data, configured);
-        await db.query("COMMIT");
-        return result;
-      } catch (error) {
-        await db.query("ROLLBACK").catch(() => undefined);
-        throw error;
-      } finally { db.release(); }
+      return await connectorTransaction(pool, configured.storage, db =>
+        isDevice ? deviceAction(db, deviceToken!, data) : ownerAction(db, owner!, data, configured));
     } catch (error) {
       if (error instanceof InvalidBody) return problem(error.status, error.message);
       if (error instanceof ConnectorNotConfigured) return json({error: "Device connector storage is not configured.", code: "CONNECTOR_NOT_CONFIGURED"}, 503);

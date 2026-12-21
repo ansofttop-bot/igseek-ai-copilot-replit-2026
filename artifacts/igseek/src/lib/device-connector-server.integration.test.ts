@@ -397,3 +397,89 @@ test("live delivery rejects stale presence and never replays unacknowledged payl
   assert.equal((await history(next.id)).deliveryError, undefined);
   assert.equal((await call({ action: "task_progress", taskId: next.id, status: "saved", detail: "system_write" }, deviceToken, true)).status, 200);
 });
+
+test("hosted storage uses only a pre-provisioned private schema with transaction-local paths and restricted ACLs", { skip: !pool }, async () => {
+  const role = "igseek_connector_limited";
+  const rolePassword = randomBytes(18).toString("hex");
+  await pool!.query("CREATE ROLE anon NOLOGIN");
+  await pool!.query("CREATE ROLE authenticated NOLOGIN");
+  await pool!.query("CREATE ROLE service_role NOLOGIN");
+  await pool!.query("CREATE ROLE " + role + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '" + rolePassword + "'");
+  const hostedPool = new Pool({ host: "127.0.0.1", port, password: rolePassword, user: role, database: "postgres", max: 1 });
+  const who = "test-hosted-isolation";
+  const factory = () => createDeviceConnectorHandler({
+    pool: () => hostedPool, storage: "private",
+    verifyOwner: async token => /^test-/.test(token) ? token : null,
+    codeSecret: () => "disposable local test only",
+  });
+  const callBy = async (target: ReturnType<typeof factory>, payload: Payload, identity = who, device = false) => {
+    const response = await target(new Request("https://test.invalid/api/device-connector", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(device ? { "x-igseek-device-token": identity } : { authorization: "Bearer " + identity }) },
+      body: JSON.stringify(payload),
+    }));
+    return { status: response.status, data: await response.json() };
+  };
+  try {
+    assert.equal((await hostedPool.query("SELECT has_database_privilege(current_user,current_database(),'CREATE') AS allowed")).rows[0].allowed, false);
+    await hostedPool.query("SET search_path TO public, pg_temp");
+    const originalPath = (await hostedPool.query("SHOW search_path")).rows[0].search_path;
+    const hosted = factory();
+    const absent = await callBy(hosted, { action: "device_list" });
+    assert.equal(absent.status, 503);
+    assert.equal(absent.data.code, "CONNECTOR_NOT_CONFIGURED");
+    await pool!.query("CREATE SCHEMA igseek_connector");
+    assert.equal((await callBy(hosted, { action: "device_list" })).data.code, "CONNECTOR_NOT_CONFIGURED");
+    await pool!.query("ALTER SCHEMA igseek_connector OWNER TO " + role);
+    await pool!.query("GRANT USAGE,CREATE ON SCHEMA igseek_connector TO PUBLIC,anon,authenticated,service_role");
+    await hostedPool.query("ALTER DEFAULT PRIVILEGES IN SCHEMA igseek_connector GRANT SELECT ON TABLES TO PUBLIC,anon,authenticated,service_role");
+    await hostedPool.query("CREATE TEMP TABLE igseek_connector_devices(marker text)");
+    await hostedPool.query("INSERT INTO pg_temp.igseek_connector_devices VALUES ('keep-temp')");
+    await pool!.query("CREATE TABLE public.connector_app_sentinel (private_value text)");
+    await pool!.query("INSERT INTO public.connector_app_sentinel VALUES ('unrelated app data')");
+    const denialClient = await hostedPool.connect();
+    try { await assert.rejects(denialClient.query("SELECT * FROM public.connector_app_sentinel"), { code: "42501" }); }
+    finally { denialClient.release(); }
+    // The test uses a matching table name and an expired record so a maintenance
+    // sweep falling back to public would alter the legacy table.
+    await pool!.query("INSERT INTO public.igseek_connector_limits(scope,expires_at,hits) VALUES('hosted-sweep-decoy',now()-interval '2 days',7)");
+    const publicDeviceId = randomUUID();
+    const publicToken = randomBytes(32).toString("base64url");
+    await pool!.query(`
+      INSERT INTO public.igseek_connector_devices(id,owner_id,name,platform,token_hash,pair_expires_at,paired_at,token_expires_at)
+      VALUES($1,$2,'Public decoy','browser',$3,now()+interval '10 min',now(),now()+interval '10 min')`,
+      [publicDeviceId, who, createHash("sha256").update(publicToken).digest("hex")]);
+    assert.deepEqual((await callBy(hosted, { action: "device_list" })).data, { devices: [] });
+    assert.equal((await callBy(hosted, { action: "pair_status" }, publicToken, true)).status, 401);
+    const started = (await callBy(hosted, { action: "pair_start", name: "Private receiver", platform: "linux", capabilities: ["disk_space"] })).data;
+    assert.equal((await callBy(hosted, { action: "pair_confirm", code: started.code })).status, 200);
+    assert.equal((await callBy(hosted, { action: "task_next" }, started.deviceToken, true)).status, 200);
+    const created = (await callBy(hosted, { action: "task_create", kind: "disk_space", deviceId: started.deviceId })).data.task;
+    const next = await callBy(hosted, { action: "task_next" }, started.deviceToken, true);
+    assert.equal(next.data.task.id, created.id);
+    assert.equal((await callBy(hosted, { action: "task_progress", taskId: created.id, status: "awaiting_confirmation" }, started.deviceToken, true)).status, 200);
+    assert.equal((await callBy(hosted, { action: "task_progress", taskId: created.id, status: "completed", detail: "terminal_exit", result: { output: "100 bytes" } }, started.deviceToken, true)).status, 200);
+    assert.equal((await pool!.query("SELECT count(*)::int AS count FROM public.igseek_connector_devices WHERE id=$1", [started.deviceId])).rows[0].count, 0);
+    for (const deniable of ["anon", "authenticated", "service_role"]) {
+      const grants = (await pool!.query(`SELECT has_schema_privilege($1,'igseek_connector','USAGE,CREATE') AS schema_access,
+        has_table_privilege($1,'igseek_connector.igseek_connector_devices','SELECT,INSERT,UPDATE,DELETE') AS table_access`, [deniable])).rows[0];
+      assert.deepEqual(grants, { schema_access: false, table_access: false });
+    }
+    await pool!.query("INSERT INTO igseek_connector.igseek_connector_limits(scope,expires_at,hits) VALUES('private-sweep-due',now()-interval '2 days',1)");
+    const coldHosted = factory();
+    assert.equal((await callBy(coldHosted, { action: "device_list" })).status, 200);
+    assert.equal((await pool!.query("SELECT hits FROM public.igseek_connector_limits WHERE scope='hosted-sweep-decoy'")).rows[0].hits, 7);
+    assert.equal((await pool!.query("SELECT hits FROM igseek_connector.igseek_connector_limits WHERE scope='private-sweep-due'")).rowCount, 0);
+    assert.deepEqual((await pool!.query("SELECT private_value FROM public.connector_app_sentinel")).rows, [{ private_value: "unrelated app data" }]);
+    assert.deepEqual((await hostedPool.query("SELECT marker FROM pg_temp.igseek_connector_devices")).rows, [{ marker: "keep-temp" }]);
+    assert.equal((await hostedPool.query("SHOW search_path")).rows[0].search_path, originalPath, "SET LOCAL never leaks into the pooled session");
+
+    // A cached initialized server must not fall through to the public/temporary
+    // decoys if a qualified relation temporarily becomes unavailable.
+    await pool!.query("ALTER TABLE igseek_connector.igseek_connector_devices RENAME TO devices_unavailable");
+    assert.equal((await callBy(hosted, { action: "device_list" })).status, 503);
+    assert.deepEqual((await hostedPool.query("SELECT marker FROM pg_temp.igseek_connector_devices")).rows, [{ marker: "keep-temp" }]);
+    await pool!.query("ALTER TABLE igseek_connector.devices_unavailable RENAME TO igseek_connector_devices");
+    assert.equal((await callBy(hosted, { action: "device_list" })).status, 200);
+  } finally { await hostedPool.end(); }
+});
