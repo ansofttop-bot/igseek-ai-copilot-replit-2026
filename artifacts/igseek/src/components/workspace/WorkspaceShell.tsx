@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT, useLang, localeFor } from "@/lib/i18n";
+import { bindLiquidGlassRim } from "@/lib/liquid-glass-rim";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
@@ -348,6 +349,7 @@ export function Composer({
   const [menu, setMenu] = useState<"attach" | "plugins" | null>(null);
   const [focus, setFocus] = useState(false);
   const root = useRef<HTMLFormElement>(null);
+  useEffect(() => root.current ? bindLiquidGlassRim(root.current) : undefined, []);
   const [deep, setDeep] = useState(() => {
     try {
       return research && localStorage.getItem("igseek:deep_research_enabled") === "1";
