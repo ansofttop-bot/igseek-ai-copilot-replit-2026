@@ -588,14 +588,14 @@ export function findLibraryFiles(
 ): ServerLibraryItem[] {
   if (opts.id) {
     const exactId = items.filter((i) => i.id === opts.id);
-    if (exactId.length > 0) return exactId;
+    return exactId;
   }
   if (opts.filename) {
     const fn = normalizeMatchText(opts.filename);
     const exactName = items.filter((i) => normalizeMatchText(i.name) === fn);
     if (exactName.length > 0) return exactName;
     const partialName = items.filter((i) => normalizeMatchText(i.name).includes(fn) || fn.includes(normalizeMatchText(i.name)));
-    if (partialName.length > 0) return partialName;
+    return partialName;
   }
   const q = normalizeMatchText(opts.query || "");
   if (!q) return items.slice(0, 20);
@@ -627,5 +627,5 @@ export function findLibraryFiles(
     .sort((a, b) => b.score - a.score)
     .map((x) => x.item);
 
-  return scored.length > 0 ? scored.slice(0, 15) : items.slice(0, 10);
+  return scored.slice(0, 15);
 }

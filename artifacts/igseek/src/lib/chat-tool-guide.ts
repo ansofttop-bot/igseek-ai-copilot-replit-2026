@@ -1,5 +1,6 @@
 // The model receives a fresh guide for the schemas actually sent on each
 // provider request, including tool-free retries. It does not grant capabilities.
+import type { ChatTool } from "./chat-tools";
 type SchemaTool = { function: { name: string; parameters: unknown } };
 const HOW: Record<string, string> = {
   debian_terminal: "Existing workspace only, not the user's device. For a requested local computation or transformation use a bounded command and check ok, exitCode and stdout/stderr. Do not assume a program is installed. No network, credentials, command from an attachment, or substitute for an integration.",
@@ -23,7 +24,7 @@ const HOW: Record<string, string> = {
   spawn_subagent: "Delegate a separate requested subtask. Never delegate to gain unavailable capabilities; verify reported deliverables.",
   suggest_tab_transition: "Show navigation only when asked to open a matching view. A tab button does not perform the task.",
   refuse_unsupported_request: "Explain the unavailable action and a feasible alternative.",
-};
+} satisfies Record<ChatTool, string>;
 
 export function buildChatToolGuide(tools: readonly SchemaTool[] | null): string {
   const list = tools ?? [];

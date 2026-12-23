@@ -549,8 +549,8 @@ export async function updateMemory(
 
   try {
     const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
-    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
-    if (docOwner && docOwner !== userId) {
+    const docOwner = String(fromFirestoreValue(existingDoc?.fields?.user_id) || fromFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner !== userId) {
       throw new Error("Forbidden: memory does not belong to current user");
     }
     const qs = maskPaths.map((p) => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join("&");
@@ -574,9 +574,23 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
   }
   const userId = user.id;
 
-  // Delete only the caller's copy. The previous implementation scanned every
-  // user bucket and removed any memory with a matching id, which allowed one
-  // account to erase another account's local memory mirror.
+  // A rejected remote delete must leave the local and synced copies intact.
+  if (user.isJwt) {
+    if (Date.now() < memoryFirestore429Until) throw new Error("Cloud memory deletion not confirmed; retry later");
+    try {
+      const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
+      const docOwner = String(fromFirestoreValue(existingDoc?.fields?.user_id) || fromFirestoreValue(existingDoc?.fields?.userId) || "");
+      if (docOwner !== userId) {
+        throw new Error("Forbidden: memory does not belong to current user");
+      }
+      await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, {
+        method: "DELETE",
+      });
+    } catch (error) {
+      if((error as {status?:number})?.status!==404)throw error;
+    }
+  }
+  await deleteSyncedDocs(userId, "memories", { docId: id });
   const store = readLocalStore();
   const list = Array.isArray(store[userId]) ? store[userId] : [];
   const nextList = list.filter((m) => m.id !== id);
@@ -585,23 +599,7 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
     writeLocalStore(store);
   }
 
-  await deleteSyncedDocs(userId, "memories", { docId: id });
   invalidateMemoryCache(userId);
-
-  if (!user.isJwt) return;
-  if (Date.now() < memoryFirestore429Until) throw new Error("Cloud memory deletion not confirmed; retry later");
-  try {
-    const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
-    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
-    if (docOwner && docOwner !== userId) {
-      throw new Error("Forbidden: memory does not belong to current user");
-    }
-    await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, {
-      method: "DELETE",
-    });
-  } catch (error) {
-    if((error as {status?:number})?.status!==404)throw error;
-  }
 }
 
 function normalizeForMatch(s: string): string {

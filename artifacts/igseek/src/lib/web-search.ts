@@ -278,8 +278,7 @@ async function fetchPageExcerpt(url: string): Promise<string> {
         "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8",
       },
       signal: AbortSignal.timeout(2200),
-      maxRedirects: 3,
-    });
+    }, { maxRedirects: 3 });
     if (!res.ok) return "";
     const ct = res.headers.get("content-type") || "";
     if (!ct.includes("text/html") && !ct.includes("text/plain")) return "";

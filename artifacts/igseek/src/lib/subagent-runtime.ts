@@ -1,15 +1,10 @@
-import {
-  getAiKeysApiKey,
-  getAiKeysBaseUrl,
-  resolveKeyVault24DeepSeekModel,
-} from "./deepseek-models";
-import {
-  runDebianBrowser,
-  runDebianFileManager,
-  runDebianTerminal,
-  type DebianBrowserAction,
-  type DebianFileAction,
-} from "./debian-agent-runtime";
+import { getAiKeysApiKey, getAiKeysBaseUrl, resolveKeyVault24DeepSeekModel, type UiModel } from "./deepseek-models";
+import { ToolCallStream, type ProviderMessage, type ToolCall } from "./chat-tool-calls";
+import { toolsFor } from "./chat-tools";
+import { ToolSession, serializeReceipt, type ToolHandlers } from "./chat-tool-runtime";
+import { workspaceTools } from "./workspace-tools";
+import { buildChatToolGuide } from "./chat-tool-guide";
+import { searchWebRich } from "./web-search";
 import { buildEffectiveWorkspacePrompt, type AgentId } from "./system-prompts";
 import type { GlobalPromptWorkspace } from "../config/global-system-prompt";
 
@@ -22,7 +17,7 @@ export type SubagentTaskInput = {
   scope: string;
   agent: AgentId;
   workspace: GlobalPromptWorkspace;
-  uiModel?: string;
+  uiModel?: UiModel;
   modelOverride?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -40,126 +35,15 @@ export type SubagentTaskResult = {
 
 type SubagentMessage =
   | { role: "system" | "user"; content: string }
-  | {
-      role: "assistant";
-      content: string | null;
-      tool_calls?: Array<{
-        id: string;
-        type: "function";
-        function: { name: string; arguments: string };
-      }>;
-    }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
-
-const SUBAGENT_DEBIAN_TOOLS = [
-  {
-    type: "function" as const,
-    function: {
-      name: "debian_terminal",
-      description:
-        "Execute a real shell command in the writable Debian Linux /workspace environment ($IGSEEK_WORKSPACE, $TMPDIR on ephemeral storage; root / is a read-only OS layer). Returns stdout, stderr, and exitCode.",
-      parameters: {
-        type: "object",
-        properties: {
-          command: { type: "string", description: "Shell command to run." },
-          cwd: { type: "string", description: "Optional relative path in /workspace." },
-          timeout_ms: { type: "number", description: "Optional timeout in ms (1000-25000)." },
-        },
-        required: ["command"],
-      },
-    },
-  },
-  {
-    type: "function" as const,
-    function: {
-      name: "debian_files",
-      description:
-        "Real Debian Linux file manager for /workspace (list, read, write, append, mkdir, move, copy, delete, stat, search).",
-      parameters: {
-        type: "object",
-        properties: {
-          action: {
-            type: "string",
-            enum: ["list", "read", "write", "append", "mkdir", "move", "copy", "delete", "stat", "search"],
-          },
-          path: { type: "string" },
-          destination: { type: "string" },
-          content: { type: "string" },
-          query: { type: "string" },
-          recursive: { type: "boolean" },
-        },
-        required: ["action"],
-      },
-    },
-  },
-  {
-    type: "function" as const,
-    function: {
-      name: "debian_browser",
-      description:
-        "Real agent web browser (open, follow_link, submit_form, extract, download, back, forward, history, state).",
-      parameters: {
-        type: "object",
-        properties: {
-          action: {
-            type: "string",
-            enum: ["open", "follow_link", "submit_form", "extract", "download", "back", "forward", "history", "state"],
-          },
-          url: { type: "string" },
-          link_index: { type: "number" },
-          link_text: { type: "string" },
-          pattern: { type: "string" },
-          filename: { type: "string" },
-        },
-        required: ["action"],
-      },
-    },
-  },
-];
 
 function stripThinkTags(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
-function parseArgs(raw: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(raw || "{}");
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-async function runSubagentWebSearch(query: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-  const cleanQuery = query.trim().slice(0, 240);
-  if (!cleanQuery) return { ok: false, error: "Empty search query" };
-  try {
-    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}`;
-    const res = await fetch(url, {
-      headers: {
-        "user-agent":
-          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "accept-language": "ru,en;q=0.9",
-      },
-      signal,
-    });
-    if (!res.ok) return { ok: false, error: `Search HTTP ${res.status}` };
-    const html = await res.text();
-    const results: Array<{ title: string; snippet: string }> = [];
-    const blockRe = /<a[^>]+class="result__a"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = blockRe.exec(html)) && results.length < 5) {
-      const title = m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-      const snippet = m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-      if (title) results.push({ title, snippet });
-    }
-    return { ok: true, query: cleanQuery, results };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Search failed" };
-  }
-}
-
 export async function runSubagentTask(input: SubagentTaskInput): Promise<SubagentTaskResult> {
+  input.signal?.throwIfAborted();
   const startedAt = Date.now();
   const subagentId = `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const role = (input.role || "Specialist Subagent").trim().slice(0, 100);
@@ -214,26 +98,23 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
 - Return concrete deliverables (verified outputs, code, findings, or file paths) ready for the parent agent to integrate.
 - Do not spawn further subagents.`;
 
-    const subagentTools: Array<Record<string, unknown>> = [];
-    if (input.useDebian) {
-      subagentTools.push(...SUBAGENT_DEBIAN_TOOLS);
-    }
-    if (input.useWebSearch) {
-      subagentTools.push({
-        type: "function",
-        function: {
-          name: "web_search",
-          description: "Search the web for up-to-date information.",
-          parameters: {
-            type: "object",
-            properties: {
-              query: { type: "string", description: "Search query." },
-            },
-            required: ["query"],
-          },
-        },
-      });
-    }
+    const subagentTools = toolsFor(
+      input.useDebian && "debian_terminal",
+      input.useDebian && "debian_files",
+      input.useDebian && "debian_browser",
+      input.useWebSearch && "web_search",
+    );
+    const handlers: Partial<ToolHandlers> = {
+      ...workspaceTools(input.scope),
+      web_search: async ({ query }) => {
+        const { hits, groundedSummary } = await searchWebRich(query);
+        return { ok: Boolean(hits.length || groundedSummary), results: hits, groundedSummary };
+      },
+    };
+    const session = new ToolSession(controller.signal, (name) => {
+      toolsUsed.push(name);
+      return () => {};
+    });
 
     const userContent = input.context?.trim()
       ? `ASSIGNED TASK:\n${task}\n\nCONTEXT FROM PARENT AGENT:\n${input.context.trim().slice(0, 6000)}`
@@ -248,13 +129,14 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
     let finalOutput = "";
 
     for (let round = 0; round < maxRounds; round++) {
+      const offered = round < maxRounds - 1 ? subagentTools : [];
       const bodyBase: Record<string, unknown> = {
         model,
         stream: false,
         max_tokens: 4096,
         temperature: 0.25,
-        messages,
-        ...(subagentTools.length > 0 ? { tools: subagentTools, tool_choice: "auto" } : {}),
+        messages: [messages[0], { role: "system", content: buildChatToolGuide(offered) }, ...messages.slice(1)],
+        ...(offered.length ? { tools: offered, tool_choice: "auto" } : {}),
       };
 
       let resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -267,7 +149,8 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
         signal: controller.signal,
       });
 
-      if (resp.status === 400) {
+      if (resp.status === 400 || resp.status === 422) {
+        await resp.body?.cancel().catch(() => {});
         resp = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
@@ -293,90 +176,39 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
       }
 
       const data = (await resp.json()) as {
-        choices?: Array<{
-          message?: {
-            content?: string | null;
-            tool_calls?: Array<{
-              id: string;
-              type: "function";
-              function: { name: string; arguments: string };
-            }>;
-          };
-        }>;
+        choices?: Array<{ finish_reason?: string; message?: ProviderMessage & { content?: string | null } }>;
       };
-      const msg = data?.choices?.[0]?.message;
-      const content = stripThinkTags(String(msg?.content || ""));
-      const toolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
-
-      if (content) finalOutput = content;
-
-      if (!toolCalls.length || round === maxRounds - 1) {
+      const choice = data.choices?.[0];
+      const msg = choice?.message;
+      const calls = new ToolCallStream();
+      calls.push(msg, true);
+      const toolCalls = calls.finish(choice?.finish_reason);
+      if (
+        calls.failed ||
+        (choice?.finish_reason && !["stop", "tool_calls", "function_call"].includes(choice.finish_reason))
+      ) {
+        throw new Error("Incomplete subagent response");
+      }
+      if (!toolCalls.length) {
+        finalOutput = stripThinkTags(String(msg?.content || ""));
         break;
       }
-
-      messages.push({
-        role: "assistant",
-        content: msg?.content ?? null,
-        tool_calls: toolCalls,
-      });
-
-      for (const tc of toolCalls.slice(0, 4)) {
-        const fnName = tc.function.name;
-        const args = parseArgs(tc.function.arguments);
-        let toolResult: unknown = { ok: false, error: "unsupported_subagent_tool" };
-
-        try {
-          if (fnName === "debian_terminal" && input.useDebian) {
-            toolsUsed.push("debian_terminal");
-            toolResult = await runDebianTerminal({
-              scope: input.scope,
-              command: String(args.command || ""),
-              cwd: typeof args.cwd === "string" ? args.cwd : undefined,
-              timeoutMs: typeof args.timeout_ms === "number" ? args.timeout_ms : 15_000,
-            });
-          } else if (fnName === "debian_files" && input.useDebian) {
-            toolsUsed.push("debian_files");
-            toolResult = await runDebianFileManager({
-              scope: input.scope,
-              action: (args.action || "list") as DebianFileAction,
-              path: typeof args.path === "string" ? args.path : undefined,
-              destination: typeof args.destination === "string" ? args.destination : undefined,
-              content: typeof args.content === "string" ? args.content : undefined,
-              query: typeof args.query === "string" ? args.query : undefined,
-              recursive: Boolean(args.recursive),
-            });
-          } else if (fnName === "debian_browser" && input.useDebian) {
-            toolsUsed.push("debian_browser");
-            toolResult = await runDebianBrowser({
-              scope: input.scope,
-              action: (args.action || "open") as DebianBrowserAction,
-              url: typeof args.url === "string" ? args.url : undefined,
-              linkIndex: typeof args.link_index === "number" ? args.link_index : undefined,
-              linkText: typeof args.link_text === "string" ? args.link_text : undefined,
-              pattern: typeof args.pattern === "string" ? args.pattern : undefined,
-              filename: typeof args.filename === "string" ? args.filename : undefined,
-            });
-          } else if (fnName === "web_search" && input.useWebSearch) {
-            toolsUsed.push("web_search");
-            toolResult = await runSubagentWebSearch(String(args.query || ""), controller.signal);
-          }
-        } catch (err) {
-          toolResult = { ok: false, error: err instanceof Error ? err.message : "Tool execution failed" };
-        }
-
-        messages.push({
-          role: "tool",
-          tool_call_id: tc.id,
-          content: JSON.stringify(toolResult).slice(0, 12_000),
-        });
+      if (!offered.length) throw new Error("No further tools available to this subagent");
+      messages.push({ role: "assistant", content: msg?.content ?? null, tool_calls: toolCalls });
+      // A receipt for every id is required, including over-budget calls.
+      for (const [index, tc] of toolCalls.entries()) {
+        const receipt =
+          index < 4 ? await session.run(tc, offered, handlers) : { ok: false, error: "subagent_call_limit" };
+        messages.push({ role: "tool", tool_call_id: tc.id, content: serializeReceipt(receipt, 12_000) });
       }
     }
 
+    if (!finalOutput) throw new Error("Subagent returned no answer");
     return {
       ok: true,
       subagent_id: subagentId,
       role,
-      output: finalOutput || "(Subagent finished without text output)",
+      output: finalOutput,
       tools_used: Array.from(new Set(toolsUsed)),
       duration_ms: Date.now() - startedAt,
     };
