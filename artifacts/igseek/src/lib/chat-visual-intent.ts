@@ -32,10 +32,18 @@ function visualDeliverable(afterVerb: string): boolean {
 const noVisualResult = { direct:false, generate:false, edit:false, search:false, photo:null } as const;
 
 export function currentVisualRequest(raw: string): string {
-  return raw.replace(/<!--IGFILE:[^>]*-->[\s\S]*?(?:<!--\/IGFILE-->|$)/gu, " ")
+  return raw.replace(/^\[IGseek skill: [a-z0-9-]{1,64}\][ \t\r]*$/gim, " ")
+    .replace(/<!--IGFILE:[^>]*-->[\s\S]*?(?:<!--\/IGFILE-->|$)/gu, " ")
     .replace(/!\[[^\]]*\]\(data:image\/[^)]*\)/giu, " ")
     .replace(/```[\s\S]*?(?:```|$)/gu, " ")
     .trim();
+}
+
+const nextAction = /(?:\s+(?:и|затем|потом|and|then)\s+|[,;.!?]\s*)(?:затем\s+|then\s+)?(?:отправ|пришл|объясн|опиши|расскаж|напиш|сохран|полож|упакуй|добавь в |send|mail|email|explain|describe|write|save|attach|upload)/iu;
+
+// Keep recipients and follow-up instructions out of public image services.
+export function visualBrief(text: string): string {
+  return text.split(nextAction, 1)[0].trim();
 }
 
 export function chatVisualIntent(instruction: string, imageMode: boolean, hasEditableImage: boolean) {
@@ -48,17 +56,19 @@ export function chatVisualIntent(instruction: string, imageMode: boolean, hasEdi
   // silently reinterpret a new text-file instruction or a negation.
   if (imageCommand.test(text)) return {...noVisualResult, direct:true, generate:true};
   if (typedOutput.test(text) || terminalCommand.test(text) || asksForWords.test(text) || editNonVisualObject.test(text) || textAsMedium.test(text)) return noVisualResult;
-  if (imageMode) return {...noVisualResult, direct:true, generate:true};
+
   const noun = visualNoun.test(text);
   const wantsEdit = hasEditableImage && edit.test(text) &&
     (visualChange.test(text) || noun && !/^(?:сделай|make)\s/iu.test(text) && visualDeliverable(text.replace(edit,"")));
-  const photo = explicitPhotoSubject(text);
+  const photo = explicitPhotoSubject(visualBrief(text));
   const search = !wantsEdit && (Boolean(photo) || lookUp.test(text) && visualDeliverable(text.replace(lookUp, "")));
-  const wantsGeneration = !wantsEdit && !search && (
+  const wantsGeneration = !wantsEdit && !search && (imageMode ||
     draw.test(text) && !/^draw (?:a )?(?:conclusions?|comparisons?|parallels?|lots|money|funds)\b/iu.test(text) ||
     generate.test(text) && visualDeliverable(text.replace(generate,""))
   );
-  // Keep the existing fast lane for simple explicit, standalone image commands.
-  const direct = wantsGeneration && /^(?:сгенерируй|создай|нарисуй|generate|create|draw)\s+(?:(?:мне|me|an?)\s+)*(?:фото|картинк[уи]|изображение|иллюстрацию|image|picture|photo)\s+/iu.test(text);
+  // Leave mixed workflows (for example drawing then mailing a card) to
+  // the tool loop. All standalone media requests can run without a chat key.
+  const mixed = nextAction.test(text);
+  const direct = (wantsGeneration || wantsEdit) && !mixed;
   return {direct, generate:wantsGeneration, edit:wantsEdit, search, photo:search ? photo : null};
 }

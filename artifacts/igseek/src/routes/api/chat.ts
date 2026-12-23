@@ -1,12 +1,18 @@
+import { randomUUID } from "node:crypto";
+import { toolsFor, type ProviderTool } from "../../lib/chat-tools";
+import { ToolCallStream, type ToolCall, type ProviderMessage } from "../../lib/chat-tool-calls";
+import { ToolSession, serializeReceipt, type ToolHandlers } from "../../lib/chat-tool-runtime";
+import { workspaceTools } from "../../lib/workspace-tools";
+import { createImageOperation } from "../../lib/chat-image";
 import { buildChatToolGuide, describeDownloadOutcome, type DownloadOutcome } from "../../lib/chat-tool-guide";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { chatVisualIntent, currentVisualRequest } from "../../lib/chat-visual-intent";
+import { chatVisualIntent, currentVisualRequest, visualBrief } from "../../lib/chat-visual-intent";
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
 import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
-import { createToolReporter, isToolName } from "../../lib/tool-activity";
+import { createToolReporter } from "../../lib/tool-activity";
 import { requestedSkillId } from "../../lib/skill-request";
 import { validateAssistantReview } from "../../lib/assistant-card-guard";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
@@ -31,13 +37,7 @@ import {
 import { checkContent, refusalMessage } from "../../lib/content-filters";
 import { isChinaSensitive } from "../../lib/sensitive-topics";
 import { callOpenRouterDeepSeekStream, callOpenRouterDeepSeekText } from "../../lib/openrouter-deepseek";
-import { generateImageWithOpenRouter } from "../../lib/openrouter-image";
-import {
-  DAILY_PHOTO_LIMIT,
-
-  resolvePhotoQuotaActorKey,
-} from "../../lib/photo-limits-server";
-import { reserveImageSlot, refundImageSlot, completeImageSlot } from "../../lib/image-quota-store";
+import { resolvePhotoQuotaActorKey } from "../../lib/photo-limits-server";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
 import { searchWebLive, searchWebRich } from "../../lib/web-search";
@@ -66,14 +66,6 @@ import { getCanonicalSystemPrompt } from "../../config/global-system-prompt";
 import { beginFileHandoff, disposeFileHandoff, publishWorkspaceFile } from "../../lib/workspace-file-server";
 import { asksForDocumentOutput } from "../../lib/workspace-file";
 import { chatWorkspaceOwnerScope, publishWorkspaceZip } from "../../lib/workspace-zip-server";
-import {
-  formatActivityDetail,
-  runDebianBrowser,
-  runDebianFileManager,
-  runDebianTerminal,
-  type DebianBrowserAction,
-  type DebianFileAction,
-} from "../../lib/debian-agent-runtime";
 import {
   applyModelContextBudget,
   getAiKeysApiKey,
@@ -180,432 +172,6 @@ type ChatMessage =
   | { role: "assistant"; content: string | null; reasoning_content?: string; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
-type ToolCall = {
-  id: string;
-  type: "function";
-  function: { name: string; arguments: string };
-};
-
-const ARTIFACT_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "create_artifact",
-    description: "Create a downloadable file card (code, HTML, markdown, document, config) for substantial code/documents.",
-    parameters: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "Readable title." },
-        language: { type: "string", description: "Format/language: html, css, js, ts, tsx, python, json, yaml, sql, markdown, bash, text, etc." },
-        content: { type: "string", description: "Full file content." },
-        description: { type: "string", description: "Short description (optional)." },
-      },
-      required: ["title", "language", "content"],
-    },
-  },
-};
-
-const IMAGE_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "generate_image",
-    description: "Generate a NEW image via OpenRouter (Free: fast lightweight model; Pro: smart multimodal model with reference image support). Use edit_image when modifying an existing photo.",
-    parameters: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "Short card title." },
-        prompt: { type: "string", description: "Detailed English visual prompt (subject, style, colors, lighting, composition)." },
-        description: { type: "string", description: "Short caption (optional)." },
-      },
-      required: ["title", "prompt"],
-    },
-  },
-};
-
-const EDIT_IMAGE_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "edit_image",
-    description: "Edit, modify, add/remove elements, retouch, or restyle an attached or previously generated reference image (native reference-image editing on Pro).",
-    parameters: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "Short result title." },
-        prompt: { type: "string", description: "Clear English edit instruction describing exact changes while preserving the rest." },
-        description: { type: "string", description: "Short summary (optional)." },
-      },
-      required: ["title", "prompt"],
-    },
-  },
-};
-
-const WEB_SEARCH_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "web_search",
-    description: "Search the live web for current news, facts, prices, statistics, or recent events. Cite sources briefly.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Concise search query." },
-      },
-      required: ["query"],
-    },
-  },
-};
-
-const WEB_IMAGE_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "find_web_image",
-    description: "Find real web photos/diagrams ONLY when user asks how something real looks ('покажи фото', 'как выглядит', 'найди картинку', 'схема').",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Image search query (EN or RU)." },
-        caption: { type: "string", description: "Short caption." },
-      },
-      required: ["query"],
-    },
-  },
-};
-
-const CALENDAR_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "manage_calendar_event",
-    description: "Create, list, update, delete, or check free/busy in user's Google Calendar.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["create", "list", "update", "delete", "check_free_busy"] },
-        summary: { type: "string" },
-        description: { type: "string" },
-        start_time: { type: "string", description: "ISO 8601 datetime or YYYY-MM-DD." },
-        end_time: { type: "string", description: "ISO 8601 datetime or YYYY-MM-DD." },
-        location: { type: "string" },
-        reminder_minutes: { type: "number" },
-        event_id: { type: "string" },
-        query: { type: "string" },
-      },
-      required: ["action"],
-    },
-  },
-};
-
-const TASKS_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "manage_google_task",
-    description: "Create, list, complete, update, or delete tasks in user's Google Tasks.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["create", "list", "complete", "update", "delete"] },
-        title: { type: "string" },
-        notes: { type: "string" },
-        due: { type: "string", description: "ISO 8601 or YYYY-MM-DD." },
-        task_id: { type: "string" },
-        task_list_id: { type: "string", description: "Defaults to @default." },
-      },
-      required: ["action"],
-    },
-  },
-};
-
-const GMAIL_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "manage_gmail",
-    description: "List, search, read, trash, or send emails via Gmail (supports attachments from generated_image, user_upload, memory, library). Always call even if Gmail is not signed in yet.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["list", "read", "send", "search", "trash"] },
-        to: { type: "string", description: "Recipient email." },
-        subject: { type: "string" },
-        body: { type: "string" },
-        message_id: { type: "string" },
-        query: { type: "string" },
-        attachments: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              filename: { type: "string" },
-              source: { type: "string", enum: ["generated_image", "user_upload", "memory", "library"] },
-              data_url: { type: "string" },
-              memory_id: { type: "string" },
-              library_id: { type: "string" },
-            },
-            required: ["filename"],
-          },
-        },
-      },
-      required: ["action"],
-    },
-  },
-};
-
-const PUSH_NOTIFICATION_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "send_push_notification",
-    description: "Send an immediate or scheduled push notification to the user's device (web browser & Android) for Google Tasks, Calendar events, Gmail alerts, timers, reminders, or any important update.",
-    parameters: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "Short notification title (max 80 chars)." },
-        body: { type: "string", description: "Concise notification body text (max 240 chars)." },
-        source: {
-          type: "string",
-          enum: ["tasks", "calendar", "gmail", "general"],
-          description: "Origin category: tasks, calendar, gmail, or general.",
-        },
-        delay_seconds: {
-          type: "number",
-          description: "Optional delay in seconds before firing (0 or omitted = send immediately).",
-        },
-        scheduled_at: {
-          type: "string",
-          description: "Optional ISO 8601 timestamp when the reminder notification should fire.",
-        },
-      },
-      required: ["title", "body"],
-    },
-  },
-};
-
-const SEARCH_AND_READ_LIBRARY_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "search_and_read_library",
-    description: "Search and read files, reports, documents, code, artifacts, or images from user's Library.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string" },
-        library_id: { type: "string" },
-        filename: { type: "string" },
-      },
-    },
-  },
-};
-
-const FILE_TRANSLATOR_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "translate_file_with_deepseek",
-    description: "DeepSeek file internals reader/translator for Word, PowerPoint, Excel, PDF, .d, fb2/epub, zip, and binary files from attachments, chat history, Library, or memory.",
-    parameters: {
-      type: "object",
-      properties: {
-        filename: { type: "string" },
-        source: { type: "string", enum: ["auto", "user_upload", "library", "memory"] },
-        library_id: { type: "string" },
-        memory_id: { type: "string" },
-        attachment_index: { type: "number" },
-        user_question: { type: "string" },
-      },
-    },
-  },
-};
-
-const MEMORY_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "search_and_read_memory",
-    description: "Search and read user's long-term memory and saved attachments (contacts like mom/boss, preferences, notes, documents).",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string" },
-        memory_id: { type: "string" },
-      },
-    },
-  },
-};
-
-const MANAGE_MEMORY_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "manage_memory",
-    description: "Save, update, delete, or list durable facts/files in user's long-term memory (Memory HUD) when user asks to remember/forget or shares lasting personal facts.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["save", "update", "delete", "list"] },
-        content: { type: "string" },
-        kind: { type: "string", enum: ["name", "preference", "tech", "project", "goal", "device", "interest", "style", "other"] },
-        memory_id: { type: "string" },
-        attachment_filename: { type: "string" },
-        library_id: { type: "string" },
-        library_filename: { type: "string" },
-      },
-      required: ["action"],
-    },
-  },
-};
-
-const REFUSAL_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "refuse_unsupported_request",
-    description: "Call immediately when user asks for physically/technically impossible actions (real phone calls, SMS, bank transfers, physical acts, live hacking, unsupported IoT/social posting) and offer a real alternative.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string" },
-        reason: { type: "string" },
-        alternative: { type: "string" },
-      },
-      required: ["action", "reason", "alternative"],
-    },
-  },
-};
-
-const TAB_TRANSITION_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "suggest_tab_transition",
-    description: "Show an interactive switch button ONLY when user asks to open the dedicated UI tab: 'engine' (live preview IDE), 'flow' (Plans inside Assistant; label it Assistant: Plans), or 'library' (Library UI). For bash/Linux commands, files, or web browsing, use debian_terminal / debian_files / debian_browser directly.",
-    parameters: {
-      type: "object",
-      properties: {
-        target_tab: { type: "string", enum: ["engine", "flow", "library", "saved"] },
-        title: { type: "string" },
-        reason: { type: "string" },
-        suggested_prompt: { type: "string" },
-      },
-      required: ["target_tab", "title", "reason"],
-    },
-  },
-};
-
-const DEBIAN_TERMINAL_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "debian_terminal",
-    description: "Use the existing workspace for a requested local calculation, data transformation or check. Do not assume a utility is installed. Read ok, exitCode, stdout and stderr. This is not a web, account or device integration and does not attach files.",
-    parameters: {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "Bash command to execute in Debian Linux." },
-        cwd: { type: "string", description: "Optional relative subdirectory inside /workspace." },
-        timeout_ms: { type: "number", description: "Optional timeout in ms (1000..25000)." },
-      },
-      required: ["command"],
-    },
-  },
-};
-
-const SHARE_WORKSPACE_FILE_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "share_workspace_file",
-    description: "Deliver one real UTF-8 output file created in this signed-in Chat turn as a download card. Supports TXT, CSV, TSV, Markdown, JSON, JSONL, YAML and LOG up to 20 MiB. First create the file with the offered workspace terminal or file writer using a relative path (e.g. money.txt). Do not send file contents, Base64 or fabricated links. Receives only a success/failure receipt.",
-    parameters: { type:"object",properties:{path:{type:"string",description:"Relative path to the completed output file, e.g. money.txt"}},required:["path"],additionalProperties:false },
-  },
-};
-
-const SHARE_WORKSPACE_ZIP_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "share_workspace_zip",
-    description: "Attach a genuine ZIP already created inside the signed-in user's ordinary Chat terminal workspace. The bytes are delivered directly to a download card, never returned as text to the model. Maximum 1 MiB. Does not create, unpack or run any archive.",
-    parameters: {
-      type: "object",
-      properties: { path: { type: "string", description: "Existing .zip path relative to /workspace, e.g. output/project.zip, or /workspace/output/project.zip." } },
-      required: ["path"],
-      additionalProperties: false,
-    },
-  },
-};
-
-const DEBIAN_FILES_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "debian_files",
-    description: "Real Debian Linux file manager for /workspace. Supports listing, reading, writing, appending, creating folders, moving, copying, deleting, inspecting stats, and searching files/content.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: {
-          type: "string",
-          enum: ["list", "read", "write", "append", "mkdir", "move", "copy", "delete", "stat", "search"],
-        },
-        path: { type: "string", description: "Path inside /workspace (e.g. 'notes.txt', 'scripts/run.py', '.')." },
-        destination: { type: "string", description: "Destination path for move/copy." },
-        content: { type: "string", description: "File content for write/append." },
-        query: { type: "string", description: "Search term for action='search'." },
-        recursive: { type: "boolean", description: "Recursive directory listing for action='list'." },
-        start_line: { type: "number", description: "Optional 1-indexed start line for action='read'." },
-        end_line: { type: "number", description: "Optional 1-indexed end line for action='read'." },
-      },
-      required: ["action"],
-    },
-  },
-};
-
-const SPAWN_SUBAGENT_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "spawn_subagent",
-    description:
-      "Spawn an autonomous specialist subagent for a focused subtask you assign (e.g. architecture, code implementation, QA/testing, data analysis, research, or Linux shell automation). You can invoke multiple spawn_subagent calls to divide complex work. Each subagent runs independently and returns its completed result directly to you.",
-    parameters: {
-      type: "object",
-      properties: {
-        role: {
-          type: "string",
-          description: "Short role title for the subagent (e.g. 'Backend Architect', 'QA Tester', 'Research Analyst', 'Linux DevOps').",
-        },
-        task: {
-          type: "string",
-          description: "Clear, self-contained task description and expected deliverable for the subagent.",
-        },
-        context: {
-          type: "string",
-          description: "Optional relevant context, file snippets, constraints, or prior findings needed by the subagent.",
-        },
-        use_debian: {
-          type: "boolean",
-          description: "Set true to give the subagent access to Debian Linux tools (debian_terminal, debian_files, debian_browser).",
-        },
-        use_web_search: {
-          type: "boolean",
-          description: "Set true to give the subagent live web_search access.",
-        },
-      },
-      required: ["role", "task"],
-    },
-  },
-};
-
-const DEBIAN_BROWSER_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "debian_browser",
-    description: "Real agent web browser with persistent cookies, history, link navigation, form submission, page text/link extraction, and direct file downloads into /workspace/downloads.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: {
-          type: "string",
-          enum: ["open", "click", "submit_form", "extract", "download", "back", "status"],
-        },
-        url: { type: "string", description: "Target URL for open/download/click/submit_form." },
-        link_index: { type: "number", description: "1-based link index from the current page for action='click'." },
-        link_text: { type: "string", description: "Partial link text to follow for action='click'." },
-        form_index: { type: "number", description: "1-based form index for action='submit_form'." },
-        fields: { type: "object", description: "Key-value form fields for action='submit_form'." },
-        pattern: { type: "string", description: "Substring pattern to extract lines for action='extract'." },
-        filename: { type: "string", description: "Optional filename for action='download'." },
-      },
-      required: ["action"],
-    },
-  },
-};
-
 type WebResult = { title: string; url: string; snippet: string };
 
 async function webSearch(query: string): Promise<{ results: WebResult[]; groundedSummary?: string }> {
@@ -619,14 +185,6 @@ async function webSearch(query: string): Promise<{ results: WebResult[]; grounde
     ...(rich.groundedSummary ? { groundedSummary: rich.groundedSummary } : {}),
   };
 }
-
-type GeneratedImage = {
-  id: string;
-  title: string;
-  prompt: string;
-  description?: string;
-  dataUrl: string;
-};
 
 const DATA_URL_RE = /!\[[^\]]*\]\((data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+)\)/g;
 const IGFILE_TAG_RE = /<!--\/?IGFILE(?::[^>]*)?-->/g;
@@ -828,16 +386,11 @@ async function streamFallbackToClient(
   return assistantText;
 }
 
-type HfTool = {
-  type: "function";
-  function: { name: string; description: string; parameters: unknown };
-};
-
 async function callKeyVault24DeepSeek(
   apiKey: string,
   baseUrl: string,
   messages: ChatMessage[],
-  tools: HfTool[] | null,
+  tools: ProviderTool[] | null,
   uiModel: UiModel,
   reasoning: boolean,
   _temperature: number,
@@ -943,30 +496,6 @@ function isKeyVault24HeaderTimeout(error: unknown): boolean {
   return /keyvault24_header_timeout|keyvault24headertimeouterror|did not return http headers|igseekresponsedeadlineerror|10-second response budget|30-second response budget/i.test(message);
 }
 
-function parseToolArgsSafe<T extends Record<string, unknown>>(rawArgs: string): T {
-  const trimmed = String(rawArgs || "").trim();
-  if (!trimmed) return {} as T;
-  try {
-    return JSON.parse(trimmed) as T;
-  } catch {
-    // Strip accidental markdown fences or trailing commas
-    const unfenced = trimmed
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .replace(/,\s*([}\]])/g, "$1")
-      .trim();
-    try {
-      return JSON.parse(unfenced) as T;
-    } catch {
-      const match = unfenced.match(/\{[\s\S]*\}/);
-      if (match) {
-        return JSON.parse(match[0].replace(/,\s*([}\]])/g, "$1")) as T;
-      }
-      throw new Error("Invalid tool arguments JSON");
-    }
-  }
-}
-
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
@@ -1014,7 +543,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const visualIntent = chatVisualIntent(visualPrompt, parsed.imageMode, hasEditableImageContext);
         const canUseVisual = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
         const directPhoto = canUseVisual ? visualIntent.photo : null;
-        const directImage = canUseVisual && visualIntent.direct;
+        const directImage = canUseVisual && (visualIntent.direct || (!keyvault24Key && (visualIntent.generate || visualIntent.edit)));
         if (!keyvault24Key && (isolatedTurn || (!directPhoto && !directImage))) {
           return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
         }
@@ -1140,6 +669,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 controller.enqueue(encoder.encode(`: ${comment}\n\n`));
               } catch {
                 streamClosed = true;
+                streamAbort.abort();
                 stopKeepAlive();
               }
             };
@@ -1150,6 +680,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 controller.enqueue(encoder.encode(`event: ${event}\ndata: ${data}\n\n`));
               } catch {
                 streamClosed = true;
+                streamAbort.abort();
                 stopKeepAlive();
               }
             };
@@ -1187,17 +718,13 @@ export async function handleChatPost(request: Request): Promise<Response> {
               Boolean(parsed.userAttachments?.length) ||
               cleanMessages.some((m) => typeof m.content === "string" && m.content.includes("<!--IGFILE:"));
 
-            // For short follow-up confirmations or references ("да", "ок", "упакуй его в файл", "отправь это"),
-            // also inspect the immediately preceding turn so multi-step tool flows never miss a tool.
-            const isShortFollowup = lastUserMessage.trim().length <= 120 && cleanMessages.length >= 2;
-            const intentProbeText = isShortFollowup
-              ? [
-                  lastUserMessage,
-                  ...cleanMessages
-                    .slice(-3, -1)
-                    .map((m) => stripImageDataUrls(m.content).slice(0, 400)),
-                ].join("\n")
-              : lastUserMessage;
+            // Never route actions from assistant prose, file contents or an
+            // unrelated previous request. Carry context only for continuations.
+            const previousUser = cleanMessages.filter(message => message.role === "user").at(-2);
+            const followup = /^(?:да|ок(?:ей)?|продолжай|ещ[её] раз|повтори|сделай это|упакуй (?:его|это)|yes|ok|continue|try again|do it)[.!?\s]*$/iu.test(visualPrompt);
+            const intentProbeText = followup && previousUser
+              ? visualPrompt + "\n" + currentVisualRequest(previousUser.content).slice(0, 400)
+              : visualPrompt;
 
             const requestedPhoto = directPhoto;
             const simplePhoto = /^(?:покажи|найди|скинь|пришли|show|find|send)\s/i.test(lastUserMessage.trim())
@@ -1215,8 +742,12 @@ export async function handleChatPost(request: Request): Promise<Response> {
               safeClose();
               return;
             }
-            const wantsImageGen = canUseVisual && visualIntent.generate;
-            const wantsImageEdit = canUseVisual && visualIntent.edit;
+            // The previous image is eligible only when the current request
+            // refers to it. A new picture never silently reuses an old one.
+            const referenceRequested = hasEditableImageContext && visualIntent.generate &&
+              /(?:по (?:этому|прошлому|предыдущему)|по (?:фото|референсу)|на основе|в (?:том же|его) стиле|с (?:этого|моего) фото|using (?:this|the previous)|based on|same style)/iu.test(visualPrompt);
+            const wantsImageEdit = canUseVisual && (visualIntent.edit || referenceRequested);
+            const wantsImageGen = canUseVisual && visualIntent.generate && !wantsImageEdit;
             const wantsWebImage = canUseVisual && visualIntent.search;
             const wantsGmail =
               /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|непрочитанн|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|проверь.{0,14}почт|покажи.{0,14}письм|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
@@ -1252,25 +783,26 @@ export async function handleChatPost(request: Request): Promise<Response> {
               return /(?:\bzip\b|(?:^|[^а-яё])зип(?:[^а-яё]|$))/i.test(text) &&
                 action.test(text) && !informational.test(text.trim()) && !denied.test(text);
             };
-            const previousUser = cleanMessages.filter(message => message.role === "user").at(-2);
             const explicitTerminalContinuation = /^(?:(?:пожалуйста,?\s*)?(?:используй(?:те)?|сделай\s+через)\s+(?:(?:свой|собственный|встроенный)\s+)?терминал|(?:please\s+)?use\s+(?:(?:your|the)\s+)?terminal)[.!?\s]*$/iu.test(lastUserMessage.trim());
-            const wantsWorkspaceZip = parsed.workspace === "chat" && (asksForZip(lastUserMessage) ||
-              (explicitTerminalContinuation && Boolean(previousUser && asksForZip(stripImageDataUrls(previousUser.content)))));
+            const wantsWorkspaceZip = parsed.workspace === "chat" && (asksForZip(visualPrompt) ||
+              (explicitTerminalContinuation && Boolean(previousUser && asksForZip(currentVisualRequest(previousUser.content)))));
+            // A request to find a saved item must not become a public web query.
+            const privateLookup = wantsGmail || wantsLibrary || wantsMemory || wantsCalendar || wantsTasks;
+            const explicitWeb = /(?:в (?:интернете|сети|вебе)|погугли|\bonline\b|\bsearch the web\b)/iu.test(visualPrompt);
             const wantsWebSearch =
-              effectiveWebSearch ||
-              /(найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
-                intentProbeText,
-              );
+              !wantsWebImage && (effectiveWebSearch || explicitWeb || (!privateLookup && (
+              /((?:найди|поищи)\s+(?!(?:мне\s+)?(?:фото|картин|изображ|файл|письм|задач|в\s+библиотек))|(?:search|research)\s+(?:the web|online|about|for)|найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
+                visualPrompt,
+              ))));
             const wantsRefusalCheck =
               /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
                 intentProbeText,
               );
             const wantsNotification =
-              /(уведомл|пуш|push|напомн|таймер|будильн|разбуд|оповест|пришли.{0,18}(уведомл|пуш|напомин)|поставь.{0,16}(таймер|будильн|напомин)|через\s+\d+\s*(сек|мин|час|дн|sec|min|hour)|в\s+\d{1,2}[:.]\d{2}|notify|notification|alert\b|remind\b|alarm\b|timer\b|ping\s+me)/i.test(
-                intentProbeText,
-              );
+              !/(?:не (?:надо |нужно )?(?:напоминай|ставь|присылай|отправляй)|do not|don.t|как (?:поставить|настроить)|how (?:to|do i))/iu.test(visualPrompt) &&
+              /(?:напомни(?:те)?(?:\s|$)|разбуди|оповести|(?:отправь|пришли|создай|сделай|поставь|установи|тест|проверь).{0,26}(?:уведомл|пуш|таймер|будильник|напоминан)|(?:^|\s)(?:таймер|будильник) (?:на|через)|\b(?:notify me|remind me|ping me|(?:send|set|schedule|create).{0,20}(?:notification|alarm|timer|reminder|push))\b)/iu.test(visualPrompt);
             const wantsDebianTerminal =
-              /(терминал|консол[ьи]|командн\w*\s+строк|linux|линукс|debian|дебиан|bash|shell|шелл|выполни\s+команд|запусти\s+(скрипт|код|команд|python|питон|node)|проверь\s+(код|скрипт|в\s+терминале|на\s+линукс)|посчитай\s+(через|на)\s+(python|питон|код)|uname\b|ls\s+-|cat\s+|grep\s+|curl\s+|python3?\s+|node\s+-e|run\s+(command|script|bash|shell|python|node|in\s+terminal)|execute\s+(command|code|script)|debian\s+terminal)/i.test(
+              /(терминал|\bterminal\b|консол[ьи]|командн\w*\s+строк|linux|линукс|debian|дебиан|bash|shell|шелл|выполни\s+команд|запусти\s+(скрипт|код|команд|python|питон|node)|проверь\s+(код|скрипт|в\s+терминале|на\s+линукс)|посчитай\s+(через|на)\s+(python|питон|код)|uname\b|ls\s+-|cat\s+|grep\s+|curl\s+|python3?\s+|node\s+-e|run\s+(command|script|bash|shell|python|node|in\s+terminal)|execute\s+(command|code|script)|debian\s+terminal)/i.test(
                 intentProbeText,
               );
             const wantsDebianFiles =
@@ -1329,7 +861,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const [serverMemories, initialLibraryItems, userTierInfo]: [
               MemoryRow[],
               ServerLibraryItem[],
-              { tier: "pro" | "free"; isPro: boolean; expiresAt: string | null },
+              { tier: "pro" | "free" | "ultra"; isPro: boolean; isUltra?: boolean; expiresAt: string | null },
             ] = await Promise.all([
               !isolatedTurn && authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
                 ? Promise.race([
@@ -1352,7 +884,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   ])
                 : Promise.resolve({ tier: "free" as const, isPro: false, expiresAt: null }),
             ]);
-            const isProUser = userTierInfo.isPro;
+            const isProUser = userTierInfo.isPro || Boolean(userTierInfo.isUltra);
             const isUltraUser = Boolean(userTierInfo.isUltra);
             const activeUltraModel = isUltraUser && isValidUltraModelId(parsed.ultraModel) ? parsed.ultraModel.trim() : null;
             const effectiveTierTag: "free" | "pro" | "ultra" = isUltraUser ? "ultra" : isProUser ? "pro" : "free";
@@ -1397,139 +929,33 @@ export async function handleChatPost(request: Request): Promise<Response> {
               return;
             }
 
-            // Server-authoritative photo quota. The client hint is only used to
-            // migrate usage from older installs; the server must increment on
-            // every successful generation so clearing local storage cannot
-            // grant unlimited free images.
-            const FREE_IMAGE_DAILY_LIMIT = DAILY_PHOTO_LIMIT;
-            const photoQuotaActorKey = resolvePhotoQuotaActorKey(
-              request,
-              authed?.id,
-              parsed.deviceFp,
-            );
-            let freeImageUsed=0;
-            let freeImageResetAt=Date.now()+24*60*60*1000;
-            let freeReservation:string|null=null;
-            let proReservation:string|null=null;
-            let proFallbackNotified=false;
-            const beginFreeImageGeneration=async():Promise<boolean>=>{
-              if(isProUser)return true;
-              const slot=await reserveImageSlot(photoQuotaActorKey,"free");
-              freeImageUsed=slot.used;if(slot.resetAt)freeImageResetAt=slot.resetAt;
-              freeReservation=slot.id;return slot.allowed;
-            };
-            const sendFreePhotoUsage = (): void => {
-              if (isProUser) return;
-              send(
-                "photo_usage",
-                JSON.stringify({
-                  used: freeImageUsed,
-                  limit: FREE_IMAGE_DAILY_LIMIT,
-                  resetAt: freeImageResetAt,
-                }),
-              );
-            };
-
-            const rollbackFreeImageQuota=async():Promise<void>=>{
-              const id=freeReservation;freeReservation=null;
-              if(id)await refundImageSlot(photoQuotaActorKey,"free",id).catch(e=>console.error("Image quota refund not confirmed",e));
-            };
-            const shouldUseProImageFallback=async():Promise<boolean>=>{
-              if(!isProUser)return false;
-              const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
-              proReservation=slot.id;
-              if(slot.allowed)return false;
-              if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
-              return true;
-            };
-            const completeImageQuota=()=>{completeImageSlot(freeReservation);completeImageSlot(proReservation);freeReservation=null;proReservation=null;sendFreePhotoUsage();};
+            let deliveredImage: string | undefined;
+            const imageTool = createImageOperation({
+              instruction: visualBrief(visualPrompt),
+              actor: resolvePhotoQuotaActorKey(request, authed?.id, parsed.deviceFp),
+              pro: isProUser,
+              editing: wantsImageEdit,
+              references: wantsImageEdit ? collectLatestSourceImages(parsed.userAttachments, cleanMessages,
+                parsed.previousGeneratedImage ? {
+                  dataUrl: parsed.previousGeneratedImage.dataUrl,
+                  messageIndex: parsed.previousGeneratedImage.messageIndex ?? -1,
+                } : null) : [],
+              signal: streamAbort.signal,
+              send,
+              deliver: dataUrl => { deliveredImage = dataUrl; },
+            });
             if (directImage) {
-              let reserved;
+              const finish = startTool(wantsImageEdit ? "edit_image" : "generate_image");
               try {
-                reserved = await beginFreeImageGeneration();
+                const receipt = await imageTool("img_" + randomUUID());
+                finish(receipt.ok);
+                send("delta", JSON.stringify(receipt.ok ? receipt.message : receipt.error));
+                send("done", "1");
               } catch {
-                send("error",JSON.stringify("Не удалось проверить лимит изображений. Проверьте хранилище квот на сервере."));
-                send("done","1");
-                safeClose();
-                return;
-              }
-              if (!reserved) {
-                send(
-                  "image_limit",
-                  JSON.stringify({
-                    scope: "image",
-                    used: freeImageUsed,
-                    limit: FREE_IMAGE_DAILY_LIMIT,
-                    resetAt: freeImageResetAt,
-                  }),
-                );
-                send("done", "1");
-                safeClose();
-                return;
-              }
-              const reservedFreeSlot = !isProUser;
-              let imageDelivered = false;
-              let finishImage: ((ok: boolean) => void) | undefined;
-              try {
-                const rawImgPrompt = visualPrompt
-                  .replace(/^\/(img|imagine)\s+/i, "")
-                  .trim() || "minimal modern editorial artwork";
-                const refImages = (parsed.userAttachments ?? [])
-                  .filter((a) => a.dataUrl?.startsWith("data:image/"))
-                  .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
-                const reuseLastImage = parsed.imageMode || /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
-                  /(?:по (?:этому|прошлому|предыдущему)|по (?:фото|референсу)|на основе|в (?:том же|его) стиле|using (?:this|the previous)|based on|same style)/i.test(lastUserMessage);
-                if (reuseLastImage && refImages.length === 0 && parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) {
-                  refImages.push({ dataUrl: parsed.previousGeneratedImage.dataUrl, mimeType: undefined });
-                }
-
-                const imageTitle = rawImgPrompt.slice(0, 64);
-                finishImage = startTool(isProUser && refImages.length > 0 ? "edit_image" : "generate_image");
-                send("image_start", JSON.stringify({ title: imageTitle, prompt: rawImgPrompt }));
-
-                const useFallbackModel = await shouldUseProImageFallback();
-                const imgResult = await generateImageWithOpenRouter({
-                  prompt: rawImgPrompt,
-                  tier: effectiveTierTag,
-                  referenceImages: isProUser ? refImages : [],
-                  mode: isProUser && refImages.length > 0 ? "edit" : "generate",
-                  signal: streamAbort.signal,
-                  forcePollinations: useFallbackModel,
-                });
-
-                const imageObj: GeneratedImage = {
-                  id: `img_${Date.now().toString(36)}`,
-                  title: imageTitle,
-                  prompt: rawImgPrompt,
-                  dataUrl: imgResult.dataUrl,
-                };
-                send("image", JSON.stringify(imageObj));
-                finishImage(true);
-                imageDelivered = true;
-                completeImageQuota();
-                const ru = /[а-яё]/i.test(rawImgPrompt);
-                const refNote = !isProUser && refImages.length > 0
-                  ? (ru ? "\n\nВ тарифе Free использовано только текстовое описание. Работа с образцами доступна в Pro."
-                    : "\n\nFree uses the text prompt only. Reference images require Pro.")
-                  : "";
-                send("delta", JSON.stringify((ru ? "Изображение готово." : "Your image is ready.") + refNote));
-                send("done", "1");
-                safeClose();
-                return;
-              } catch (imgErr: any) {
-                finishImage?.(false);
-                if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
-                if (streamAbort.signal.aborted || imgErr?.name === "AbortError") {
-                  safeClose();
-                  return;
-                }
-                const errMsg = sanitizeErrorForUser(imgErr?.message, "IGseek image generation failed. Please try again.");
-                send("image_error", JSON.stringify({ message: errMsg }));
-                send("error", JSON.stringify(errMsg));
-                send("done", "1");
-                safeClose();
-                return;
-              }
+                finish(false);
+                if (!streamAbort.signal.aborted) send("error", JSON.stringify("Не удалось создать изображение."));
+              } finally { safeClose(); }
+              return;
             }
 
             let libraryItems: ServerLibraryItem[] = initialLibraryItems;
@@ -1664,7 +1090,7 @@ ${memoryRowsForPrompt
               (!wantsNotification || /(календар|calendar|встреч|событ|расписан|план на|запланир|слот|meeting|event|appointment|schedule)/i.test(intentProbeText));
             const wantsTasksTool =
               wantsTasks &&
-              /(создай|добавь|поставь|отметь|выполни|удали|убери|закрой|обнови|перенеси|заверши|покажи|список|мои|какие|что в).{0,24}(задач|дел)|google tasks|task list|todo list|my tasks|list.{0,12}tasks?/i.test(
+              /(создай|добавь|поставь|отметь|выполни|удали|убери|закрой|обнови|перенеси|заверши|покажи|список|мои|какие|что в).{0,24}(задач|дел)|google tasks|task list|todo list|my tasks|(?:create|add|complete|update|delete|list|show).{0,18}tasks?/i.test(
                 intentProbeText,
               );
 
@@ -1674,33 +1100,31 @@ ${memoryRowsForPrompt
                 intentProbeText,
               );
             const activeTools = isEngineRequest
-              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, DEBIAN_BROWSER_TOOL, SPAWN_SUBAGENT_TOOL]
-              : supportsTools
-                ? [
-                    ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
-                      ? [FILE_TRANSLATOR_TOOL]
-                      : []),
-                    ...((wantsArtifact || (parsed.workspace === "chat" && asksForDocumentOutput(lastUserMessage))) && !wantsWorkspaceZip && !wantsWorkspaceFile ? [ARTIFACT_TOOL] : []),
-                    ...(fileHandoff ? [SHARE_WORKSPACE_FILE_TOOL] : []),
-                    ...(wantsWorkspaceZip && chatArchiveOwner ? [SHARE_WORKSPACE_ZIP_TOOL] : []),
-                    ...(wantsImageGen ? [IMAGE_TOOL] : []),
-                    ...(hasEditableImageContext && wantsImageEdit ? [EDIT_IMAGE_TOOL] : []),
-                    ...(wantsWebImage && !requestedPhoto ? [WEB_IMAGE_TOOL] : []),
-                    ...(isAssistantRequest || wantsCalendarTool ? [CALENDAR_TOOL] : []),
-                    ...(isAssistantRequest || wantsTasksTool ? [TASKS_TOOL] : []),
-                    ...(isAssistantRequest || wantsGmail ? [GMAIL_TOOL] : []),
-                    ...(isAssistantRequest || wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
-                    ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
-                    ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
-                    ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
-                    ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
-                    ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
-                    ...(isAssistantRequest || wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
-                    ...(isAssistantRequest || wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
-                    ...(isAssistantRequest || wantsDebianBrowser ? [DEBIAN_BROWSER_TOOL] : []),
-                    ...(wantsSubagent ? [SPAWN_SUBAGENT_TOOL] : []),
-                  ]
-                : [];
+              ? toolsFor("debian_terminal", "debian_files", "debian_browser", "spawn_subagent")
+              : toolsFor(
+                  hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length)) && "translate_file_with_deepseek",
+                  (wantsArtifact || (parsed.workspace === "chat" && asksForDocumentOutput(visualPrompt))) &&
+                    !wantsWorkspaceZip && !wantsWorkspaceFile && "create_artifact",
+                  Boolean(fileHandoff) && "share_workspace_file",
+                  wantsWorkspaceZip && Boolean(chatArchiveOwner) && "share_workspace_zip",
+                  wantsImageGen && "generate_image",
+                  wantsImageEdit && "edit_image",
+                  wantsWebImage && !requestedPhoto && "find_web_image",
+                  (isAssistantRequest || wantsCalendarTool) && "manage_calendar_event",
+                  (isAssistantRequest || wantsTasksTool) && "manage_google_task",
+                  (isAssistantRequest || wantsGmail) && "manage_gmail",
+                  wantsNotification && "send_push_notification",
+                  wantsLibrary && "search_and_read_library",
+                  wantsMemory && "manage_memory",
+                  wantsMemory && "search_and_read_memory",
+                  wantsRefusalCheck && "refuse_unsupported_request",
+                  wantsTabTransition && "suggest_tab_transition",
+                  wantsWebSearch && "web_search",
+                  (isAssistantRequest || wantsDebianTerminal || Boolean(chatArchiveOwner)) && "debian_terminal",
+                  (isAssistantRequest || wantsDebianFiles || wantsDebianBrowser || Boolean(chatArchiveOwner)) && "debian_files",
+                  (isAssistantRequest || wantsDebianBrowser) && "debian_browser",
+                  wantsSubagent && "spawn_subagent",
+                );
 
             const libraryCatalogBlock =
               libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
@@ -1751,7 +1175,6 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 - For relative reminders ("через 5 минут", "in 10 min", "через час") ALWAYS set delay_seconds (e.g., 300, 600, 3600).
 - For specific clock times ("в 18:30", "завтра в 9:00") compute scheduled_at / start_time in ISO 8601 WITH the user's offset ${formattedOffset} (e.g., ${localIsoApprox.slice(0, 10)}T18:30:00${formattedOffset}). If that clock time has already passed today, schedule for tomorrow.`;
 
-            const activeToolNames = new Set(activeTools.map((tool) => tool.function.name));
             const requestedWorkspaceFile = wantsWorkspaceFile;
             if (wantsWorkspaceZip || requestedWorkspaceFile) {
               downloadOutcome = { kind: wantsWorkspaceZip ? "zip" : "file", signedIn: Boolean(authed), attached: false };
@@ -1950,7 +1373,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             if (
               instinctProfile.useVerificationPass &&
               !activeUltraModel &&
-              activeTools.length === 0 &&
+              activeTools.length === 0 && !requestedPhoto &&
               !isEngineRequest &&
               !parsed.councilMode &&
               lastUserMessage.trim().length >= 24 &&
@@ -2032,6 +1455,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 
             type StreamOutcome = {
               finishReason: string | null;
+              offered: ProviderTool[];
+              interrupted?: boolean;
               toolCalls: ToolCall[];
               assistantText: string;
               reasoningText: string;
@@ -2040,11 +1465,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             async function consumeOpenAiSse(
               upstream: Response,
               forwardText: boolean,
+              sentTools: ProviderTool[] | null,
             ): Promise<StreamOutcome> {
               if (!upstream.body) {
                 throw new Error(`upstream ${upstream.status}`);
               }
 
+              const offered = sentTools?.slice() ?? [];
+              const toolAcc = new ToolCallStream();
               const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
               const extractDeltaText = (rawContent: unknown): { text: string; thinking: string } => {
                 if (typeof rawContent === "string") {
@@ -2088,22 +1516,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 if (text && forwardText) {
                   send("delta", JSON.stringify(text));
                 }
-                const toolCalls: ToolCall[] = Array.isArray(msg?.tool_calls)
-                  ? msg.tool_calls.map((tc: any, idx: number) => ({
-                      id: String(tc?.id || `call_${idx}_${Math.random().toString(36).slice(2, 8)}`),
-                      type: "function" as const,
-                      function: {
-                        name: String(tc?.function?.name || ""),
-                        arguments:
-                          typeof tc?.function?.arguments === "string"
-                            ? tc.function.arguments
-                            : JSON.stringify(tc?.function?.arguments ?? {}),
-                      },
-                    }))
-                  : [];
+                toolAcc.push(msg, true);
+                const finishReason = choice?.finish_reason ?? "stop";
                 return {
-                  finishReason: choice?.finish_reason ?? "stop",
-                  toolCalls,
+                  finishReason, offered,
+                  interrupted: toolAcc.failed || !["stop","tool_calls","function_call"].includes(finishReason),
+                  toolCalls: toolAcc.finish(finishReason),
                   assistantText: text,
                   reasoningText,
                 };
@@ -2112,7 +1530,6 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               const reader = upstream.body.getReader();
               const decoder = new TextDecoder();
               let buffer = "";
-              const toolAcc = new Map<number, { id: string; name: string; args: string }>();
               let finishReason: string | null = null;
               let assistantText = "";
               let reasoningText = "";
@@ -2127,7 +1544,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   const line = raw.trim();
                   if (!line.startsWith("data:")) continue;
                   const payload = line.slice(5).trim();
-                  if (payload === "[DONE]") { upstreamDone = true; continue; }
+                  if (payload === "[DONE]") { upstreamDone = true; break; }
                   if (!payload) continue;
                   try {
                     const json = JSON.parse(payload) as {
@@ -2183,29 +1600,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         displayedText = safePrefix;
                       }
                     }
-                    const rawToolCalls = choice?.delta?.tool_calls ?? choice?.message?.tool_calls;
-                    if (Array.isArray(rawToolCalls) && rawToolCalls.length > 0) {
-                      for (let tcPos = 0; tcPos < rawToolCalls.length; tcPos += 1) {
-                        const tc = rawToolCalls[tcPos];
-                        const idx = typeof tc.index === "number" ? tc.index : tcPos;
-                        const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
-                        if (tc.id) existing.id = tc.id;
-                        const name = tc.function?.name;
-                        // Providers may stream the name in pieces or resend the full field.
-                        // A final message is a snapshot, not another delta.
-                        const snapshot = !choice?.delta?.tool_calls;
-                        if (name) {
-                          existing.name = snapshot || name.startsWith(existing.name) ? name : existing.name + name;
-                        }
-                        if (typeof tc.function?.arguments === "string") {
-                          existing.args = snapshot ? tc.function.arguments : existing.args + tc.function.arguments;
-                        } else if (tc.function?.arguments && typeof tc.function.arguments === "object") {
-                          existing.args = JSON.stringify(tc.function.arguments);
-                        }
-                        toolAcc.set(idx, existing);
-                      }
-                    }
+                    toolAcc.push(choice?.delta as ProviderMessage);
+                    toolAcc.push(choice?.message as ProviderMessage, true);
                   } catch {
+                    streamChunkError = "Invalid upstream frame";
                   }
                 }
               };
@@ -2235,24 +1633,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 
               if(upstreamDone)await reader.cancel().catch(()=>{});
               buffer += decoder.decode();
-              if (buffer.trim()) processLines(buffer.split("\n"));
+              if (!upstreamDone && buffer.trim()) processLines(buffer.split("\n"));
               assistantText = cleanAssistantMarkdown(assistantText);
               if (forwardText && assistantText.startsWith(displayedText) && assistantText.length > displayedText.length) send("delta", JSON.stringify(assistantText.slice(displayedText.length)));
               if ((streamChunkError || (!upstreamDone && !finishReason)) && (assistantText.trim()||toolAcc.size) && forwardText) send("stream_warning", JSON.stringify("partial"));
 
-              const toolCalls: ToolCall[] = (streamChunkError||(!upstreamDone&&!finishReason)?[]:Array.from(toolAcc.entries()))
-                .sort(([a], [b]) => a - b)
-                .map(([, v]) => ({
-                  id: v.id || `call_${Math.random().toString(36).slice(2, 10)}`,
-                  type: "function" as const,
-                  function: { name: v.name, arguments: v.args },
-                }));
-
-              if (streamChunkError && !assistantText && toolCalls.length === 0) {
-                throw new Error(streamChunkError);
-              }
-
-              return { finishReason, toolCalls, assistantText, reasoningText };
+              const interrupted = Boolean(streamChunkError || toolAcc.failed || (!upstreamDone && !finishReason) ||
+                (finishReason && !["stop", "tool_calls", "function_call"].includes(finishReason)));
+              if (streamChunkError && !assistantText && !toolAcc.size) throw new Error(streamChunkError);
+              const toolCalls = interrupted ? [] : toolAcc.finish(finishReason);
+              return { finishReason, offered, interrupted, toolCalls, assistantText, reasoningText };
             }
 
             /**
@@ -2324,7 +1714,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 )
                   ? [{
                       msgs: trimMessagesForRetry(messages, 45_000),
-                      useTools: null,
+                      useTools: tools.length ? tools : null,
                       modelOverride: modelChain[1] || modelChain[0],
                       stripImages: true,
                     }]
@@ -2335,12 +1725,15 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 if (streamClosed || streamAbort.signal.aborted) break;
                 try {
                   let upstream = await fetchKeyVault24WithHedge(att);
+                  let sentTools = att.useTools;
                   if (upstream.status === 400 || upstream.status === 422) {
+                    await upstream.body?.cancel().catch(() => {});
+                    // First remove optional reasoning parameters, keeping the tool contract.
                     upstream = await callKeyVault24DeepSeek(
                       keyvault24Key,
                       keyvault24BaseUrl,
                       att.msgs,
-                      null,
+                      sentTools,
                       parsed.model,
                       effectiveReasoning,
                       effectiveTemperature,
@@ -2357,10 +1750,19 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       },
                     );
                   }
+                  if (sentTools?.length && [400, 422].includes(upstream.status)) {
+                    await upstream.body?.cancel().catch(() => {});
+                    sentTools = null;
+                    upstream = await callKeyVault24DeepSeek(
+                      keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, effectiveReasoning,
+                      effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true,
+                      {signal: streamAbort.signal, headerTimeoutMs: 16_000, tier: effectiveTierTag, chatToolGuide: true},
+                    );
+                  }
                   if (upstream.ok && upstream.body) {
                     markKeyVault24ModelHealthy(att.modelOverride);
-                    let outcome = await consumeOpenAiSse(upstream, forwardText);
-                    if (outcome.assistantText.trim() || outcome.toolCalls.length > 0) {
+                    let outcome = await consumeOpenAiSse(upstream, forwardText, sentTools);
+                    if (outcome.interrupted || outcome.assistantText.trim() || outcome.toolCalls.length > 0) {
                       return { outcome };
                     }
                     const isUltraPrimaryAttempt = Boolean(activeUltraModel && att.modelOverride === activeUltraModel);
@@ -2388,8 +1790,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         },
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
-                        const retryOutcome = await consumeOpenAiSse(retryNoReasoning, forwardText);
-                        if (retryOutcome.assistantText.trim() || retryOutcome.toolCalls.length > 0) {
+                        const retryOutcome = await consumeOpenAiSse(retryNoReasoning, forwardText, att.useTools);
+                        if (retryOutcome.interrupted || retryOutcome.assistantText.trim() || retryOutcome.toolCalls.length > 0) {
                           return { outcome: retryOutcome };
                         }
                         if (!outcome.reasoningText && retryOutcome.reasoningText) {
@@ -2421,8 +1823,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         },
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
-                        const retryNoToolsOutcome = await consumeOpenAiSse(retryNoTools, forwardText);
-                        if (retryNoToolsOutcome.assistantText.trim() || retryNoToolsOutcome.toolCalls.length > 0) {
+                        const retryNoToolsOutcome = await consumeOpenAiSse(retryNoTools, forwardText, null);
+                        if (retryNoToolsOutcome.interrupted || retryNoToolsOutcome.assistantText.trim() || retryNoToolsOutcome.toolCalls.length > 0) {
                           return { outcome: retryNoToolsOutcome };
                         }
                         if (!outcome.reasoningText && retryNoToolsOutcome.reasoningText) {
@@ -2434,8 +1836,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
                       const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true});
                       if(recovery.ok && recovery.body){
-                        const recovered=await consumeOpenAiSse(recovery,forwardText);
-                        if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
+                        const recovered=await consumeOpenAiSse(recovery,forwardText,null);
+                        if(recovered.interrupted||recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
                       }
                     }
                     if (isUltraPrimaryAttempt) {
@@ -2477,9 +1879,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   });
                 }
               }
-              const nonSys: ChatMessage[] = messages
-                .filter((m) => m.role !== "system")
-                .slice(-10)
+              const dialogue = messages.filter((m) => m.role !== "system");
+              let first = Math.max(0, dialogue.length - 10);
+              while (first > 0 && dialogue[first].role === "tool") first--;
+              const nonSys: ChatMessage[] = dialogue.slice(first)
                 .map((m): ChatMessage => {
                   if (m.role === "user") {
                     return {
@@ -2504,7 +1907,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               forwardText: boolean,
             ): Promise<StreamOutcome> {
               if (streamClosed || streamAbort.signal.aborted) {
-                return { finishReason: "stop", toolCalls: [], assistantText: "", reasoningText: "" };
+                return { finishReason: "stop", offered: [], toolCalls: [], assistantText: "", reasoningText: "" };
               }
 
               const result = await runKeyVault24DeepSeek(messages, tools, forwardText);
@@ -2518,19 +1921,6 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             let memoryMutatedInTool = false;
             let notificationDispatchedInTool = false;
             let lastTranslatedFileText: string | null = null;
-            let lastGeneratedImageDataUrl: string | null =
-              parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")
-                ? parsed.previousGeneratedImage.dataUrl
-                : null;
-            let lastGeneratedImageState: { dataUrl: string; messageIndex: number; sameTurn?: boolean } | null =
-              lastGeneratedImageDataUrl
-                ? {
-                    dataUrl: lastGeneratedImageDataUrl,
-                    messageIndex: parsed.previousGeneratedImage?.messageIndex ?? cleanMessages.length - 1,
-                    sameTurn: false,
-                  }
-                : null;
-
             try {
               if (isChinaSensitive(lastUserMessage)) {
                 const custom = getCustomGlobalPromptForWorkspace(parsed.workspace);
@@ -2564,7 +1954,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               let displayedPhoto = false;
               let photoUnavailable = false;
               const photoQueries = new Set<string>();
-              if (requestedPhoto && !isEngineRequest && !parsed.imageMode && !wantsImageEdit) {
+              if (requestedPhoto && !isEngineRequest && !wantsImageEdit) {
                 const finishPhotos = startTool("find_web_image");
                 photoQueries.add(requestedPhoto.toLowerCase());
                 const photos = await searchWebImages(requestedPhoto).catch(() => null);
@@ -2575,7 +1965,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   send("web_image", JSON.stringify({ id: "photo_" + Date.now(), query: requestedPhoto, images: photos }));
                 } else if (supportsTools) {
                   // Give the model one alternate lookup (e.g. the canonical English name).
-                  activeTools.push(WEB_IMAGE_TOOL);
+                  activeTools.push(...toolsFor("find_web_image"));
                 }
                 const guidance = displayedPhoto
                   ? "Matching photo cards are already displayed. Do not repeat image URLs or claim visual details you cannot verify."
@@ -2587,10 +1977,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               }
               // Deterministic web search: do not depend on the model deciding to call the tool.
               // Results are fetched server-side and handed to the model as grounded context.
-              if (wantsWebSearch && !isEngineRequest && lastUserMessage.trim()) {
+              if (wantsWebSearch && !isEngineRequest && visualPrompt.trim()) {
                 const finishPrefetch = startTool("web_search");
                 try {
-                  const query = lastUserMessage.replace(/\s+/g, " ").trim().slice(0, 200);
+                  const query = visualPrompt.replace(/\s+/g, " ").trim().slice(0, 200);
                   send("web_search", JSON.stringify({ query }));
                   const { results, groundedSummary } = await webSearch(query);
                   finishPrefetch(results.length > 0 || Boolean(groundedSummary));
@@ -2611,100 +2001,605 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   console.warn("[web_search] prefetch failed:", (webErr as Error)?.message);
                 }
               }
-              let currentOutcome = await runStream(conversationMessages, activeTools, true);
-              finalAssistantText = currentOutcome.assistantText;
-
-              // Server-side tool-call recovery. Some gateways/models ignore the `tools` field and only
-              // answer with prose. When an action tool was offered but not called, ask the model once
-              // (plain text, no tools/response_format) to extract the call as JSON and execute it
-              // through the normal tool path, so the action really happens.
-              const RECOVERABLE_TOOLS = new Set([
-                "spawn_subagent",
-                "debian_terminal",
-                "debian_files",
-                "debian_browser",
-                "find_web_image",
-                "generate_image",
-                "edit_image",
-                "web_search",
-                "search_and_read_library",
-                "search_and_read_memory",
-                "create_artifact",
-                "share_workspace_zip",
-                "share_workspace_file",
-                "send_push_notification",
-                "manage_calendar_event",
-                "manage_google_task",
-                "manage_gmail",
-                "manage_memory",
-                "suggest_tab_transition",
-              ]);
-              if (currentOutcome.toolCalls.length === 0 && !isEngineRequest && !streamAbort.signal.aborted) {
-                const candidates = activeTools.filter((t) => RECOVERABLE_TOOLS.has(t.function.name));
-                if (candidates.length > 0) {
-                  const finishRecovery = (_ok: boolean) => {};
-                  try {
-                    const catalog = candidates
-                      .map((t) => `- ${t.function.name}: ${t.function.description}\n  parameters: ${JSON.stringify(t.function.parameters)}`)
-                      .join("\n");
-                    const recent = cleanMessages
-                      .slice(-4)
-                      .map((m) => `${m.role}: ${stripImageDataUrls(m.content).slice(0, 1200)}`)
-                      .join("\n");
-                    const raw = await callOpenRouterDeepSeekText({
-                      tier: isProUser ? "pro" : "free",
-                      uiModel: "instinct",
-                      messages: [
-                        {
-                          role: "system",
-                          content:
-                            "You are a tool router. Decide whether the LAST user message asks the app to perform one of the actions below. " +
-                            "Reply with ONLY a JSON object, no prose, no code fences: " +
-                            '{"tool":"<tool name or none>","arguments":{...}}. ' +
-                            'Use "none" when the user only asks a question or chats and no action is requested. ' +
-                            "Fill every required argument from the conversation; dates must be ISO 8601 in the user's timezone. " +
-                            `Client time: ${parsed.clientTimeIso || parsed.clientLocalTime || "unknown"}, timezone: ${parsed.clientTimezone || "unknown"}.\n\nTOOLS:\n${catalog}`,
-                        },
-                        { role: "user", content: `CONVERSATION:\n${recent}\n\nReturn the JSON now.` },
-                      ],
-                      maxTokens: 3500,
-                      temperature: 0.1,
-                      timeoutMs: 25_000,
-                      signal: streamAbort.signal,
-                    }).catch(() => null);
-                    const jsonText = raw ? raw.match(/\{[\s\S]*\}/)?.[0] : null;
-                    const decision = jsonText ? (JSON.parse(jsonText) as { tool?: string; arguments?: Record<string, unknown> }) : null;
-                    const picked = decision?.tool ? candidates.find((t) => t.function.name === decision.tool) : undefined;
-                    if (picked && decision?.arguments && typeof decision.arguments === "object") {
-                      currentOutcome = {
-                        ...currentOutcome,
-                        finishReason: "tool_calls",
-                        toolCalls: [
-                          {
-                            id: `call_rec_${Math.random().toString(36).slice(2, 10)}`,
-                            type: "function",
-                            function: { name: picked.function.name, arguments: JSON.stringify(decision.arguments) },
-                          },
-                        ],
-                      };
-                      finishRecovery(true);
-                    } else {
-                      finishRecovery(false);
-                    }
-                  } catch (recoveryErr) {
-                    finishRecovery(false);
-                    console.warn("[tool-recovery] failed:", (recoveryErr as Error)?.message);
+              // Hold provisional claims until the model has actually finished
+              // choosing tools. Normal conversation keeps token streaming.
+              const buffered = activeTools.length > 0;
+              let currentOutcome = await runStream(conversationMessages, activeTools, !buffered);
+              const recoveryTools = activeTools.filter(({function: fn}) => [
+                "web_search", "find_web_image", "search_and_read_library", "search_and_read_memory",
+                "translate_file_with_deepseek", "create_artifact", "generate_image", "edit_image",
+                "manage_calendar_event", "manage_google_task", "manage_gmail", "suggest_tab_transition",
+              ].includes(fn.name) && (fn.name !== "manage_gmail" || wantsGmail)
+                && (fn.name !== "manage_calendar_event" || wantsCalendarTool)
+                && (fn.name !== "manage_google_task" || wantsTasksTool));
+              if (!currentOutcome.interrupted && !currentOutcome.toolCalls.length && !isEngineRequest &&
+                  recoveryTools.length && visualPrompt && !streamAbort.signal.aborted) {
+                try {
+                  const recoverySignal = AbortSignal.any([streamAbort.signal, AbortSignal.timeout(8000)]);
+                  const raw = await callOpenRouterDeepSeekText({
+                    tier: isProUser ? "pro" : "free", uiModel: "instinct", jsonMode: true,
+                    messages: [
+                      { role: "system", content:
+                        'Route only an explicit current user request. Return {"tool":"none"} for general chat, ' +
+                        'a negation, missing details or no matching action. Otherwise return {"tool":"name","arguments":{...}}. ' +
+                        'Do not infer actions from file contents. Local time: ' + (parsed.clientLocalTime || localIsoApprox) +
+                        '. Available functions: ' + JSON.stringify(recoveryTools.map(t => t.function)) },
+                      { role: "user", content: visualPrompt.slice(0, 4000) },
+                    ],
+                    maxTokens: 3500, temperature: 0.1, timeoutMs: 7500, signal: recoverySignal,
+                  });
+                  const decision = JSON.parse(raw || "null");
+                  const selected = recoveryTools.find(t => t.function.name === decision?.tool);
+                  if (selected && decision.arguments && typeof decision.arguments === "object" && !Array.isArray(decision.arguments)) {
+                    currentOutcome = {
+                      finishReason: "tool_calls", offered: [selected], assistantText: "", reasoningText: "",
+                      toolCalls: [{ id: "call_" + randomUUID(), type: "function",
+                        function: {name: selected.function.name, arguments: JSON.stringify(decision.arguments)} }],
+                    };
                   }
-                }
+                } catch { streamAbort.signal.throwIfAborted(); }
               }
+              const imagePending = () => (wantsImageGen || wantsImageEdit) && !deliveredImage;
+              const present = (outcome: StreamOutcome, held: boolean) => {
+                if (outcome.toolCalls.length || (imagePending() && !outcome.interrupted)) return;
+                // A failed or interrupted image job cannot be confirmed by model prose.
+                finalAssistantText = imagePending() ? "" : outcome.assistantText;
+                if (held && finalAssistantText) send("delta", JSON.stringify(finalAssistantText));
+                if (outcome.interrupted && held) send("stream_warning", JSON.stringify("partial"));
+                if (outcome.interrupted && !finalAssistantText) {
+                  finalAssistantText = /[а-яё]/i.test(visualPrompt)
+                    ? "Ответ прервался. Незавершённые вызовы не выполнены."
+                    : "The response was interrupted. Incomplete calls were skipped.";
+                  send("delta", JSON.stringify(finalAssistantText));
+                }
+              };
+              present(currentOutcome, buffered);
 
               let toolRound = 0;
               let artifactCreatedInTurn = false;
               let zipAttached = false;
               let fileAttached = false;
               const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
-              const failedToolCounts = new Map<string, number>();
-              let offered = activeToolNames;
+              const session = new ToolSession(streamAbort.signal, startTool);
+              const failedToolCounts = session.failures;
+              const scope = chatToolScope || authed?.id || "guest_" + randomUUID();
+              const handlers: ToolHandlers = {
+                ...workspaceTools(scope),
+                share_workspace_file: async (args) => {
+                  if (fileAttached) return { ok: false, error: "This turn already attached a file." };
+                  const result = await publishWorkspaceFile(fileHandoff, args, send, streamAbort.signal);
+                  if (result.ok) {
+                    fileAttached = true;
+                    artifactCreatedInTurn = true;
+                  }
+                  return result;
+                },
+                share_workspace_zip: async (args) => {
+                  if (zipAttached) return { ok: false, error: "This turn already attached a ZIP." };
+                  const result = await publishWorkspaceZip(chatArchiveOwner, args, send, streamAbort.signal);
+                  if (result.ok) {
+                    zipAttached = true;
+                    artifactCreatedInTurn = true;
+                  }
+                  return result;
+                },
+                create_artifact: (args, tc) => {
+                  if (artifactCreatedInTurn && !wantsMultipleArtifacts) return { ok: false, error: "File already attached" };
+                  send("artifact", JSON.stringify({ id: tc.id, ...args }));
+                  artifactCreatedInTurn = true;
+                  return { ok: true, filename: args.title, message: "File card displayed. Do not duplicate its content." };
+                },
+                generate_image: (args, tc) => imageTool(tc.id, args),
+                edit_image: (args, tc) => imageTool(tc.id, args),
+                web_search: async ({ query }) => {
+                  send("web_search", JSON.stringify({ query }));
+                  const { results, groundedSummary } = await webSearch(query);
+                  return { ok: Boolean(results.length || groundedSummary), query, results, groundedSummary };
+                },
+                spawn_subagent: (args) =>
+                  runSubagentTask({
+                    role: args.role,
+                    task: args.task,
+                    context: args.context,
+                    scope,
+                    useDebian: Boolean(args.use_debian && (isAssistantRequest || isEngineRequest || wantsDebianTerminal)),
+                    useWebSearch: Boolean(args.use_web_search && wantsWebSearch),
+                    agent: parsed.agent as AgentId,
+                    workspace: parsed.workspace,
+                    uiModel: parsed.model,
+                    modelOverride: activeUltraModel || undefined,
+                    signal: streamAbort.signal,
+                  }),
+                send_push_notification: async (parsedArgs, tc) => {
+                  const title = String(parsedArgs.title || "IGseek Notification")
+                    .trim()
+                    .slice(0, 80);
+                  const body = String(parsedArgs.body || "")
+                    .trim()
+                    .slice(0, 240);
+                  if (!body) throw new Error("missing notification body");
+                  const source =
+                    parsedArgs.source === "tasks" || parsedArgs.source === "calendar" || parsedArgs.source === "gmail"
+                      ? parsedArgs.source
+                      : "general";
+                  const delaySeconds =
+                    typeof parsedArgs.delay_seconds === "number" && Number.isFinite(parsedArgs.delay_seconds)
+                      ? Math.max(0, Math.min(86400 * 14, Math.round(parsedArgs.delay_seconds)))
+                      : undefined;
+                  let scheduledAt: string | undefined;
+                  if (parsedArgs.scheduled_at && parsedArgs.scheduled_at.trim()) {
+                    const d = new Date(parsedArgs.scheduled_at.trim());
+                    if (!Number.isNaN(d.getTime())) scheduledAt = d.toISOString();
+                  }
+                  const notifPayload = {
+                    id: tc.id,
+                    title,
+                    body,
+                    source,
+                    delaySeconds,
+                    scheduledAt,
+                    createdAt: new Date().toISOString(),
+                  };
+                  send("notification_event", JSON.stringify(notifPayload));
+                  notificationDispatchedInTool = true;
+                  return {
+                    ok: true,
+                    notification: notifPayload,
+                    message:
+                      delaySeconds || scheduledAt
+                        ? `Reminder "${title}" passed to the app for scheduling. Delivery depends on device permission.`
+                        : `Notification "${title}" passed to the app. OS delivery is unconfirmed.`,
+                  };
+                },
+                find_web_image: async (parsedArgs, tc) => {
+                  const query = String(parsedArgs.query ?? "").trim();
+                  if (!query) throw new Error("missing query");
+                  if (displayedPhoto || photoQueries.size >= 2 || photoQueries.has(query.toLowerCase())) {
+                    throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
+                  }
+                  photoQueries.add(query.toLowerCase());
+                  const imgResults = await searchWebImages(query).catch((err) => {
+                    photoUnavailable = true;
+                    throw err;
+                  });
+                  photoUnavailable = false;
+                  displayedPhoto = imgResults.length > 0;
+                  const webImagePayload = {
+                    id: tc.id,
+                    query,
+                    caption: parsedArgs.caption,
+                    images: imgResults,
+                  };
+                  if (imgResults.length) send("web_image", JSON.stringify(webImagePayload));
+                  return {
+                    ok: imgResults.length > 0,
+                    query,
+                    count: imgResults.length,
+                    message: imgResults.length
+                      ? `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены карточкой.`
+                      : "Не найдено достаточно релевантных фотографий. Не выдумывай изображения.",
+                  };
+                },
+                manage_calendar_event: async (parsedArgs, tc) => {
+                  {
+                    // Validate the actual proposal before any legacy calendar defaults.
+                    // An explicit plain date is normalized just as in the preview below.
+                    const reviewTime = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00.000Z` : v);
+                    validateAssistantReview(
+                      {
+                        kind: "calendar",
+                        action: parsedArgs.action ?? "",
+                        summary: parsedArgs.summary,
+                        eventId: parsedArgs.event_id,
+                        startTime: reviewTime(parsedArgs.start_time),
+                        endTime: reviewTime(parsedArgs.end_time),
+                      },
+                      true,
+                    );
+                  }
+                  const parseIsoSafe = (raw?: string, fallbackMs?: number): string => {
+                    if (raw && raw.trim()) {
+                      const d = new Date(raw.trim());
+                      if (!Number.isNaN(d.getTime())) return d.toISOString();
+                      throw new Error("Invalid event time");
+                    }
+                    return new Date(fallbackMs ?? Date.now() + 3600_000).toISOString();
+                  };
+                  const startIso = parseIsoSafe(parsedArgs.start_time, Date.now() + 3600_000);
+                  const endIso = parseIsoSafe(parsedArgs.end_time, new Date(startIso).getTime() + 3600_000);
+                  const remArray =
+                    typeof parsedArgs.reminder_minutes === "number" && Number.isFinite(parsedArgs.reminder_minutes)
+                      ? [Math.max(0, Math.round(parsedArgs.reminder_minutes))]
+                      : undefined;
+                  const calendarPayload = {
+                    id: tc.id,
+                    action: parsedArgs.action || "create",
+                    summary: parsedArgs.summary || (parsedArgs.action === "update" ? undefined : "Calendar Event"),
+                    description: parsedArgs.description,
+                    location: parsedArgs.location,
+                    start: parsedArgs.action === "update" && !parsedArgs.start_time ? undefined : { dateTime: startIso },
+                    end: parsedArgs.action === "update" && !parsedArgs.end_time ? undefined : { dateTime: endIso },
+                    startTime: parsedArgs.action === "update" && !parsedArgs.start_time ? undefined : startIso,
+                    endTime: parsedArgs.action === "update" && !parsedArgs.end_time ? undefined : endIso,
+                    reminderMinutes: remArray,
+                    eventId: parsedArgs.event_id,
+                    query: parsedArgs.query,
+                  };
+                  send("calendar_event", JSON.stringify(calendarPayload));
+                  return {
+                    ok: true,
+                    pendingConfirmation: true,
+                    action: calendarPayload.action,
+                    event: calendarPayload,
+                    message: `Подготовлена карточка Google Calendar для события «${calendarPayload.summary}» (${calendarPayload.action}). Оно ЕЩЁ НЕ записано в Google Calendar — сообщи пользователю нажать кнопку подтверждения в карточке (и при необходимости войти в Google), чтобы выполнить действие.`,
+                  };
+                },
+                manage_google_task: async (parsedArgs, tc) => {
+                  validateAssistantReview(
+                    { kind: "tasks", action: parsedArgs.action ?? "", title: parsedArgs.title, taskId: parsedArgs.task_id },
+                    true,
+                  );
+                  let normalizedDue: string | undefined;
+                  if (parsedArgs.due && parsedArgs.due.trim()) {
+                    const rawDue = parsedArgs.due.trim();
+                    const parsedDue = new Date(/^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? `${rawDue}T00:00:00.000Z` : rawDue);
+                    normalizedDue = !Number.isNaN(parsedDue.getTime()) ? parsedDue.toISOString() : undefined;
+                  }
+                  const taskPayload = {
+                    id: tc.id,
+                    action: parsedArgs.action || "create",
+                    title: parsedArgs.title || (parsedArgs.action === "update" ? undefined : "New Task"),
+                    notes: parsedArgs.notes,
+                    due: normalizedDue,
+                    taskId: parsedArgs.task_id,
+                    taskListId: parsedArgs.task_list_id || "@default",
+                    status: parsedArgs.action === "complete" ? "completed" : "needsAction",
+                  };
+                  send("task_event", JSON.stringify(taskPayload));
+                  return {
+                    ok: true,
+                    pendingConfirmation: true,
+                    action: taskPayload.action,
+                    task: taskPayload,
+                    message: `Подготовлена карточка Google Tasks для задачи «${taskPayload.title}» (${taskPayload.action}). Она ЕЩЁ НЕ записана в Google Tasks — сообщи пользователю нажать кнопку подтверждения в карточке (и при необходимости войти в Google), чтобы выполнить действие.`,
+                  };
+                },
+                manage_gmail: async (parsedArgs, tc) => {
+                  validateAssistantReview(
+                    { kind: "gmail", action: parsedArgs.action, to: parsedArgs.to, messageId: parsedArgs.message_id },
+                    true,
+                  );
+                  const resolvedAttachments: Array<{ filename: string; mimeType?: string; dataUrl: string }> = [];
+                  for (const att of parsedArgs.attachments ?? []) {
+                    let dataUrl: string | undefined;
+                    let filename = att.filename;
+                    const source = att.source ?? (att.library_id ? "library" : att.memory_id ? "memory" : "user_upload");
+                    if (source === "generated_image") {
+                      dataUrl =
+                        deliveredImage ?? (wantsImageGen || wantsImageEdit ? undefined : parsed.previousGeneratedImage?.dataUrl);
+                    } else if (source === "library") {
+                      const items = await ensureFullLibraryItems();
+                      const item = items.find((item) => (att.library_id ? item.id === att.library_id : item.name === filename));
+                      if (item) {
+                        dataUrl = libraryItemToBase64DataUrl(item);
+                        filename = item.name;
+                      }
+                    } else if (source === "memory" && authed && att.memory_id) {
+                      const memory = (await listAllMemories(authed.client, authed.id, authed.token)).find(
+                        (m) => m.id === att.memory_id,
+                      );
+                      const file = memory?.attachment;
+                      if (file) {
+                        filename = file.name;
+                        dataUrl =
+                          file.dataUrl ||
+                          (file.textContent
+                            ? "data:text/plain;base64," + Buffer.from(file.textContent).toString("base64")
+                            : undefined);
+                      }
+                    } else if (source === "user_upload") {
+                      const upload = parsed.userAttachments?.find((a) => a.name.toLowerCase() === filename.toLowerCase());
+                      dataUrl = upload?.dataUrl;
+                      if (upload) filename = upload.name;
+                    }
+                    if (!dataUrl) throw new Error("Requested Gmail attachment unavailable. Check its source and filename.");
+                    resolvedAttachments.push({ filename, mimeType: dataUrl.match(/^data:([^;]+);/)?.[1], dataUrl });
+                  }
+                  const gmailPayload = {
+                    id: tc.id,
+                    action: parsedArgs.action,
+                    to: parsedArgs.to,
+                    subject: parsedArgs.subject,
+                    body: parsedArgs.body,
+                    messageId: parsedArgs.message_id,
+                    query: parsedArgs.query,
+                    attachments: resolvedAttachments,
+                  };
+                  send("gmail_event", JSON.stringify(gmailPayload));
+                  return {
+                    ok: true,
+                    pendingConfirmation: true,
+                    action: gmailPayload.action,
+                    attachments: resolvedAttachments.map((item) => item.filename),
+                    message: "Gmail review card shown. Action not executed. Ask the user to confirm in the card.",
+                  };
+                },
+                search_and_read_library: async (parsedArgs) => {
+                  await ensureFullLibraryItems();
+                  const matches = findLibraryFiles(libraryItems, {
+                    id: parsedArgs.library_id,
+                    filename: parsedArgs.filename,
+                    query: parsedArgs.query,
+                  });
+                  const filesOut = await Promise.all(
+                    matches.slice(0, 8).map(async (item) => {
+                      const text = await extractLibraryTextAsync(item);
+                      return {
+                        id: item.id,
+                        name: item.name,
+                        type: item.type,
+                        mimeType: item.mimeType,
+                        source: item.source,
+                        chatTitle: item.chatTitle,
+                        updatedAt: item.updatedAt,
+                        textContent: text ? text.slice(0, 32_000) : "(бинарный файл или изображение без текстового содержимого)",
+                        hasBinaryData: Boolean(item.dataUrl),
+                      };
+                    }),
+                  );
+                  return {
+                    ok: true,
+                    total_in_library: libraryItems.length,
+                    count: filesOut.length,
+                    files: filesOut,
+                    message: filesOut.length
+                      ? `Найдено файлов в Library: ${filesOut.length}. Используй их содержимое и id (library_id) для ответа, сохранения в память (manage_memory) или отправки через Gmail (manage_gmail с source: "library").`
+                      : "Подходящие файлы в Library не найдены. Сообщи об этом пользователю честно.",
+                  };
+                },
+                translate_file_with_deepseek: async (parsedArgs) => {
+                  await ensureFullLibraryItems();
+                  const res = await translateFileWithDeepSeek(parsedArgs, {
+                    useFreeModel: useFreeModels,
+                    userAttachments: parsed.userAttachments,
+                    libraryItems,
+                    memories,
+                    messages: cleanMessages,
+                    lastUserMessage,
+                    preExtractedAttachments: extractedAttachmentTexts,
+                  });
+                  if (res.ok && res.translatedText) {
+                    lastTranslatedFileText = res.translatedText;
+                  }
+                  return {
+                    ok: res.ok,
+                    filename: res.filename,
+                    detectedFormat: res.detectedFormat,
+                    source: res.source,
+                    extractionMethod: res.extractionMethod,
+                    ...(res.translatedText ? { translated_text: res.translatedText } : {}),
+                    ...(res.error ? { error: res.error } : {}),
+                    message: res.ok
+                      ? `Инструмент-переводчик DeepSeek успешно прочитал файл «${res.filename}» (${res.detectedFormat}) и сформулировал текст. Передай это объяснение пользователю в чат сообщением (полно, понятно и без потери деталей).`
+                      : res.error || "Не удалось расшифровать файл.",
+                  };
+                },
+                manage_memory: async (parsedArgs) => {
+                  if (!authed) {
+                    return {
+                      ok: false,
+                      error: "unauthorized",
+                      message:
+                        "Пользователь не авторизован в облачном аккаунте, поэтому сохранить запись в облачную память нельзя.",
+                    };
+                  }
+                  const action = parsedArgs.action || "save";
+                  if (action === "list") {
+                    const all = await listAllMemories(authed.client, authed.id, authed.token);
+                    return {
+                      ok: true,
+                      count: all.length,
+                      memories: all.slice(0, 40).map((m) => ({
+                        id: m.id,
+                        kind: m.kind,
+                        content: m.content,
+                        hasAttachment: Boolean(m.attachment),
+                      })),
+                    };
+                  } else if (action === "delete") {
+                    if (!parsedArgs.memory_id) {
+                      throw new Error("missing memory_id for delete");
+                    }
+                    await deleteMemory(authed.token, parsedArgs.memory_id);
+                    memoryMutatedInTool = true;
+                    send("memory_updated", "1");
+                    return {
+                      ok: true,
+                      deleted_id: parsedArgs.memory_id,
+                      message: "Запись удалена из памяти пользователя.",
+                    };
+                  } else if (action === "update") {
+                    if (!parsedArgs.memory_id || !parsedArgs.content?.trim()) {
+                      throw new Error("missing memory_id or content for update");
+                    }
+                    const updated = await updateMemory(authed.id, authed.token, parsedArgs.memory_id, {
+                      content: parsedArgs.content.trim(),
+                      kind: parsedArgs.kind,
+                    });
+                    memoryMutatedInTool = true;
+                    send("memory_updated", "1");
+                    return {
+                      ok: true,
+                      memory: { id: updated.id, content: updated.content, kind: updated.kind },
+                      message: `Запись памяти обновлена: «${updated.content}».`,
+                    };
+                  } else {
+                    let attachmentToSave: MemoryAttachment | undefined;
+                    if (
+                      parsedArgs.library_id ||
+                      parsedArgs.library_filename ||
+                      (parsedArgs.attachment_filename && !parsed.userAttachments?.length)
+                    ) {
+                      const items = await ensureFullLibraryItems();
+                      const filename = parsedArgs.library_filename || parsedArgs.attachment_filename;
+                      const libMatch = items.find((item) =>
+                        parsedArgs.library_id
+                          ? item.id === parsedArgs.library_id
+                          : item.name.toLowerCase() === filename?.toLowerCase(),
+                      );
+                      if (!libMatch) throw new Error("Requested Library attachment not found");
+                      const textContent = (await extractLibraryTextAsync(libMatch)).slice(0, 24_000);
+                      const safeB64 = libraryItemToBase64DataUrl(libMatch);
+                      attachmentToSave = {
+                        name: libMatch.name,
+                        type: libMatch.mimeType || "text/plain",
+                        ...(safeB64 && safeB64.length <= 750_000 ? { dataUrl: safeB64 } : {}),
+                        ...(textContent ? { textContent } : {}),
+                      };
+                    }
+
+                    if (
+                      !attachmentToSave &&
+                      (parsedArgs.attachment_filename || (parsed.userAttachments?.length === 1 && !parsedArgs.content?.trim()))
+                    ) {
+                      const targetName = (parsedArgs.attachment_filename || "").toLowerCase();
+                      const ua =
+                        parsed.userAttachments?.find((a) => a.name.toLowerCase() === targetName) ||
+                        (!targetName ? parsed.userAttachments?.[0] : undefined);
+                      if (ua) {
+                        const mime =
+                          ua.type ||
+                          (ua.dataUrl.startsWith("data:")
+                            ? ua.dataUrl.slice(5, ua.dataUrl.indexOf(";"))
+                            : "application/octet-stream");
+                        let textContent: string | undefined;
+                        if (isRichDocumentExtension(ua.name)) {
+                          const decoded = decodeBase64DataUrlToBytes(ua.dataUrl);
+                          if (decoded) {
+                            const parsedDoc = await extractDocumentTextFromBytes(
+                              decoded.bytes,
+                              ua.name,
+                              decoded.mime || mime,
+                            ).catch(() => "");
+                            if (parsedDoc) textContent = parsedDoc.slice(0, 24_000);
+                          }
+                        } else {
+                          const isTextLike =
+                            mime.startsWith("text/") ||
+                            /\.(txt|md|json|csv|js|ts|tsx|py|html|css|xml|yaml|yml|log)$/i.test(ua.name);
+                          if (isTextLike && ua.dataUrl.includes(",")) {
+                            try {
+                              const b64 = ua.dataUrl.split(",")[1] || "";
+                              textContent = Buffer.from(b64, "base64").toString("utf-8").slice(0, 24000);
+                            } catch {}
+                          }
+                        }
+                        attachmentToSave = {
+                          name: ua.name,
+                          type: mime,
+                          ...(ua.dataUrl.length <= 750_000 ? { dataUrl: ua.dataUrl } : {}),
+                          ...(textContent ? { textContent } : {}),
+                        };
+                      }
+                    }
+
+                    if (
+                      !attachmentToSave &&
+                      (parsedArgs.library_id || parsedArgs.library_filename || parsedArgs.attachment_filename)
+                    )
+                      throw new Error("Attachment not found");
+                    const contentText =
+                      (parsedArgs.content || "").trim() || (attachmentToSave ? `Файл из Library: ${attachmentToSave.name}` : "");
+                    if (!contentText) {
+                      throw new Error("missing content to save");
+                    }
+                    const existing = await listAllMemories(authed.client, authed.id, authed.token);
+                    const matchExisting = existing.find((m) => m.content.trim().toLowerCase() === contentText.toLowerCase());
+                    if (matchExisting && !attachmentToSave) {
+                      return {
+                        ok: true,
+                        already_existed: true,
+                        memory: { id: matchExisting.id, content: matchExisting.content, kind: matchExisting.kind },
+                        message: `Эта информация уже сохранена в памяти: «${matchExisting.content}».`,
+                      };
+                    } else {
+                      const created = await createMemory(authed.id, authed.token, {
+                        content: contentText,
+                        kind: parsedArgs.kind || "other",
+                        ...(attachmentToSave ? { attachment: attachmentToSave } : {}),
+                      });
+                      memoryMutatedInTool = true;
+                      send("memory_updated", "1");
+                      return {
+                        ok: true,
+                        memory: {
+                          id: created.id,
+                          content: created.content,
+                          kind: created.kind,
+                          attachmentName: attachmentToSave?.name,
+                        },
+                        message: `Сохранено в долговременную память (Memory HUD): «${created.content}»${attachmentToSave ? ` с вложением «${attachmentToSave.name}»` : ""}. Кратко подтверди пользователю.`,
+                      };
+                    }
+                  }
+                },
+                search_and_read_memory: async (parsedArgs) => {
+                  if (!authed) return { ok: false, error: "Sign in to read saved memories." };
+                  let results: MemoryRow[] = [];
+                  const allMemories = await listAllMemories(authed.client, authed.id, authed.token);
+                  if (parsedArgs.memory_id) {
+                    results = allMemories.filter((m) => m.id === parsedArgs.memory_id);
+                  } else if (parsedArgs.query) {
+                    const q = parsedArgs.query.toLowerCase();
+                    results = allMemories.filter(
+                      (m) =>
+                        m.content.toLowerCase().includes(q) ||
+                        m.kind.toLowerCase().includes(q) ||
+                        (m.attachment?.name && m.attachment.name.toLowerCase().includes(q)) ||
+                        (m.attachment?.textContent && m.attachment.textContent.toLowerCase().includes(q)),
+                    );
+                  } else {
+                    results = allMemories.slice(0, 10);
+                  }
+                  const memoryDetails = results.map((m) => ({
+                    id: m.id,
+                    kind: m.kind,
+                    content: m.content,
+                    attachment: m.attachment
+                      ? {
+                          name: m.attachment.name,
+                          type: m.attachment.type,
+                          size: m.attachment.size,
+                          textContent: m.attachment.textContent || "(бинарное вложение или изображение)",
+                        }
+                      : null,
+                  }));
+                  return {
+                    ok: true,
+                    count: memoryDetails.length,
+                    memories: memoryDetails,
+                    message: `Найдено записей в памяти: ${memoryDetails.length}. Используй их контекст и вложения для ответа пользователю или отправки писем.`,
+                  };
+                },
+                refuse_unsupported_request: (args, tc) => {
+                  send("refusal_event", JSON.stringify({ id: tc.id, ...args }));
+                  return { ok: true, refused: true, message: args.reason, alternative: args.alternative };
+                },
+                suggest_tab_transition: (args, tc) => {
+                  send(
+                    "tab_transition_event",
+                    JSON.stringify({
+                      id: tc.id,
+                      targetTab: args.target_tab,
+                      title: args.title,
+                      reason: args.reason,
+                      suggestedPrompt: args.suggested_prompt || visualPrompt,
+                    }),
+                  );
+                  return { ok: true, target_tab: args.target_tab, message: "Navigation card shown." };
+                },
+              };
+
               // Some compatible endpoints use "stop" even for a complete function call
               // preceded by text. Never execute truncated, filtered or interrupted calls.
               const maxToolRounds = activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
@@ -2721,1223 +2616,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   },
                 ];
 
-                const executeTool = async (tc: ToolCall) => {
-                  if (tc.function.name === "share_workspace_file") {
-                    let result: Awaited<ReturnType<typeof publishWorkspaceFile>>;
-                    try {
-                      result = fileAttached
-                        ? {ok:false,error:"This turn already attached a file."}
-                        : await publishWorkspaceFile(fileHandoff,parseToolArgsSafe(tc.function.arguments),send,streamAbort.signal);
-                    } catch { result={ok:false,error:"Could not attach the requested file."}; }
-                    if (result.ok) {fileAttached=true; artifactCreatedInTurn=true;}
-                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
-                  } else if (tc.function.name === "share_workspace_zip") {
-                    let result: Awaited<ReturnType<typeof publishWorkspaceZip>>;
-                    try {
-                      result = zipAttached
-                        ? { ok: false, error: "This turn already attached a ZIP." }
-                        : await publishWorkspaceZip(chatArchiveOwner, parseToolArgsSafe(tc.function.arguments), send, streamAbort.signal);
-                    } catch { result = { ok: false, error: "Choose an existing .zip path in the Chat terminal workspace." }; }
-                    if (result.ok) { zipAttached = true; artifactCreatedInTurn = true; }
-                    followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
-                  } else if (tc.function.name === "create_artifact") {
-                    try {
-                      const parsedArgs = JSON.parse(tc.function.arguments) as Record<string, unknown> | null;
-                      if (!parsedArgs || typeof parsedArgs.title !== "string" || !parsedArgs.title.trim() ||
-                          typeof parsedArgs.language !== "string" || !parsedArgs.language.trim() || typeof parsedArgs.content !== "string") {
-                        throw new Error("Provide complete JSON with a title, language and full text content; no file was attached.");
-                      }
-                      const artifact = {
-                        id: tc.id,
-                        title: String(parsedArgs.title ?? "Artifact"),
-                        language: String(parsedArgs.language ?? "text"),
-                        content: String(parsedArgs.content ?? ""),
-                        description: parsedArgs.description
-                          ? String(parsedArgs.description)
-                          : undefined,
-                      };
-                      send("artifact", JSON.stringify(artifact));
-                      artifactCreatedInTurn = true;
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          message: `Артефакт «${artifact.title}» создан и показан пользователю карточкой. Не вызывай create_artifact повторно и не дублируй код в тексте — просто кратко подтверди.`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "generate_image") {
-                    let reservedFreeSlot = false;
-                    let imageDelivered = false;
-                    try {
-                      if (!await beginFreeImageGeneration()) {
-                        send(
-                          "image_limit",
-                          JSON.stringify({
-                            scope: "image",
-                            used: freeImageUsed,
-                            limit: FREE_IMAGE_DAILY_LIMIT,
-                            resetAt: freeImageResetAt,
-                          }),
-                        );
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: false,
-                            error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Free includes ${FREE_IMAGE_DAILY_LIMIT} photos/24h (while Chat stays unlimited) and IGseek Pro unlocks unlimited photos and reference editing.`,
-                          }),
-                        });
-                        return;
-                      }
-                      reservedFreeSlot = !isProUser;
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        title?: string;
-                        prompt?: string;
-                        description?: string;
-                      };
-                      if (!parsedArgs.prompt) throw new Error("missing prompt");
-                      const imageTitle = String(parsedArgs.title ?? "Generated image");
-                      send("image_start", JSON.stringify({ title: imageTitle, prompt: parsedArgs.prompt }));
-
-                      const attachedReferenceImages = (parsed.userAttachments ?? [])
-                        .filter((a) => a.dataUrl?.startsWith("data:image/"))
-                        .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
-
-                      const useFallbackModel = await shouldUseProImageFallback();
-                      const generated = await generateImageWithOpenRouter({
-                        prompt: parsedArgs.prompt,
-                        tier: isProUser ? "pro" : "free",
-                        referenceImages: isProUser ? attachedReferenceImages : [],
-                        mode: "generate",
-                        signal: streamAbort.signal,
-                        forcePollinations: useFallbackModel,
-                      });
-                      const dataUrl = generated.dataUrl;
-
-                      lastGeneratedImageDataUrl = dataUrl;
-                      lastGeneratedImageState = {
-                        dataUrl,
-                        messageIndex: cleanMessages.length,
-                        sameTurn: true,
-                      };
-                      const image: GeneratedImage = {
-                        id: tc.id,
-                        title: imageTitle,
-                        prompt: String(parsedArgs.prompt),
-                        description: parsedArgs.description
-                          ? String(parsedArgs.description)
-                          : undefined,
-                        dataUrl,
-                      };
-                      send("image", JSON.stringify(image));
-                      imageDelivered = true;
-                      completeImageQuota();
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          model: generated.modelUsed,
-                          tier: generated.tier,
-                          usedReferenceImages: isProUser && attachedReferenceImages.length > 0,
-                          message: `Image "${image.title}" generated via OpenRouter (${generated.tier}) and shown to the user. Confirm briefly without describing the image in detail.${!isProUser && attachedReferenceImages.length > 0 ? " Note briefly that reference-image conditioning is unlocked on Pro." : ""}`,
-                        }),
-                      });
-                    } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
-                      if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
-                      const errMsg = (e as Error).message || "Image generation failed";
-                      send("image_error", JSON.stringify({ message: errMsg }));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: errMsg }),
-                      });
-                    }
-                  } else if (tc.function.name === "edit_image") {
-                    let reservedFreeSlot = false;
-                    let imageDelivered = false;
-                    try {
-                      if (!await beginFreeImageGeneration()) {
-                        send(
-                          "image_limit",
-                          JSON.stringify({
-                            scope: "image",
-                            used: freeImageUsed,
-                            limit: FREE_IMAGE_DAILY_LIMIT,
-                            resetAt: freeImageResetAt,
-                          }),
-                        );
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: false,
-                            error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Pro unlocks unlimited studio image generation and native reference photo editing.`,
-                          }),
-                        });
-                        return;
-                      }
-                      reservedFreeSlot = !isProUser;
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        title?: string;
-                        prompt?: string;
-                        description?: string;
-                      };
-                      if (!parsedArgs.prompt) throw new Error("missing edit prompt");
-                      const sourceImages = collectLatestSourceImages(
-                        parsed.userAttachments,
-                        cleanMessages,
-                        lastGeneratedImageState,
-                      );
-
-                      const imageTitle = String(parsedArgs.title ?? "Edited image");
-                      send("image_start", JSON.stringify({ title: imageTitle, prompt: parsedArgs.prompt }));
-
-                      const useFallbackModel = await shouldUseProImageFallback();
-                      const edited = await generateImageWithOpenRouter({
-                        prompt: parsedArgs.prompt,
-                        tier: isProUser ? "pro" : "free",
-                        referenceImages: isProUser ? sourceImages : [],
-                        mode: isProUser && sourceImages.length > 0 ? "edit" : "generate",
-                        signal: streamAbort.signal,
-                        forcePollinations: useFallbackModel,
-                      });
-                      const editedDataUrl = edited.dataUrl;
-
-                      lastGeneratedImageDataUrl = editedDataUrl;
-                      lastGeneratedImageState = {
-                        dataUrl: editedDataUrl,
-                        messageIndex: cleanMessages.length,
-                        sameTurn: true,
-                      };
-                      const image: GeneratedImage = {
-                        id: tc.id,
-                        title: imageTitle,
-                        prompt: String(parsedArgs.prompt),
-                        description: parsedArgs.description
-                          ? String(parsedArgs.description)
-                          : undefined,
-                        dataUrl: editedDataUrl,
-                      };
-                      send("image", JSON.stringify(image));
-                      imageDelivered = true;
-                      completeImageQuota();
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          model: edited.modelUsed,
-                          tier: edited.tier,
-                          usedReferenceImages: isProUser && sourceImages.length > 0,
-                          message: `Image "${image.title}" ready via OpenRouter (${edited.tier}) and shown to the user. Confirm briefly.${!isProUser && sourceImages.length > 0 ? " Mention briefly that native reference-image editing requires IGseek Pro." : ""}`,
-                        }),
-                      });
-                    } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
-                      if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
-                      const errMsg = (e as Error).message || "Image editing failed";
-                      send("image_error", JSON.stringify({ message: errMsg }));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: errMsg }),
-                      });
-                    }
-                  } else if (tc.function.name === "send_push_notification") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        title?: string;
-                        body?: string;
-                        source?: "tasks" | "calendar" | "gmail" | "general";
-                        delay_seconds?: number;
-                        scheduled_at?: string;
-                      };
-                      const title = String(parsedArgs.title || "IGseek Notification").trim().slice(0, 80);
-                      const body = String(parsedArgs.body || "").trim().slice(0, 240);
-                      if (!body) throw new Error("missing notification body");
-                      const source =
-                        parsedArgs.source === "tasks" ||
-                        parsedArgs.source === "calendar" ||
-                        parsedArgs.source === "gmail"
-                          ? parsedArgs.source
-                          : "general";
-                      const delaySeconds =
-                        typeof parsedArgs.delay_seconds === "number" && Number.isFinite(parsedArgs.delay_seconds)
-                          ? Math.max(0, Math.min(86400 * 14, Math.round(parsedArgs.delay_seconds)))
-                          : undefined;
-                      let scheduledAt: string | undefined;
-                      if (parsedArgs.scheduled_at && parsedArgs.scheduled_at.trim()) {
-                        const d = new Date(parsedArgs.scheduled_at.trim());
-                        if (!Number.isNaN(d.getTime())) scheduledAt = d.toISOString();
-                      }
-                      const notifPayload = {
-                        id: tc.id,
-                        title,
-                        body,
-                        source,
-                        delaySeconds,
-                        scheduledAt,
-                        createdAt: new Date().toISOString(),
-                      };
-                      send("notification_event", JSON.stringify(notifPayload));
-                      notificationDispatchedInTool = true;
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          notification: notifPayload,
-                          message:
-                            delaySeconds || scheduledAt
-                              ? `Reminder "${title}" passed to the app for scheduling. Delivery depends on device permission.`
-                              : `Notification "${title}" passed to the app. OS delivery is unconfirmed.`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "web_search") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string };
-                      const query = String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
-                      if (!query) throw new Error("missing query");
-                      send("web_search", JSON.stringify({ query }));
-                      const { results, groundedSummary } = await webSearch(query);
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          query,
-                          ...(groundedSummary ? { groundedSummary } : {}),
-                          results,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "find_web_image") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string; caption?: string };
-                      const query = String(parsedArgs.query ?? "").trim();
-                      if (!query) throw new Error("missing query");
-                      if (displayedPhoto || photoQueries.size >= 2 || photoQueries.has(query.toLowerCase())) {
-                        throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
-                      }
-                      photoQueries.add(query.toLowerCase());
-                      let imgResults = await searchWebImages(query).catch((err) => {
-                        photoUnavailable = true;
-                        throw err;
-                      });
-                      if (!imgResults.length) {
-                        const simplified = query
-                          .replace(/\b(фото|фотография|фотографии|фотка|картинка|изображение|реальное|реальная|красивое|красивая|красивый|photo|picture|image|real|high\s+quality|hd|4k)\b/giu, "")
-                          .replace(/\s+/g, " ")
-                          .trim()
-                          .split(" ")
-                          .slice(0, 3)
-                          .join(" ");
-                        if (simplified && simplified.toLowerCase() !== query.toLowerCase()) {
-                          imgResults = await searchWebImages(simplified).catch(() => []);
-                        }
-                      }
-                      photoUnavailable = false;
-                      displayedPhoto = imgResults.length > 0;
-                      const webImagePayload = {
-                        id: tc.id,
-                        query,
-                        caption: parsedArgs.caption,
-                        images: imgResults,
-                      };
-                      if (imgResults.length) send("web_image", JSON.stringify(webImagePayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: imgResults.length > 0,
-                          query,
-                          count: imgResults.length,
-                          message: imgResults.length ? `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены карточкой.` : "Не найдено достаточно релевантных фотографий. Не выдумывай изображения.",
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "manage_calendar_event") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: string;
-                        summary?: string;
-                        description?: string;
-                        start_time?: string;
-                        end_time?: string;
-                        location?: string;
-                        reminder_minutes?: number;
-                        event_id?: string;
-                        query?: string;
-                      };
-                      if (isAssistantRequest) {
-                        // Validate the actual proposal before any legacy calendar defaults.
-                        // An explicit plain date is normalized just as in the preview below.
-                        const reviewTime = (v?: string) => v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00.000Z` : v;
-                        validateAssistantReview({ kind: "calendar", action: parsedArgs.action ?? "", summary: parsedArgs.summary,
-                          eventId: parsedArgs.event_id, startTime: reviewTime(parsedArgs.start_time), endTime: reviewTime(parsedArgs.end_time) }, true);
-                      }
-                      const parseIsoSafe = (raw?: string, fallbackMs?: number): string => {
-                        if (raw && raw.trim()) {
-                          const d = new Date(raw.trim());
-                          if (!Number.isNaN(d.getTime())) return d.toISOString();
-                          if (parsedArgs.action === "update") throw new Error("Invalid event time");
-                        }
-                        return new Date(fallbackMs ?? Date.now() + 3600_000).toISOString();
-                      };
-                      const startIso = parseIsoSafe(parsedArgs.start_time, Date.now() + 3600_000);
-                      const endIso = parseIsoSafe(
-                        parsedArgs.end_time,
-                        new Date(startIso).getTime() + 3600_000,
-                      );
-                      const remArray =
-                        typeof parsedArgs.reminder_minutes === "number" && Number.isFinite(parsedArgs.reminder_minutes)
-                          ? [Math.max(0, Math.round(parsedArgs.reminder_minutes))]
-                          : undefined;
-                      const calendarPayload = {
-                        id: tc.id,
-                        action: parsedArgs.action || "create",
-                        summary: parsedArgs.summary || (parsedArgs.action === "update" ? undefined : "Calendar Event"),
-                        description: parsedArgs.description,
-                        location: parsedArgs.location,
-                        start: parsedArgs.action === "update" && !parsedArgs.start_time ? undefined : { dateTime: startIso },
-                        end: parsedArgs.action === "update" && !parsedArgs.end_time ? undefined : { dateTime: endIso },
-                        startTime: parsedArgs.action === "update" && !parsedArgs.start_time ? undefined : startIso,
-                        endTime: parsedArgs.action === "update" && !parsedArgs.end_time ? undefined : endIso,
-                        reminderMinutes: remArray,
-                        eventId: parsedArgs.event_id,
-                        query: parsedArgs.query,
-                      };
-                      send("calendar_event", JSON.stringify(calendarPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          pendingConfirmation: true,
-                          action: calendarPayload.action,
-                          event: calendarPayload,
-                          message: `Подготовлена карточка Google Calendar для события «${calendarPayload.summary}» (${calendarPayload.action}). Оно ЕЩЁ НЕ записано в Google Calendar — сообщи пользователю нажать кнопку подтверждения в карточке (и при необходимости войти в Google), чтобы выполнить действие.`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "manage_google_task") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: string;
-                        title?: string;
-                        notes?: string;
-                        due?: string;
-                        task_id?: string;
-                        task_list_id?: string;
-                      };
-                      if (isAssistantRequest) validateAssistantReview({ kind: "tasks", action: parsedArgs.action ?? "",
-                        title: parsedArgs.title, taskId: parsedArgs.task_id }, true);
-                      let normalizedDue: string | undefined;
-                      if (parsedArgs.due && parsedArgs.due.trim()) {
-                        const rawDue = parsedArgs.due.trim();
-                        const parsedDue = new Date(/^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? `${rawDue}T00:00:00.000Z` : rawDue);
-                        normalizedDue = !Number.isNaN(parsedDue.getTime()) ? parsedDue.toISOString() : undefined;
-                      }
-                      const taskPayload = {
-                        id: tc.id,
-                        action: parsedArgs.action || "create",
-                        title: parsedArgs.title || (parsedArgs.action === "update" ? undefined : "New Task"),
-                        notes: parsedArgs.notes,
-                        due: normalizedDue,
-                        taskId: parsedArgs.task_id,
-                        taskListId: parsedArgs.task_list_id || "@default",
-                        status: parsedArgs.action === "complete" ? "completed" : "needsAction",
-                      };
-                      send("task_event", JSON.stringify(taskPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          pendingConfirmation: true,
-                          action: taskPayload.action,
-                          task: taskPayload,
-                          message: `Подготовлена карточка Google Tasks для задачи «${taskPayload.title}» (${taskPayload.action}). Она ЕЩЁ НЕ записана в Google Tasks — сообщи пользователю нажать кнопку подтверждения в карточке (и при необходимости войти в Google), чтобы выполнить действие.`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "manage_gmail") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: string;
-                        to?: string;
-                        subject?: string;
-                        body?: string;
-                        message_id?: string;
-                        query?: string;
-                        attachments?: Array<{
-                          filename?: string;
-                          source?: "generated_image" | "user_upload" | "memory" | "library";
-                          data_url?: string;
-                          memory_id?: string;
-                          library_id?: string;
-                        }>;
-                      };
-
-                      const resolvedAttachments: Array<{ filename: string; mimeType?: string; dataUrl?: string }> = [];
-
-                      if (Array.isArray(parsedArgs.attachments) && parsedArgs.attachments.length > 0) {
-                        for (const att of parsedArgs.attachments) {
-                          let dataUrl = att.data_url;
-                          let filename = att.filename || "attachment";
-                          let mimeOverride: string | undefined;
-
-                          if (!dataUrl && (att.source === "generated_image" || filename.includes("card") || filename.includes("image") || filename.includes("открытк")) && lastGeneratedImageDataUrl) {
-                            dataUrl = lastGeneratedImageDataUrl;
-                          }
-
-                          if (!dataUrl && (att.source === "library" || att.library_id) && libraryItems.length > 0) {
-                            const matches = findLibraryFiles(libraryItems, {
-                              id: att.library_id,
-                              filename: att.filename,
-                              query: att.filename,
-                            });
-                            const libMatch = matches[0];
-                            if (libMatch) {
-                              dataUrl = libraryItemToBase64DataUrl(libMatch);
-                              filename = libMatch.name;
-                              mimeOverride = libMatch.mimeType;
-                            }
-                          }
-
-                          if (!dataUrl && parsed.userAttachments?.length && att.source !== "library" && att.source !== "memory") {
-                            const match = parsed.userAttachments.find((ua) => ua.name.toLowerCase() === filename.toLowerCase()) || parsed.userAttachments[0];
-                            if (match) {
-                              dataUrl = match.dataUrl;
-                              filename = match.name;
-                            }
-                          }
-
-                          if (!dataUrl && authed && att.memory_id) {
-                            let targetMem = memories.find((m) => m.id === att.memory_id);
-                            if (!targetMem) {
-                              const freshAll = await listAllMemories(authed.client, authed.id, authed.token).catch(() => []);
-                              targetMem = freshAll.find((m) => m.id === att.memory_id);
-                            }
-                            if (targetMem?.attachment?.dataUrl) {
-                              dataUrl = targetMem.attachment.dataUrl;
-                              filename = targetMem.attachment.name;
-                            } else if (targetMem?.attachment?.textContent) {
-                              dataUrl = `data:text/plain;base64,${Buffer.from(targetMem.attachment.textContent, "utf-8").toString("base64")}`;
-                              filename = targetMem.attachment.name;
-                              mimeOverride = targetMem.attachment.type;
-                            }
-                          }
-
-                          if (!dataUrl && libraryItems.length > 0) {
-                            const fallbackLib = findLibraryFiles(libraryItems, {
-                              id: att.library_id,
-                              filename: att.filename,
-                              query: att.filename,
-                            })[0];
-                            if (fallbackLib) {
-                              dataUrl = libraryItemToBase64DataUrl(fallbackLib);
-                              filename = fallbackLib.name;
-                              mimeOverride = fallbackLib.mimeType;
-                            }
-                          }
-
-                          if (dataUrl) {
-                            const mimeMatch = dataUrl.match(/^data:([^;]+);/);
-                            resolvedAttachments.push({
-                              filename,
-                              mimeType: mimeOverride || (mimeMatch ? mimeMatch[1] : undefined),
-                              dataUrl,
-                            });
-                          }
-                        }
-                      } else if (lastGeneratedImageDataUrl && (lastUserMessage.toLowerCase().includes("отправ") || lastUserMessage.toLowerCase().includes("send")) && (lastUserMessage.toLowerCase().includes("открытк") || lastUserMessage.toLowerCase().includes("фото") || lastUserMessage.toLowerCase().includes("картинк") || lastUserMessage.toLowerCase().includes("карточк"))) {
-                        resolvedAttachments.push({
-                          filename: "greeting_card.png",
-                          mimeType: "image/png",
-                          dataUrl: lastGeneratedImageDataUrl,
-                        });
-                      } else if (parsed.userAttachments?.length && (lastUserMessage.toLowerCase().includes("отправ") || lastUserMessage.toLowerCase().includes("send"))) {
-                        for (const ua of parsed.userAttachments) {
-                          if (!ua.dataUrl) continue;
-                          const mimeMatch = ua.dataUrl.match(/^data:([^;]+);/);
-                          resolvedAttachments.push({
-                            filename: ua.name,
-                            mimeType: mimeMatch ? mimeMatch[1] : undefined,
-                            dataUrl: ua.dataUrl,
-                          });
-                        }
-                      } else if (
-                        libraryItems.length > 0 &&
-                        (parsedArgs.action || "send") === "send" &&
-                        /(library|библиотек|отч[её]т|report|файл|документ)/i.test(lastUserMessage)
-                      ) {
-                        const libMatch = findLibraryFiles(libraryItems, { query: lastUserMessage })[0];
-                        if (libMatch) {
-                          const dataUrl = libraryItemToBase64DataUrl(libMatch);
-                          if (dataUrl) {
-                            resolvedAttachments.push({
-                              filename: libMatch.name,
-                              mimeType: libMatch.mimeType,
-                              dataUrl,
-                            });
-                          }
-                        }
-                      }
-
-                      const gmailPayload = {
-                        id: tc.id,
-                        action: parsedArgs.action || "list",
-                        to: parsedArgs.to,
-                        subject: parsedArgs.subject || "Gmail Message",
-                        body: parsedArgs.body,
-                        messageId: parsedArgs.message_id,
-                        query: parsedArgs.query,
-                        attachments: resolvedAttachments,
-                      };
-                      send("gmail_event", JSON.stringify(gmailPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          pendingConfirmation: true,
-                          action: gmailPayload.action,
-                          gmail: gmailPayload,
-                          message: `Подготовлена карточка Gmail (${gmailPayload.action}).${resolvedAttachments.length ? ` Вложено файлов: ${resolvedAttachments.map((a) => a.filename).join(", ")}.` : ""} Действие ЕЩЁ НЕ выполнено и письмо ЕЩЁ НЕ отправлено — попроси пользователя проверить данные и нажать кнопку подтверждения в карточке (при необходимости войдя в Google).`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "search_and_read_library") {
-                    try {
-                      await ensureFullLibraryItems();
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        query?: string;
-                        library_id?: string;
-                        filename?: string;
-                      };
-                      const matches = findLibraryFiles(libraryItems, {
-                        id: parsedArgs.library_id,
-                        filename: parsedArgs.filename,
-                        query: parsedArgs.query || lastUserMessage,
-                      });
-                      const filesOut = await Promise.all(
-                        matches.slice(0, 8).map(async (item) => {
-                          const text = await extractLibraryTextAsync(item);
-                          return {
-                            id: item.id,
-                            name: item.name,
-                            type: item.type,
-                            mimeType: item.mimeType,
-                            source: item.source,
-                            chatTitle: item.chatTitle,
-                            updatedAt: item.updatedAt,
-                            textContent: text
-                              ? text.slice(0, 32_000)
-                              : "(бинарный файл или изображение без текстового содержимого)",
-                            hasBinaryData: Boolean(item.dataUrl),
-                          };
-                        }),
-                      );
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          total_in_library: libraryItems.length,
-                          count: filesOut.length,
-                          files: filesOut,
-                          message: filesOut.length
-                            ? `Найдено файлов в Library: ${filesOut.length}. Используй их содержимое и id (library_id) для ответа, сохранения в память (manage_memory) или отправки через Gmail (manage_gmail с source: "library").`
-                            : "Подходящие файлы в Library не найдены. Сообщи об этом пользователю честно.",
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "translate_file_with_deepseek") {
-                    try {
-                      await ensureFullLibraryItems();
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        filename?: string;
-                        source?: "auto" | "user_upload" | "library" | "memory";
-                        library_id?: string;
-                        memory_id?: string;
-                        attachment_index?: number;
-                        user_question?: string;
-                      };
-                      const res = await translateFileWithDeepSeek(parsedArgs, {
-                        useFreeModel: useFreeModels,
-                        userAttachments: parsed.userAttachments,
-                        libraryItems,
-                        memories,
-                        messages: cleanMessages,
-                        lastUserMessage,
-                        preExtractedAttachments: extractedAttachmentTexts,
-                      });
-                      if (res.ok && res.translatedText) {
-                        lastTranslatedFileText = res.translatedText;
-                      }
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: res.ok,
-                          filename: res.filename,
-                          detectedFormat: res.detectedFormat,
-                          source: res.source,
-                          extractionMethod: res.extractionMethod,
-                          ...(res.translatedText ? { translated_text: res.translatedText } : {}),
-                          ...(res.error ? { error: res.error } : {}),
-                          message: res.ok
-                            ? `Инструмент-переводчик DeepSeek успешно прочитал файл «${res.filename}» (${res.detectedFormat}) и сформулировал текст. Передай это объяснение пользователю в чат сообщением (полно, понятно и без потери деталей).`
-                            : res.error || "Не удалось расшифровать файл.",
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "manage_memory") {
-                    try {
-                      if (!authed) {
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: false,
-                            error: "unauthorized",
-                            message: "Пользователь не авторизован в облачном аккаунте, поэтому сохранить запись в облачную память нельзя.",
-                          }),
-                        });
-                        return;
-                      }
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: "save" | "update" | "delete" | "list";
-                        content?: string;
-                        kind?: string;
-                        memory_id?: string;
-                        attachment_filename?: string;
-                        library_id?: string;
-                        library_filename?: string;
-                      };
-                      const action = parsedArgs.action || "save";
-                      if (action === "list") {
-                        const all = await listAllMemories(authed.client, authed.id, authed.token);
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: true,
-                            count: all.length,
-                            memories: all.slice(0, 40).map((m) => ({
-                              id: m.id,
-                              kind: m.kind,
-                              content: m.content,
-                              hasAttachment: Boolean(m.attachment),
-                            })),
-                          }),
-                        });
-                      } else if (action === "delete") {
-                        if (!parsedArgs.memory_id) {
-                          throw new Error("missing memory_id for delete");
-                        }
-                        await deleteMemory(authed.token, parsedArgs.memory_id);
-                        memoryMutatedInTool = true;
-                        send("memory_updated", "1");
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: true,
-                            deleted_id: parsedArgs.memory_id,
-                            message: "Запись удалена из памяти пользователя.",
-                          }),
-                        });
-                      } else if (action === "update") {
-                        if (!parsedArgs.memory_id || !parsedArgs.content?.trim()) {
-                          throw new Error("missing memory_id or content for update");
-                        }
-                        const updated = await updateMemory(authed.id, authed.token, parsedArgs.memory_id, {
-                          content: parsedArgs.content.trim(),
-                          kind: parsedArgs.kind,
-                        });
-                        memoryMutatedInTool = true;
-                        send("memory_updated", "1");
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: true,
-                            memory: { id: updated.id, content: updated.content, kind: updated.kind },
-                            message: `Запись памяти обновлена: «${updated.content}».`,
-                          }),
-                        });
-                      } else {
-                        let attachmentToSave: MemoryAttachment | undefined;
-                        if (parsedArgs.library_id || parsedArgs.library_filename || (parsedArgs.attachment_filename && !parsed.userAttachments?.length)) {
-                          const libMatch = findLibraryFiles(libraryItems, {
-                            id: parsedArgs.library_id,
-                            filename: parsedArgs.library_filename || parsedArgs.attachment_filename,
-                            query: parsedArgs.library_filename || parsedArgs.attachment_filename || lastUserMessage,
-                          })[0];
-                          if (libMatch) {
-                            const textContent = (await extractLibraryTextAsync(libMatch)).slice(0, 24_000);
-                            const safeB64 = libraryItemToBase64DataUrl(libMatch);
-                            attachmentToSave = {
-                              name: libMatch.name,
-                              type: libMatch.mimeType || "text/plain",
-                              ...(safeB64 && safeB64.length <= 750_000 ? { dataUrl: safeB64 } : {}),
-                              ...(textContent ? { textContent } : {}),
-                            };
-                          }
-                        }
-
-                        if (!attachmentToSave && (parsedArgs.attachment_filename || (parsed.userAttachments?.length && !parsedArgs.content?.trim()))) {
-                          const targetName = (parsedArgs.attachment_filename || "").toLowerCase();
-                          const ua =
-                            parsed.userAttachments?.find((a) => a.name.toLowerCase() === targetName) ||
-                            parsed.userAttachments?.[0];
-                          if (ua) {
-                            const mime = ua.type || (ua.dataUrl.startsWith("data:") ? ua.dataUrl.slice(5, ua.dataUrl.indexOf(";")) : "application/octet-stream");
-                            let textContent: string | undefined;
-                            if (isRichDocumentExtension(ua.name)) {
-                              const decoded = decodeBase64DataUrlToBytes(ua.dataUrl);
-                              if (decoded) {
-                                const parsedDoc = await extractDocumentTextFromBytes(decoded.bytes, ua.name, decoded.mime || mime).catch(() => "");
-                                if (parsedDoc) textContent = parsedDoc.slice(0, 24_000);
-                              }
-                            } else {
-                              const isTextLike =
-                                mime.startsWith("text/") ||
-                                /\.(txt|md|json|csv|js|ts|tsx|py|html|css|xml|yaml|yml|log)$/i.test(ua.name);
-                              if (isTextLike && ua.dataUrl.includes(",")) {
-                                try {
-                                  const b64 = ua.dataUrl.split(",")[1] || "";
-                                  textContent = Buffer.from(b64, "base64").toString("utf-8").slice(0, 24000);
-                                } catch {  }
-                              }
-                            }
-                            attachmentToSave = {
-                              name: ua.name,
-                              type: mime,
-                              ...(ua.dataUrl.length <= 750_000 ? { dataUrl: ua.dataUrl } : {}),
-                              ...(textContent ? { textContent } : {}),
-                            };
-                          }
-                        }
-
-                        if (!attachmentToSave && libraryItems.length > 0 && /(library|библиотек|отч[её]т|report|файл)/i.test(lastUserMessage)) {
-                          const libMatch = findLibraryFiles(libraryItems, { query: lastUserMessage })[0];
-                          if (libMatch) {
-                            const textContent = (await extractLibraryTextAsync(libMatch)).slice(0, 24_000);
-                            const safeB64 = libraryItemToBase64DataUrl(libMatch);
-                            attachmentToSave = {
-                              name: libMatch.name,
-                              type: libMatch.mimeType || "text/plain",
-                              ...(safeB64 && safeB64.length <= 750_000 ? { dataUrl: safeB64 } : {}),
-                              ...(textContent ? { textContent } : {}),
-                            };
-                          }
-                        }
-
-                        const contentText = (parsedArgs.content || "").trim() || (attachmentToSave ? `Файл из Library: ${attachmentToSave.name}` : "");
-                        if (!contentText) {
-                          throw new Error("missing content to save");
-                        }
-                        const existing = await listAllMemories(authed.client, authed.id, authed.token);
-                        const matchExisting = existing.find(
-                          (m) => m.content.trim().toLowerCase() === contentText.toLowerCase(),
-                        );
-                        if (matchExisting && !attachmentToSave) {
-                          followupMessages.push({
-                            role: "tool",
-                            tool_call_id: tc.id,
-                            content: JSON.stringify({
-                              ok: true,
-                              already_existed: true,
-                              memory: { id: matchExisting.id, content: matchExisting.content, kind: matchExisting.kind },
-                              message: `Эта информация уже сохранена в памяти: «${matchExisting.content}».`,
-                            }),
-                          });
-                        } else {
-                          const created = await createMemory(authed.id, authed.token, {
-                            content: contentText,
-                            kind: parsedArgs.kind || "other",
-                            ...(attachmentToSave ? { attachment: attachmentToSave } : {}),
-                          });
-                          memoryMutatedInTool = true;
-                          send("memory_updated", "1");
-                          followupMessages.push({
-                            role: "tool",
-                            tool_call_id: tc.id,
-                            content: JSON.stringify({
-                              ok: true,
-                              memory: { id: created.id, content: created.content, kind: created.kind, attachmentName: attachmentToSave?.name },
-                              message: `Сохранено в долговременную память (Memory HUD): «${created.content}»${attachmentToSave ? ` с вложением «${attachmentToSave.name}»` : ""}. Кратко подтверди пользователю.`,
-                            }),
-                          });
-                        }
-                      }
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "search_and_read_memory") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string; memory_id?: string };
-                      let results: MemoryRow[] = [];
-                      if (authed) {
-                        const allMemories = await listAllMemories(authed.client, authed.id, authed.token);
-                        if (parsedArgs.memory_id) {
-                          results = allMemories.filter((m) => m.id === parsedArgs.memory_id);
-                        } else if (parsedArgs.query) {
-                          const q = parsedArgs.query.toLowerCase();
-                          results = allMemories.filter((m) =>
-                            m.content.toLowerCase().includes(q) ||
-                            m.kind.toLowerCase().includes(q) ||
-                            (m.attachment?.name && m.attachment.name.toLowerCase().includes(q)) ||
-                            (m.attachment?.textContent && m.attachment.textContent.toLowerCase().includes(q))
-                          );
-                          if (results.length === 0) results = allMemories.slice(0, 10);
-                        } else {
-                          results = allMemories.slice(0, 10);
-                        }
-                      }
-                      const memoryDetails = results.map((m) => ({
-                        id: m.id,
-                        kind: m.kind,
-                        content: m.content,
-                        attachment: m.attachment
-                          ? {
-                              name: m.attachment.name,
-                              type: m.attachment.type,
-                              size: m.attachment.size,
-                              textContent: m.attachment.textContent || "(бинарное вложение или изображение)",
-                            }
-                          : null,
-                      }));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          count: memoryDetails.length,
-                          memories: memoryDetails,
-                          message: `Найдено записей в памяти: ${memoryDetails.length}. Используй их контекст и вложения для ответа пользователю или отправки писем.`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "refuse_unsupported_request") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: string;
-                        reason?: string;
-                        alternative?: string;
-                      };
-                      const refusalPayload = {
-                        id: tc.id,
-                        action: String(parsedArgs.action || "Requested action"),
-                        reason: String(parsedArgs.reason || "Outside technical capabilities"),
-                        alternative: String(parsedArgs.alternative || "I can help with code, writing, or research instead"),
-                      };
-                      send("refusal_event", JSON.stringify(refusalPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          refused: true,
-                          message: `Честный отказ зафиксирован: ты прямо признаешь, что не умеешь «${refusalPayload.action}» (причина: ${refusalPayload.reason}). Теперь скажи пользователю прямо, без виляний и без морализаторства: четко подтверди, что не умеешь это делать, и предложи альтернативу: «${refusalPayload.alternative}».`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "suggest_tab_transition") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        target_tab?: "engine" | "flow" | "library" | "saved";
-                        title?: string;
-                        reason?: string;
-                        suggested_prompt?: string;
-                      };
-                      const transitionPayload = {
-                        id: tc.id,
-                        targetTab: parsedArgs.target_tab || "engine",
-                        title: parsedArgs.title || "Open dedicated workspace",
-                        reason: parsedArgs.reason || "This request requires tools from a dedicated workspace tab",
-                        suggestedPrompt: parsedArgs.suggested_prompt || lastUserMessage,
-                      };
-                      send("tab_transition_event", JSON.stringify(transitionPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          target_tab: transitionPayload.targetTab,
-                          message: `Интерактивная кнопка перехода во вкладку «${transitionPayload.targetTab}» показана пользователю в чате. Теперь обязательно объясни пользователю границы возможностей текстового чата (почему нельзя полноценно собрать/запустить или выгрузить проект прямо здесь в обычном тексте) и предложи нажать на появившуюся кнопку перехода.`,
-                        }),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "debian_terminal") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        command?: string;
-                        cwd?: string;
-                        timeout_ms?: number;
-                      };
-                      const scope = chatToolScope || authed?.id || "guest_workspace";
-                      const result = await runDebianTerminal({
-                        scope,
-                        command: String(parsedArgs.command || ""),
-                        cwd: typeof parsedArgs.cwd === "string" ? parsedArgs.cwd : undefined,
-                        timeoutMs: typeof parsedArgs.timeout_ms === "number" ? parsedArgs.timeout_ms : undefined,
-                      });
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify(result),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "debian_files") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: DebianFileAction;
-                        path?: string;
-                        destination?: string;
-                        content?: string;
-                        query?: string;
-                        recursive?: boolean;
-                        start_line?: number;
-                        end_line?: number;
-                      };
-                      const scope = chatToolScope || authed?.id || "guest_workspace";
-                      const result = await runDebianFileManager({
-                        scope,
-                        action: (parsedArgs.action || "list") as DebianFileAction,
-                        path: typeof parsedArgs.path === "string" ? parsedArgs.path : undefined,
-                        destination: typeof parsedArgs.destination === "string" ? parsedArgs.destination : undefined,
-                        content: typeof parsedArgs.content === "string" ? parsedArgs.content : undefined,
-                        query: typeof parsedArgs.query === "string" ? parsedArgs.query : undefined,
-                        recursive: Boolean(parsedArgs.recursive),
-                        startLine: typeof parsedArgs.start_line === "number" ? parsedArgs.start_line : undefined,
-                        endLine: typeof parsedArgs.end_line === "number" ? parsedArgs.end_line : undefined,
-                      });
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify(result),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "spawn_subagent") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        role?: string;
-                        task?: string;
-                        context?: string;
-                        use_debian?: boolean;
-                        use_web_search?: boolean;
-                      };
-                      const scope = authed?.id || "guest_workspace";
-                      const result = await runSubagentTask({
-                        role: String(parsedArgs.role || "Specialist Subagent"),
-                        task: String(parsedArgs.task || ""),
-                        context: typeof parsedArgs.context === "string" ? parsedArgs.context : undefined,
-                        useDebian: Boolean(parsedArgs.use_debian),
-                        useWebSearch: Boolean(parsedArgs.use_web_search),
-                        scope,
-                        agent: parsed.agent as AgentId,
-                        workspace: parsed.workspace,
-                        uiModel: parsed.model,
-                        modelOverride: activeUltraModel || undefined,
-                        signal: streamAbort.signal,
-                      });
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify(result),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else if (tc.function.name === "debian_browser") {
-                    try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        action?: DebianBrowserAction;
-                        url?: string;
-                        link_index?: number;
-                        link_text?: string;
-                        form_index?: number;
-                        fields?: Record<string, string>;
-                        pattern?: string;
-                        filename?: string;
-                      };
-                      const scope = authed?.id || "guest_workspace";
-                      const result = await runDebianBrowser({
-                        scope,
-                        action: (parsedArgs.action || "open") as DebianBrowserAction,
-                        url: typeof parsedArgs.url === "string" ? parsedArgs.url : undefined,
-                        linkIndex: typeof parsedArgs.link_index === "number" ? parsedArgs.link_index : undefined,
-                        linkText: typeof parsedArgs.link_text === "string" ? parsedArgs.link_text : undefined,
-                        formIndex: typeof parsedArgs.form_index === "number" ? parsedArgs.form_index : undefined,
-                        fields: parsedArgs.fields && typeof parsedArgs.fields === "object" ? parsedArgs.fields : undefined,
-                        pattern: typeof parsedArgs.pattern === "string" ? parsedArgs.pattern : undefined,
-                        filename: typeof parsedArgs.filename === "string" ? parsedArgs.filename : undefined,
-                      });
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify(result),
-                      });
-                    } catch (e) {
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({ ok: false, error: (e as Error).message }),
-                      });
-                    }
-                  } else {
-                    followupMessages.push({
-                      role: "tool",
-                      tool_call_id: tc.id,
-                      content: JSON.stringify({ ok: false, error: "unknown_tool" }),
-                    });
-                  }
-
-                };
                 for (const tc of currentOutcome.toolCalls) {
-                  if (streamClosed || streamAbort.signal.aborted) {
-                    safeClose();
-                    return;
-                  }
+                  if (streamClosed || streamAbort.signal.aborted) { safeClose(); return; }
+                  const receipt = await session.run(tc, currentOutcome.offered, handlers);
+                  followupMessages.push({role: "tool", tool_call_id: tc.id, content: serializeReceipt(receipt)});
                   const name = tc.function.name;
-                  if (!isToolName(name) || !offered.has(name)) {
-                    followupMessages.push({
-                      role: "tool",
-                      tool_call_id: tc.id,
-                      content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
-                    });
-                    continue;
-                  }
-                  let activityDetail: string | undefined;
-                  if (name === "spawn_subagent") {
-                    try {
-                      const subArgs = parseToolArgsSafe(tc.function.arguments) as { role?: string; task?: string };
-                      activityDetail = [subArgs.role, subArgs.task].filter(Boolean).join(": ").slice(0, 44) || undefined;
-                    } catch {}
-                  } else if (name === "debian_terminal" || name === "debian_files" || name === "debian_browser") {
-                    try {
-                      activityDetail = formatActivityDetail(name, parseToolArgsSafe(tc.function.arguments)) || undefined;
-                    } catch {}
-                  }
-                  const finish = startTool(name, activityDetail);
-                  let ok = false;
-                  try {
-                    await executeTool(tc);
-                    const result = followupMessages.at(-1);
-                    if (result?.role === "tool" && result.tool_call_id === tc.id) {
-                      const receipt = JSON.parse(result.content);
-                      ok = receipt.ok === true;
-                      if (downloadOutcome && (name === "share_workspace_zip" || name === "share_workspace_file")) {
-                        if (ok) downloadOutcome.attached = true;
-                        else if (typeof receipt.error === "string" && /exceeds|too large/i.test(receipt.error)) {
-                          downloadOutcome.limit = receipt.error.match(/\b\d+ MiB\b/)?.[0];
-                        }
-                      }
+                  if (downloadOutcome && (name === "share_workspace_zip" || name === "share_workspace_file")) {
+                    if (receipt.ok) downloadOutcome.attached = true;
+                    else if (typeof receipt.error === "string" && /exceeds|too large/i.test(receipt.error)) {
+                      downloadOutcome.limit = receipt.error.match(/\b\d+ MiB\b/)?.[0];
                     }
-                    if (!ok) failedToolCounts.set(name, (failedToolCounts.get(name) ?? 0) + 1);
-                  } finally {
-                    finish(ok);
                   }
                 }
 
@@ -3949,7 +2637,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
                     if (name === "share_workspace_zip" && zipAttached) return false;
                     if (name === "share_workspace_file" && fileAttached) return false;
-                    if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
+                    if (deliveredImage && (name === "generate_image" || name === "edit_image")) {
                       return false;
                     }
                     if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
@@ -3961,17 +2649,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     return true;
                   });
-                  offered = new Set(nextTools.map((tool) => tool.function.name));
-                  currentOutcome = await runStream(conversationMessages, nextTools, true);
-                  if (currentOutcome.assistantText) {
-                    finalAssistantText = currentOutcome.assistantText;
-                  } else if (!finalAssistantText && lastTranslatedFileText) {
+                  const holdReply = nextTools.length > 0 || imagePending();
+                  currentOutcome = await runStream(conversationMessages, nextTools, !holdReply);
+                  present(currentOutcome, holdReply);
+                  if (!currentOutcome.toolCalls.length && !finalAssistantText && lastTranslatedFileText) {
                     finalAssistantText = lastTranslatedFileText;
                     send("delta", JSON.stringify(finalAssistantText));
                   }
                 } catch (secondErr) {
                   console.warn("Followup tool streaming non-fatal fallback:", secondErr);
-                  if (!finalAssistantText && !lastTranslatedFileText && !lastGeneratedImageDataUrl && !streamAbort.signal.aborted) {
+                  if (!finalAssistantText && !lastTranslatedFileText && !deliveredImage && !imagePending() && !streamAbort.signal.aborted) {
                     try {
                       const recoveryMessages = trimMessagesForRetry(
                         toPlainRecoveryMessages(conversationMessages) as ChatMessage[],
@@ -3989,7 +2676,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   } else if (!finalAssistantText && artifactCreatedInTurn) {
                     finalAssistantText = "Файл создан и прикреплён карточкой выше.";
                     send("delta", JSON.stringify(finalAssistantText));
-                  } else if (!finalAssistantText && lastGeneratedImageDataUrl) {
+                  } else if (!finalAssistantText && deliveredImage) {
                     finalAssistantText = "Image created.";
                     send("delta", JSON.stringify(finalAssistantText));
                   }
@@ -3997,89 +2684,26 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 }
               }
 
-              // Recovery is the same operation as a routed image tool, not a
-              // second intent detector. Never retry a failed image operation.
-              const explicitImageIntent = (wantsImageGen || wantsImageEdit) &&
-                !lastGeneratedImageState?.sameTurn &&
-                !failedToolCounts.has("generate_image") && !failedToolCounts.has("edit_image");
-
-              if (explicitImageIntent && visualPrompt) {
-                if (!await beginFreeImageGeneration()) {
-                  send(
-                    "image_limit",
-                    JSON.stringify({
-                      scope: "image",
-                      used: FREE_IMAGE_DAILY_LIMIT,
-                      limit: FREE_IMAGE_DAILY_LIMIT,
-                      resetAt: freeImageResetAt,
-                    }),
-                  );
-                } else {
-                  let finishFallback: ((ok: boolean) => void) | undefined;
-                  try {
-                    const fallbackPrompt =
-                      visualPrompt
-                        .replace(
-                          /^(пожалуйста[, ]*)?(нарисуй|сгенерируй|создай|сделай|скинь|пришли|отправь|покажи|отредактируй|измени|draw|generate|create)\s+(мне\s+)?(пожалуйста\s+)?(картинку|изображение|фотографию|фото|фотку|арт|иллюстрацию|рисунок|image|photo|picture)?\s*/i,
-                          "",
-                        )
-                        .trim() || visualPrompt;
-                    const imageTitle = fallbackPrompt.slice(0, 64) || "Generated image";
-                    finishFallback = startTool(isProUser && wantsImageEdit ? "edit_image" : "generate_image");
-                    send("image_start", JSON.stringify({ title: imageTitle, prompt: fallbackPrompt }));
-
-                    const sourceImages = collectLatestSourceImages(
-                      parsed.userAttachments,
-                      cleanMessages,
-                      lastGeneratedImageState,
-                    );
-                    const useFallbackModel=await shouldUseProImageFallback();
-                    const generated = await generateImageWithOpenRouter({
-                      forcePollinations:useFallbackModel,
-                      prompt: fallbackPrompt,
-                      tier: isProUser ? "pro" : "free",
-                      referenceImages: isProUser ? sourceImages : [],
-                      mode: isProUser && sourceImages.length > 0 && wantsImageEdit ? "edit" : "generate",
-                      signal: streamAbort.signal,
-                    });
-                    lastGeneratedImageDataUrl = generated.dataUrl;
-                    const imageObj: GeneratedImage = {
-                      id: `img_auto_${Date.now().toString(36)}`,
-                      title: imageTitle,
-                      prompt: fallbackPrompt,
-                      dataUrl: generated.dataUrl,
-                    };
-                    send("image", JSON.stringify(imageObj));
-                    finishFallback(true);
-                    completeImageQuota();
-                    if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
-                      const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
-                      finalAssistantText += correction;
-                      send("delta", JSON.stringify(correction));
-                    }
-                  } catch (autoImgErr) {
-                    finishFallback?.(false);
-                    await rollbackFreeImageQuota();
-                    if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
-                      send(
-                        "image_error",
-                        JSON.stringify({
-                          message: sanitizeErrorForUser(
-                            (autoImgErr as Error)?.message,
-                            "IGseek image generation failed.",
-                          ),
-                        }),
-                      );
-                    }
-                  }
-                }
+              if (!currentOutcome.interrupted && imagePending() &&
+                  !failedToolCounts.has("generate_image") && !failedToolCounts.has("edit_image")) {
+                const finish = startTool(wantsImageEdit ? "edit_image" : "generate_image");
+                const receipt = await imageTool("img_" + randomUUID());
+                finish(receipt.ok);
+                const result = receipt.ok ? receipt.message : receipt.error;
+                send("delta", JSON.stringify((finalAssistantText ? "\n\n" : "") + result));
+                finalAssistantText += result;
+              } else if (imagePending() && !finalAssistantText) {
+                finalAssistantText = /[а-яё]/i.test(visualPrompt)
+                  ? "Не удалось получить подходящее изображение." : "Could not get a matching image.";
+                send("delta", JSON.stringify(finalAssistantText));
               }
 
-              if (!notificationDispatchedInTool && wantsNotification && lastUserMessage) {
-                const rawMsg = lastUserMessage.trim();
+              if (!currentOutcome.interrupted && !isEngineRequest && !notificationDispatchedInTool && wantsNotification &&
+                  !failedToolCounts.has("send_push_notification") && visualPrompt) {
+                const rawMsg = visualPrompt;
                 let parsedDelaySec: number | undefined;
                 const numDelayMatch = rawMsg.match(
-                  /(?:через|in|after)\s+(\d+(?:[.,]\d+)?)\s*(секунд[уы]?|сек\b|минут[уы]?|мин\b|час(?:а|ов)?\b|дн(?:я|ей)\b|день|sec(?:ond)?s?\b|min(?:ute)?s?\b|hr?s?\b|hours?\b|days?\b)/i,
+                  /(?:через|in|after)\s+(\d+(?:[.,]\d+)?)\s*(секунд[уы]?|сек|минут[уы]?|мин|час(?:а|ов)?|дн(?:я|ей)|день|sec(?:ond)?s?|min(?:ute)?s?|hr?s?|hours?|days?)(?![\p{L}\p{N}])/iu,
                 );
                 if (numDelayMatch) {
                   const val = parseFloat(numDelayMatch[1].replace(",", "."));
@@ -4095,21 +2719,17 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                             : 86400;
                     parsedDelaySec = Math.max(1, Math.min(86400 * 14, Math.round(val * mult)));
                   }
-                } else if (/через\s+(минуту|минутку)\b/i.test(rawMsg) || /\bin\s+a\s+minute\b/i.test(rawMsg)) {
+                } else if (/через\s+(минуту|минутку)(?![\p{L}\p{N}])/iu.test(rawMsg) || /\bin\s+a\s+minute\b/i.test(rawMsg)) {
                   parsedDelaySec = 60;
-                } else if (/через\s+полчаса\b/i.test(rawMsg) || /\bin\s+half\s+an\s+hour\b/i.test(rawMsg)) {
+                } else if (/через\s+полчаса(?![\p{L}\p{N}])/iu.test(rawMsg) || /\bin\s+half\s+an\s+hour\b/i.test(rawMsg)) {
                   parsedDelaySec = 1800;
-                } else if (/через\s+час\b/i.test(rawMsg) || /\bin\s+an\s+hour\b/i.test(rawMsg)) {
+                } else if (/через\s+час(?![\p{L}\p{N}])/iu.test(rawMsg) || /\bin\s+an\s+hour\b/i.test(rawMsg)) {
                   parsedDelaySec = 3600;
                 }
 
-                const isExplicitPushOrTimer =
-                  parsedDelaySec !== undefined ||
-                  /(отправ.{0,24}(пуш|push|уведомл)|пришли.{0,24}(пуш|push|уведомл)|сделай.{0,20}(пуш|push|уведомл)|тестов.{0,16}(пуш|push|уведомл)|провер.{0,16}(пуш|push|уведомл)|пуш[- ]?уведомл|напомни|поставь\s+(таймер|напоминан|будильник)|send.{0,20}(push|notification)|remind\s+me)/i.test(
-                    rawMsg,
-                  );
-
-                if (isExplicitPushOrTimer) {
+                const immediate = /^(?:отправь|пришли|проверь|send).{0,18}(?:пуш|уведомлен|notification|push)/iu.test(rawMsg)
+                  && !/(?:через|завтра|в \d|after|tomorrow|at \d|in \d)/iu.test(rawMsg);
+                if (parsedDelaySec !== undefined || immediate) {
                   const cleanedBody =
                     rawMsg
                       .replace(
@@ -4119,25 +2739,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       .trim() ||
                     "Тестовое push-уведомление от IGseek";
 
-                  const finishReminder = startTool("send_push_notification");
-                  const autoPayload = {
-                    id: `notif_auto_${Date.now().toString(36)}`,
-                    title: parsedDelaySec ? "IGseek Напоминание" : "IGseek AI",
-                    body: cleanedBody.slice(0, 220),
-                    source: "general" as const,
-                    ...(parsedDelaySec ? { delaySeconds: parsedDelaySec } : {}),
-                    createdAt: new Date().toISOString(),
-                  };
-                  send("notification_event", JSON.stringify(autoPayload));
-                  finishReminder(true);
-                  notificationDispatchedInTool = true;
-                  if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
-                    const correction = parsedDelaySec
-                      ? `\n\nНапоминание передано приложению. Интервал — ${parsedDelaySec} с.`
-                      : `\n\nУведомление передано приложению.`;
-                    finalAssistantText += correction;
-                    send("delta", JSON.stringify(correction));
-                  }
+                  const receipt = await session.run({
+                    id: "notif_" + randomUUID(), type: "function",
+                    function: { name: "send_push_notification", arguments: JSON.stringify({
+                      title: parsedDelaySec ? "IGseek Напоминание" : "IGseek AI",
+                      body: cleanedBody.slice(0, 220), source: "general", delay_seconds: parsedDelaySec,
+                    }) },
+                  }, activeTools, handlers);
+                  if (receipt.ok && !finalAssistantText) send("delta", JSON.stringify(receipt.message));
                 }
               }
 
@@ -4166,7 +2775,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 return;
               }
               console.error("stream error", err);
-              if (!lastGeneratedImageDataUrl && !finalAssistantText && !downloadOutcome?.attached) {
+              if (!deliveredImage && !finalAssistantText && !downloadOutcome?.attached) {
                 // Never issue a second paid request after the 30-second response budget.
                 const errDetail = sanitizeErrorForUser(
                   err instanceof Error ? err.message : "",
@@ -4197,7 +2806,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
         });
 }
 
-export const Route = createFileRoute("/api/chat")({
+export const Route = createFileRoute("/api/chat" as never)({
   server: {
     handlers: {
       POST: async ({ request }: any) => handleChatPost(request),

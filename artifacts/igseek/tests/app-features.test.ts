@@ -539,7 +539,8 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
   t.after(()=>{process.env=saved;});
   let state: unknown = null;
   let providerCalls = 0;
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  const { png, mockSpace } = await import("./fixtures/image-provider.mjs");
+  const space = mockSpace(() => imageBody);
   let imageBody = png;
   const externalRequests: string[] = [];
   const queries: string[] = [];
@@ -557,8 +558,11 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
       providerCalls++;
       assert.ok(url.pathname.startsWith("/prompt/"));
       assert.equal(new Headers(init.headers).has("authorization"), false);
-      return new Response(new Uint8Array(imageBody));
+      if (providerCalls === 1) assert.match(decodeURIComponent(url.pathname), /photograph of a donkey/i);
+      // A stale or untagged result must be discarded even if it is an intact PNG.
+      return new Response(png, {headers: {"content-type":"image/png"}});
     }
+    if (url.hostname.endsWith(".hf.space")) return space(url, init);
     queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
     return Response.json({});
   });
@@ -720,3 +724,5 @@ test("Flow distinguishes private lists, search, open issues and PRs", async t =>
   assert.match(inspection.output, /Open Issues .*\n#2: bug\n\nOpen Pull Requests .*\n#3: patch/);
   assert.equal(request.mock.callCount(), 8);
 });
+
+import "./chat-tools.test";

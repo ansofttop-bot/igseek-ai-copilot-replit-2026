@@ -276,7 +276,20 @@ export async function translateFileWithDeepSeek(
   args: FileTranslatorArgs,
   ctx: FileTranslatorContext,
 ): Promise<FileTranslationResult> {
-  const sourcePref = args.source || "auto";
+  // An explicit ID pins a source. Missing data must never be filled in
+  // from a different account file with a similar name.
+  const selectors = [
+    args.library_id && "library",
+    args.memory_id && "memory",
+    args.attachment_index != null && "user_upload",
+  ].filter(Boolean);
+  if (selectors.length > 1 || (args.source && args.source !== "auto" && selectors.length && selectors[0] !== args.source)) {
+    throw new Error("Conflicting attachment sources");
+  }
+  const sourcePref = selectors[0] || args.source || "auto";
+  if (args.attachment_index != null && !ctx.userAttachments?.[args.attachment_index - 1]) {
+    throw new Error("Attachment index out of range");
+  }
   const targetNameRaw = (args.filename || "").trim();
   const targetNameLower = targetNameRaw.toLowerCase();
   const inlineBlocks = extractInlineAttachmentsFromMessages(ctx.messages);
@@ -295,14 +308,12 @@ export async function translateFileWithDeepSeek(
   ) {
     let idx = -1;
     if (typeof args.attachment_index === "number" && args.attachment_index >= 1) {
-      idx = Math.min(ctx.userAttachments.length - 1, Math.max(0, args.attachment_index - 1));
+      idx = args.attachment_index - 1;
+      if (targetNameLower && ctx.userAttachments[idx].name.toLowerCase() !== targetNameLower) {
+        throw new Error("Attachment index and name disagree");
+      }
     } else if (targetNameLower) {
-      idx = ctx.userAttachments.findIndex(
-        (a) =>
-          a.name.toLowerCase() === targetNameLower ||
-          a.name.toLowerCase().includes(targetNameLower) ||
-          targetNameLower.includes(a.name.toLowerCase()),
-      );
+      idx = ctx.userAttachments.findIndex(a => a.name.toLowerCase() === targetNameLower);
     } else if (sourcePref === "user_upload" || !args.library_id) {
       idx = ctx.userAttachments.findIndex((a) => !a.dataUrl?.startsWith("data:image/"));
       if (idx < 0) idx = 0;
@@ -322,16 +333,10 @@ export async function translateFileWithDeepSeek(
   }
 
   // 2. Check inline IGFILE blocks in messages (covers current & earlier chat turns and omitted 4G dataUrl!)
-  if (inlineBlocks.length > 0 && (!resolvedText || !resolvedDataUrl)) {
+  if (inlineBlocks.length > 0 && (sourcePref === "auto" || sourcePref === "user_upload") && !resolvedText && !resolvedDataUrl) {
     const inlineMatch = resolvedName
-      ? inlineBlocks.find(
-          (b) =>
-            b.name.toLowerCase() === resolvedName.toLowerCase() ||
-            b.name.toLowerCase().includes(resolvedName.toLowerCase()),
-        )
-      : sourcePref === "auto" || sourcePref === "user_upload"
-        ? inlineBlocks[0]
-        : undefined;
+      ? inlineBlocks.find(b => b.name.toLowerCase() === resolvedName.toLowerCase())
+      : inlineBlocks[0];
     if (inlineMatch) {
       if (!resolvedName) resolvedName = inlineMatch.name;
       if (resolvedSource === "unknown") resolvedSource = "chat_attachment";
@@ -343,9 +348,7 @@ export async function translateFileWithDeepSeek(
 
   // 3. Check Library items (covers Library uploads + auto-saved user uploads + Flow files)
   if (
-    (sourcePref === "library" ||
-      args.library_id ||
-      (!resolvedDataUrl && !resolvedText)) &&
+    (sourcePref === "library" || (sourcePref === "auto" && resolvedSource === "unknown")) &&
     ctx.libraryItems.length > 0
   ) {
     const matches = findLibraryFiles(ctx.libraryItems, {
@@ -354,8 +357,8 @@ export async function translateFileWithDeepSeek(
       query: resolvedName || targetNameRaw || args.user_question || ctx.lastUserMessage,
     });
     const lib = matches[0];
-    if (lib && (sourcePref === "library" || !resolvedDataUrl || lib.name.toLowerCase() === (resolvedName || "").toLowerCase())) {
-      if (!resolvedName) resolvedName = lib.name;
+    if (lib && (!targetNameLower || lib.name.toLowerCase() === targetNameLower)) {
+      resolvedName = lib.name;
       if (resolvedSource === "unknown" || sourcePref === "library") resolvedSource = `library (${lib.source})`;
       if (!resolvedMime) resolvedMime = lib.mimeType || "";
       if (!resolvedDataUrl && lib.dataUrl) resolvedDataUrl = lib.dataUrl;
@@ -369,12 +372,10 @@ export async function translateFileWithDeepSeek(
   }
 
   // 4. Check Memory attachments
-  if ((sourcePref === "memory" || args.memory_id || (!resolvedDataUrl && !resolvedText)) && ctx.memories.length > 0) {
-    const mem = ctx.memories.find((m) => {
-      if (args.memory_id && m.id === args.memory_id) return true;
-      if (!m.attachment) return false;
-      if (resolvedName && m.attachment.name.toLowerCase().includes(resolvedName.toLowerCase())) return true;
-      return sourcePref === "memory";
+  if ((sourcePref === "memory" || (sourcePref === "auto" && resolvedSource === "unknown")) && ctx.memories.length > 0) {
+    const mem = ctx.memories.find(m => {
+      if (!m.attachment || (args.memory_id && m.id !== args.memory_id)) return false;
+      return targetNameLower ? m.attachment.name.toLowerCase() === targetNameLower : sourcePref === "memory";
     });
     if (mem?.attachment) {
       if (!resolvedName) resolvedName = mem.attachment.name;

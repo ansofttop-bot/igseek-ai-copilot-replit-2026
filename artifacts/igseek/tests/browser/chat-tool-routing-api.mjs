@@ -8,18 +8,20 @@ process.env.AIKEYS_BASE_URL = host;
 const {POST} = await import("../../api/index.mjs");
 const sse = x => new Response("data: "+JSON.stringify({choices:[x]})+"\n\ndata: [DONE]\n\n",
   {headers:{"content-type":"text/event-stream"}});
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jkmkAAAAASUVORK5CYII=","base64");
+import {png, mockSpace} from "../fixtures/image-provider.mjs";
 const screenshotPrompt = "Сгенерируй мне много денег в текстовом файле используя свой терминал";
 const u = content => ({role:"user",content});
 const a = content => ({role:"assistant",content});
 async function turn(t, messages, {allowImage=false, previousImage=false, rogue=false, imageMode=false}={}) {
   const calls = [], imageCalls = [], other = [];
   let checkedUnavailable = false;
+  const space = mockSpace(() => png);
   const mock = t.mock.method(globalThis,"fetch", async (input,opts) => {
     const url = String(input);
     if(url.startsWith("https://image.pollinations.ai/prompt/") && allowImage) {
-      imageCalls.push(decodeURIComponent(url.split("/prompt/")[1])); return new Response(png,{headers:{"content-type":"image/png"}});
+      imageCalls.push(decodeURIComponent(new URL(url).pathname.split("/prompt/")[1])); return new Response(null,{status:503});
     }
+    if(allowImage && new URL(url).hostname.endsWith(".hf.space")) return space(new URL(url),opts);
     if(url !== host+"/chat/completions") {other.push(url);throw new Error("Unexpected request");}
     const body = JSON.parse(opts.body);
     const tools = (body.tools||[]).map(t=>t.function.name);
@@ -66,7 +68,7 @@ test("money.txt turn never offers, executes, recovers or bills a visual tool, ev
 test("an explicit photo generation still returns provider bytes on the dedicated image route",async t=>{
   const result = await turn(t,[u("Сгенерируй фото тигра")],{allowImage:true});
   assert.equal(result.imageCalls.length,1);
-  assert.ok(result.imageCalls[0].includes("тигра"));
+  assert.equal(result.imageCalls[0], "Realistic photograph of a tiger");
   assert.equal(result.calls.length,0);
   assert.ok(result.frames.includes("event: image\n"));
   assert.ok(result.frames.includes(png.toString("base64")));

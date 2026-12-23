@@ -32,7 +32,9 @@ export async function handleAiProviderDiagnostics(): Promise<Response> {
     lastImageOnThisInstance: lastImage,
     imageProvidersConfigured: {
       mode: "keyless-only",
-      freePrimary: "pollinations-keyless",
+      freePrimary: "pollinations-keyless-verified-job",
+      freeFallback: "flux-schnell-hf-space-keyless",
+      subjectVerification: Boolean(process.env.IGSEEK_IMAGE_VERIFY_MODEL?.trim()),
       proPrimary: "flux-hf-spaces-keyless",
       proEditPrimary: "flux-kontext-hf-space-keyless",
       paidImageGatewaysDisabled: true,
