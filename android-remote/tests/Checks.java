@@ -94,6 +94,10 @@ public final class Checks {
     private static void routes() {
         String name = "Remote_123456789abcdef0.jpg";
         check(ChatMap.validName(name));
+        check(Labels.fileDescription(name + ", JPEG, 3 MB",name));
+        check(!Labels.fileDescription("other_" + name,name));
+        check(!Labels.fileDescription(name + ".bak",name));
+        check(Labels.listView("List view")); check(!Labels.listView("Grid view"));
         check(!ChatMap.validName("../" + name));
         check(!ChatMap.validName("Remote_123.jpg"));
         check(!ChatMap.validName(null));

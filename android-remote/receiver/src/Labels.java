@@ -26,6 +26,21 @@ final class Labels {
             default: return Kind.OTHER;
         }
     }
+    static boolean listView(CharSequence description) {
+        switch (normalize(description)) {
+            case "list view": case "switch to list view": case "show as list":
+            case "список": case "в виде списка": case "показать списком":
+            case "переключиться на список": return true;
+            default: return false;
+        }
+    }
+    static boolean fileDescription(CharSequence description, String filename) {
+        if (description == null || !ChatMap.validName(filename)) return false;
+        // DocumentsUI may group the exact title and metadata into one spoken label.
+        for (String part : description.toString().split("[,\n]"))
+            if (filename.equals(part.trim())) return true;
+        return false;
+    }
     static Kind kind(CharSequence raw) {
         String text = normalize(raw);
         if (REMOVE.matcher(text).matches()) return Kind.REMOVE;

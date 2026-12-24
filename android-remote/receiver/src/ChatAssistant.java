@@ -27,6 +27,7 @@ public final class ChatAssistant extends AccessibilityService {
     private ChatFlow flow;
     private String filename;
     private boolean pickerEvents;
+    private PhotoPicker.Layout layout;
     private PowerManager.WakeLock screen;
     private TextToSpeech tts;
     private boolean local, speaking, nativeRead, playbackSeen, entered;
@@ -60,6 +61,7 @@ public final class ChatAssistant extends AccessibilityService {
         if (running()) stop("Предыдущий сеанс завершён.");
         lastStatus = null;
         started = SystemClock.elapsedRealtime();
+        layout = new PhotoPicker.Layout();
         filename = photoName;
         flow = new ChatFlow(started, direct, filename);
         receipt = result;
@@ -135,6 +137,10 @@ public final class ChatAssistant extends AccessibilityService {
             PhotoPicker picker = new PhotoPicker(root, filename);
             ChatFlow.Action action = flow.step(picker.screen, now);
             if (action == ChatFlow.Action.FAIL) { stop(flow.error); return; }
+            if (action == ChatFlow.Action.WAIT && layout.switchIfNeeded(picker, now)) {
+                notice("Проверяю имена в списке файлов…");
+                return;
+            }
             if (action == ChatFlow.Action.PICK_FILE) {
                 if (!picker.select()) { stop("Не удалось выбрать сделанный снимок."); return; }
                 pickerEvents(false);

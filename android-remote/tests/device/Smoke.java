@@ -103,14 +103,21 @@ public final class Smoke extends Instrumentation {
         ChatWindow menu = sample(automation);
         if (flow.step(menu.screen,2500) != ChatFlow.Action.OPEN_FILES || !menu.click(Labels.Kind.FILES))
             throw new AssertionError("Files action missing");
+        PhotoPicker.Layout layout = new PhotoPicker.Layout();
+        String lastPackage = "none";
         long start = SystemClock.elapsedRealtime();
         while (SystemClock.elapsedRealtime() - start < 15000) {
             SystemClock.sleep(450);
             android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
-            if (root == null || !ChatMap.documents(String.valueOf(root.getPackageName()))) continue;
+            if (root == null) continue;
+            lastPackage = String.valueOf(root.getPackageName());
+            if (!ChatMap.documents(lastPackage)) continue;
             PhotoPicker picker = new PhotoPicker(root, name);
             ChatFlow.Action action = flow.step(picker.screen,3000 + SystemClock.elapsedRealtime() - start);
-            if (action == ChatFlow.Action.WAIT) continue;
+            if (action == ChatFlow.Action.WAIT) {
+                layout.switchIfNeeded(picker,SystemClock.elapsedRealtime());
+                continue;
+            }
             if (action != ChatFlow.Action.PICK_FILE || !picker.select())
                 throw new AssertionError("File choice failed: " + action + " matches=" + picker.screen.matches);
             Uri actual = request.result.get(8,TimeUnit.SECONDS);
@@ -118,7 +125,17 @@ public final class Smoke extends Instrumentation {
                 throw new AssertionError("Wrong result from DocumentsUI");
             return;
         }
-        throw new AssertionError("Camera JPEG not visible in system Files");
+        StringBuilder debug = new StringBuilder("Picker package=" + lastPackage);
+        if (ChatMap.documents(lastPackage)) describe(automation.getRootInActiveWindow(),debug,0);
+        throw new AssertionError(debug.toString());
+    }
+    // Only on the disposable emulator. No UI diagnostics are part of either app.
+    private void describe(android.view.accessibility.AccessibilityNodeInfo n,StringBuilder out,int level) {
+        if (n == null || level>25 || out.length()>3000) return;
+        if (n.getText()!=null || n.getContentDescription()!=null || n.isClickable())
+            out.append("\n").append(n.getViewIdResourceName()).append(" ")
+                .append(n.getText()).append(" / ").append(n.getContentDescription()).append(" click=").append(n.isClickable());
+        for (int i=0;i<n.getChildCount();i++) describe(n.getChild(i),out,level+1);
     }
 
     // Test the production accessibility parser on our own mock controls, never on a user's chat.
