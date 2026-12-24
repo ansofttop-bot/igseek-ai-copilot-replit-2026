@@ -15,7 +15,7 @@ import static io.igseek.remote.Labels.Kind;
 
 /** Only an in-process foreground receiver can arm this service. Idle events are ignored. */
 public final class ChatAssistant extends AccessibilityService {
-    static final String APP = "com.openai.chatgpt";
+    static final String APP = ChatMap.CHAT;
     private static final String CHANNEL = "reading";
     private static final int NOTICE = 411;
     static ChatAssistant active;
@@ -25,6 +25,8 @@ public final class ChatAssistant extends AccessibilityService {
     private final ChatFlow.Repeat repeat = new ChatFlow.Repeat();
     private CompletableFuture<Integer> receipt;
     private ChatFlow flow;
+    private String filename;
+    private boolean pickerEvents;
     private PowerManager.WakeLock screen;
     private TextToSpeech tts;
     private boolean local, speaking, nativeRead, playbackSeen, entered;
@@ -54,11 +56,12 @@ public final class ChatAssistant extends AccessibilityService {
     }
     boolean running() { return flow != null; }
 
-    void begin(CompletableFuture<Integer> result) {
+    void begin(CompletableFuture<Integer> result, boolean direct, String photoName) {
         if (running()) stop("Предыдущий сеанс завершён.");
         lastStatus = null;
         started = SystemClock.elapsedRealtime();
-        flow = new ChatFlow(started);
+        filename = photoName;
+        flow = new ChatFlow(started, direct, filename);
         receipt = result;
         absent = 0; entered = local = speaking = nativeRead = playbackSeen = false;
         answer = "";
@@ -73,6 +76,23 @@ public final class ChatAssistant extends AccessibilityService {
         keepAwake();
         notice("Проверяю фото и поле запроса…");
         timer.postDelayed(this::poll, 450);
+    }
+    void useLauncher() { flow = new ChatFlow(started, false, filename); }
+
+    private void pickerEvents(boolean enabled) {
+        if (enabled == pickerEvents) return;
+        android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        info.packageNames = enabled ? new String[]{APP, ChatMap.FILES, ChatMap.GOOGLE_FILES} : new String[]{APP};
+        setServiceInfo(info);
+        pickerEvents = enabled;
+    }
+    private boolean systemFiles(String pkg) {
+        if (!ChatMap.documents(pkg)) return false;
+        try {
+            int flags = getPackageManager().getApplicationInfo(pkg, 0).flags;
+            return (flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
     }
     private void keepAwake() {
         renewed = SystemClock.elapsedRealtime();
@@ -108,8 +128,21 @@ public final class ChatAssistant extends AccessibilityService {
             stop("Экран заблокирован."); return;
         }
         if (!AudioGuard.headphones(this)) { stop("Проверьте вывод звука в наушники."); return; }
-        AccessibilityNodeInfo root = chatRoot();
-        if (root == null) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        String pkg = root == null ? "" : String.valueOf(root.getPackageName());
+        if (flow.map.expectsPicker() && systemFiles(pkg)) {
+            absent = 0;
+            PhotoPicker picker = new PhotoPicker(root, filename);
+            ChatFlow.Action action = flow.step(picker.screen, now);
+            if (action == ChatFlow.Action.FAIL) { stop(flow.error); return; }
+            if (action == ChatFlow.Action.PICK_FILE) {
+                if (!picker.select()) { stop("Не удалось выбрать сделанный снимок."); return; }
+                pickerEvents(false);
+                notice("Проверяю вложение в ChatGPT…");
+            }
+            return;
+        }
+        if (!APP.equals(pkg)) {
             if (absent == 0) absent = now;
             if (entered && now - absent > 2000) { stop("Окно ChatGPT закрыто."); return; }
             if (!entered && now - started > 30000) stop("ChatGPT не открыл окно отправки.");
@@ -145,6 +178,15 @@ public final class ChatAssistant extends AccessibilityService {
         switch (flow.step(s, now)) {
             case NEW_CHAT:
                 if (!view.click(Kind.NEW_CHAT)) stop("Не удалось выбрать новый чат.");
+                break;
+            case OPEN_ADD:
+                if (!view.click(Kind.ADD)) { stop("Не удалось открыть меню вложений."); break; }
+                notice("Ищу пункт «Файлы»…");
+                break;
+            case OPEN_FILES:
+                pickerEvents(true);
+                if (!view.click(Kind.FILES)) { stop("Не удалось открыть «Файлы»."); break; }
+                notice("Ищу снимок по точному имени…");
                 break;
             case FILL:
                 if (!view.fill()) stop("Не удалось вставить «реши».");
@@ -225,6 +267,8 @@ public final class ChatAssistant extends AccessibilityService {
     void stop(String why) {
         if (!running()) return;
         flow = null;
+        filename = null;
+        try { pickerEvents(false); } catch (RuntimeException ignored) {}
         timer.removeCallbacksAndMessages(null);
         receipt.complete(Wire.CHAT_ERROR);
         receipt = null;

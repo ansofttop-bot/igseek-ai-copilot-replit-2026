@@ -52,7 +52,7 @@ public final class Checks {
         check(f.step(null,1200) == WAIT);
         s.editor = true; s.send = true;
         check(f.step(s,1300) == WAIT);
-        s.attachments = 2; check(f.step(s,1500) == WAIT);
+        s.attachments = 2; check(new ChatFlow(0).step(s,1500) == FAIL);
         s.attachments = 1; s.prior = true; check(f.step(s,1600) == WAIT);
         s.prior = false; s.copy = true; check(f.step(s,1700) == WAIT);
         s.copy = false;
@@ -91,7 +91,88 @@ public final class Checks {
         }
         check(all.toString().equals(text));
     }
+    private static void routes() {
+        String name = "Remote_123456789abcdef0.jpg";
+        check(ChatMap.validName(name));
+        check(!ChatMap.validName("../" + name));
+        check(!ChatMap.validName("Remote_123.jpg"));
+        check(!ChatMap.validName(null));
+        check(ChatMap.documents("com.android.documentsui"));
+        check(ChatMap.documents("com.google.android.documentsui"));
+        check(!ChatMap.documents("com.android.documentsui.fake"));
+        check(Labels.kind("Добавить фото и файлы") == Labels.Kind.ADD);
+        check(Labels.kind("Files…") == Labels.Kind.FILES);
+        check(Labels.kind("Photos") == OTHER);
+        check(Labels.kind("Удалить все файлы") == OTHER);
+        check(Labels.resource("com.openai.chatgpt:id/composer_send_button") == Labels.Kind.SEND);
+        check(Labels.resource("unrelated:id/send_button") == OTHER);
+        ChatFlow f = new ChatFlow(0,true,name);
+        ChatFlow.Screen s = new ChatFlow.Screen();
+        s.editor = s.send = s.add = true;
+        check(f.step(s,1100) == WAIT);
+        s.uploading = true;
+        check(f.step(s,4600) == WAIT);
+        s.attachments = 1;
+        check(f.step(s,6000) == WAIT);
+        s.uploading = false;
+        check(f.step(s,6500) == FILL);
+        s.draft = "реши";
+        check(f.step(s,7000) == SEND);
+        check(f.step(s,7800) == WAIT);
+
+        f = new ChatFlow(0,false,name);
+        check(f.step(s,1200) == FAIL); // pre-existing attachment
+        s.draft = ""; s.attachments = 0;
+        f = new ChatFlow(0,false,name);
+        s.prior = s.newChat = true;
+        check(f.step(s,1200) == NEW_CHAT);
+        check(f.step(s,1300) == WAIT);
+        s.prior = s.newChat = false;
+        check(f.step(s,2800) == OPEN_ADD);
+        check(f.step(s,3200) == WAIT);
+        s.files = true;
+        check(f.step(s,3300) == OPEN_FILES);
+        check(f.map.expectsPicker());
+        check(f.step(s,3400) == WAIT);
+        ChatFlow.Screen picker = new ChatFlow.Screen();
+        picker.picker = true;
+        check(f.step(picker,3500) == WAIT);
+        picker.matches = 1;
+        check(f.step(picker,3800) == PICK_FILE);
+        check(f.step(picker,4000) == WAIT);
+        s.files = false;
+        check(f.step(s,4500) == WAIT);
+        s.attachments = 1;
+        check(f.step(s,5200) == FILL);
+        s.draft = "реши"; s.send = false;
+        check(f.step(s,6000) == WAIT);
+        s.send = true;
+        check(f.step(s,6600) == SEND);
+        check(f.step(s,7200) == WAIT);
+
+        s = new ChatFlow.Screen();
+        s.editor = s.add = true;
+        f = new ChatFlow(0,true,name);
+        check(f.step(s,4400) == WAIT);
+        check(f.step(s,4700) == OPEN_ADD);
+        s.files = true;
+        check(f.step(s,5400) == OPEN_FILES);
+        picker.matches = 2;
+        check(f.step(picker,6000) == FAIL);
+        check(f.step(s,7000) == WAIT);
+        f = new ChatFlow(0,false,name);
+        check(f.step(s,1700) == OPEN_ADD);
+        check(f.step(s,2000) == OPEN_FILES);
+        s.attachments = 1; s.send = true; s.draft = "реши";
+        check(f.step(s,2600) == WAIT); // returned without exact selection
+        check(f.step(s,31000) == FAIL);
+        s.ambiguous = true; check(new ChatFlow(0,true,name).step(s,5000) == FAIL);
+        s.ambiguous = false; s.uploadError = true;
+        check(new ChatFlow(0,true,name).step(s,5000) == FAIL);
+        s.uploadError = false; s.draft = "личный черновик"; s.attachments = 0;
+        check(new ChatFlow(0,true,name).step(s,5000) == FAIL);
+    }
     public static void main(String[] args) throws Exception {
-        wire(); ui(); System.out.println("Passed " + checks + " checks");
+        wire(); ui(); routes(); System.out.println("Passed " + checks + " checks");
     }
 }

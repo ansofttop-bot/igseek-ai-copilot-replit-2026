@@ -14,7 +14,12 @@ import java.util.concurrent.*;
 
 public final class Receiver extends Panel implements Link.Listener {
     private final ExecutorService disk = Executors.newSingleThreadExecutor();
-    private final Wire.Slot<Uri> slot = new Wire.Slot<>();
+    private static final class Photo {
+        final Uri uri;
+        final String filename;
+        Photo(Uri uri, String name) { this.uri = uri; filename = name; }
+    }
+    private final Wire.Slot<Photo> slot = new Wire.Slot<>();
     private Button start, access;
     private ImageView image;
     private TextureView preview;
@@ -53,7 +58,7 @@ public final class Receiver extends Panel implements Link.Listener {
 
     private void explain() {
         new AlertDialog.Builder(this).setTitle("Управление ChatGPT")
-            .setMessage("Включите «Приёмник • ChatGPT» в специальных возможностях. Служба сможет читать интерфейс ChatGPT и нажимать его кнопки. Во время сеанса она проверяет вложение, отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
+            .setMessage("Включите «Приёмник • ChatGPT» в специальных возможностях. Служба сможет читать интерфейс ChatGPT и нажимать его кнопки. Если прямая передача не сработает, она откроет «Файлы» и по точному имени выберет сделанный снимок в системном окне. Во время сеанса она проверяет вложение, отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
             .setPositiveButton("Открыть настройки", (d,i) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             .setNegativeButton("Отмена", null).show();
     }
@@ -68,6 +73,10 @@ public final class Receiver extends Panel implements Link.Listener {
         return send;
     }
     private boolean supportsShare() { return share(null).resolveActivity(getPackageManager()) != null; }
+    private Intent launchChat() {
+        return getPackageManager().getLaunchIntentForPackage(ChatAssistant.APP);
+    }
+    private boolean available() { return supportsShare() || launchChat() != null; }
     private boolean unlocked() {
         return visible && !getSystemService(KeyguardManager.class).isKeyguardLocked() &&
             getSystemService(PowerManager.class).isInteractive();
@@ -75,7 +84,7 @@ public final class Receiver extends Panel implements Link.Listener {
     private String check() {
         if (!granted()) return "Разрешите доступ к камере, Bluetooth и уведомлениям.";
         if (!bluetoothReady() || peer == null) return "Выберите пульт в списке Bluetooth.";
-        if (!supportsShare()) return "Установите ChatGPT с поддержкой передачи изображений.";
+        if (!available()) return "Установите приложение ChatGPT.";
         if (ChatAssistant.active == null) return "Включите службу «Приёмник • ChatGPT».";
         if (!AudioGuard.headphones(this)) return "Подключите наушники к этому телефону.";
         if (!unlocked()) return "Разблокируйте телефон.";
@@ -91,7 +100,7 @@ public final class Receiver extends Panel implements Link.Listener {
             if (reason != null) note(reason, SUB);
             else note(error == null ? "Готов к работе. Включите приём." : error, error == null ? MINT : ALERT);
         }
-        checks.setText("ChatGPT  " + (supportsShare() ? "✓" : "—") + "      Служба  " +
+        checks.setText("ChatGPT  " + (available() ? "✓" : "—") + "      Служба  " +
             (ChatAssistant.active != null ? "✓" : "—") + "      Наушники  " +
             (AudioGuard.headphones(this) ? "✓" : "—"));
     }
@@ -127,6 +136,7 @@ public final class Receiver extends Panel implements Link.Listener {
             slot.reset(); image.setImageDrawable(null); hint.setVisibility(View.GONE);
             preview.setVisibility(View.VISIBLE); note("Снимаю задней камерой…", BLUE);
             camera = new RearCamera(this,preview,disk);
+            String filename = camera.filename;
             camera.start((uri, thumb) -> {
                 camera = null;
                 preview.setVisibility(View.INVISIBLE);
@@ -135,7 +145,7 @@ public final class Receiver extends Panel implements Link.Listener {
                     answer.complete(Wire.CAMERA_ERROR); return;
                 }
                 image.setImageBitmap(thumb);
-                slot.save(wire.ticket,uri);
+                slot.save(wire.ticket,new Photo(uri,filename));
                 note("Сохранено в Pictures/Remote. Жду вторую команду.", MINT);
                 answer.complete(Wire.SAVED);
             });
@@ -143,13 +153,22 @@ public final class Receiver extends Panel implements Link.Listener {
         }
         ChatAssistant assistant = ChatAssistant.active;
         if (!AudioGuard.headphones(this)) { answer.complete(Wire.AUDIO_ERROR); return; }
-        if (assistant == null || !supportsShare()) { answer.complete(Wire.NOT_READY); return; }
-        Uri photo = slot.take(wire.ticket);
+        if (assistant == null || !available()) { answer.complete(Wire.NOT_READY); return; }
+        Photo photo = slot.take(wire.ticket);
         if (photo == null) { answer.complete(Wire.INVALID); return; }
         try {
-            Intent intent = share(photo);
-            assistant.begin(answer);
-            startActivity(intent);
+            boolean direct = supportsShare();
+            Intent intent = direct ? share(photo.uri) : launchChat();
+            if (intent == null) throw new ActivityNotFoundException();
+            assistant.begin(answer, direct, photo.filename);
+            try {
+                startActivity(intent);
+            } catch (ActivityNotFoundException | SecurityException rejected) {
+                Intent fallback = launchChat();
+                if (!direct || fallback == null) throw rejected;
+                assistant.useLauncher();
+                startActivity(fallback);
+            }
             disarm(true);
         } catch (RuntimeException e) {
             answer.complete(Wire.CHAT_ERROR);

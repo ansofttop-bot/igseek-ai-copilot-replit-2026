@@ -27,6 +27,9 @@ final class ChatWindow {
         screen.newChat = controls.containsKey(Kind.NEW_CHAT);
         screen.reading = controls.containsKey(Kind.STOP_READ);
         screen.answer = answer.toString().trim();
+        screen.ambiguous = ambiguous;
+        screen.add = controls.containsKey(Kind.ADD);
+        screen.files = controls.containsKey(Kind.FILES);
         if (ambiguous) {
             screen.send = false; screen.read = false; screen.copy = false;
             screen.newChat = false; screen.prior = true;
@@ -47,7 +50,12 @@ final class ChatWindow {
                     return;
                 }
                 Kind kind = Labels.kind(n.getContentDescription());
-                if (kind == Kind.OTHER && button != null && n.getChildCount() == 0) kind = Labels.kind(text);
+                if (kind == Kind.OTHER && n.getChildCount() == 0) kind = Labels.kind(text);
+                if (kind == Kind.OTHER && button != null && text.isEmpty() && n.getContentDescription() == null)
+                    kind = Labels.resource(n.getViewIdResourceName());
+                if (kind == Kind.UPLOADING || "android.widget.ProgressBar".contentEquals(
+                        n.getClassName() == null ? "" : n.getClassName())) screen.uploading = true;
+                if (kind == Kind.UPLOAD_ERROR) screen.uploadError = true;
                 if (kind != Kind.OTHER && button != null) {
                     if (kind == Kind.REMOVE) attachments.add(button);
                     if (screen.prompt && answer.length() > 0) {
@@ -56,7 +64,8 @@ final class ChatWindow {
                     }
                     if (button.isEnabled() || kind == Kind.GENERATING || kind == Kind.HISTORY) {
                         AccessibilityNodeInfo old = controls.put(kind, button);
-                        if ((kind == Kind.SEND || kind == Kind.READ) && old != null && !old.equals(button))
+                        if ((kind == Kind.SEND || kind == Kind.READ || kind == Kind.FILES ||
+                                kind == Kind.ADD || kind == Kind.NEW_CHAT) && old != null && !old.equals(button))
                             ambiguous = true;
                     }
                 } else if (text.equals(ChatFlow.PROMPT) || text.equals("Вы сказали: реши") || text.equals("You said: реши")) {
@@ -75,7 +84,7 @@ final class ChatWindow {
     }
     boolean click(Kind kind) {
         AccessibilityNodeInfo n = controls.get(kind);
-        return n != null && n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        return !ambiguous && n != null && n.isVisibleToUser() && n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
     boolean fill() {
         Bundle args = new Bundle();

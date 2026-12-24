@@ -19,6 +19,7 @@ import java.util.concurrent.Executor;
 /** All camera state lives on the main looper. Disk writes and thumbnails run off it. */
 final class RearCamera {
     interface Callback { void done(Uri uri, Bitmap thumbnail); }
+    final String filename = "Remote_" + UUID.randomUUID().toString().replace("-", "").substring(0,16) + ".jpg";
     private final Activity host;
     private final TextureView preview;
     private final Executor disk;
@@ -160,7 +161,7 @@ final class RearCamera {
     private void store(byte[] bytes) {
         ContentResolver resolver = host.getContentResolver();
         ContentValues values = new ContentValues();
-        values.put(MediaStore.Images.Media.DISPLAY_NAME, "Remote_" + System.currentTimeMillis() + ".jpg");
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
         values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
         values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Remote");
         values.put(MediaStore.Images.Media.IS_PENDING, 1);

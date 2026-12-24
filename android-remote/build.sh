@@ -9,7 +9,7 @@ platform="$sdk/platforms/android-35/android.jar"
 compile_java() { java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 "$@"; }
 
 mkdir -p build/{tests,apks}
-compile_java -d build/tests shared/src/Wire.java receiver/src/{ChatFlow,Labels}.java tests/*.java
+compile_java -d build/tests shared/src/Wire.java receiver/src/{ChatFlow,ChatMap,Labels}.java tests/*.java
 java -ea -cp build/tests io.igseek.remote.Checks
 
 if [[ ! -e build/debug.jks ]]; then
@@ -21,7 +21,7 @@ for app in sender receiver; do
   # The controller only needs paired Bluetooth. MediaStore capture on the receiver requires API 29.
   case "$app" in
     sender)   min_api=24; version_code=2; version_name=1.1 ;;
-    receiver) min_api=29; version_code=1; version_name=1.0 ;;
+    receiver) min_api=29; version_code=2; version_name=1.1 ;;
   esac
   out="build/$app"
   rm -rf "$out"

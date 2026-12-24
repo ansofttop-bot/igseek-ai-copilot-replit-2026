@@ -45,6 +45,8 @@ public final class Smoke extends Instrumentation {
                     || !uri.equals(share.getClipData().getItemAt(0).getUri())
                     || (share.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0)
                 throw new AssertionError("Invalid share intent");
+            checkPicker(activity, uri);
+            report.putString("picker", "EXACT_JPEG_OK");
             resolver.delete(uri,null,null);
             checkControls(activity);
             report.putString("result","REMOTE_SMOKE_OK");
@@ -53,6 +55,70 @@ public final class Smoke extends Instrumentation {
             report.putString("error", android.util.Log.getStackTraceString(problem));
             finish(Activity.RESULT_CANCELED, report);
         } finally { disk.shutdownNow(); }
+    }
+
+    public static final class PickResult extends Fragment {
+        final CompletableFuture<Uri> result = new CompletableFuture<>();
+        @Override public void onActivityResult(int requestCode, int code, Intent data) {
+            result.complete(code == Activity.RESULT_OK && data != null ? data.getData() : null);
+        }
+    }
+
+    private static String displayName(ContentResolver resolver, Uri uri) {
+        try (android.database.Cursor cursor = resolver.query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst()) throw new AssertionError("Missing JPEG");
+            return cursor.getString(0);
+        }
+    }
+    private void checkPicker(Activity activity, Uri uri) throws Exception {
+        String name = displayName(activity.getContentResolver(), uri);
+        if (!ChatMap.validName(name)) throw new AssertionError("Unexpected filename");
+        UiAutomation automation = getUiAutomation();
+        PickResult request = new PickResult();
+        runOnMainSync(() -> {
+            activity.getFragmentManager().beginTransaction().add(request,"result").commitNow();
+            LinearLayout menu = new LinearLayout(activity);
+            menu.setOrientation(LinearLayout.VERTICAL);
+            menu.setPadding(20,120,20,20);
+            menu.addView(new EditText(activity));
+            Button plus = new Button(activity);
+            plus.setContentDescription("Добавить фото и файлы");
+            plus.setOnClickListener(v -> {
+                menu.removeAllViews();
+                Button files = new Button(activity);
+                files.setText("Files");
+                files.setAllCaps(false);
+                files.setOnClickListener(b -> request.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 42));
+                menu.addView(files);
+            });
+            menu.addView(plus);
+            activity.setContentView(menu);
+        });
+        ChatFlow flow = new ChatFlow(0,false,name);
+        ChatWindow composer = sample(automation);
+        if (flow.step(composer.screen,1800) != ChatFlow.Action.OPEN_ADD || !composer.click(Labels.Kind.ADD))
+            throw new AssertionError("Attachment menu missing");
+        ChatWindow menu = sample(automation);
+        if (flow.step(menu.screen,2500) != ChatFlow.Action.OPEN_FILES || !menu.click(Labels.Kind.FILES))
+            throw new AssertionError("Files action missing");
+        long start = SystemClock.elapsedRealtime();
+        while (SystemClock.elapsedRealtime() - start < 15000) {
+            SystemClock.sleep(450);
+            android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+            if (root == null || !ChatMap.documents(String.valueOf(root.getPackageName()))) continue;
+            PhotoPicker picker = new PhotoPicker(root, name);
+            ChatFlow.Action action = flow.step(picker.screen,3000 + SystemClock.elapsedRealtime() - start);
+            if (action == ChatFlow.Action.WAIT) continue;
+            if (action != ChatFlow.Action.PICK_FILE || !picker.select())
+                throw new AssertionError("File choice failed: " + action + " matches=" + picker.screen.matches);
+            Uri actual = request.result.get(8,TimeUnit.SECONDS);
+            if (actual == null || !name.equals(displayName(activity.getContentResolver(), actual)))
+                throw new AssertionError("Wrong result from DocumentsUI");
+            return;
+        }
+        throw new AssertionError("Camera JPEG not visible in system Files");
     }
 
     // Test the production accessibility parser on our own mock controls, never on a user's chat.
