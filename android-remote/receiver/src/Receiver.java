@@ -58,7 +58,7 @@ public final class Receiver extends Panel implements Link.Listener {
 
     private void explain() {
         new AlertDialog.Builder(this).setTitle("Управление ChatGPT")
-            .setMessage("Включите «Приёмник • ChatGPT» в специальных возможностях. Служба сможет читать интерфейс ChatGPT и нажимать его кнопки. Если прямая передача не сработает, она откроет «Файлы» и по точному имени выберет сделанный снимок в системном окне. Во время сеанса она проверяет вложение, отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
+            .setMessage("Включите «Приёмник • ChatGPT» в специальных возможностях. Служба сможет читать интерфейс ChatGPT и нажимать его кнопки. Если прямая передача не сработает, она откроет «Файлы» и по точному имени выберет снимок в системном окне. На время сеанса в «Файлах» будет доступен источник Remote только с этим снимком. Во время сеанса она проверяет вложение, отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
             .setPositiveButton("Открыть настройки", (d,i) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             .setNegativeButton("Отмена", null).show();
     }
@@ -160,7 +160,7 @@ public final class Receiver extends Panel implements Link.Listener {
             boolean direct = supportsShare();
             Intent intent = direct ? share(photo.uri) : launchChat();
             if (intent == null) throw new ActivityNotFoundException();
-            assistant.begin(answer, direct, photo.filename);
+            assistant.begin(answer, direct, photo.filename, photo.uri);
             try {
                 startActivity(intent);
             } catch (ActivityNotFoundException | SecurityException rejected) {

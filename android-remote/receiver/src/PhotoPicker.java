@@ -7,23 +7,39 @@ import java.util.*;
 final class PhotoPicker {
     final ChatFlow.Screen screen = new ChatFlow.Screen();
     private final String name;
-    private AccessibilityNodeInfo target, label, list;
+    private AccessibilityNodeInfo target, label, list, drawer, source;
+    private final String rootTitle;
     private final Set<AccessibilityNodeInfo> rows = new HashSet<>();
     private int visited;
     private boolean conflict;
     static final class Layout {
         private long since = -1;
-        private boolean tried;
+        private boolean triedList, opened, chosen;
         boolean switchIfNeeded(PhotoPicker view, long now) {
             if (since < 0) since = now;
-            if (tried || now - since < 1000 || view.screen.matches != 0 || view.list == null) return false;
-            tried = true;
-            return view.list.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            if (view.screen.matches != 0) return false;
+            if (opened && !chosen && view.source != null) {
+                chosen = true;
+                since = now;
+                return view.source.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            if (now - since < 1000) return false;
+            if (!triedList && view.list != null) {
+                triedList = true;
+                since = now;
+                return view.list.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            if (!opened && view.drawer != null) {
+                opened = true;
+                return view.drawer.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            return false;
         }
     }
 
     PhotoPicker(AccessibilityNodeInfo root, String name) {
         this.name = name;
+        rootTitle = ChatMap.validName(name) ? ChatMap.rootTitle(name) : null;
         screen.picker = true;
         if (!ChatMap.validName(name)) return;
         visit(root, 0);
@@ -42,6 +58,18 @@ final class PhotoPicker {
                 } else conflict = true;
             }
             String id = n.getViewIdResourceName();
+            if (rootTitle.equals(String.valueOf(n.getText())) || rootTitle.equals(String.valueOf(n.getContentDescription()))) {
+                AccessibilityNodeInfo candidate = clickable(n);
+                if (candidate != null) {
+                    if (source != null && !source.equals(candidate)) conflict = true;
+                    source = candidate;
+                }
+            }
+            String description = Labels.normalize(n.getContentDescription());
+            if (description.equals("show roots") || description.equals("show navigation drawer")
+                    || description.equals("показать корневые папки") || description.equals("показать источники")
+                    || description.equals("открыть панель навигации") || description.equals("показать корни")
+                    || description.equals("показать меню навигации")) drawer = clickable(n);
             if (Labels.listView(n.getContentDescription()) ||
                     (id != null && id.endsWith(":id/menu_list"))) {
                 AccessibilityNodeInfo option = clickable(n);

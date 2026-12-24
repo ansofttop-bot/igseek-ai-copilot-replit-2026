@@ -57,7 +57,7 @@ public final class ChatAssistant extends AccessibilityService {
     }
     boolean running() { return flow != null; }
 
-    void begin(CompletableFuture<Integer> result, boolean direct, String photoName) {
+    void begin(CompletableFuture<Integer> result, boolean direct, String photoName, android.net.Uri photoUri) {
         if (running()) stop("Предыдущий сеанс завершён.");
         lastStatus = null;
         started = SystemClock.elapsedRealtime();
@@ -65,6 +65,7 @@ public final class ChatAssistant extends AccessibilityService {
         filename = photoName;
         flow = new ChatFlow(started, direct, filename);
         receipt = result;
+        ShotProvider.offer(this,filename,photoUri);
         absent = 0; entered = local = speaking = nativeRead = playbackSeen = false;
         answer = "";
         IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
@@ -274,6 +275,7 @@ public final class ChatAssistant extends AccessibilityService {
         if (!running()) return;
         flow = null;
         filename = null;
+        ShotProvider.clear(this);
         try { pickerEvents(false); } catch (RuntimeException ignored) {}
         timer.removeCallbacksAndMessages(null);
         receipt.complete(Wire.CHAT_ERROR);

@@ -11,6 +11,10 @@ final class ChatMap {
     static final String FILES = "com.android.documentsui";
     static final String GOOGLE_FILES = "com.google.android.documentsui";
     static boolean documents(String pkg) { return FILES.equals(pkg) || GOOGLE_FILES.equals(pkg); }
+    static String rootTitle(String name) {
+        if (!validName(name)) throw new IllegalArgumentException();
+        return "Remote " + name.substring(7,15);
+    }
     static boolean validName(String name) {
         return name != null && name.matches("Remote_[a-f0-9]{16}\\.jpg");
     }

@@ -45,7 +45,8 @@ public final class Smoke extends Instrumentation {
                     || !uri.equals(share.getClipData().getItemAt(0).getUri())
                     || (share.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0)
                 throw new AssertionError("Invalid share intent");
-            checkPicker(activity, uri);
+            ShotProvider.offer(activity,displayName(resolver,uri),uri);
+            try { checkPicker(activity, uri); } finally { ShotProvider.clear(activity); }
             report.putString("picker", "EXACT_JPEG_OK");
             resolver.delete(uri,null,null);
             checkControls(activity);
@@ -123,6 +124,9 @@ public final class Smoke extends Instrumentation {
             Uri actual = request.result.get(8,TimeUnit.SECONDS);
             if (actual == null || !name.equals(displayName(activity.getContentResolver(), actual)))
                 throw new AssertionError("Wrong result from DocumentsUI");
+            try (java.io.InputStream data = activity.getContentResolver().openInputStream(actual)) {
+                if (data == null || data.read()!=255 || data.read()!=216) throw new AssertionError("JPEG not readable");
+            }
             return;
         }
         StringBuilder debug = new StringBuilder("Picker package=" + lastPackage);
