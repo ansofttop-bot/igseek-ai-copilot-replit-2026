@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Self-contained SDK build. No third-party dependencies or signing keys in source.
+set -euo pipefail
+cd "$(dirname "$0")"
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+bt="$sdk/build-tools/35.0.0"
+platform="$sdk/platforms/android-35/android.jar"
+[[ -x "$bt/d8" && -f "$platform" ]] || { echo 'Set ANDROID_HOME and install Android SDK 35 + Build Tools 35.0.0'; exit 1; }
+compile_java() { java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 "$@"; }
+
+mkdir -p build/{tests,apks}
+compile_java -d build/tests shared/src/Wire.java receiver/src/{ChatFlow,Labels}.java tests/*.java
+java -ea -cp build/tests io.igseek.remote.Checks
+
+if [[ ! -e build/debug.jks ]]; then
+  keytool -genkeypair -keystore build/debug.jks -storepass android -keypass android \
+    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname 'CN=Android Debug,O=Android,C=US' >/dev/null
+fi
+for app in sender receiver; do
+  out="build/$app"
+  rm -rf "$out"
+  mkdir -p "$out"/{classes,dex,gen}
+  "$bt/aapt2" compile --dir "$app/res" -o "$out/res.zip"
+  "$bt/aapt2" link -I "$platform" --manifest "$app/AndroidManifest.xml" \
+    --min-sdk-version 29 --target-sdk-version 35 --java "$out/gen" \
+    --version-code 1 --version-name 1.0 -o "$out/raw.apk" "$out/res.zip"
+  compile_java -source 8 -target 8 -Xlint:-options -bootclasspath "$platform:$bt/core-lambda-stubs.jar" \
+    -d "$out/classes" shared/src/*.java "$app"/src/*.java "$out"/gen/io/igseek/"$app"/R.java
+  (cd "$out/classes" && zip -q -r ../app.jar .)
+  "$bt/d8" --min-api 29 --lib "$platform" --output "$out/dex" "$out/app.jar"
+  zip -q -j "$out/raw.apk" "$out"/dex/*.dex
+  "$bt/zipalign" -f 4 "$out/raw.apk" "$out/aligned.apk"
+  apk="build/apks/$app.apk"
+  "$bt/apksigner" sign --ks build/debug.jks --ks-pass pass:android --key-pass pass:android \
+    --v4-signing-enabled false --out "$apk" "$out/aligned.apk"
+  "$bt/apksigner" verify --verbose "$apk"
+  "$bt/zipalign" -c 4 "$apk"
+  "$bt/aapt2" dump permissions "$apk" | tee "$out/permissions.txt"
+  if grep -Eq 'INTERNET|RECORD_AUDIO|ACCESS_WIFI_STATE|READ_MEDIA|READ_EXTERNAL_STORAGE' "$out/permissions.txt"; then
+    echo 'Unexpected permission'; exit 1
+  fi
+  if [[ "$app" == sender ]] && grep -q 'CAMERA' "$out/permissions.txt"; then exit 1; fi
+done
+(cd build/apks && sha256sum sender.apk receiver.apk | tee SHA256SUMS)

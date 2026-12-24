@@ -1,0 +1,172 @@
+package io.igseek.remote;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+public final class Receiver extends Panel implements Link.Listener {
+    private final ExecutorService disk = Executors.newSingleThreadExecutor();
+    private final Wire.Slot<Uri> slot = new Wire.Slot<>();
+    private Button start, access;
+    private ImageView image;
+    private TextureView preview;
+    private TextView hint, checks;
+    private FrameLayout frame;
+    private RearCamera camera;
+    private Link link;
+    private String reason;
+    private boolean armed;
+
+    @Override String[] permissions() {
+        ArrayList<String> p = new ArrayList<>(Arrays.asList(super.permissions()));
+        p.add(Manifest.permission.CAMERA);
+        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
+        return p.toArray(new String[0]);
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        panel("Приёмник", "ТЕЛЕФОН  02", BLUE);
+        frame = new FrameLayout(this);
+        frame.setBackground(bg(0xff111b26, 20)); frame.setClipToOutline(true);
+        hint = new TextView(this); hint.setGravity(Gravity.CENTER);
+        hint.setTextColor(SUB); hint.setTextSize(15);
+        hint.setText("Задняя камера\nСнимок появится здесь");
+        preview = new TextureView(this); preview.setVisibility(View.INVISIBLE);
+        image = new ImageView(this); image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        frame.addView(hint); frame.addView(preview); frame.addView(image);
+        add(frame, 194, 8);
+        start = button("Включить приём", BLUE, BG, 64, 16, this::toggle);
+        checks = label("", 14, SUB, 16);
+        access = button("Настроить озвучку и отправку", SURFACE, LIGHT, 54, 12, this::explain);
+        label("Заранее войдите в ChatGPT и выберите наушники для мультимедиа. Держите приёмник открытым. По второй команде он передаст снимок в ChatGPT и попробует отправить «реши».", 14, SUB, 14);
+        label("После первого чтения ответ повторяется раз в минуту. Для отключения вернитесь сюда или нажмите «Стоп» в уведомлении.", 14, SUB, 10);
+    }
+
+    private void explain() {
+        new AlertDialog.Builder(this).setTitle("Управление ChatGPT")
+            .setMessage("Включите «Приёмник • ChatGPT» в специальных возможностях. Служба сможет читать интерфейс ChatGPT и нажимать его кнопки. Во время сеанса она проверяет вложение, отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
+            .setPositiveButton("Открыть настройки", (d,i) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+            .setNegativeButton("Отмена", null).show();
+    }
+    private Intent share(Uri photo) {
+        Intent send = new Intent(Intent.ACTION_SEND).setPackage(ChatAssistant.APP)
+            .setType("image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (photo != null) {
+            send.putExtra(Intent.EXTRA_STREAM, photo);
+            send.putExtra(Intent.EXTRA_TEXT, ChatFlow.PROMPT);
+            send.setClipData(ClipData.newUri(getContentResolver(), "Remote", photo));
+        }
+        return send;
+    }
+    private boolean supportsShare() { return share(null).resolveActivity(getPackageManager()) != null; }
+    private boolean unlocked() {
+        return visible && !getSystemService(KeyguardManager.class).isKeyguardLocked() &&
+            getSystemService(PowerManager.class).isInteractive();
+    }
+    private String check() {
+        if (!granted()) return "Разрешите доступ к камере, Bluetooth и уведомлениям.";
+        if (!bluetoothReady() || peer == null) return "Выберите пульт в списке Bluetooth.";
+        if (!supportsShare()) return "Установите ChatGPT с поддержкой передачи изображений.";
+        if (ChatAssistant.active == null) return "Включите службу «Приёмник • ChatGPT».";
+        if (!AudioGuard.headphones(this)) return "Подключите наушники к этому телефону.";
+        if (!unlocked()) return "Разблокируйте телефон.";
+        return null;
+    }
+    @Override void refresh() {
+        boolean idle = link == null;
+        enable(choose, idle); enable(access, idle);
+        enable(start, !idle || peer != null);
+        start.setText(idle ? "Включить приём" : "Остановить приём");
+        if (idle && peer != null) {
+            String error = check();
+            if (reason != null) note(reason, SUB);
+            else note(error == null ? "Готов к работе. Включите приём." : error, error == null ? MINT : ALERT);
+        }
+        checks.setText("ChatGPT  " + (supportsShare() ? "✓" : "—") + "      Служба  " +
+            (ChatAssistant.active != null ? "✓" : "—") + "      Наушники  " +
+            (AudioGuard.headphones(this) ? "✓" : "—"));
+    }
+    @Override void changedPeer() { disarm(false); reason = null; }
+    private void toggle() {
+        reason = null;
+        if (link != null) { disarm(false); refresh(); return; }
+        String error = check();
+        if (error != null) { refresh(); note(error, ALERT); return; }
+        frame.setKeepScreenOn(true);
+        image.setImageDrawable(null); hint.setVisibility(View.VISIBLE);
+        link = new Link(adapter, peer, this);
+        refresh(); note("Подключаю Bluetooth…", SUB);
+        link.start();
+    }
+    @Override public void opened() {
+        armed = true;
+        note("Жду команду «Сделать фото». Оставьте экран открытым.", MINT);
+    }
+    @Override public void failed() {
+        disarm(false); reload();
+        note("Связь прервана. Проверьте Bluetooth.", ALERT);
+    }
+    @Override public void command(Wire wire, CompletableFuture<Integer> answer) {
+        if (!armed || !unlocked() || !hasWindowFocus()) { answer.complete(Wire.NOT_READY); return; }
+        if (camera != null) { answer.complete(Wire.BUSY); return; }
+        if (wire.operation == Wire.CAPTURE) {
+            slot.reset(); image.setImageDrawable(null); hint.setVisibility(View.GONE);
+            preview.setVisibility(View.VISIBLE); note("Снимаю задней камерой…", BLUE);
+            camera = new RearCamera(this,preview,disk);
+            camera.start((uri, thumb) -> {
+                camera = null;
+                preview.setVisibility(View.INVISIBLE);
+                if (uri == null) {
+                    hint.setVisibility(View.VISIBLE); note("Не удалось сделать снимок.", ALERT);
+                    answer.complete(Wire.CAMERA_ERROR); return;
+                }
+                image.setImageBitmap(thumb);
+                slot.save(wire.ticket,uri);
+                note("Сохранено в Pictures/Remote. Жду вторую команду.", MINT);
+                answer.complete(Wire.SAVED);
+            });
+            return;
+        }
+        ChatAssistant assistant = ChatAssistant.active;
+        if (!AudioGuard.headphones(this)) { answer.complete(Wire.AUDIO_ERROR); return; }
+        if (assistant == null || !supportsShare()) { answer.complete(Wire.NOT_READY); return; }
+        Uri photo = slot.take(wire.ticket);
+        if (photo == null) { answer.complete(Wire.INVALID); return; }
+        try {
+            Intent intent = share(photo);
+            assistant.begin(answer);
+            startActivity(intent);
+            disarm(true);
+        } catch (RuntimeException e) {
+            answer.complete(Wire.CHAT_ERROR);
+            assistant.stop("Не удалось передать фото в ChatGPT.");
+            note("Ошибка передачи в ChatGPT.", ALERT);
+        }
+    }
+    private void disarm(boolean replying) {
+        armed = false;
+        if (link != null) link.shutdown(replying);
+        link = null;
+        if (camera != null) { camera.cancel(); camera = null; }
+        slot.reset(); frame.setKeepScreenOn(false); preview.setVisibility(View.INVISIBLE);
+    }
+    @Override protected void onResume() {
+        ChatAssistant service = ChatAssistant.active;
+        if (service != null && service.running()) service.stop("Озвучка остановлена.");
+        reason = ChatAssistant.lastStatus;
+        ChatAssistant.lastStatus = null;
+        super.onResume();
+        ui.postDelayed(() -> { if (visible && link == null) refresh(); }, 600);
+    }
+    @Override protected void onPause() { disarm(false); super.onPause(); }
+    @Override protected void onDestroy() { disk.shutdownNow(); super.onDestroy(); }
+}
