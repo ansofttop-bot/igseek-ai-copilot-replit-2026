@@ -18,17 +18,22 @@ if [[ ! -e build/debug.jks ]]; then
     -dname 'CN=Android Debug,O=Android,C=US' >/dev/null
 fi
 for app in sender receiver; do
+  # The controller only needs paired Bluetooth. MediaStore capture on the receiver requires API 29.
+  case "$app" in
+    sender)   min_api=24; version_code=2; version_name=1.1 ;;
+    receiver) min_api=29; version_code=1; version_name=1.0 ;;
+  esac
   out="build/$app"
   rm -rf "$out"
   mkdir -p "$out"/{classes,dex,gen}
   "$bt/aapt2" compile --dir "$app/res" -o "$out/res.zip"
   "$bt/aapt2" link -I "$platform" --manifest "$app/AndroidManifest.xml" \
-    --min-sdk-version 29 --target-sdk-version 35 --java "$out/gen" \
-    --version-code 1 --version-name 1.0 -o "$out/raw.apk" "$out/res.zip"
+    --min-sdk-version "$min_api" --target-sdk-version 35 --java "$out/gen" \
+    --version-code "$version_code" --version-name "$version_name" -o "$out/raw.apk" "$out/res.zip"
   compile_java -source 8 -target 8 -Xlint:-options -bootclasspath "$platform:$bt/core-lambda-stubs.jar" \
     -d "$out/classes" shared/src/*.java "$app"/src/*.java "$out"/gen/io/igseek/"$app"/R.java
   (cd "$out/classes" && zip -q -r ../app.jar .)
-  "$bt/d8" --min-api 29 --lib "$platform" --output "$out/dex" "$out/app.jar"
+  "$bt/d8" --min-api "$min_api" --lib "$platform" --output "$out/dex" "$out/app.jar"
   zip -q -j "$out/raw.apk" "$out"/dex/*.dex
   "$bt/zipalign" -f 4 "$out/raw.apk" "$out/aligned.apk"
   apk="build/apks/$app.apk"
@@ -36,6 +41,12 @@ for app in sender receiver; do
     --v4-signing-enabled false --out "$apk" "$out/aligned.apk"
   "$bt/apksigner" verify --verbose "$apk"
   "$bt/zipalign" -c 4 "$apk"
+  "$bt/aapt2" dump badging "$apk" > "$out/badging.txt"
+  grep -Fx "minSdkVersion:'$min_api'" "$out/badging.txt"
+  if [[ "$app" == sender ]]; then
+    # Nougat checks the APK v2 signature, unlike the API 29+ receiver.
+    "$bt/apksigner" verify --min-sdk-version 24 --max-sdk-version 24 --verbose "$apk"
+  fi
   "$bt/aapt2" dump permissions "$apk" | tee "$out/permissions.txt"
   if grep -Eq 'INTERNET|RECORD_AUDIO|ACCESS_WIFI_STATE|READ_MEDIA|READ_EXTERNAL_STORAGE' "$out/permissions.txt"; then
     echo 'Unexpected permission'; exit 1
