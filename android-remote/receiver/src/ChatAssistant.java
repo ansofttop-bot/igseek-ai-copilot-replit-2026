@@ -20,6 +20,7 @@ public final class ChatAssistant extends AccessibilityService {
     private static final int NOTICE = 411;
     static ChatAssistant active;
     static String lastStatus;
+    final ResetChannel resets = new ResetChannel(this);
 
     private final Handler timer = new Handler(Looper.getMainLooper());
     private final ChatFlow.Repeat repeat = new ChatFlow.Repeat();
@@ -52,6 +53,7 @@ public final class ChatAssistant extends AccessibilityService {
     }
     @Override public void onDestroy() { releaseService(); super.onDestroy(); }
     private void releaseService() {
+        resets.close();
         if (running()) stop("Служба отключена.");
         if (active == this) active = null;
     }
@@ -275,7 +277,7 @@ public final class ChatAssistant extends AccessibilityService {
         if (!running()) return;
         flow = null;
         filename = null;
-        ShotProvider.clear(this);
+        try { ShotProvider.clear(this); } catch (RuntimeException ignored) {}
         try { pickerEvents(false); } catch (RuntimeException ignored) {}
         timer.removeCallbacksAndMessages(null);
         receipt.complete(Wire.CHAT_ERROR);
@@ -291,6 +293,9 @@ public final class ChatAssistant extends AccessibilityService {
         screen = null; answer = "";
         try { unregisterReceiver(unplug); } catch (IllegalArgumentException ignored) {}
         getSystemService(NotificationManager.class).cancel(NOTICE);
+        local = speaking = nativeRead = playbackSeen = entered = false;
+        layout = null;
+        resets.afterError();
         lastStatus = why;
         Toast.makeText(this,why,Toast.LENGTH_LONG).show();
     }

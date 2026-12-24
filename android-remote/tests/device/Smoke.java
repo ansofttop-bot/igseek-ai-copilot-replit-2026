@@ -21,6 +21,8 @@ public final class Smoke extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitForIdleSync();
             if (activity.isFinishing()) throw new AssertionError("Receiver did not launch");
+            checkReset(activity);
+            report.putString("reset", "CAPTURE_CANCELLED_AND_HOME_VISIBLE");
             CompletableFuture<Uri> result = new CompletableFuture<>();
             runOnMainSync(() -> {
                 TextureView texture = new TextureView(activity);
@@ -56,6 +58,37 @@ public final class Smoke extends Instrumentation {
             report.putString("error", android.util.Log.getStackTraceString(problem));
             finish(Activity.RESULT_CANCELED, report);
         } finally { disk.shutdownNow(); }
+    }
+
+    // Exercise the same cleanup used by the Bluetooth reset before committing a JPEG.
+    private void checkReset(Receiver activity) throws Exception {
+        CompletableFuture<Integer> pending = new CompletableFuture<>();
+        runOnMainSync(() -> {
+            activity.capture(new Wire(Wire.CAPTURE, java.util.UUID.randomUUID()),pending);
+            activity.restartCycle();
+        });
+        if (pending.get(3,TimeUnit.SECONDS) != Wire.NOT_READY)
+            throw new AssertionError("Reset did not cancel pending capture");
+        UiAutomation automation = getUiAutomation();
+        runOnMainSync(() -> activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)));
+        waitForWindow(automation, false);
+        runOnMainSync(() -> activity.startActivity(ResetChannel.home(activity)));
+        waitForWindow(automation, true);
+        waitForIdleSync();
+        if (activity.isDestroyed() || !activity.visible || activity.isFinishing())
+            throw new AssertionError("Receiver did not resume");
+    }
+    private void waitForWindow(UiAutomation automation,boolean home) throws Exception {
+        for (int i=0;i<40;i++) {
+            SystemClock.sleep(200);
+            android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+            if (root == null) continue;
+            String name = String.valueOf(root.getPackageName());
+            if (!home && name.equals("com.android.settings")) return;
+            if (home && name.equals("io.igseek.receiver")
+                    && !root.findAccessibilityNodeInfosByText("Снимок появится здесь").isEmpty()) return;
+        }
+        throw new AssertionError("Expected window not visible, home=" + home);
     }
 
     public static final class PickResult extends Fragment {

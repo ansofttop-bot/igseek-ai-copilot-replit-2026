@@ -51,7 +51,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
           script: bash android-remote/test-device.sh
-      - name: Install sender and verify both buttons on Android 7.0
+      - name: Install sender and verify both commands and reset on Android 7.0
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 24

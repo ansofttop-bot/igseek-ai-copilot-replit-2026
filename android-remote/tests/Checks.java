@@ -22,13 +22,15 @@ public final class Checks {
     }
     private static void wire() throws Exception {
         UUID id = UUID.randomUUID();
-        for (int op : new int[]{Wire.CAPTURE,Wire.SOLVE}) {
+        for (int op : new int[]{Wire.CAPTURE,Wire.SOLVE,Wire.RESET}) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             new Wire(op,id).write(out);
             byte[] data = out.toByteArray();
             check(data.length == 21);
             Wire request = Wire.read(new ByteArrayInputStream(data));
             check(request.operation == op && request.ticket.equals(id));
+            check(request.service().equals(op == Wire.RESET ? Wire.RESET_SERVICE : Wire.SERVICE));
+            check(!Wire.RESET_SERVICE.equals(Wire.SERVICE));
             invalid(java.util.Arrays.copyOf(data,20));
             data[4] = 8; invalid(data);
             data[0] = 0; invalid(data);

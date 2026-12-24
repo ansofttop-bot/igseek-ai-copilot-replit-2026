@@ -14,8 +14,9 @@ adb shell uiautomator dump /data/local/tmp/remote.xml
 adb exec-out cat /data/local/tmp/remote.xml > build/sender.xml
 grep -q 'Сделать фото' build/sender.xml
 grep -q 'Открыть ChatGPT' build/sender.xml
+grep -q 'Сбросить цикл' build/sender.xml
 adb shell am force-stop io.igseek.sender
-echo "Sender launched with both buttons on API $api"
+echo "Sender launched with both commands and reset on API $api"
 if [[ "${1:-}" == --sender-only ]]; then exit 0; fi
 adb install -g build/apks/receiver.apk
 adb install build/device/checks.apk
