@@ -11,13 +11,13 @@ final class PhotoPicker {
     private final String rootTitle;
     private final Set<AccessibilityNodeInfo> rows = new HashSet<>();
     private int visited;
-    private boolean conflict;
+    private boolean incomplete, duplicateSource;
     static final class Layout {
         private long since = -1;
         private boolean triedList, opened, chosen;
         boolean switchIfNeeded(PhotoPicker view, long now) {
             if (since < 0) since = now;
-            if (view.screen.matches != 0) return false;
+            if (view.screen.matches != 0 || view.incomplete || view.duplicateSource) return false;
             if (opened && !chosen && view.source != null) {
                 chosen = true;
                 since = now;
@@ -43,25 +43,25 @@ final class PhotoPicker {
         screen.picker = true;
         if (!ChatMap.validName(name)) return;
         visit(root, 0);
-        screen.matches = conflict ? 2 : rows.size();
+        screen.matches = incomplete ? 0 : rows.size();
     }
     private void visit(AccessibilityNodeInfo n, int depth) {
         if (n == null) return;
-        if (++visited > 500 || depth > 32) { conflict = true; return; }
+        if (++visited > 500 || depth > 32) { incomplete = true; return; }
         if (n.isVisibleToUser() && n.isEnabled() && !n.isEditable()) {
             if (matches(n)) {
-                AccessibilityNodeInfo row = clickable(n);
+                AccessibilityNodeInfo row = documentRow(n);
                 if (row != null) {
                     rows.add(row);
                     label = n;
                     target = row;
-                } else conflict = true;
+                } else incomplete = true;
             }
             String id = n.getViewIdResourceName();
             if (rootTitle.equals(String.valueOf(n.getText())) || rootTitle.equals(String.valueOf(n.getContentDescription()))) {
                 AccessibilityNodeInfo candidate = clickable(n);
                 if (candidate != null) {
-                    if (source != null && !source.equals(candidate)) conflict = true;
+                    if (source != null && !source.equals(candidate)) duplicateSource = true;
                     source = candidate;
                 }
             }
@@ -82,6 +82,21 @@ final class PhotoPicker {
         return n.isEnabled() && n.isVisibleToUser() && !n.isEditable()
             && (name.equals(String.valueOf(n.getText())) || Labels.fileDescription(n.getContentDescription(),name));
     }
+    // A row can expose the same name through the title, preview and row description.
+    // Always resolve them to the owning document, never to the preview button.
+    private static AccessibilityNodeInfo documentRow(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo candidate = null;
+        for (int i=0; i<10 && n!=null; i++, n=n.getParent()) {
+            if (n.isEditable() || !n.isEnabled()) return null;
+            String id = n.getViewIdResourceName();
+            if (id != null && id.endsWith(":id/item_root"))
+                return n.isVisibleToUser() && n.isClickable() ? n : null;
+            if (n.getCollectionInfo()!=null || (i>0 && n.isScrollable())) break;
+            if (n.isClickable() && n.isVisibleToUser() && (id == null || !id.endsWith(":id/preview_icon")))
+                candidate = n;
+        }
+        return candidate;
+    }
     private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) {
         for (int i = 0; i < 5 && n != null; i++, n = n.getParent()) {
             if (n.isScrollable() || n.isEditable() || !n.isEnabled()) return null;
@@ -91,6 +106,6 @@ final class PhotoPicker {
     }
     boolean select() {
         return screen.matches == 1 && label.refresh() && matches(label)
-            && target.equals(clickable(label)) && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            && target.equals(documentRow(label)) && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 }

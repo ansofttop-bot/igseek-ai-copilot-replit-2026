@@ -119,8 +119,11 @@ public final class Smoke extends Instrumentation {
                 layout.switchIfNeeded(picker,SystemClock.elapsedRealtime());
                 continue;
             }
-            if (action != ChatFlow.Action.PICK_FILE || !picker.select())
-                throw new AssertionError("File choice failed: " + action + " matches=" + picker.screen.matches);
+            if (action != ChatFlow.Action.PICK_FILE || !picker.select()) {
+                StringBuilder info = new StringBuilder("File choice failed: " + action + " matches=" + picker.screen.matches);
+                describe(root,info,0);
+                throw new AssertionError(info.toString());
+            }
             Uri actual = request.result.get(8,TimeUnit.SECONDS);
             if (actual == null || !name.equals(displayName(activity.getContentResolver(), actual)))
                 throw new AssertionError("Wrong result from DocumentsUI");
