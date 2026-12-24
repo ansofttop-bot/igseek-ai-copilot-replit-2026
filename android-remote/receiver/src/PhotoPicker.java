@@ -7,21 +7,24 @@ import java.util.*;
 final class PhotoPicker {
     final ChatFlow.Screen screen = new ChatFlow.Screen();
     private final String name;
-    private AccessibilityNodeInfo target, label, list, drawer, source;
+    private AccessibilityNodeInfo target, label, list, drawer, shortcut, drawerSource;
     private final String rootTitle;
     private final Set<AccessibilityNodeInfo> rows = new HashSet<>();
     private int visited;
-    private boolean incomplete, duplicateSource;
+    private boolean incomplete;
     static final class Layout {
         private long since = -1;
         private boolean triedList, opened, chosen;
         boolean switchIfNeeded(PhotoPicker view, long now) {
             if (since < 0) since = now;
-            if (view.screen.matches != 0 || view.incomplete || view.duplicateSource) return false;
-            if (opened && !chosen && view.source != null) {
-                chosen = true;
+            if (view.screen.matches != 0 || view.incomplete) return false;
+            // DocumentsUI can expose our unique session root twice, as a Recent
+            // shortcut behind the drawer and as a separate entry in the drawer.
+            AccessibilityNodeInfo source = opened ? view.drawerSource : view.shortcut;
+            if (!chosen && source != null && now - since >= 500) {
+                chosen = source.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 since = now;
-                return view.source.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                return chosen;
             }
             if (now - since < 1000) return false;
             if (!triedList && view.list != null) {
@@ -29,7 +32,7 @@ final class PhotoPicker {
                 since = now;
                 return view.list.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             }
-            if (!opened && view.drawer != null) {
+            if (!opened && !chosen && view.drawer != null) {
                 opened = true;
                 return view.drawer.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             }
@@ -61,8 +64,8 @@ final class PhotoPicker {
             if (rootTitle.equals(String.valueOf(n.getText())) || rootTitle.equals(String.valueOf(n.getContentDescription()))) {
                 AccessibilityNodeInfo candidate = clickable(n);
                 if (candidate != null) {
-                    if (source != null && !source.equals(candidate)) duplicateSource = true;
-                    source = candidate;
+                    if (rootTitle.equals(String.valueOf(n.getContentDescription()))) shortcut = candidate;
+                    else drawerSource = candidate;
                 }
             }
             String description = Labels.normalize(n.getContentDescription());
