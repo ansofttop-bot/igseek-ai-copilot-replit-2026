@@ -43,3 +43,20 @@ for app in sender receiver; do
   if [[ "$app" == sender ]] && grep -q 'CAMERA' "$out/permissions.txt"; then exit 1; fi
 done
 (cd build/apks && sha256sum sender.apk receiver.apk | tee SHA256SUMS)
+
+# This instrumentation package stays outside build/apks and is never distributed.
+if [[ "${1:-}" == "--device-tests" ]]; then
+  out=build/device
+  rm -rf "$out"
+  mkdir -p "$out"/{classes,dex}
+  "$bt/aapt2" link -I "$platform" --manifest tests/device/AndroidManifest.xml \
+    --min-sdk-version 29 --target-sdk-version 35 -o "$out/raw.apk"
+  compile_java -source 8 -target 8 -Xlint:-options -bootclasspath "$platform:$bt/core-lambda-stubs.jar" \
+    -classpath build/receiver/classes -d "$out/classes" tests/device/Smoke.java
+  (cd "$out/classes" && zip -q -r ../tests.jar .)
+  "$bt/d8" --min-api 29 --lib "$platform" --classpath build/receiver/app.jar --output "$out/dex" "$out/tests.jar"
+  zip -q -j "$out/raw.apk" "$out"/dex/*.dex
+  "$bt/zipalign" -f 4 "$out/raw.apk" "$out/aligned.apk"
+  "$bt/apksigner" sign --ks build/debug.jks --ks-pass pass:android --key-pass pass:android \
+    --out "$out/checks.apk" "$out/aligned.apk"
+fi

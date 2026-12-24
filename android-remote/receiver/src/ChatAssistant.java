@@ -29,7 +29,7 @@ public final class ChatAssistant extends AccessibilityService {
     private TextToSpeech tts;
     private boolean local, speaking, nativeRead, playbackSeen, entered;
     private int windowId;
-    private long started, absent, audioStart;
+    private long started, absent, audioStart, renewed;
     private String answer = "";
     private final BroadcastReceiver unplug = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { if (running()) stop("Наушники отключены."); }
@@ -70,9 +70,13 @@ public final class ChatAssistant extends AccessibilityService {
         screen = getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK,
             "Remote:ReadResponse");
         screen.setReferenceCounted(false);
-        screen.acquire(330000L);
+        keepAwake();
         notice("Проверяю фото и поле запроса…");
         timer.postDelayed(this::poll, 450);
+    }
+    private void keepAwake() {
+        renewed = SystemClock.elapsedRealtime();
+        screen.acquire(330000L);
     }
     private void notice(String detail) {
         PendingIntent stop = PendingIntent.getBroadcast(this, 0, new Intent(this, Stop.class),
@@ -112,8 +116,10 @@ public final class ChatAssistant extends AccessibilityService {
             return;
         }
         entered = true; absent = 0;
+        int currentWindow = root.getWindowId();
+        if (now - renewed >= 240000L) keepAwake();
         if (local) {
-            if (root.getWindowId() != windowId) { stop("Окно чата изменилось."); return; }
+            if (currentWindow != windowId) { stop("Окно чата изменилось."); return; }
             if (repeat.due(now, speaking)) speakLocal();
             return;
         }
@@ -122,13 +128,14 @@ public final class ChatAssistant extends AccessibilityService {
         if (nativeRead) {
             boolean media = getSystemService(AudioManager.class).isMusicActive();
             if (media || s.reading) playbackSeen = true;
-            if (!playbackSeen && now - audioStart > 15000 && !answer.isEmpty()) {
+            if (!playbackSeen && now - audioStart > 15000) {
+                if (answer.isEmpty()) { stop("Не удалось подтвердить начало озвучки."); return; }
                 nativeRead = false;
                 startLocal();
                 return;
             }
             if (!repeat.due(now, media || s.reading || s.generating)) return;
-            if (root.getWindowId() != windowId || !s.read || !s.draft.isEmpty() || s.attachments != 0 ||
+            if (currentWindow != windowId || !s.read || !s.draft.isEmpty() || s.attachments != 0 ||
                     !s.answer.equals(answer)) {
                 stop("Ответ больше не виден. Повтор остановлен."); return;
             }
@@ -150,7 +157,7 @@ public final class ChatAssistant extends AccessibilityService {
             case NATIVE:
             case LOCAL:
                 answer = s.answer;
-                windowId = root.getWindowId();
+                windowId = currentWindow;
                 if (s.read) readNative(view, now);
                 else startLocal();
                 break;
@@ -166,7 +173,7 @@ public final class ChatAssistant extends AccessibilityService {
         }
         nativeRead = true; playbackSeen = false; audioStart = now;
         repeat.started(now);
-        screen.acquire(330000L);
+        keepAwake();
         notice("Читает ChatGPT • повтор через минуту");
     }
     private void startLocal() {
@@ -202,7 +209,7 @@ public final class ChatAssistant extends AccessibilityService {
         int limit = Math.min(3500,TextToSpeech.getMaxSpeechInputLength());
         speaking = true;
         repeat.started(SystemClock.elapsedRealtime());
-        screen.acquire(330000L);
+        keepAwake();
         for (int p = 0; p < answer.length();) {
             int end = ChatFlow.chunk(answer, p, limit);
             String key = end == answer.length() ? "last" : "part" + p;

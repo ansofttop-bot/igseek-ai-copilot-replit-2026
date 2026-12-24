@@ -12,7 +12,7 @@ final class ChatWindow {
     private final Set<AccessibilityNodeInfo> attachments = new HashSet<>();
     private final StringBuilder answer = new StringBuilder();
     private AccessibilityNodeInfo editor;
-    private boolean ambiguous, ended;
+    private boolean ambiguous, ended, responseCopy;
     private int visited;
 
     ChatWindow(AccessibilityNodeInfo root) {
@@ -21,7 +21,7 @@ final class ChatWindow {
         screen.attachments = attachments.size();
         screen.send = controls.containsKey(Kind.SEND);
         screen.read = controls.containsKey(Kind.READ);
-        screen.copy = controls.containsKey(Kind.COPY);
+        screen.copy = screen.prompt ? responseCopy : controls.containsKey(Kind.COPY);
         screen.prior = controls.containsKey(Kind.HISTORY);
         screen.generating = controls.containsKey(Kind.GENERATING);
         screen.newChat = controls.containsKey(Kind.NEW_CHAT);
@@ -50,7 +50,10 @@ final class ChatWindow {
                 if (kind == Kind.OTHER && button != null && n.getChildCount() == 0) kind = Labels.kind(text);
                 if (kind != Kind.OTHER && button != null) {
                     if (kind == Kind.REMOVE) attachments.add(button);
-                    if (kind == Kind.COPY || kind == Kind.READ) ended = screen.prompt;
+                    if (screen.prompt && answer.length() > 0) {
+                        if (kind == Kind.COPY) responseCopy = true;
+                        if (kind == Kind.COPY || kind == Kind.READ) ended = true;
+                    }
                     if (button.isEnabled() || kind == Kind.GENERATING || kind == Kind.HISTORY) {
                         AccessibilityNodeInfo old = controls.put(kind, button);
                         if ((kind == Kind.SEND || kind == Kind.READ) && old != null && !old.equals(button))

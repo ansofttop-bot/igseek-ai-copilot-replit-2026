@@ -57,7 +57,7 @@ public final class Receiver extends Panel implements Link.Listener {
             .setPositiveButton("Открыть настройки", (d,i) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             .setNegativeButton("Отмена", null).show();
     }
-    private Intent share(Uri photo) {
+    Intent share(Uri photo) {
         Intent send = new Intent(Intent.ACTION_SEND).setPackage(ChatAssistant.APP)
             .setType("image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if (photo != null) {
@@ -96,6 +96,11 @@ public final class Receiver extends Panel implements Link.Listener {
             (AudioGuard.headphones(this) ? "✓" : "—"));
     }
     @Override void changedPeer() { disarm(false); reason = null; }
+    private void monitorSetup() {
+        if (!visible || isDestroyed()) return;
+        if (link == null && peer != null && granted() && !requesting) refresh();
+        ui.postDelayed(this::monitorSetup, 2500);
+    }
     private void toggle() {
         reason = null;
         if (link != null) { disarm(false); refresh(); return; }
@@ -165,8 +170,8 @@ public final class Receiver extends Panel implements Link.Listener {
         reason = ChatAssistant.lastStatus;
         ChatAssistant.lastStatus = null;
         super.onResume();
-        ui.postDelayed(() -> { if (visible && link == null) refresh(); }, 600);
+        ui.postDelayed(this::monitorSetup, 600);
     }
-    @Override protected void onPause() { disarm(false); super.onPause(); }
+    @Override protected void onPause() { ui.removeCallbacksAndMessages(null); disarm(false); super.onPause(); }
     @Override protected void onDestroy() { disk.shutdownNow(); super.onDestroy(); }
 }

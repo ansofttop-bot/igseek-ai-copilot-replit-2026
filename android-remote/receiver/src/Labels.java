@@ -22,7 +22,7 @@ final class Labels {
             case "прочитать вслух": case "читать вслух": case "озвучить":
             case "озвучить ответ": case "прочесть вслух": case "прослушать": return Kind.READ;
             case "stop reading": case "stop reading aloud": case "pause reading":
-            case "pause playback": case "остановить чтение": case "остановить озвучивание":
+            case "pause playback": case "остановить чтение": case "остановить чтение вслух": case "остановить озвучивание":
             case "приостановить чтение": case "приостановить воспроизведение": return Kind.STOP_READ;
             case "stop": case "stop generating": case "stop response": case "stop streaming":
             case "остановить": case "остановить генерацию": case "остановить ответ": return Kind.GENERATING;
@@ -31,7 +31,7 @@ final class Labels {
             case "скопировать ответ": case "копировать сообщение": return Kind.COPY;
             case "good response": case "bad response": case "edit message":
             case "хороший ответ": case "плохой ответ": case "изменить сообщение": return Kind.HISTORY;
-            case "новый чат": case "new chat": return Kind.NEW_CHAT;
+            case "новый чат": case "new chat": case "start a new chat": case "начать новый чат": return Kind.NEW_CHAT;
             default: return Kind.OTHER;
         }
     }
