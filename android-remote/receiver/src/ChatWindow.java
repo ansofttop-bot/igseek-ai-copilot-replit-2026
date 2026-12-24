@@ -36,11 +36,19 @@ final class ChatWindow {
         }
     }
 
+    // DocumentsUI and some virtual controls advertise ACTION_CLICK independently
+    // of View.isClickable(). No coordinate-based tap is needed for those nodes.
+    static boolean canClick(AccessibilityNodeInfo node) {
+        if (node.isClickable()) return true;
+        for (AccessibilityNodeInfo.AccessibilityAction action : node.getActionList())
+            if (action.getId() == AccessibilityNodeInfo.ACTION_CLICK) return true;
+        return false;
+    }
     private void visit(AccessibilityNodeInfo n, int depth, AccessibilityNodeInfo button) {
         if (n == null) return;
         try {
             if (depth > 40 || ++visited > 600) { ambiguous = true; return; }
-            if (n.isClickable()) button = n;
+            if (canClick(n)) button = n;
             if (n.isVisibleToUser()) {
                 String text = n.getText() == null ? "" : n.getText().toString().trim();
                 if (n.isEditable()) {

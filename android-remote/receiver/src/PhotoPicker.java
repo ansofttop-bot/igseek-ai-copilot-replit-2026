@@ -93,9 +93,9 @@ final class PhotoPicker {
             if (n.isEditable() || !n.isEnabled()) return null;
             String id = n.getViewIdResourceName();
             if (id != null && id.endsWith(":id/item_root"))
-                return n.isVisibleToUser() && n.isClickable() ? n : null;
+                return n.isVisibleToUser() && ChatWindow.canClick(n) ? n : null;
             if (n.getCollectionInfo()!=null || (i>0 && n.isScrollable())) break;
-            if (n.isClickable() && n.isVisibleToUser() && (id == null || !id.endsWith(":id/preview_icon")))
+            if (ChatWindow.canClick(n) && n.isVisibleToUser() && (id == null || !id.endsWith(":id/preview_icon")))
                 candidate = n;
         }
         return candidate;
@@ -103,7 +103,7 @@ final class PhotoPicker {
     private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) {
         for (int i = 0; i < 5 && n != null; i++, n = n.getParent()) {
             if (n.isScrollable() || n.isEditable() || !n.isEnabled()) return null;
-            if (n.isClickable() && n.isVisibleToUser()) return n;
+            if (ChatWindow.canClick(n) && n.isVisibleToUser()) return n;
         }
         return null;
     }

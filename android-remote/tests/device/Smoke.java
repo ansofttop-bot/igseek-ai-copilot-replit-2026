@@ -141,7 +141,7 @@ public final class Smoke extends Instrumentation {
         if (n == null || level>25 || out.length()>3000) return;
         if (n.getText()!=null || n.getContentDescription()!=null || n.isClickable())
             out.append("\n").append(n.getViewIdResourceName()).append(" ")
-                .append(n.getText()).append(" / ").append(n.getContentDescription()).append(" click=").append(n.isClickable());
+                .append(n.getText()).append(" / ").append(n.getContentDescription()).append(" click=").append(n.isClickable()).append(" action=").append(ChatWindow.canClick(n));
         for (int i=0;i<n.getChildCount();i++) describe(n.getChild(i),out,level+1);
     }
 
