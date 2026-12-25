@@ -2,32 +2,37 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import {
+  ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
+  ArrowUp,
   AudioLines,
   Bookmark,
   Camera,
+  Check,
+  ChevronRight,
   CircleHelp,
   CodeXml,
-  Code2,
-  Globe,
-  BookOpen,
-  Film,
-  Layers,
-  Sparkles,
-  SquarePen,
+  EllipsisVertical,
   FileCode,
   FolderClosed,
   HardDriveDownload,
   Image as Photo,
   Library,
   Loader2,
+  Maximize2,
+  Mic,
+  MicOff,
   NotebookText,
   Paperclip,
+  Plus,
   Search,
   Settings,
   Shapes,
+  Square,
   Video,
   Bot,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
@@ -37,16 +42,6 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { OfflineIndicator } from "@/components/PWAInstallButton";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
-import {
-  ControlMenuIcon, ControlBackIcon, ControlChevronDownIcon, ControlChevronRightIcon,
-  ControlWaveIcon, ControlMicIcon, ControlMicOffIcon, ControlPlusIcon,
-  ControlSendIcon, ControlStopIcon, ControlAttachmentIcon, ControlExpandIcon,
-  ControlCloseIcon, ControlMoreIcon, ControlCheckIcon, ControlGlobeIcon,
-  ControlImageIcon, ControlFolderIcon, ControlLibraryIcon, ControlBookIcon, ControlFilmIcon,
-  SidebarSearchIcon, SidebarSavedChatIcon, SidebarNewChatIcon, SidebarSettingsIcon,
-  SidebarAssistantIcon, SidebarEngineChatIcon, SidebarPluginsIcon, SidebarMoreIcon,
-  LandingFilesIcon, LandingLayersIcon, LandingUniversalIcon, type CustomIconProps,
-} from "@/components/icons/CustomIcons";
 import logo from "@/assets/igseek-logo.png";
 
 export type Destination =
@@ -74,23 +69,6 @@ type Action = {
   chip?: true | string;
   disabled?: boolean;
 };
-
-// Use the original IGseek glyph family wherever the meaning is the same. Keep
-// other caller-supplied icons and their actions intact (including third-party tools).
-const signatureGlyphs = new Map<LucideIcon, (props: CustomIconProps) => React.JSX.Element>([
-  [Search, SidebarSearchIcon], [Bookmark, SidebarSavedChatIcon], [SquarePen, SidebarNewChatIcon],
-  [Settings, SidebarSettingsIcon], [Bot, SidebarAssistantIcon], [CodeXml, SidebarEngineChatIcon],
-  [Code2, SidebarEngineChatIcon], [AudioLines, ControlWaveIcon], [Plug, SidebarPluginsIcon],
-  [Shapes, SidebarMoreIcon], [Paperclip, ControlAttachmentIcon], [Globe, ControlGlobeIcon],
-  [Photo, ControlImageIcon], [FolderClosed, ControlFolderIcon], [Library, ControlLibraryIcon],
-  [BookOpen, ControlBookIcon], [NotebookText, LandingFilesIcon], [FileCode, LandingFilesIcon],
-  [Film, ControlFilmIcon], [Video, ControlFilmIcon], [Layers, LandingLayersIcon],
-  [Sparkles, LandingUniversalIcon],
-]);
-function WorkspaceGlyph({icon: Icon, active}: {icon: LucideIcon; active?: boolean}) {
-  const Glyph = signatureGlyphs.get(Icon);
-  return Glyph ? <Glyph size={24} aria-hidden="true" focusable={false} active={active} /> : <Icon aria-hidden="true" focusable={false} />;
-}
 
 export function Brand() {
   return (
@@ -154,7 +132,13 @@ export function Header({
           held.current = false;
         }}
       >
-        {back ? <ControlBackIcon /> : <ControlMenuIcon />}
+        {back ? (
+          <ArrowLeft />
+        ) : (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M3 8h18M3 16h12" />
+          </svg>
+        )}
       </button>
       {identity ?? (title ? (
         <h1>{title}</h1>
@@ -166,7 +150,7 @@ export function Header({
           aria-haspopup="dialog"
         >
           <Brand />
-          <ControlChevronDownIcon />
+          <ChevronDown />
         </button>
       ) : (
         <Brand />
@@ -174,7 +158,7 @@ export function Header({
       <div className="seek-actions">
         {wave && (
           <button className="seek-wave" aria-label="Wave" title="IGseek Wave" onClick={wave}>
-            <ControlWaveIcon />
+            <AudioLines />
           </button>
         )}
         {actions?.length ? <ActionMenu actions={actions} /> : null}
@@ -189,15 +173,15 @@ export function ActionMenu({ actions, label }: { actions: Action[]; label?: stri
   return (
     <Popover.Root>
       <Popover.Trigger aria-label={label ?? t("More")}>
-        <ControlMoreIcon />
+        <EllipsisVertical />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="seek-menu" align="end" sideOffset={8} collisionPadding={14}>
           {actions.map(({ label, icon: Icon, run, selected, disabled }) => (
-            <Popover.Close key={label} disabled={disabled} onClick={run} aria-pressed={selected}>
-              <WorkspaceGlyph icon={Icon} active={selected} />
+            <Popover.Close key={label} disabled={disabled} onClick={run}>
+              <Icon />
               {label}
-              {selected && <ControlCheckIcon />}
+              {selected && <Check />}
             </Popover.Close>
           ))}
         </Popover.Content>
@@ -225,7 +209,7 @@ export function SearchField({
   const audio = useVoiceInput({ value, onChange: setValue, t, locale: localeFor(useLang()) });
   return (
     <div className="seek-search">
-      <SidebarSearchIcon size={24} aria-hidden="true" focusable={false} data-igseek-icon="search" />
+      <Search />
       <input
         autoFocus={autoFocus}
         value={value}
@@ -247,22 +231,20 @@ export function SearchField({
           aria-label={t(value ? "Clear" : "Close")}
           onClick={() => (value ? setValue("") : onClose?.())}
         >
-          <ControlCloseIcon />
+          <X />
         </button>
       ) : voice ? (
         <button
-          type="button"
-          aria-label={t(audio.isTranscribing ? "Transcribing…" : audio.isRecording ? "Stop recording" : "Voice input")}
-          aria-pressed={!!audio.isRecording}
+          aria-label={t(audio.isRecording ? "Stop recording" : "Voice input")}
           onClick={() => audio.toggle()}
           disabled={audio.isTranscribing}
         >
           {audio.isTranscribing ? (
             <Loader2 className="animate-spin" />
           ) : audio.isRecording ? (
-            <ControlMicOffIcon />
+            <MicOff />
           ) : (
-            <ControlMicIcon />
+            <Mic />
           )}
         </button>
       ) : (
@@ -297,7 +279,7 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
     <>
       <Header title={t("More")} menu={menu}>
         <button aria-label={t("Settings")} onClick={() => go("settings")}>
-          <SidebarSettingsIcon size={24} aria-hidden="true" focusable={false} data-igseek-icon="settings" />
+          <Settings />
         </button>
       </Header>
       <div className="seek-scroll">
@@ -306,7 +288,7 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
             <h2>{t(title)}</h2>
             <div className="seek-grid">
               {tiles.map(([id, label, Icon]) => <button key={id} type="button" data-destination={id} onClick={() => go(id)}>
-                <span className="seek-tile-icon"><WorkspaceGlyph icon={Icon} /></span>
+                <span className="seek-tile-icon"><Icon aria-hidden="true" /></span>
                 <span>{t(label)}</span>
                 <ArrowUpRight aria-hidden="true" />
               </button>)}
@@ -447,7 +429,7 @@ export function Composer({
     { icon: Camera, label: t("Camera"), run: () => attach("camera") },
     { icon: Photo, label: t("Photo"), run: () => attach("photo") },
     { icon: Paperclip, label: t("Files"), run: () => attach("files") },
-    { icon: Plug, label: t("Plugins"), run: openPlugins },
+    { icon: Shapes, label: t("Plugins"), run: openPlugins },
   ] : [];
   const submit = () => {
     if (!busy && !disabled && (value.trim() || tray)) {
@@ -475,7 +457,7 @@ export function Composer({
             disabled={disabled}
             title={label}
           >
-            <WorkspaceGlyph icon={Icon} active={selected} />
+            <Icon aria-hidden="true" />
             {typeof chip === "string" ? chip : label}
           </button>
         ),
@@ -540,10 +522,10 @@ export function Composer({
                     onClick={() => run(action)}
                   >
                     <span>
-                      <WorkspaceGlyph icon={Icon} active={selected} />
+                      <Icon />
                     </span>
                     {label}
-                    {selected && <ControlCheckIcon size={18} />}
+                    {selected && <Check size={18} />}
                   </button>
                 </div>
               ),
@@ -599,13 +581,13 @@ export function Composer({
             setMenu(menu ? null : attach ? "attach" : "plugins");
           }}
         >
-          <ControlPlusIcon />
+          <Plus />
         </button>
         {assistant?.attachment}
         {(assistant || expanded) && (
-          <button type="button" className="seek-model" onClick={choose} title={t("AI Model")} aria-label={`${t("AI Model")}: ${model}`} aria-haspopup="dialog">
+          <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
             <strong>{model}</strong>
-            <ControlChevronDownIcon size={14} />
+            <ChevronDown size={14} />
             <span>
               {[deep && t("Deep Research"), ...plugins.filter((p) => p.selected).map((p) => p.label)]
                 .filter(Boolean)
@@ -615,7 +597,7 @@ export function Composer({
         )}
         {expand && value.length > 100 && (
           <button type="button" onClick={expand} aria-label={t("Full text")}>
-            <ControlExpandIcon size={18} />
+            <Maximize2 size={18} />
           </button>
         )}
         <button
@@ -626,16 +608,16 @@ export function Composer({
           disabled={transcribing}
           aria-pressed={!!recording}
         >
-          {transcribing ? <Loader2 className="animate-spin" /> : recording ? <ControlMicOffIcon /> : <ControlMicIcon />}
+          {transcribing ? <Loader2 className="animate-spin" /> : recording ? <MicOff /> : <Mic />}
         </button>
         {assistant && <span className="ig-compose-voice-status" role="status">{recording ? t("Listening to you...") : transcribing ? t("Transcribing…") : ""}</span>}
         {busy ? (
           <button type="button" className="seek-send" aria-label={t("Stop")} onClick={stop}>
-            <ControlStopIcon size={14} />
+            <Square size={14} fill="currentColor" />
           </button>
         ) : value.trim() || tray ? (
           <button type="submit" className="seek-send" disabled={disabled} aria-label={t("Send")}>
-            <ControlSendIcon size={21} />
+            <ArrowUp size={21} />
           </button>
         ) : null}
       </form>
@@ -714,13 +696,13 @@ function SettingsRows({ groups }: { groups: Setting[][] }) {
           <section key={group[0].label}>
             {group.map(({ icon: Icon, label, detail, hint, run, accent }) => (
               <button key={label} data-accent={accent} onClick={run}>
-                <WorkspaceGlyph icon={Icon} />
+                <Icon />
                 <span>
                   {label}
                   {hint && <small>{hint}</small>}
                 </span>
                 {detail && <em>{detail}</em>}
-                <ControlChevronRightIcon />
+                <ChevronRight />
               </button>
             ))}
           </section>

@@ -3,23 +3,33 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   Bookmark,
   BookmarkMinus,
+  Bot,
+  ChevronDown,
+  CodeXml,
+  FolderClosed,
+  FileText,
+  Image as Picture,
+  House,
+  LayoutGrid,
   Loader2,
+  MessageSquare,
   Pencil,
+  Puzzle,
+  Search,
+  Settings,
+  MessageCirclePlus,
   Trash2,
+  X,
 } from "lucide-react";
 import { drawerHistory, type DrawerChat, type HistoryFile } from "@/lib/drawer-history";
 import { useT } from "@/lib/i18n";
 import { ActionMenu, Brand, SearchField, type Destination } from "./WorkspaceShell";
-import { SidebarHomeIcon, SidebarAssistantIcon, SidebarPluginsIcon, SidebarMoreIcon,
-  SidebarNewChatIcon, SidebarSearchIcon, SidebarSettingsIcon, SidebarChatIcon,
-  SidebarEngineChatIcon, SidebarSavedChatIcon, ControlCloseIcon, ControlChevronDownIcon,
-  ControlFolderIcon, ControlImageIcon, LandingFilesIcon } from "@/components/icons/CustomIcons";
 
 const sections = [
-  ["chat", "Home", SidebarHomeIcon],
-  ["assistant", "Assistant", SidebarAssistantIcon],
-  ["plugins", "Plugins", SidebarPluginsIcon],
-  ["more", "More", SidebarMoreIcon],
+  ["chat", "Home", House],
+  ["assistant", "Assistant", Bot],
+  ["plugins", "Plugins", Puzzle],
+  ["more", "More", LayoutGrid],
 ] as const;
 
 type DrawerProps = {
@@ -123,10 +133,10 @@ export function WorkspaceDrawer({
                 newChat();
               }}
             >
-              <SidebarNewChatIcon size={24} aria-hidden="true" focusable={false} data-igseek-icon="new-chat" />
+              <MessageCirclePlus />
             </button>
             <Dialog.Close aria-label={t("Close")}>
-              <ControlCloseIcon />
+              <X />
             </Dialog.Close>
           </div>
           <div className="seek-drawer-body" ref={body}>
@@ -142,7 +152,7 @@ export function WorkspaceDrawer({
                       go(id);
                     }}
                   >
-                    <Icon size={24} active={active===id} aria-hidden="true" focusable={false} data-igseek-icon={`navigation-${id}`} />
+                    <Icon aria-hidden="true" />
                     {t(label)}
                   </button>
                 ))}
@@ -184,7 +194,7 @@ export function WorkspaceDrawer({
                   if (body.current) body.current.scrollTop = 0;
                 }}
               >
-                <SidebarSearchIcon size={24} aria-hidden="true" focusable={false} data-igseek-icon="search" />
+                <Search />
                 {t("Search")}
               </button>
             ) : null}
@@ -197,7 +207,7 @@ export function WorkspaceDrawer({
                 go("settings");
               }}
             >
-              <SidebarSettingsIcon size={24} aria-hidden="true" focusable={false} data-igseek-icon="settings" />
+              <Settings />
               {!history && t("Settings")}
             </button>
           </div>
@@ -228,7 +238,7 @@ function ChatHistory(
         {!loading && <span aria-live="polite">{matches.length}</span>}
         {projects.length > 0 && (
           <label className="seek-project-filter">
-            <ControlFolderIcon />
+            <FolderClosed aria-hidden="true" />
             <select
               aria-label={t("Projects")}
               value={projectId}
@@ -241,7 +251,7 @@ function ChatHistory(
                 </option>
               ))}
             </select>
-            <ControlChevronDownIcon />
+            <ChevronDown aria-hidden="true" />
           </label>
         )}
       </div>
@@ -251,7 +261,7 @@ function ChatHistory(
         const current = props.activeChatId === id;
         const title = chat.title || untitled;
         const file = props.files?.get(id);
-        const Icon = engine ? SidebarEngineChatIcon : saved ? SidebarSavedChatIcon : SidebarChatIcon;
+        const Icon = engine ? CodeXml : saved ? Bookmark : MessageSquare;
         return (
           <div key={id} className="seek-history" data-active={current}>
             {editing === id ? (
@@ -282,7 +292,7 @@ function ChatHistory(
                   {props.isGenerating(id) ? (
                     <Loader2 className="animate-spin" aria-label={t("Loading…")} />
                   ) : (
-                    <Icon size={24} aria-hidden="true" focusable={false} data-igseek-icon={engine?"history-engine":saved?"history-saved":"history-chat"} />
+                    <Icon aria-hidden="true" />
                   )}
                   {engine && <span className="sr-only">{t("Engine")} </span>}
                   {saved && <span className="sr-only">{t("Saved")} </span>}
@@ -319,12 +329,12 @@ function ChatHistory(
 
 function FilePreview({ file }: { file: HistoryFile }) {
   const t = useT();
-  const Icon = file.image ? ControlImageIcon : LandingFilesIcon;
+  const Icon = file.image ? Picture : FileText;
   const extension = file.name.match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase();
   const fallback = t(file.image ? "Image" : "File");
   return (
     <span className="seek-file-preview" title={file.name}>
-      <Icon size={24} aria-hidden="true" focusable={false} />
+      <Icon aria-hidden="true" />
       <span>
         <span dir="auto">{file.name || fallback}</span>
         <small>

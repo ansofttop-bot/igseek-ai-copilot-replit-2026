@@ -999,19 +999,18 @@ function AssistantThreadView({
                 {m.sourceNames?.length ? <p className="mt-1 max-w-[88%] break-all text-xs text-muted-foreground">{isEn ? "Sources: " : "Источники: "}{m.sourceNames.join(", ")}</p> : null}
                 {m.error && <p role="alert" className="mt-1 text-sm text-destructive">{m.error}</p>}
                 {m.role === "assistant" && !isMsgStreaming && (m.content || m.error || m.stopped) && (
-                  <div role="group" aria-label={isEn ? "Reply actions" : "Действия с ответом"}
-                    className="mt-1.5 flex max-w-full min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                  <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
                     {m.content && <button
                       type="button"
                       onClick={() => void copyMessage(m.id, m.content)}
-                      className="inline-flex min-h-[44px] min-w-[44px] max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-start hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                     >
                       {copiedId === m.id ? (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" strokeWidth={1.5} />
+                        <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.5} />
                       ) : (
-                        <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
                       )}
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{copiedId === m.id ? (isEn ? "Copied" : "Скопировано") : (isEn ? "Copy" : "Копировать")}</span>
+                      {copiedId === m.id ? (isEn ? "Copied" : "Скопировано") : (isEn ? "Copy" : "Копировать")}
                     </button>}
                     {isLast && !reference && m.id!==referenceReplyId && !m.sourceTurn && !sources.length && messages[idx - 1]?.role === "user" && (
                       <button
@@ -1019,20 +1018,20 @@ function AssistantThreadView({
                         onClick={retryLastUserMessage}
                         title={isEn?"Ordinary retry without a reply reference":"Обычный повтор без опоры ответа"}
                         aria-description={isEn?"Ordinary retry without a reply reference":"Обычный повтор без опоры ответа"}
-                        className="inline-flex min-h-[44px] min-w-[44px] max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-start hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                       >
-                        <RotateCcw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                        <span className="min-w-0 [overflow-wrap:anywhere]">{isEn ? "Retry" : "Повторить"}</span>
+                        <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        {isEn ? "Retry" : "Повторить"}
                       </button>
                     )}
                     {onOpenEngine && (
                       <button
                         type="button"
                         onClick={onOpenEngine}
-                        className="inline-flex min-h-[44px] min-w-[44px] max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-start hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                       >
-                        <Code2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                        <span className="min-w-0 [overflow-wrap:anywhere]">{isEn ? "Engine" : "В Engine"}</span>
+                        <Code2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        {isEn ? "Engine" : "В Engine"}
                       </button>
                     )}
                   </div>
