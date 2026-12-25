@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /** Intentionally narrow. Only accessibility labels on controls are eligible for actions. */
 final class Labels {
-    enum Kind { BOTTOM, REMOVE, SEND, READ, STOP_READ, GENERATING, COPY, HISTORY, NEW_CHAT, ADD, FILES, UPLOADING, UPLOAD_ERROR, OTHER }
+    enum Kind { BOTTOM, REMOVE, SEND, READ, STOP_READ, GENERATING, COPY, HISTORY, NEW_CHAT, ADD, FILES, UPLOADING, NETWORK_WAIT, UPLOAD_ERROR, OTHER }
     static String normalize(CharSequence value) {
         return value == null ? "" : value.toString().trim().toLowerCase(Locale.ROOT).replace('ё','е')
             .replace('\u00a0',' ').replace("…","").replace("...","").trim();
@@ -97,8 +97,12 @@ final class Labels {
             case "загрузка изображения": case "идет загрузка": return Kind.UPLOADING;
             case "text extraction failed": case "failed to extract text": case "no text detected":
             case "не удалось извлечь текст": case "текст не найден": case "не удалось распознать текст":
+                return Kind.UPLOAD_ERROR;
             case "upload failed": case "file upload failed": case "ошибка загрузки файла":
-            case "не удалось загрузить файл": case "не удалось загрузить изображение": return Kind.UPLOAD_ERROR;
+            case "не удалось загрузить файл": case "не удалось загрузить изображение":
+            case "network error": case "waiting for network": case "no internet connection":
+            case "нет подключения к интернету": case "ожидание сети": case "ошибка сети":
+                return Kind.NETWORK_WAIT;
             case "send to deepseek": case "send question": case "отправить вопрос":
             case "send button": case "send message button": case "submit message":
             case "кнопка отправки": case "отправить в deepseek": case "отправить промпт":

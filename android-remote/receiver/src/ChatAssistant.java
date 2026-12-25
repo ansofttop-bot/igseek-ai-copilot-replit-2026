@@ -31,6 +31,8 @@ public final class ChatAssistant extends AccessibilityService {
     private ChatFlow flow;
     private String filename;
     private boolean pickerEvents;
+    private String lastNotice;
+    private long speechId;
     private PhotoPicker.Layout layout;
     private PowerManager.WakeLock screen;
     private TextToSpeech tts;
@@ -64,7 +66,7 @@ public final class ChatAssistant extends AccessibilityService {
 
     void begin(CompletableFuture<Integer> result, boolean direct, String photoName, android.net.Uri photoUri) {
         if (running()) stop("Предыдущий сеанс завершён.");
-        lastStatus = null;
+        lastStatus = lastNotice = null;
         started = SystemClock.elapsedRealtime();
         layout = new PhotoPicker.Layout();
         filename = photoName;
@@ -107,6 +109,8 @@ public final class ChatAssistant extends AccessibilityService {
         screen.acquire(330000L);
     }
     private void notice(String detail) {
+        if (detail.equals(lastNotice)) return;
+        lastNotice = detail;
         PendingIntent stop = PendingIntent.getBroadcast(this, 0, new Intent(this, Stop.class),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, CHANNEL)
@@ -145,6 +149,11 @@ public final class ChatAssistant extends AccessibilityService {
         }
         if (!AudioGuard.headphones(this)) { stop("Проверьте вывод звука в наушники."); return; }
         AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null && entered && (flow.submitted() || flow.map.awaitingUpload()) &&
+                ((!local && !nativeRead) || repeat.text().isEmpty())) {
+            if (now - renewed >= 240000L) keepAwake();
+            return;
+        }
         // A missing tree during a DeepSeek redraw is not a switch to another app.
         if (root == null && (local || nativeRead) && !repeat.text().isEmpty()) {
             if (now - renewed >= 240000L) keepAwake();
@@ -190,19 +199,26 @@ public final class ChatAssistant extends AccessibilityService {
         if (nativeRead) {
             if (currentWindow == windowId && now - audioStart <= 15000) repeat.recover(s);
             boolean media = getSystemService(AudioManager.class).isMusicActive();
-            if (media || s.reading) playbackSeen = true;
+            if (!playbackSeen && (media || s.reading)) {
+                playbackSeen = true;
+                repeat.started(now);
+                notice("Читает DeepSeek • повтор через 2:15");
+            }
             if (!playbackSeen && now - audioStart > 15000) {
-                if (repeat.text().isEmpty()) { stop("Не удалось подтвердить начало озвучки."); return; }
-                nativeRead = false;
-                startLocal();
+                if (!repeat.text().isEmpty()) { nativeRead = false; startLocal(); return; }
+                retryReading(now);
                 return;
             }
-            if (!repeat.due(now)) return;
+            if (!repeat.due(now)) {
+                if (repeat.prepare(s,currentWindow == windowId,now)) scrollAnswer(view,currentWindow);
+                return;
+            }
             if (s.generating || !s.draft.isEmpty() || s.attachments != 0) {
                 stop("Чат изменился. Повтор остановлен."); return;
             }
-            if (stoppingAt != 0 && now - stoppingAt > 4000) {
-                stop("DeepSeek не остановил озвучку."); return;
+            if (stoppingAt != 0 && now - stoppingAt > 4000 && (media || s.reading)) {
+                notice("Жду остановки предыдущей озвучки…");
+                return;
             }
             if (media || s.reading) {
                 if (stoppingAt == 0 && currentWindow == windowId && !s.ambiguous) {
@@ -222,12 +238,17 @@ public final class ChatAssistant extends AccessibilityService {
                 case SCROLL: scrollAnswer(view,currentWindow); break;
                 case NATIVE: readNative(view, now); break;
                 case LOCAL: nativeRead = false; startLocal(); break;
-                case FAIL: stop("DeepSeek не предоставил текст для повтора. Откройте ответ."); break;
+                case FAIL: stop("Чат изменился. Повтор остановлен."); break;
                 default: break;
             }
             return;
         }
         ChatFlow.Action action = flow.step(s,now);
+        if (!receipt.isDone() && action == ChatFlow.Action.WAIT && !flow.accepted()) {
+            if (s.networkWait) notice("Ошибка сети. Жду возобновления загрузки в DeepSeek…");
+            else if (flow.submitted()) notice("Жду подтверждения отправки. Повторно не отправляю.");
+            else if (flow.map.awaitingUpload()) notice("Жду загрузки фото. Можно сбросить цикл с пульта.");
+        }
         if (!receipt.isDone() && flow.accepted()) {
             receipt.complete(Wire.SUBMITTED);
             notice("Поле очистилось. Жду готовый ответ…");
@@ -294,16 +315,23 @@ public final class ChatAssistant extends AccessibilityService {
         // Fall back only if Android refused to queue the gesture. Never tap twice.
         return dispatchGesture(gesture,null,null) || view.click(Kind.SEND);
     }
+    private void retryReading(long now) {
+        nativeRead = true;
+        playbackSeen = true;
+        stoppingAt = 0;
+        repeat.retry(now);
+        notice("Снова ищу озвучку DeepSeek…");
+    }
     private void readNative(ChatWindow view, long now) {
         if (!view.click(Kind.READ)) {
-            if (repeat.text().isEmpty()) stop("Не удалось включить «Прочитать вслух».");
+            if (repeat.text().isEmpty()) retryReading(now);
             else { nativeRead = false; startLocal(); }
             return;
         }
         stoppingAt = 0; nativeRead = true; playbackSeen = false; audioStart = now;
         repeat.started(now);
         keepAwake();
-        notice("Читает DeepSeek • повтор через минуту");
+        notice("Проверяю запуск озвучки DeepSeek…");
     }
     private void startLocal() {
         local = true; voiceReady = false;
@@ -322,10 +350,22 @@ public final class ChatAssistant extends AccessibilityService {
             }
             tts.setAudioAttributes(AudioGuard.MEDIA);
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) {}
+                @Override public void onStart(String id) {
+                    long start = SystemClock.elapsedRealtime();
+                    timer.post(() -> {
+                        if (flow == run && id.equals(speechId + ":0")) repeat.started(start);
+                    });
+                }
                 @Override public void onDone(String id) {}
                 @Override public void onError(String id) {
-                    timer.post(() -> { if (flow == run) stop("Ошибка чтения ответа."); });
+                    timer.post(() -> {
+                        if (flow == run && id.startsWith(speechId + ":")) {
+                            speechId++;
+                            tts.stop();
+                            repeat.retry(SystemClock.elapsedRealtime());
+                            notice("Повторяю запуск голоса Android…");
+                        }
+                    });
                 }
             });
             speakLocal();
@@ -336,18 +376,19 @@ public final class ChatAssistant extends AccessibilityService {
         String answer = repeat.text();
         int limit = Math.min(3500,TextToSpeech.getMaxSpeechInputLength());
         voiceReady = true;
+        speechId++;
         repeat.started(SystemClock.elapsedRealtime());
         keepAwake();
         for (int p = 0; p < answer.length();) {
             int end = ChatFlow.chunk(answer, p, limit);
-            String key = end == answer.length() ? "last" : "part" + p;
+            String key = speechId + ":" + p;
             if (tts.speak(answer.substring(p,end), p == 0 ? TextToSpeech.QUEUE_FLUSH :
                     TextToSpeech.QUEUE_ADD, null, key) != TextToSpeech.SUCCESS) {
                 stop("Ошибка синтеза речи Android."); return;
             }
             p = end;
         }
-        notice("Читает Android • повтор через минуту");
+        notice("Читает Android • повтор через 2:15");
     }
 
     void stop(String why) {

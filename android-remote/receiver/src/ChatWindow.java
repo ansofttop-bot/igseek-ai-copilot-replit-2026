@@ -125,6 +125,7 @@ final class ChatWindow {
                 }
                 if (kind == Kind.UPLOADING || "android.widget.ProgressBar".contentEquals(
                         n.getClassName() == null ? "" : n.getClassName())) screen.uploading = true;
+                if (kind == Kind.NETWORK_WAIT) screen.networkWait = true;
                 if (kind == Kind.UPLOAD_ERROR) screen.uploadError = true;
                 if (kind != Kind.OTHER && button != null) {
                     if (kind == Kind.REMOVE) attachments.add(button);

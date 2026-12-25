@@ -6,7 +6,7 @@ final class ChatFlow {
     enum Action { WAIT, SCROLL, NEW_CHAT, OPEN_ADD, OPEN_FILES, PICK_FILE, FILL, SEND, NATIVE, LOCAL, FAIL }
     static final class Screen {
         boolean editor, send, prior, generating, prompt, read, copy, newChat, reading;
-        boolean add, files, picker, ambiguous, uploading, uploadError;
+        boolean add, files, picker, ambiguous, uploading, networkWait, uploadError;
         boolean scrollable;
         int viewport;
         int attachments, matches;
@@ -52,11 +52,9 @@ final class ChatFlow {
             if (action == Action.SEND) sent = now;
             return action;
         }
-        if (now - sent > 240000) return fail("Не удалось распознать готовый ответ. Проверьте DeepSeek.");
         if (s == null || s.ambiguous || s.picker) { stableSince = -1; return Action.WAIT; }
-        if (!s.draft.isEmpty() || s.attachments > 0) {
-            if (!cleared && now - sent >= 5000 && PROMPT.equals(s.draft))
-                return fail("Запрос остался в поле DeepSeek. Проверьте вложение и сеть.");
+        if (s.networkWait || !s.draft.isEmpty() || s.attachments > 0) {
+            // Even a long wait after Send does not authorize another click.
             stableSince = -1;
             return Action.WAIT;
         }
@@ -81,7 +79,9 @@ final class ChatFlow {
 
     static final class Repeat {
         private final Seek seek = new Seek();
-        private long next;
+        static final long INTERVAL = 135_000L;
+        private long next = Long.MAX_VALUE;
+        private long retryAt;
         private String saved = "";
         void remember(Screen s) { saved = s.answer; }
         void recover(Screen s) {
@@ -89,24 +89,35 @@ final class ChatFlow {
                     s.draft.isEmpty() && (s.copy || s.read || s.reading)) saved = s.answer;
         }
         String text() { return saved; }
-        void clear() { saved = ""; next = Long.MAX_VALUE; }
+        void clear() { saved = ""; next = Long.MAX_VALUE; retryAt = 0; seek.reset(); }
+
+        // Start finding an offscreen control early, without triggering audio before the deadline.
+        boolean prepare(Screen s, boolean sameWindow, long now) {
+            return sameWindow && !due(now) && remaining(now) <= 12000 && now >= retryAt
+                && seek.next(s,now) == Action.SCROLL;
+        }
 
         // Called only after playback has stopped. A changed render must never replace
         // the original answer or make us click the controls of a different response.
         Action replay(Screen s, boolean sameWindow, long now) {
-            if (!due(now)) return Action.WAIT;
+            if (!due(now) || now < retryAt) return Action.WAIT;
             if (s != null && (s.generating || !s.draft.isEmpty() || s.attachments > 0))
                 return Action.FAIL;
             if (sameWindow && s != null) {
+                // A long reply can hide its prompt until the app redraws it.
+                if (s.read && s.prompt) recover(s);
                 Action motion = seek.next(s,now);
                 if (motion != null) return motion;
             }
             if (sameWindow && s != null && !s.ambiguous && s.read && saved.equals(s.answer))
                 return Action.NATIVE;
             if (!saved.isEmpty()) return Action.LOCAL;
-            return now - next < 15000 ? Action.WAIT : Action.FAIL;
+            // A temporary missing button must not terminate an otherwise valid cycle.
+            if (now - next >= 15000) retry(now);
+            return Action.WAIT;
         }
-        void started(long now) { seek.reset(); next = now + 60000; }
+        void started(long now) { seek.reset(); retryAt = 0; next = now + INTERVAL; }
+        void retry(long now) { seek.reset(); retryAt = now + 3000; next = retryAt; }
         boolean due(long now) { return now >= next; }
         long remaining(long now) { return Math.max(0, next - now); }
     }

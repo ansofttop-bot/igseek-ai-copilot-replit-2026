@@ -78,7 +78,8 @@ final class Link {
                 if (!stopped && !result.isDone()) listener.command(wire, result);
                 else result.complete(Wire.NOT_READY);
             });
-            int code = result.get(37, TimeUnit.SECONDS);
+            // RESET is served by an independent listener and completes the pending receipt.
+            int code = wire.operation == Wire.SOLVE ? result.get() : result.get(37, TimeUnit.SECONDS);
             if (!stopped || handedOff) {
                 s.getOutputStream().write(code);
                 s.getOutputStream().flush();

@@ -20,8 +20,8 @@ fi
 for app in sender receiver; do
   # The controller only needs paired Bluetooth. MediaStore capture on the receiver requires API 29.
   case "$app" in
-    sender)   min_api=24; version_code=10; version_name=1.9 ;;
-    receiver) min_api=29; version_code=10; version_name=1.9 ;;
+    sender)   min_api=24; version_code=11; version_name=1.10 ;;
+    receiver) min_api=29; version_code=11; version_name=1.10 ;;
   esac
   out="build/$app"
   rm -rf "$out"

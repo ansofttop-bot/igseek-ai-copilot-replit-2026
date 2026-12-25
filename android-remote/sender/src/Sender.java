@@ -144,7 +144,7 @@ public final class Sender extends Panel {
         current = attempt;
         ticket = null;
         message = resetting ? "Возвращаю приёмник на главный экран…" :
-            photo ? "Телефон №2 делает снимок…" : "Жду отправки запроса в DeepSeek…";
+            photo ? "Телефон №2 делает снимок…" : "Жду отправки в DeepSeek. Для отмены нажмите «Сбросить цикл».";
         color = SUB; refresh();
         worker.execute(() -> {
             if (old != null) old.close();
@@ -159,6 +159,8 @@ public final class Sender extends Panel {
                     s.connect();
                     if (current != attempt) return;
                     request.write(s.getOutputStream());
+                    // Limit connection setup, never the upload on the other phone.
+                    if (op == Wire.SOLVE) ui.removeCallbacks(timeout);
                     result = s.getInputStream().read();
                 } finally { ui.removeCallbacks(timeout); }
             } catch (IOException | SecurityException ignored) {

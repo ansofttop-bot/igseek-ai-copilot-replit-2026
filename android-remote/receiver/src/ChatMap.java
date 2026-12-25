@@ -23,7 +23,8 @@ final class ChatMap {
     private final boolean direct;
     private final boolean canPick;
     private long entered, readySince = -1;
-    private boolean filled, openedNew;
+    private boolean filled, openedNew, awaitingUpload;
+    boolean awaitingUpload() { return awaitingUpload; }
     private String missing;
     private Stage stage = Stage.OPEN;
     String error;
@@ -59,8 +60,14 @@ final class ChatMap {
 
     Action step(Screen s, long now) {
         if (stage == Stage.SENT || stage == Stage.FAILED) return WAIT;
-        if (now - started > 30000) return fail(timeout());
-        if (s == null || !s.send || s.uploading || s.generating || s.reading ||
+        // Only navigation has a deadline. DeepSeek may take arbitrarily long to
+        // upload the selected image, enable Send or clear the submitted draft.
+        if (stage == Stage.RETURN || stage == Stage.COMPOSE ||
+                (stage == Stage.OPEN && direct && s != null && !s.picker &&
+                 (s.uploading || s.networkWait || s.attachments > 0 || ChatFlow.PROMPT.equals(s.draft))))
+            awaitingUpload = true;
+        if (!awaitingUpload && now - started > 30000) return fail(timeout());
+        if (s == null || !s.send || s.networkWait || s.uploading || s.generating || s.reading ||
                 !ChatFlow.PROMPT.equals(s.draft) || s.prior || s.read || s.copy || s.prompt)
             readySince = -1;
         if (s == null || now - started < 900) return WAIT;
@@ -76,7 +83,7 @@ final class ChatMap {
         if (!s.draft.isEmpty() && !ChatFlow.PROMPT.equals(s.draft))
             return fail("В поле есть другой текст. Отправка отменена.");
         missing = null;
-        if (s.uploading) { missing = "DeepSeek не закончил обработку фото."; return WAIT; }
+        if (s.uploading || s.networkWait) return WAIT;
         if (s.generating || s.reading) return WAIT;
         if (expectsPicker()) return WAIT; // A cancelled or unrecognized picker is never a successful selection.
         boolean history = s.prior || s.read || s.copy || s.prompt;
@@ -105,7 +112,7 @@ final class ChatMap {
                 if (now - readySince >= 2000) return go(Stage.SENT, SEND, now);
                 return WAIT;
             }
-            if (stage == Stage.RETURN || stage == Stage.COMPOSE) return WAIT;
+            if (stage == Stage.RETURN || stage == Stage.COMPOSE || awaitingUpload) return WAIT;
             // Allow direct shares to settle before adding anything ourselves.
             if (s.add && now - entered >= (direct ? 4500 : 1200)) {
                 if (!canPick) return fail("Не удалось проверить имя сохранённого снимка.");

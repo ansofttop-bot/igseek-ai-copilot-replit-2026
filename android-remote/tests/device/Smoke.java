@@ -246,10 +246,10 @@ public final class Smoke extends Instrumentation {
         waitForIdleSync();
         ChatWindow hidden = sample(automation);
         if (hidden.screen.read || !hidden.screen.answer.isEmpty() ||
-                repeat.replay(hidden.screen,true,65100)!=ChatFlow.Action.LOCAL ||
+                repeat.replay(hidden.screen,true,140100)!=ChatFlow.Action.LOCAL ||
                 !"42".equals(repeat.text())) throw new AssertionError("Lost cached reply after redraw");
-        repeat.started(65100);
-        if (!repeat.due(125100) || !"42".equals(repeat.text())) throw new AssertionError("Second replay");
+        repeat.started(140100);
+        if (!repeat.due(275100) || !"42".equals(repeat.text())) throw new AssertionError("Second replay");
         repeat.clear();
         if (clicks.get() != 2) throw new AssertionError("Unexpected action count " + clicks);
     }

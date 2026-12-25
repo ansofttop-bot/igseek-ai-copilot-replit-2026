@@ -99,7 +99,7 @@ public final class Checks {
         s.attachments=1;
         check(f.step(s,5100)==ChatFlow.Action.SEND);
         check(f.step(s,5500)==WAIT);
-        check(f.step(s,17600)==FAIL);
+        check(f.step(s,17600)==WAIT);
         check(f.step(s,19000)==WAIT);
         f = new ChatFlow(0,true,name);
         check(f.step(s,1200)==ChatFlow.Action.SEND);
@@ -141,48 +141,67 @@ public final class Checks {
         page.read=false;
         ChatFlow.Repeat paging = new ChatFlow.Repeat();
         paging.started(0);
-        check(paging.replay(page,true,59999)==WAIT);
-        check(paging.replay(page,true,60000)==SCROLL);
+        check(paging.replay(page,true,134999)==WAIT);
+        check(paging.replay(page,true,135000)==SCROLL);
         page.read=true;
-        check(paging.replay(page,true,60800)==NATIVE);
-        paging.started(60800);
+        check(paging.replay(page,true,135800)==NATIVE);
+        paging.started(135800);
         page.read=false;
-        check(paging.replay(page,true,120800)==SCROLL);
+        check(paging.replay(page,true,270800)==SCROLL);
         page.generating=true;
         check(search.next(page,5000)==null);
         ChatFlow.Repeat repeat = new ChatFlow.Repeat();
         repeat.started(100);
-        check(!repeat.due(60099)); check(repeat.remaining(60099)==1);
-        check(repeat.due(60100)); check(repeat.due(85000));
-        repeat.started(60100);
-        check(!repeat.due(120099));
-        check(repeat.due(120100));
+        check(!repeat.due(135099)); check(repeat.remaining(135099)==1);
+        check(repeat.due(135100)); check(repeat.due(165000));
+        repeat.started(135100);
+        check(!repeat.due(270099));
+        check(repeat.due(270100));
         ChatFlow.Screen original = new ChatFlow.Screen();
         original.answer="Ответ 42"; original.read=true;
         repeat.remember(original);
         repeat.started(100);
-        check(repeat.replay(original,true,60099)==WAIT);
-        check(repeat.replay(original,true,60100)==NATIVE);
-        check(repeat.replay(original,false,60100)==LOCAL);
+        check(repeat.replay(original,true,135099)==WAIT);
+        check(repeat.replay(original,true,135100)==NATIVE);
+        check(repeat.replay(original,false,135100)==LOCAL);
         original.answer="";
-        check(repeat.replay(original,true,60100)==LOCAL);
+        check(repeat.replay(original,true,135100)==LOCAL);
         original.read=false;
-        check(repeat.replay(original,true,60100)==LOCAL);
-        repeat.started(60100);
-        check(repeat.replay(null,false,120100)==LOCAL);
+        check(repeat.replay(original,true,135100)==LOCAL);
+        repeat.started(135100);
+        check(repeat.replay(null,false,270100)==LOCAL);
         original.answer="Другая строка";
-        check(repeat.replay(original,true,120100)==LOCAL);
+        check(repeat.replay(original,true,270100)==LOCAL);
         check("Ответ 42".equals(repeat.text()));
         repeat.clear();
         check(repeat.text().isEmpty() && !repeat.due(200000));
         repeat.started(0);
-        check(repeat.replay(null,false,60000)==WAIT);
-        check(repeat.replay(null,false,75000)==FAIL);
+        check(repeat.replay(null,false,135000)==WAIT);
+        check(repeat.replay(null,false,150000)==WAIT);
+        check(!repeat.due(152999) && repeat.due(153000));
+        check(ChatFlow.Repeat.INTERVAL==135000L);
+        for (long start=0; start < 1350000; start+=135000) {
+            repeat.started(start);
+            check(!repeat.due(start+134999));
+            check(repeat.due(start+135000));
+        }
+        page.generating=false; page.read=false;
+        repeat.started(0);
+        check(!repeat.prepare(page,true,122999));
+        check(repeat.prepare(page,true,123000));
+        page.read=true;
+        check(repeat.replay(page,true,134999)==WAIT);
+        check(repeat.replay(page,true,135000)==NATIVE);
         original.prompt=original.reading=true;
         repeat.recover(original);
         original.answer="Изменённый текст";
         repeat.recover(original);
         check("Другая строка".equals(repeat.text()));
+        repeat.clear();
+        repeat.started(0);
+        original.reading=false; original.read=true;
+        check(repeat.replay(original,true,135000)==NATIVE);
+        check("Изменённый текст".equals(repeat.text()));
         String text = "1234567📷 фотография и длинный ответ.";
         StringBuilder all = new StringBuilder();
         for (int p = 0; p < text.length();) {
@@ -294,6 +313,45 @@ public final class Checks {
         s.uploadError = false; s.draft = "личный черновик"; s.attachments = 0;
         check(new ChatFlow(0,true,name).step(s,5000) == FAIL);
     }
+    private static void slowNetwork() {
+        String name="Remote_1234567890abcdef.jpg";
+        ChatFlow f = new ChatFlow(0,true,name);
+        ChatFlow.Screen s = new ChatFlow.Screen();
+        s.editor=s.send=s.uploading=true;
+        s.draft=ChatFlow.PROMPT;
+        check(f.step(s,1000)==WAIT);
+        check(f.step(s,48000)==WAIT);
+        check(f.step(s,900000)==WAIT);
+        s.uploading=false; s.networkWait=true;
+        check(f.step(s,3600000)==WAIT);
+        s.networkWait=false; s.attachments=1; s.send=false;
+        check(f.step(s,7200000)==WAIT);
+        s.send=true;
+        check(f.step(s,7200100)==SEND);
+        check(f.step(s,10800000)==WAIT && !f.accepted());
+        s.attachments=0; s.draft=""; s.generating=true; s.prompt=true;
+        check(f.step(s,10801000)==WAIT && f.accepted());
+        check(f.step(s,14400000)==WAIT);
+        s.generating=false; s.read=true; s.answer="42";
+        check(f.step(s,14400500)==WAIT);
+        check(f.step(s,14402500)==NATIVE);
+        check(f.step(s,14405000)==WAIT);
+        f=new ChatFlow(0,false,name);
+        s=new ChatFlow.Screen(); s.editor=s.add=true;
+        check(f.step(s,1500)==OPEN_ADD);
+        s.files=true;
+        check(f.step(s,2200)==OPEN_FILES);
+        s.picker=true; s.matches=1;
+        check(f.step(s,2600)==PICK_FILE);
+        s.picker=false; s.uploading=true;
+        check(f.step(s,600000)==WAIT);
+        s.uploading=false; s.attachments=1;
+        check(f.step(s,600500)==FILL);
+        s.draft=ChatFlow.PROMPT; s.send=true;
+        check(f.step(s,600900)==SEND);
+        check(Labels.kind("Upload failed")==Labels.Kind.NETWORK_WAIT);
+        check(Labels.kind("Нет подключения к интернету")==Labels.Kind.NETWORK_WAIT);
+    }
     private static void timers() {
         UUID id = UUID.randomUUID();
         for (int op : new int[]{Wire.CAPTURE,Wire.SOLVE}) {
@@ -319,6 +377,6 @@ public final class Checks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) throws Exception {
-        wire(); ui(); routes(); timers(); System.out.println("Passed " + checks + " checks");
+        wire(); ui(); routes(); slowNetwork(); timers(); System.out.println("Passed " + checks + " checks");
     }
 }
