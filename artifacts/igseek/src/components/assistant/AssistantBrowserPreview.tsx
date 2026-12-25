@@ -19,6 +19,8 @@ const cls = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg bo
 export function AssistantBrowserPreview({ frame, en, control, onManualChange }: { frame: BrowserPreview; en: boolean; control?: Control; onManualChange?: (active:boolean)=>void }) {
   const full = useRef<HTMLDialogElement>(null);
   const surface = useRef<HTMLImageElement>(null);
+  const previewAlert = useRef<HTMLParagraphElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [broken, setBroken] = useState<string | undefined>();
   const [manualFrame, setManualFrame] = useState<BrowserPreview>();
   const [manual, setManual] = useState<Manual>();
@@ -53,6 +55,20 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
     if(code==="browser_auth_required") return en?"Sign in again.":"Войди в аккаунт заново.";
     return en?"Browser action failed. Refresh the preview or try again.":"Действие не выполнено. Обнови снимок или попробуй ещё раз.";
   };
+  const showPreview = () => {
+    const dialog = full.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    setPreviewOpen(true);
+  };
+  useEffect(() => {
+    // Expiry removes the manual action controls, including the focused button.
+    // Move focus to the visible explanation instead of the disappearing control.
+    if (previewOpen && error && !manual && previewAlert.current && full.current?.open) {
+      full.current.scrollTop = 0;
+      previewAlert.current.focus({ preventScroll: true });
+    }
+  }, [previewOpen, error, manual]);
   const setControl = (next: Manual | undefined) => {
     manualRef.current=next; setManual(next); changeRef.current?.(!!next);
   };
@@ -78,7 +94,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
       }
       if(!result.controlId||!result.frameId) {setError(failures());return false;}
       setControl({controlId:result.controlId,frameId:result.frameId});
-      if(action==="manual_takeover"&&!full.current?.open) full.current?.showModal();
+      if(action==="manual_takeover") showPreview();
       return true;
     } catch { if(mounted.current)setError(failures()); return false; }
     finally {busy.current=false;if(mounted.current)setPending(false);}
@@ -124,7 +140,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
           {shot && (
             <>
               <button type="button" className="relative block w-full cursor-zoom-in border-t border-border bg-muted/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand"
-                onClick={() => full.current?.showModal()} aria-haspopup="dialog"
+                onClick={showPreview} aria-haspopup="dialog"
                 aria-label={en ? "Enlarge page screenshot" : "Увеличить снимок страницы"}>
                 <img src={shot} alt={alt} onError={() => setBroken(shot)} className="mx-auto max-h-72 w-full object-contain" />
                 <span aria-hidden="true" className="absolute right-2 top-2 rounded-md bg-black/70 p-1.5 text-white"><Maximize2 size={15} /></span>
@@ -133,20 +149,21 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
             </>
           )}
           {(control||manual)&&<div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-            <button type="button" className={cls+" bg-brand/10"} disabled={pending} onClick={()=>manual?full.current?.showModal():void execute("manual_takeover")}>
+            <button type="button" className={cls+" bg-brand/10"} disabled={pending} onClick={()=>manual?showPreview():void execute("manual_takeover")}>
               <Hand size={15}/>{manual?(en?"Manual controls":"Ручное управление"):(en?"Take control":"Взять управление на себя")}
             </button>
             {manual&&<button type="button" className={cls} disabled={pending} onClick={()=>void execute("manual_release")}>{en?"Return control to AI":"Вернуть управление ИИ"}</button>}
           </div>}
-          {error&&!full.current?.open&&<p role="alert" className="px-3 pb-2 text-xs text-red-500">{error}</p>}
+          {error&&!previewOpen&&<p role="alert" className="px-3 pb-2 text-xs text-red-500">{error}</p>}
         </>
       )}
-      <dialog ref={full} aria-label={manual?(en?"Manual browser controls":"Ручное управление браузером"):alt} className="fixed inset-0 m-auto max-h-[92dvh] w-[96vw] max-w-5xl overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground backdrop:bg-black/65">
+      <dialog ref={full} onClose={() => setPreviewOpen(Boolean(full.current?.open))} aria-label={manual?(en?"Manual browser controls":"Ручное управление браузером"):alt} className="fixed inset-0 m-auto max-h-[92dvh] w-[96vw] max-w-5xl overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground backdrop:bg-black/65">
         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-surface px-3 py-2">
           <span className="truncate text-sm font-medium">{manual?(en?"You control the browser":"Вы управляете браузером"):title||alt}</span>
           {manual&&<button type="button" className={cls} disabled={pending} onClick={()=>void execute("manual_release")}>{en?"Return control to AI":"Вернуть управление ИИ"}</button>}
           <button type="button" onClick={()=>full.current?.close()} aria-label={en?"Close preview":"Закрыть превью"} className="rounded-md p-2 hover:bg-muted"><X size={18}/></button>
         </div>
+        {error && <p ref={previewAlert} role="alert" tabIndex={manual ? undefined : -1} className="break-words border-b border-border px-3 py-2 text-sm text-red-500">{error}</p>}
         {manual ? <>
           <div className="flex flex-wrap items-center gap-1 border-b border-border p-2">
             {button(en?"Back":"Назад","manual_back",<ChevronLeft size={17}/>)}
@@ -173,7 +190,6 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
             </form>
             <div className="flex flex-wrap gap-1">{["Tab","Shift+Tab","Enter","Backspace","Escape","ArrowLeft","ArrowRight"].map(key=><button type="button" key={key} className={cls} disabled={pending} onClick={()=>void execute("manual_key",{key})}>{key}</button>)}</div>
             <p className="text-xs text-muted-foreground">{pending?(en?"Updating browser…":"Браузер обновляется…"):(en?"Click/tap the page, swipe or scroll, then select a field to type. Do not enter passwords or codes.":"Нажимай на страницу, прокручивай колесом или свайпом. Для ввода выбери поле. Не вводи пароли и коды.")}</p>
-            {error&&<p role="alert" className="text-xs text-red-500">{error}</p>}
           </div>
         </>:<>{shot&&<img src={shot} alt={alt} className="block max-h-[76dvh] max-w-full object-contain"/>}</>}
       </dialog>

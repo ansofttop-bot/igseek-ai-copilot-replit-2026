@@ -13,7 +13,7 @@ function exactKeys(v:unknown,keys:readonly string[]):v is Record<string,unknown>
 }
 /** Reject any fabricated, ambiguous, overlapping or malformed evidence. No partial board. */
 export function locateDecisionCards(source:string,value:unknown):LocatedCard[]|null{
-  if(!validDecisionSource(source)||!exactKeys(value,["cards"])||!Array.isArray(value.cards)||!value.cards.length||value.cards.length>DECISION_LIMITS.cards)return null;
+  if(!validDecisionSource(source)||!exactKeys(value,["cards"])||!Array.isArray(value.cards)||value.cards.length>DECISION_LIMITS.cards)return null;
   const located:LocatedCard[]=[];
   for(const item of value.cards){
     if(!exactKeys(item,["kind","quote","interpretation"]))return null;

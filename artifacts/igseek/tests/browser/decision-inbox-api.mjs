@@ -57,7 +57,9 @@ test("whole malformed/ambiguous/fabricated board fails closed, no synthetic resu
  let row;const {calls,other}=fixture(t,()=>row);
  const bad=[
   reply("plain prose"),reply('\x60\x60\x60json'+JSON.stringify({cards})+'\x60\x60\x60'),
-  reply(JSON.stringify({cards:[]})),reply(JSON.stringify({cards:[...cards,{kind:"request",quote:"invented",interpretation:"bad"}]})),
+  reply(JSON.stringify({cards:[],extra:true})),reply(JSON.stringify({cards:null})),reply(JSON.stringify({cards:[null]})),
+  reply(JSON.stringify({cards:[]}),{refusal:"no"}), Response.json({choices:[{finish_reason:"length",message:{content:'{"cards":[]}'}}]}),
+  reply(JSON.stringify({cards:[...cards,{kind:"request",quote:"invented",interpretation:"bad"}]})),
   reply(JSON.stringify({cards:[cards[0],{...cards[0],quote:"poster by Friday."}]})),
   reply(JSON.stringify({cards:[cards[0],cards[0]]})),reply(JSON.stringify({cards:[{...cards[0],extra:true}]})),
   reply(JSON.stringify({cards:[{...cards[0],interpretation:"<img src=x>"}]})),
@@ -70,6 +72,17 @@ test("whole malformed/ambiguous/fabricated board fails closed, no synthetic resu
  row=reply(JSON.stringify({cards:[{kind:"request",quote:"same",interpretation:"proposal"}]}));assert.equal((await call(input({source:"same twice, same"}))).status,502);
  row=new Response(null,{status:429});assert.equal((await call()).status,429);
  assert.equal(calls.length,bad.length+2);assert.deepEqual(other,[]);
+});
+test("complete exact empty response is a valid review with one selected provider call, not an error or fabricated card",async t=>{
+ const emptySource="Hello. Thank you. It was good to see you.";
+ const {calls,other}=fixture(t,()=>reply('{"cards":[]}'));
+ const r=await call(input({source:emptySource}));
+ assert.equal(r.status,200,await r.clone().text());
+ assert.deepEqual(await r.json(),{cards:[]});
+ assert.match(r.headers.get("cache-control"),/no-store/);
+ assert.equal(calls.length,1);assert.deepEqual(other,[]);
+ assert.equal(calls[0].stream,false);assert.equal(calls[0].tools,undefined);
+ assert.deepEqual(JSON.parse(calls[0].messages[2].content.split("\n\n").at(-1)),{locale:"en",source:emptySource});
 });
 test("cancellation during provider aborts and cannot return cards",async t=>{
  let started;const ready=new Promise(r=>started=r);const {calls}=fixture(t,opts=>{started();return new Promise((resolve,reject)=>opts.signal.addEventListener("abort",()=>reject(Error("abort")),{once:true}));});

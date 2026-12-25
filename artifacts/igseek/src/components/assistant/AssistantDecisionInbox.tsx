@@ -61,7 +61,14 @@ function Session({en,request,canAsk,canInsert,onInsert,close,modelLabel}:{en:boo
       {busy&&<><p role="status">{t("Reviewing this message…","Разбираю сообщение…")}</p><button type="button" className="ig-inbox-button" onClick={()=>{stop();setBusy(false);setError(t("Stopped. Nothing was added.","Остановлено. Ничего не добавлено."));}}>{t("Stop","Остановить")}</button></>}
       {!canAsk&&<p role="status">{t("Finish the current task before starting a review.","Дождитесь окончания текущей задачи перед разбором.")}</p>}
       {error&&<p role="alert" className="ig-inbox-error">{error}</p>}
-    </form>:<>
+    </form>:cards.length===0?
+      <section className="ig-inbox-panel ig-inbox-stack" aria-label={t("Source coverage","Покрытие исходника")}>
+        <h3 ref={head} tabIndex={-1} data-testid="intent-empty">{t("No proposals identified","Предложения не выявлены")}</h3>
+        <p>{t("The model returned no requests, constraints or open questions. The model may have missed something. Check your original message below. Nothing was added.","ИИ не предложил требований, ограничений или открытых вопросов. ИИ мог что-то пропустить. Проверьте исходное сообщение ниже. Ничего не добавлено.")}</p>
+        <p className="ig-inbox-source" data-testid="intent-coverage">{source}</p>
+        <button type="button" className="ig-inbox-button" onClick={()=>{reset();setSource("");}}>{t("New review (discard this board)","Новый разбор (сбросить этот)")}</button>
+      </section>
+      :<>
       <section className="ig-inbox-panel ig-inbox-stack" aria-label={t("Source coverage","Покрытие исходника")}>
         <h3 ref={head} tabIndex={-1}>{t("Review proposals","Проверьте предложения")}</h3>
         <p>{t("Highlighted text is cited by the model. Unmarked text was not extracted; check it yourself. A cited span can still be misinterpreted.","Выделенный текст процитирован ИИ. Невыделенный текст не извлечён; проверьте его самостоятельно. Даже точная цитата может быть неверно понята.")}</p>

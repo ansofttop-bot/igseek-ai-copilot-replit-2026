@@ -11,6 +11,8 @@ import { AssistantLivingConclusion } from "./AssistantLivingConclusion";
 import { AssistantSenseCheck } from "./AssistantSenseCheck";
 import { AssistantDecisionInbox } from "./AssistantDecisionInbox";
 import { validDecisionSource } from "@/lib/decision-inbox";
+import { AssistantLiveFormula } from "./AssistantLiveFormula";
+import { validFormulaSource } from "@/lib/live-formula";
 import { addBriefToDraft } from "@/lib/assistant-brief";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
@@ -46,6 +48,7 @@ import {
   Users,
   UsersRound,
   ListChecks,
+  Calculator,
 } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT } from "@/lib/i18n";
@@ -188,13 +191,17 @@ function AssistantThreadView({
   const decisionTrigger = useRef<HTMLButtonElement | null>(null);
   const [decisionScope, setDecisionScope] = useState<string | null>(null);
   const decisionOpen = decisionScope === routeScope;
+  const formulaTrigger = useRef<HTMLButtonElement | null>(null);
+  const [formulaScope, setFormulaScope] = useState<string | null>(null);
+  const formulaOpen = formulaScope === routeScope;
+  useLayoutEffect(() => { if (formulaScope !== null && formulaScope !== routeScope) setFormulaScope(null); }, [formulaScope, routeScope]);
   useLayoutEffect(() => { if (decisionScope !== null && decisionScope !== routeScope) setDecisionScope(null); }, [decisionScope, routeScope]);
   // Plans and Conversation may stay mounted after a SPA navigation.
   // Never resume an earlier shared-device session when its URL changes.
   useLayoutEffect(() => { if (senseScope !== null && senseScope !== routeScope) setSenseScope(null); }, [senseScope, routeScope]);
   // The tool is local to this menu host and this account/thread-keyed view.
   useEffect(() => {
-    if (!controlsHost || isGuest || !uid) { setLivingOpen(false); setSenseScope(null); setDecisionScope(null); }
+    if (!controlsHost || isGuest || !uid) { setLivingOpen(false); setSenseScope(null); setDecisionScope(null); setFormulaScope(null); }
   }, [controlsHost, isGuest, uid]);
   const openWorkspace = (next: AssistantPanelTab, trigger: HTMLButtonElement) => {
     if (isGuest) { onRequireAuth(); return; }
@@ -761,6 +768,22 @@ function AssistantThreadView({
     if(!valid())throw Error("401");
     return data;
   };
+  const requestFormula = async (source: string, locale: "en" | "ru", signal: AbortSignal): Promise<unknown> => {
+    const current=auth.currentUser;
+    const valid=()=>!signal.aborted && !!current && current===auth.currentUser && current.uid===uid && !current.isAnonymous;
+    if(!formulaOpen||!decisionIdle||!validFormulaSource(source)||!valid())throw Error("401");
+    const token=await current!.getIdToken();
+    if(!token||!valid())throw Error("401");
+    const proof=getStoredSubscriptionProof(uid!);
+    const response=await fetch("/api/playbook-step?purpose=live-formula",{method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",signal,
+      headers:{"content-type":"application/json",authorization:"Bearer "+token,...(proof?{"x-igseek-sub-proof":proof}:{})},
+      body:JSON.stringify({workspace:"chat",textOnly:true,purpose:"live-formula",source,locale,model,reasoningEffort:activeEffort,
+        ...(!isPro&&!isUltra&&!proof&&!ultraModel?{freeBasic:true}:{}),...(isUltra&&ultraModel?{ultraModel}:{} )})});
+    if(!response.ok)throw Error(String(response.status));
+    const data=await response.json();
+    if(!valid())throw Error("401");
+    return data;
+  };
   const menuButton = "ig-fox-menu-button";
   return (
     <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-4 sm:px-6">
@@ -837,6 +860,22 @@ function AssistantThreadView({
             }}
             restoreFocus={()=>{
               const trigger=decisionTrigger.current;
+              (trigger?.isConnected?trigger:inputRef.current)?.focus({preventScroll:true});
+            }} />}
+          <button type="button" className={menuButton} aria-haspopup="dialog"
+            onClick={event => {
+              if (isGuest || !uid) { requireAuthFromMenu(); return; }
+              formulaTrigger.current = event.currentTarget;
+              setFormulaScope(routeScope);
+            }}>
+            <Calculator aria-hidden="true" size={16} />{isEn ? "Live Formula" : "Живая формула"}
+          </button>
+          {!isGuest && uid && <AssistantLiveFormula open={formulaOpen} en={isEn}
+            onOpenChange={open=>setFormulaScope(open?routeScope:null)}
+            request={requestFormula} canAsk={decisionIdle}
+            modelLabel={isUltra&&ultraModel?ultraModel+" · "+activeEffort:modelDisplayName}
+            restoreFocus={()=>{
+              const trigger=formulaTrigger.current;
               (trigger?.isConnected?trigger:inputRef.current)?.focus({preventScroll:true});
             }} />}
           {!isGuest && uid && <AssistantBrief key={JSON.stringify([uid,threadId])} uid={uid} thread={threadId} en={isEn}

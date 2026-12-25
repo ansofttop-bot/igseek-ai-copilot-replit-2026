@@ -54,6 +54,7 @@ async function fixture(t,{ru=false,mobile=false,signed=true,protectedHost=false}
         if(mode.value==='hold'){held=r;return;}
         const parsed=JSON.parse(body);
         if(mode.value==='invalid')return r.fulfill({json:{cards:[{kind:'request',quote:'Not in source',interpretation:'bad'}]}});
+        if(mode.value==='empty')return r.fulfill({json:{cards:[]}});
         return r.fulfill({json:{cards:[{kind:'request',quote:'Make a poster by Friday.',interpretation:'Poster by Friday'},{kind:'constraint',quote:'No paid photos.',interpretation:'Use no paid photos'},{kind:'constraint',quote:'Agree the color.',interpretation:'Pick blue'},{kind:'question',quote:'Time is unknown.',interpretation:'What time is needed?'}]}});
       }
       return r.fulfill({json:{ok:true,data:{},items:[],messages:[],projects:[],files:[]}});
@@ -129,4 +130,37 @@ test("sign-out aborts the selected account's request; a late result cannot appea
  await page.evaluate(async()=>{const f=await import('/src/lib/firebase.ts');await f.auth.signOut();});await dialog.waitFor({state:'detached'});await f.release();
  assert.equal(await page.getByText('LATE_IGNORED',{exact:true}).count(),0);assert.equal(calls(f).length,1);assert.equal(f.requests.filter(r=>r.path==='/api/chat').length,0);
  assert.ok(!await page.evaluate(()=>JSON.stringify(localStorage).includes('PRIVATE_SOURCE_MARKER')));
+});
+
+for(const opts of [{ru:false,mobile:false,protectedHost:true},{ru:true,mobile:true}]) test("valid no-proposals review: source remains visible, no draft or retry ("+(opts.ru?"RU mobile":"EN")+")",async t=>{
+ const f=await fixture(t,opts),{page,dialog,view,mode}=f,tr=(en,ru)=>opts.ru?ru:en;
+ const emptySource=tr("Hello. Thank you. It was good to see you.","Привет! Спасибо. Было приятно увидеться.");
+ await view.locator('textarea').fill("EXISTING UNSENT");
+ await f.open();
+ const src=dialog.getByTestId('intent-source'),send=dialog.getByRole('button',{name:tr('Send text for AI review','Отправить текст на разбор ИИ'),exact:true});
+ await src.fill(emptySource);assert.equal(calls(f).length,0);
+ mode.value='empty';await send.click();
+ const empty=dialog.getByTestId('intent-empty');
+ const outcome=await Promise.race([
+   empty.waitFor().then(()=>true),
+   dialog.getByRole('alert').waitFor().then(()=>false)
+ ]);
+ assert.equal(outcome,true,"The prescribed empty response must produce a valid empty review, not an error");
+ assert.equal(await empty.innerText(),tr("No proposals identified","Предложения не выявлены"));
+ assert.ok((await dialog.innerText()).includes(tr("The model may have missed something.","ИИ мог что-то пропустить.")));
+ assert.equal(await dialog.getByTestId('intent-coverage').innerText(),emptySource);
+ assert.equal(await dialog.locator('mark').count(),0);
+ assert.equal(await dialog.locator('[data-testid^=intent-card-]').count(),0);
+ assert.equal(await dialog.getByTestId('intent-preview').count(),0);
+ assert.equal(await dialog.getByRole('alert').count(),0);
+ for(const label of [tr('Create editable draft preview','Создать редактируемый черновик'),tr('Append unsent draft','Добавить в поле без отправки'),tr('Accept','Принять'),tr('Include question','Включить вопрос')])
+   assert.equal(await dialog.getByRole('button',{name:label,exact:true}).count(),0);
+ assert.equal(await send.count(),0);
+ assert.ok(await empty.evaluate(el=>document.activeElement===el));
+ assert.equal(await view.locator('textarea').inputValue(),"EXISTING UNSENT");
+ assert.equal(calls(f).length,1);assert.equal(f.requests.filter(r=>r.path==='/api/chat').length,0);
+ assert.ok(!await page.evaluate(text=>JSON.stringify(localStorage).includes(text),emptySource));
+ await dialog.getByRole('button',{name:tr('New review (discard this board)','Новый разбор (сбросить этот)'),exact:true}).click();
+ assert.equal(await src.inputValue(),'');assert.equal(await empty.count(),0);assert.equal(await send.isDisabled(),true);
+ assert.equal(calls(f).length,1);assert.equal(await view.locator('textarea').inputValue(),"EXISTING UNSENT");
 });
