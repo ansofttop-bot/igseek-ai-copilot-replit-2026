@@ -12,7 +12,7 @@ final class ChatFlow {
     }
     final ChatMap map;
     private long sent = -1, stableSince = -1;
-    private boolean witnessed, finished;
+    private boolean witnessed, finished, cleared;
     private String previous = "";
     String error;
     ChatFlow(long now) { this(now, true, null); }
@@ -30,9 +30,16 @@ final class ChatFlow {
         }
         if (now - sent > 240000) return fail("Не удалось распознать готовый ответ. Проверьте ChatGPT.");
         if (s == null || s.ambiguous || s.picker) { stableSince = -1; return Action.WAIT; }
-        if (s.prompt || s.generating) witnessed = true;
-        if (!witnessed || s.generating || s.reading || !s.draft.isEmpty() || s.attachments > 0 ||
-                (!s.read && !(s.copy && s.prompt && !s.answer.isEmpty()))) {
+        if (!s.draft.isEmpty() || s.attachments > 0) {
+            if (!cleared && now - sent >= 12000 && PROMPT.equals(s.draft))
+                return fail("Запрос остался в поле ChatGPT. Проверьте вложение и сеть.");
+            stableSince = -1;
+            return Action.WAIT;
+        }
+        cleared = true;
+        if (s.prompt || s.generating || (s.read && s.copy && s.prior)) witnessed = true;
+        if (!witnessed || s.generating || s.reading || s.uploading ||
+                (!s.read && !((s.copy || s.prior) && s.prompt && !s.answer.isEmpty()))) {
             stableSince = -1; return Action.WAIT;
         }
         if (stableSince < 0 || !previous.equals(s.answer)) {

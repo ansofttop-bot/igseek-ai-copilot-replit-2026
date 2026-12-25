@@ -13,13 +13,23 @@ final class ChatWindow {
     private final StringBuilder answer = new StringBuilder();
     private AccessibilityNodeInfo editor;
     private boolean ambiguous, ended, responseCopy;
-    private int visited;
+    private int visited, thumbnails;
+    private final String filename;
+    private boolean image;
+    private int genericRemove;
+    private AccessibilityNodeInfo imeSend;
+    private int imeAction;
 
     ChatWindow(AccessibilityNodeInfo root) {
+        this(root,null);
+    }
+    ChatWindow(AccessibilityNodeInfo root, String filename) {
+        this.filename = filename;
         visit(root, 0, null);
         screen.editor = !ambiguous && editor != null;
-        screen.attachments = attachments.size();
-        screen.send = controls.containsKey(Kind.SEND);
+        screen.attachments = Math.max(attachments.size(), thumbnails);
+        if (image && genericRemove > 0) screen.attachments = Math.max(screen.attachments, genericRemove);
+        screen.send = controls.containsKey(Kind.SEND) || imeSend != null;
         screen.read = controls.containsKey(Kind.READ);
         screen.copy = screen.prompt ? responseCopy : controls.containsKey(Kind.COPY);
         screen.prior = controls.containsKey(Kind.HISTORY);
@@ -51,16 +61,38 @@ final class ChatWindow {
             if (canClick(n)) button = n;
             if (n.isVisibleToUser()) {
                 String text = n.getText() == null ? "" : n.getText().toString().trim();
-                if (n.isEditable()) {
+                String desc = n.getContentDescription() == null ? "" : n.getContentDescription().toString().trim();
+                boolean writable = n.isEditable() || n.getActionList().contains(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT);
+                if (writable) {
                     if (editor != null && !editor.equals(n)) ambiguous = true;
                     if (n.isEnabled()) editor = n;
                     screen.draft = n.isShowingHintText() ? "" : text;
+                    if (n.isEnabled()) for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
+                        if (Labels.kind(a.getLabel()) == Kind.SEND && a.getId() != AccessibilityNodeInfo.ACTION_CLICK) {
+                            imeSend = n; imeAction = a.getId();
+                        }
+                    }
+                    // Compose can expose the trailing send icon under the editable node.
+                    for (int i=0; i<n.getChildCount() && visited<=600; i++)
+                        visit(n.getChild(i),depth+1,null);
                     return;
                 }
                 Kind kind = Labels.kind(n.getContentDescription());
                 if (kind == Kind.OTHER && n.getChildCount() == 0) kind = Labels.kind(text);
-                if (kind == Kind.OTHER && button != null && text.isEmpty() && n.getContentDescription() == null)
+                if (kind == Kind.OTHER && canClick(n)) {
+                    for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList())
+                        if (a.getId() == AccessibilityNodeInfo.ACTION_CLICK && Labels.kind(a.getLabel()) != Kind.OTHER)
+                            kind = Labels.kind(a.getLabel());
+                }
+                if (kind == Kind.OTHER && button != null)
                     kind = Labels.resource(n.getViewIdResourceName());
+                if (filename != null) {
+                    if (Labels.thumbnail(desc,filename) || Labels.thumbnail(text,filename)) thumbnails++;
+                    String label = Labels.normalize(desc.isEmpty() ? text : desc);
+                    if (label.matches("image|photo|фото|изображение|фотография")) image = true;
+                    if (button != null && label.matches("remove|удалить|убрать")) genericRemove++;
+                }
                 if (kind == Kind.UPLOADING || "android.widget.ProgressBar".contentEquals(
                         n.getClassName() == null ? "" : n.getClassName())) screen.uploading = true;
                 if (kind == Kind.UPLOAD_ERROR) screen.uploadError = true;
@@ -68,7 +100,7 @@ final class ChatWindow {
                     if (kind == Kind.REMOVE) attachments.add(button);
                     if (screen.prompt && answer.length() > 0) {
                         if (kind == Kind.COPY) responseCopy = true;
-                        if (kind == Kind.COPY || kind == Kind.READ) ended = true;
+                        if (kind == Kind.COPY || kind == Kind.READ || kind == Kind.HISTORY) ended = true;
                     }
                     if (button.isEnabled() || kind == Kind.GENERATING || kind == Kind.HISTORY) {
                         AccessibilityNodeInfo old = controls.put(kind, button);
@@ -76,11 +108,13 @@ final class ChatWindow {
                                 kind == Kind.ADD || kind == Kind.NEW_CHAT) && old != null && !old.equals(button))
                             ambiguous = true;
                     }
-                } else if (text.equals(ChatFlow.PROMPT) || text.equals("Вы сказали: реши") || text.equals("You said: реши")) {
+                } else if ((Labels.prompt(text) || Labels.prompt(desc)) && !insideEditor(n,depth)) {
                     screen.prompt = true;
-                } else if (screen.prompt && !ended && !text.isEmpty() && n.getChildCount() == 0 &&
+                } else if (screen.prompt && !ended && n.getChildCount() == 0 &&
                         !String.valueOf(n.getClassName()).endsWith("Button") && !"ChatGPT".equals(text)) {
-                    answer.append(text).append('\n');
+                    String line = text.isEmpty() && button == null ? desc : text;
+                    if (!line.isEmpty() && !Labels.thumbnail(line,filename) && !line.equals("ChatGPT сказал:") &&
+                            !line.equals("ChatGPT said:")) answer.append(line).append('\n');
                 }
             }
             for (int i = 0; i < n.getChildCount() && visited <= 600; i++) visit(n.getChild(i),depth+1,button);
@@ -90,8 +124,19 @@ final class ChatWindow {
                     && !attachments.contains(n)) n.recycle();
         }
     }
+    private boolean insideEditor(AccessibilityNodeInfo node, int depth) {
+        if (editor == null) return false;
+        for (int i=0; i<depth; i++) {
+            node = node.getParent();
+            if (node == null) break;
+            if (editor.equals(node)) return true;
+        }
+        return false;
+    }
     boolean click(Kind kind) {
         AccessibilityNodeInfo n = controls.get(kind);
+        if (!ambiguous && kind == Kind.SEND && n == null && imeSend != null)
+            return imeSend.isEnabled() && imeSend.isVisibleToUser() && imeSend.performAction(imeAction);
         return !ambiguous && n != null && n.isVisibleToUser() && n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
     boolean fill() {

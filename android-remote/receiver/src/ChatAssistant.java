@@ -165,7 +165,7 @@ public final class ChatAssistant extends AccessibilityService {
             if (repeat.due(now, speaking)) speakLocal();
             return;
         }
-        ChatWindow view = new ChatWindow(root);
+        ChatWindow view = new ChatWindow(root, flow.submitted() ? null : filename);
         ChatFlow.Screen s = view.screen;
         if (nativeRead) {
             boolean media = getSystemService(AudioManager.class).isMusicActive();
@@ -177,10 +177,11 @@ public final class ChatAssistant extends AccessibilityService {
                 return;
             }
             if (!repeat.due(now, media || s.reading || s.generating)) return;
-            if (currentWindow != windowId || !s.read || !s.draft.isEmpty() || s.attachments != 0 ||
+            if (currentWindow != windowId || !s.draft.isEmpty() || s.attachments != 0 ||
                     !s.answer.equals(answer)) {
                 stop("Ответ больше не виден. Повтор остановлен."); return;
             }
+            if (!s.read && !answer.isEmpty()) { nativeRead = false; startLocal(); return; }
             readNative(view, now);
             return;
         }
@@ -203,7 +204,7 @@ public final class ChatAssistant extends AccessibilityService {
             case SEND:
                 if (!view.click(Kind.SEND)) { stop("Не удалось нажать «Отправить»."); break; }
                 receipt.complete(Wire.SUBMITTED);
-                notice("Запрос передан. Жду готовый ответ…");
+                notice("Отправка нажата. Жду готовый ответ…");
                 break;
             case NATIVE:
             case LOCAL:
@@ -237,7 +238,7 @@ public final class ChatAssistant extends AccessibilityService {
             Set<Voice> voices = tts.getVoices();
             Voice voice = voices == null ? null : voices.stream()
                 .filter(v -> "ru".equals(v.getLocale().getLanguage()) && !v.isNetworkConnectionRequired()
-                    && !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+                    && (v.getFeatures() == null || !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)))
                 .max(Comparator.comparingInt(Voice::getQuality)).orElse(null);
             if (voice == null || tts.setVoice(voice) != TextToSpeech.SUCCESS) {
                 stop("Установите русский голос Android для чтения без интернета."); return;

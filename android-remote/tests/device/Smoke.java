@@ -189,30 +189,43 @@ public final class Smoke extends Instrumentation {
             EditText input = new EditText(activity);
             column.addView(input);
             Button remove = new Button(activity);
-            remove.setContentDescription("Remove attachment");
+            remove.setContentDescription("Прикрепленное фото");
             column.addView(remove);
             Button send = new Button(activity);
-            send.setContentDescription("Отправить сообщение");
+            send.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(android.view.View v,
+                        android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(v,info);
+                    info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,"Отправить сообщение"));
+                }
+            });
             send.setOnClickListener(v -> {
                 if (ChatFlow.PROMPT.contentEquals(input.getText())) clicks.incrementAndGet();
                 column.removeAllViews();
-                for (String line : new String[]{ChatFlow.PROMPT, "42"}) {
+                for (String line : new String[]{"Вы сказали:\nреши", "42"}) {
                     TextView text = new TextView(activity);
                     text.setText(line); column.addView(text);
                 }
-                Button read = new Button(activity); read.setContentDescription("Read aloud");
+                Button read = new Button(activity); read.setContentDescription("Прочитать ответ вслух");
                 read.setOnClickListener(b -> clicks.incrementAndGet()); column.addView(read);
             });
             column.addView(send);
             activity.setContentView(column);
         });
+        ChatFlow flow = new ChatFlow(0,true,"Remote_0123456789abcdef.jpg");
         ChatWindow draft = sample(automation);
+        if (flow.step(draft.screen,1500)!=ChatFlow.Action.FILL) throw new AssertionError("Missing thumbnail");
         if (!draft.screen.editor || draft.screen.attachments != 1 || !draft.fill())
             throw new AssertionError("Cannot detect empty field or attachment");
         ChatWindow ready = sample(automation);
+        if (flow.step(ready.screen,2400)!=ChatFlow.Action.SEND ||
+                flow.step(ready.screen,2500)!=ChatFlow.Action.WAIT) throw new AssertionError("Send once");
         if (!ChatFlow.PROMPT.equals(ready.screen.draft) || !ready.click(Labels.Kind.SEND))
             throw new AssertionError("Cannot send prompt");
         ChatWindow answer = sample(automation);
+        if (flow.step(answer.screen,3000)!=ChatFlow.Action.WAIT ||
+                flow.step(answer.screen,5100)!=ChatFlow.Action.NATIVE) throw new AssertionError("Auto read");
         if (!"42".equals(answer.screen.answer) || !answer.screen.read || !answer.click(Labels.Kind.READ))
             throw new AssertionError("Cannot locate test answer");
         waitForIdleSync();
@@ -224,6 +237,6 @@ public final class Smoke extends Instrumentation {
         android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null || !"io.igseek.receiver".contentEquals(root.getPackageName()))
             throw new AssertionError("Test window missing");
-        return new ChatWindow(root);
+        return new ChatWindow(root,"Remote_0123456789abcdef.jpg");
     }
 }

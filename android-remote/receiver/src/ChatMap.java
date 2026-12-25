@@ -24,6 +24,7 @@ final class ChatMap {
     private final boolean canPick;
     private long entered;
     private boolean filled, openedNew;
+    private String missing;
     private Stage stage = Stage.OPEN;
     String error;
 
@@ -46,6 +47,7 @@ final class ChatMap {
         return FAIL;
     }
     private String timeout() {
+        if (missing != null) return missing;
         switch (stage) {
             case MENU: return "В меню ChatGPT не найден пункт «Файлы».";
             case PICKER: return "В системном окне нет снимка с нужным именем.";
@@ -70,7 +72,9 @@ final class ChatMap {
         if (s.attachments > 1) return fail("Больше одного вложения. Отправка отменена.");
         if (!s.draft.isEmpty() && !ChatFlow.PROMPT.equals(s.draft))
             return fail("В поле есть другой текст. Отправка отменена.");
-        if (s.uploading || s.generating || s.reading) return WAIT;
+        missing = null;
+        if (s.uploading) { missing = "ChatGPT не закончил загрузку фото."; return WAIT; }
+        if (s.generating || s.reading) return WAIT;
         if (expectsPicker()) return WAIT; // A cancelled or unrecognized picker is never a successful selection.
         boolean history = s.prior || s.read || s.copy || s.prompt;
         if (stage == Stage.OPEN && !openedNew && s.newChat && s.attachments == 0 &&
@@ -78,14 +82,16 @@ final class ChatMap {
             openedNew = true;
             return go(Stage.NEW, NEW_CHAT, now);
         }
-        if (history) return WAIT;
+        if (history) { missing = "Откройте новый пустой чат в ChatGPT."; return WAIT; }
         if (stage == Stage.MENU) {
             if (s.attachments != 0) return fail("Фото появилось во время выбора. Проверьте вложения.");
             if (s.files) return go(Stage.PICKER, OPEN_FILES, now);
             return WAIT;
         }
-        if (!s.editor) return WAIT;
+        if (!s.editor) { missing = "Не видно поля ввода ChatGPT."; return WAIT; }
         if (s.attachments == 0) {
+            missing = "В поле ChatGPT не распознано вложение фото.";
+            if (direct && !s.draft.isEmpty() && s.send) return WAIT;
             if (stage == Stage.RETURN || stage == Stage.COMPOSE) return WAIT;
             // Allow direct shares to settle before adding anything ourselves.
             if (s.add && now - entered >= (direct ? 4500 : 1200)) {
@@ -102,7 +108,7 @@ final class ChatMap {
             filled = true;
             return FILL;
         }
-        if (!s.send) return WAIT;
+        if (!s.send) { missing = "Не распознана активная кнопка «Отправить»."; return WAIT; }
         return go(Stage.SENT, SEND, now);
     }
 }
