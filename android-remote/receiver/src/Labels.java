@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /** Intentionally narrow. Only accessibility labels on controls are eligible for actions. */
 final class Labels {
-    enum Kind { REMOVE, SEND, READ, STOP_READ, GENERATING, COPY, HISTORY, NEW_CHAT, ADD, FILES, UPLOADING, UPLOAD_ERROR, OTHER }
+    enum Kind { BOTTOM, REMOVE, SEND, READ, STOP_READ, GENERATING, COPY, HISTORY, NEW_CHAT, ADD, FILES, UPLOADING, UPLOAD_ERROR, OTHER }
     static String normalize(CharSequence value) {
         return value == null ? "" : value.toString().trim().toLowerCase(Locale.ROOT).replace('ё','е')
             .replace('\u00a0',' ').replace("…","").replace("...","").trim();
@@ -65,6 +65,11 @@ final class Labels {
         String text = normalize(raw);
         if (REMOVE.matcher(text).matches()) return Kind.REMOVE;
         switch (text) {
+            case "scroll to bottom": case "jump to bottom": case "go to bottom": case "scroll down":
+            case "scroll to end": case "jump to latest": case "scroll to latest message":
+            case "вниз": case "в конец": case "в самый низ": case "к последнему сообщению":
+            case "прокрутить вниз": case "прокрутить до конца": case "перейти вниз":
+            case "перейти в конец": return Kind.BOTTOM;
             case "remove preview": case "remove image attachment": case "remove file attachment":
             case "удалить прикрепленный файл": case "удалить миниатюру": case "убрать из вложений":
                 return Kind.REMOVE;

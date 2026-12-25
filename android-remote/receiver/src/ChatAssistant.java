@@ -219,6 +219,7 @@ public final class ChatAssistant extends AccessibilityService {
                 return;
             }
             switch (repeat.replay(s, currentWindow == windowId, now)) {
+                case SCROLL: scrollAnswer(view,currentWindow); break;
                 case NATIVE: readNative(view, now); break;
                 case LOCAL: nativeRead = false; startLocal(); break;
                 case FAIL: stop("DeepSeek не предоставил текст для повтора. Откройте ответ."); break;
@@ -232,6 +233,9 @@ public final class ChatAssistant extends AccessibilityService {
             notice("Поле очистилось. Жду готовый ответ…");
         }
         switch (action) {
+            case SCROLL:
+                scrollAnswer(view,currentWindow);
+                break;
             case NEW_CHAT:
                 if (!view.click(Kind.NEW_CHAT)) stop("Не удалось выбрать новый чат.");
                 break;
@@ -261,6 +265,18 @@ public final class ChatAssistant extends AccessibilityService {
             case FAIL: stop(flow.error); break;
             default: break;
         }
+    }
+    private void scrollAnswer(ChatWindow view, int expectedWindow) {
+        AccessibilityNodeInfo root = chatRoot();
+        if (root == null || root.getWindowId() != expectedWindow || view.scrollDown()) return;
+        // Some Compose lists expose no usable scroll action. Keep the swipe above the editor.
+        Rect r = view.swipeArea();
+        if (r.isEmpty()) return;
+        Path swipe = new Path();
+        swipe.moveTo(r.exactCenterX(), r.top + r.height() * .76f);
+        swipe.lineTo(r.exactCenterX(), r.top + r.height() * .24f);
+        dispatchGesture(new GestureDescription.Builder()
+            .addStroke(new GestureDescription.StrokeDescription(swipe,0,320)).build(),null,null);
     }
     private boolean pressSend(ChatWindow view, int expectedWindow) {
         AccessibilityNodeInfo root = chatRoot();

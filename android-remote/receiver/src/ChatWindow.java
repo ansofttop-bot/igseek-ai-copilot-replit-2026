@@ -12,7 +12,9 @@ final class ChatWindow {
     private final EnumMap<Kind,AccessibilityNodeInfo> controls = new EnumMap<>(Kind.class);
     private final Set<AccessibilityNodeInfo> attachments = new HashSet<>();
     private final StringBuilder answer = new StringBuilder();
-    private AccessibilityNodeInfo editor;
+    private AccessibilityNodeInfo editor, list;
+    private final Rect window = new Rect(), chat = new Rect();
+    private int scrollAction;
     private boolean ambiguous, ended, responseCopy;
     private int visited, thumbnails;
     private final String filename;
@@ -26,7 +28,15 @@ final class ChatWindow {
     }
     ChatWindow(AccessibilityNodeInfo root, String filename) {
         this.filename = filename;
+        root.getBoundsInScreen(window);
         visit(root, 0, null);
+        if (list == null && editor != null && !screen.read && !controls.containsKey(Kind.COPY)) {
+            Rect field = new Rect();
+            editor.getBoundsInScreen(field);
+            if (field.top > window.top + window.height()/2)
+                chat.set(window.left,window.top,window.right,Math.min(field.top,window.bottom));
+        }
+        screen.scrollable = controls.containsKey(Kind.BOTTOM) || !chat.isEmpty();
         screen.editor = !ambiguous && editor != null;
         screen.attachments = Math.max(attachments.size(), thumbnails);
         if (image && genericRemove > 0) screen.attachments = Math.max(screen.attachments, genericRemove);
@@ -79,6 +89,22 @@ final class ChatWindow {
                         visit(n.getChild(i),depth+1,null);
                     return;
                 }
+                Rect box = new Rect();
+                n.getBoundsInScreen(box);
+                screen.viewport = 31 * screen.viewport + Objects.hash(text,desc,box.top,box.bottom);
+                if (n.isEnabled() && box.intersect(window) && box.width() >= window.width()/2 &&
+                        box.height() >= window.height()/4 && box.height() > chat.height()) {
+                    int action = 0;
+                    for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
+                        if (a.getId() == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId()) {
+                            action = a.getId(); break;
+                        }
+                        if (a.getId() == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) action = a.getId();
+                    }
+                    if (action != 0) {
+                        list = n; scrollAction = action; chat.set(box);
+                    }
+                }
                 if (Labels.thinking(text) || Labels.thinking(desc)) screen.generating = true;
                 Kind kind = Labels.kind(n.getContentDescription());
                 if (kind == Kind.OTHER && n.getChildCount() == 0) kind = Labels.kind(text);
@@ -124,7 +150,7 @@ final class ChatWindow {
             for (int i = 0; i < n.getChildCount() && visited <= 600; i++) visit(n.getChild(i),depth+1,button);
         } finally {
             // AccessibilityNodeInfo is not pooled starting with API 33.
-            if (android.os.Build.VERSION.SDK_INT < 33 && n != editor && !controls.containsValue(n)
+            if (android.os.Build.VERSION.SDK_INT < 33 && n != editor && n != list && !controls.containsValue(n)
                     && !attachments.contains(n)) n.recycle();
         }
     }
@@ -136,6 +162,12 @@ final class ChatWindow {
             if (editor.equals(node)) return true;
         }
         return false;
+    }
+    Rect swipeArea() { return new Rect(chat); }
+    boolean scrollDown() {
+        if (ambiguous || screen.read || screen.reading) return false;
+        if (click(Kind.BOTTOM)) return true;
+        return list != null && list.performAction(scrollAction);
     }
     Rect sendTarget() {
         AccessibilityNodeInfo send = controls.get(Kind.SEND);

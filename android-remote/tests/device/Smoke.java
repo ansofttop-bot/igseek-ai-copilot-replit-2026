@@ -52,6 +52,8 @@ public final class Smoke extends Instrumentation {
             report.putString("picker", "EXACT_JPEG_OK");
             resolver.delete(uri,null,null);
             checkControls(activity);
+            checkScroll(activity);
+            report.putString("scroll","READ_BUTTON_FOUND_AFTER_SCROLL");
             report.putString("result","REMOTE_SMOKE_OK");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable problem) {
@@ -250,6 +252,51 @@ public final class Smoke extends Instrumentation {
         if (!repeat.due(125100) || !"42".equals(repeat.text())) throw new AssertionError("Second replay");
         repeat.clear();
         if (clicks.get() != 2) throw new AssertionError("Unexpected action count " + clicks);
+    }
+    private void checkScroll(Activity activity) throws Exception {
+        UiAutomation automation = getUiAutomation();
+        AtomicInteger clicks = new AtomicInteger();
+        runOnMainSync(() -> {
+            ScrollView list = new ScrollView(activity);
+            LinearLayout content = new LinearLayout(activity);
+            content.setOrientation(LinearLayout.VERTICAL);
+            list.addView(content);
+            int height = activity.getResources().getDisplayMetrics().heightPixels;
+            TextView prompt = new TextView(activity);
+            prompt.setText("Вы: реши");
+            content.addView(prompt);
+            for (int i=0;i<8;i++) {
+                TextView part = new TextView(activity);
+                part.setText("Ответ "+i);
+                content.addView(part,-1,height/4);
+            }
+            Button read = new Button(activity);
+            read.setContentDescription("Прочитать вслух");
+            read.setOnClickListener(v -> clicks.incrementAndGet());
+            content.addView(read);
+            activity.setContentView(list);
+        });
+        ChatFlow flow = new ChatFlow(0);
+        ChatFlow.Screen ready = new ChatFlow.Screen();
+        ready.editor=ready.send=true; ready.attachments=1; ready.draft="реши";
+        if (flow.step(ready,1000)!=ChatFlow.Action.SEND) throw new AssertionError("Setup");
+        ChatWindow current = sample(automation);
+        if (current.screen.read) throw new AssertionError("Button must start offscreen");
+        long now = 2000;
+        for(int i=0;i<8 && !current.screen.read;i++) {
+            if(flow.step(current.screen,now)!=ChatFlow.Action.SCROLL || !current.scrollDown())
+                throw new AssertionError("Scroll failed on page "+i+" prompt="+current.screen.prompt+
+                    " scrollable="+current.screen.scrollable);
+            SystemClock.sleep(650);
+            current=sample(automation);
+            now+=1200;
+        }
+        if(!current.screen.read || flow.step(current.screen,now)!=ChatFlow.Action.WAIT ||
+                flow.step(current.screen,now+2100)!=ChatFlow.Action.NATIVE ||
+                current.scrollDown() || !current.click(Labels.Kind.READ))
+            throw new AssertionError("Read button missing after scroll");
+        waitForIdleSync();
+        if(clicks.get()!=1) throw new AssertionError("Read click count");
     }
     private ChatWindow sample(UiAutomation automation) throws Exception {
         waitForIdleSync();

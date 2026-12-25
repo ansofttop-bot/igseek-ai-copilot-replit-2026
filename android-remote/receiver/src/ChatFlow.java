@@ -3,13 +3,35 @@ package io.igseek.remote;
 /** Single-use state machine. No retries after clicking Send, including on an uncertain result. */
 final class ChatFlow {
     static final String PROMPT = "реши";
-    enum Action { WAIT, NEW_CHAT, OPEN_ADD, OPEN_FILES, PICK_FILE, FILL, SEND, NATIVE, LOCAL, FAIL }
+    enum Action { WAIT, SCROLL, NEW_CHAT, OPEN_ADD, OPEN_FILES, PICK_FILE, FILL, SEND, NATIVE, LOCAL, FAIL }
     static final class Screen {
         boolean editor, send, prior, generating, prompt, read, copy, newChat, reading;
         boolean add, files, picker, ambiguous, uploading, uploadError;
+        boolean scrollable;
+        int viewport;
         int attachments, matches;
         String draft = "", answer = "";
     }
+    // A finite search per playback. Wait for the list animation before inspecting it again.
+    static final class Seek {
+        private int steps, unchanged, last;
+        private long settle;
+        void reset() { steps = unchanged = 0; settle = 0; }
+        Action next(Screen s, long now) {
+            if (s.read || s.reading || s.generating || s.ambiguous || s.uploading ||
+                    s.picker || !s.draft.isEmpty() || s.attachments != 0) return null;
+            if (now < settle) return Action.WAIT;
+            if (!s.scrollable || steps >= 18) return null;
+            if (steps > 0 && last == s.viewport) {
+                if (++unchanged >= 2) return null;
+            } else unchanged = 0;
+            last = s.viewport;
+            steps++;
+            settle = now + 600;
+            return Action.SCROLL;
+        }
+    }
+    private final Seek seek = new Seek();
     final ChatMap map;
     private long sent = -1, stableSince = -1;
     private boolean witnessed, finished, cleared;
@@ -40,6 +62,11 @@ final class ChatFlow {
         }
         cleared = true;
         if (s.prompt || s.generating || (s.read && s.copy && s.prior)) witnessed = true;
+        if (s.generating) seek.reset();
+        if (witnessed) {
+            Action motion = seek.next(s,now);
+            if (motion != null) { stableSince = -1; return motion; }
+        }
         if (!witnessed || s.generating || s.reading || s.uploading ||
                 (!s.read && !((s.copy || s.prior) && s.prompt && !s.answer.isEmpty()))) {
             stableSince = -1; return Action.WAIT;
@@ -53,6 +80,7 @@ final class ChatFlow {
     }
 
     static final class Repeat {
+        private final Seek seek = new Seek();
         private long next;
         private String saved = "";
         void remember(Screen s) { saved = s.answer; }
@@ -69,12 +97,16 @@ final class ChatFlow {
             if (!due(now)) return Action.WAIT;
             if (s != null && (s.generating || !s.draft.isEmpty() || s.attachments > 0))
                 return Action.FAIL;
+            if (sameWindow && s != null) {
+                Action motion = seek.next(s,now);
+                if (motion != null) return motion;
+            }
             if (sameWindow && s != null && !s.ambiguous && s.read && saved.equals(s.answer))
                 return Action.NATIVE;
             if (!saved.isEmpty()) return Action.LOCAL;
             return now - next < 15000 ? Action.WAIT : Action.FAIL;
         }
-        void started(long now) { next = now + 60000; }
+        void started(long now) { seek.reset(); next = now + 60000; }
         boolean due(long now) { return now >= next; }
         long remaining(long now) { return Math.max(0, next - now); }
     }
