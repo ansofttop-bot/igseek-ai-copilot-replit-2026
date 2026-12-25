@@ -73,7 +73,7 @@ def run(browser, server):
         assert thumb.locator("img").evaluate("img => img.naturalWidth === 16")
         thumb.tap()
         expect(card.get_by_role("dialog")).to_be_visible()
-        card.get_by_role("button", name="Close screenshot").tap()
+        card.get_by_role("button", name="Close preview").tap()
         expect(card.get_by_role("dialog")).not_to_be_visible()
         server.frames.put(("delta", "Screenshot ready."))
         server.frames.put(("done", {}))

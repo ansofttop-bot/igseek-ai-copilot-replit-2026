@@ -1,0 +1,153 @@
+/* Assistant adaptation of Goop's Linear-style kit. Shared semantic colours
+   come from the IGseek theme. The real fox, video assets and three live
+   workspace states stay in their original header; no invented status. */
+.seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
+  padding-block: 4px 0; margin-block-end: 0;
+}
+.seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
+  margin-block-start: 0; align-self: center;
+}
+.seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {
+  --fox-size: clamp(44px, 7.6dvh, 68px);
+}
+.seek-shell[data-page="assistant"]:has([data-assistant-turn]) .ig-assistant-header-identity:has(.ig-fox-trigger) { --fox-size: 44px; }
+.seek-shell[data-page="assistant"] .ig-a-modes {
+  box-sizing: border-box; display: flex; flex: none; flex-wrap: wrap;
+  inline-size: min(calc(100% - 32px), 45rem); max-inline-size: 100%; gap: 8px;
+  margin: 0 auto; padding: 0; border: 0; border-block-end: 1px solid var(--ig-ui-border,var(--seek-edge));
+  border-radius: 0; background: transparent;
+}
+.ig-a-modes button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  gap: .42rem; min-inline-size: 44px; max-inline-size: 100%; min-block-size: 44px;
+  padding: .3em .65em; color: var(--ig-ui-muted,var(--seek-muted)); background: transparent;
+  cursor: pointer; border: 0; border-radius: 6px 6px 0 0;
+  font: 520 .875rem/1.35 var(--seek-font); overflow-wrap: anywhere;
+}
+.ig-a-modes svg { inline-size: 16px; block-size: 16px; flex: none; }
+.ig-a-modes button[aria-pressed=true] { color: var(--ig-ui-text,var(--seek-ink)); font-weight: 650; }
+.ig-a-modes button[aria-pressed=true]::after {
+  content: ""; position: absolute; inset-inline: .5rem; inset-block-end: -1px; border-block-end: 2px solid currentColor;
+}
+@media (hover:hover) { .ig-a-modes button:hover { background: var(--ig-ui-hover,var(--seek-secondary)); } }
+.seek-shell[data-page="assistant"] .ig-a-modes button:focus-visible,
+.ig-a-welcome summary:focus-visible,
+.ig-a-feed:focus-visible { outline: 2px solid var(--ig-ui-focus,var(--seek-link)); outline-offset: -2px; }
+.ig-a-feed { scrollbar-width: thin; scroll-padding-block: 12px; }
+.ig-a-feed > [data-assistant-turn] { min-inline-size: 0; }
+.ig-a-feed [data-assistant-bubble="assistant"] {
+  inline-size: fit-content; max-inline-size: 100%; border: 0; border-radius: 0; box-shadow: none;
+  padding: .2rem .15rem; background: transparent; color: var(--ig-ui-text,var(--seek-ink));
+  font-size: .9375rem; line-height: 1.65;
+}
+.ig-a-feed [data-assistant-bubble="user"] {
+  background: var(--ig-ui-selected,var(--seek-secondary)); color: var(--ig-ui-text,var(--seek-ink));
+  border: 1px solid var(--ig-ui-border,var(--seek-edge)); border-radius: 10px;
+  font-size: .9375rem; line-height: 1.55; padding: .55rem .85rem;
+}
+.ig-a-feed .ig-a-turn-actions { flex-wrap: wrap; column-gap: .15rem; row-gap: 0; }
+.ig-a-feed .ig-a-turn-actions button { min-block-size: 32px; border-radius: 6px; }
+/* Document-style opening: one title, one short lead, details only on demand.
+   The original six inline tools are reachable through the existing composer. */
+.ig-a-welcome {
+  inline-size: min(100%,36rem); margin: clamp(1.35rem,8dvh,5rem) auto 1rem; padding: 0 .4rem;
+  color: var(--ig-ui-text,var(--seek-ink)); overflow-wrap: anywhere;
+}
+.ig-a-kicker { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem;
+  color: var(--ig-ui-muted,var(--seek-muted)); font: 520 .77rem/1.5 var(--seek-font); }
+.ig-a-kicker bdi { color: var(--ig-ui-secondary,var(--seek-ink)); font-weight: 640; }
+.ig-a-mark { flex: none; inline-size: 5px; block-size: 12px; border-radius: 2px; background: currentColor; }
+.ig-a-welcome h2 {
+  margin: .62rem 0 .42rem; font: 630 clamp(1.5rem,3.8vw,1.9rem)/1.2 var(--seek-font);
+  letter-spacing: -.035em; text-wrap: balance;
+}
+.ig-a-lead { max-inline-size: 48ch; font-size: .9375rem; line-height: 1.55; color: var(--ig-ui-secondary,var(--seek-muted)); margin: 0; }
+.ig-a-examples { margin-block-start: .55rem; }
+.ig-a-examples summary { display: flex; gap: .3rem; align-items: center; width: fit-content; max-width: 100%; min-height: 44px;
+  border-radius: 6px; color: var(--ig-ui-text,var(--seek-ink)); font-size: .8125rem; font-weight: 550; list-style: none; cursor: pointer; }
+.ig-a-examples summary::-webkit-details-marker { display:none; }
+.ig-a-examples summary svg { flex:none; }
+.ig-a-examples[dir=rtl] summary svg,.ig-a-welcome[dir=rtl] .ig-a-examples summary svg { transform:rotate(180deg); }
+.ig-a-welcome .ig-a-examples[open] summary svg { transform: rotate(90deg); }
+.ig-a-examples p { margin: 0 0 .7rem; font-size: .825rem; line-height: 1.55; color: var(--ig-ui-secondary,var(--seek-muted)); }
+.ig-a-hint { display:flex; align-items:flex-start; gap:.55rem; margin:.45rem 0 0; padding-block-start:.9rem;
+  border-block-start:1px solid var(--ig-ui-border,var(--seek-edge)); color:var(--ig-ui-muted,var(--seek-muted)); font-size:.8rem; line-height:1.55; }
+.ig-a-hint svg {flex:none; margin-block-start:.12em;}
+/* Portal selectors are component-owned; never retheme unrelated dialogs. */
+[role=dialog]:is(.ig-fox-menu,.ig-assistant-thread-picker,.ig-assistant-panel,.ig-task-run-dialog),
+.ig-a-browser .ig-a-browser-full {
+  border:1px solid var(--ig-ui-border-strong,var(--seek-edge)); border-radius:10px;
+  background:var(--ig-ui-panel,var(--seek-bg)); color:var(--ig-ui-text,var(--seek-ink)); backdrop-filter:none;
+  box-shadow:0 12px 48px rgb(0 0 0 / .15);
+}
+.ig-fox-menu .ig-fox-menu-tools { grid-template-columns: minmax(0,1fr); gap:0; margin-block:.45rem; }
+.ig-fox-menu .ig-fox-menu-tools > button,.ig-fox-menu .ig-fox-menu-tools > div > button {
+  border:0; min-height:44px; border-radius:6px; background: transparent; color:var(--ig-ui-text,var(--seek-ink));
+  font-size:.875rem; padding:.5rem .55rem;
+}
+.ig-fox-menu .ig-fox-menu-tools > button:hover,.ig-fox-menu .ig-fox-menu-tools > div > button:hover {background:var(--ig-ui-hover,var(--seek-secondary));}
+.ig-fox-menu .ig-fox-menu-effort {padding-block:.45rem; border-block-start:1px solid var(--ig-ui-border,var(--seek-edge));}
+.ig-fox-menu .ig-fox-menu-modes { gap:3px; padding:3px; border-radius:8px; background:var(--ig-ui-sunken,var(--seek-secondary)); }
+.ig-fox-menu .ig-fox-menu-modes button { border:1px solid transparent; border-radius:6px; background:transparent; min-height:44px; }
+.ig-fox-menu .ig-fox-menu-modes button[aria-pressed=true] {
+  border-color:var(--ig-ui-border,var(--seek-edge)); color:var(--ig-ui-text,var(--seek-ink)); background:var(--ig-ui-panel,var(--seek-bg)); }
+.ig-fox-menu .ig-fox-menu-tasks {padding-block-start:.8rem;}
+.ig-fox-menu .ig-a-task-row {border:0; border-block-end:1px solid var(--ig-ui-border,var(--seek-edge)); border-radius:0; background:transparent; padding:.65rem .35rem;}
+.ig-fox-menu .ig-a-task-row:hover {background:var(--ig-ui-hover,var(--seek-secondary));}
+.ig-fox-menu .ig-a-task-empty {border:0; border-radius:0; padding:.5rem .2rem;}
+.ig-assistant-panel [data-testid=card-plan] {border-radius:8px;}
+.ig-assistant-panel [data-testid^=button-plan-] {border:0; border-block-end:1px solid var(--ig-ui-border,var(--seek-edge)); border-radius:0;}
+.ig-assistant-panel [data-testid^=button-plan-][aria-current=true] {background:var(--ig-ui-selected,var(--seek-secondary));}
+.ig-assistant-panel .ig-profile-modes {gap:4px;}
+.ig-assistant-panel .ig-profile-modes button {border-radius:6px;}
+.ig-a-browser {border-radius:10px; border-color:var(--ig-ui-border-strong,var(--seek-edge)); background:var(--ig-ui-panel,var(--seek-bg));}
+.ig-a-browser > div:first-child,.ig-a-browser-full > div:first-child {
+  background:var(--ig-ui-panel,var(--seek-bg)); border-color:var(--ig-ui-border,var(--seek-edge));}
+.ig-a-browser .ig-a-browser-actions > button,.ig-a-browser-full :is(button,input) {border-radius:6px; white-space:normal;}
+.ig-a-browser-actions button:first-child {background:var(--ig-ui-selected,var(--seek-secondary)); color:var(--ig-ui-text,var(--seek-ink));}
+.ig-a-browser-actions button[disabled],.ig-a-browser-full button[disabled] {opacity:.5; cursor:not-allowed;}
+.ig-a-browser :is(button,input):focus-visible,.ig-fox-menu button:focus-visible,.ig-assistant-panel button:focus-visible {outline:2px solid var(--ig-ui-focus,var(--seek-link)); outline-offset:-2px;}
+@media (max-width:640px),(pointer:coarse) {
+  .ig-a-feed .ig-a-turn-actions button,.ig-a-browser :is(button,input) {min-height:44px;}
+  .ig-a-browser-full > div:first-child {flex-wrap:wrap;}
+  .ig-a-browser-full > div:first-child > span {flex:1 1 5rem;}
+}
+@media (max-height:34rem) {
+  .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:36px;}
+  .ig-a-welcome {margin-block-start:.6rem;}
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:32px;}
+@media (forced-colors:active) {
+  .ig-a-modes button[aria-pressed=true] {border:1px solid ButtonText;}
+  .ig-a-mark {background:CanvasText;}
+}
+
+/* The plans page is the existing FlowView in its own mode; don't alter
+   the separately used Flow composer, library, or the execution engine. */
+.ig-assistant-pane[data-assistant-mode=plans] .ig-plan-body {
+  inline-size: min(100%,48rem); margin-inline:auto; padding:clamp(1rem,3vw,2rem) clamp(1rem,2.4vw,1.5rem);
+}
+.ig-assistant-pane[data-assistant-mode=plans] .ig-section-heading h1 {
+  font-size:clamp(1.35rem,3vw,1.65rem); line-height:1.2; letter-spacing:-.03em;
+}
+.ig-assistant-pane[data-assistant-mode=plans] .ig-section-heading p {
+  margin-block-start:.35rem; font-size:.875rem; line-height:1.5; color:var(--ig-ui-secondary,var(--seek-muted));
+}
+.ig-assistant-pane[data-assistant-mode=plans] .fx-composer,
+.ig-assistant-pane[data-assistant-mode=plans] .ig-plan-body .backdrop-blur-xl {
+  background:var(--ig-ui-panel,var(--seek-bg)); border:1px solid var(--ig-ui-border-strong,var(--seek-edge));
+  border-radius:10px; backdrop-filter:none; box-shadow:none;
+}
+.ig-assistant-pane[data-assistant-mode=plans] .seek-flow-tools {border-color:var(--ig-ui-border,var(--seek-edge));}
+.ig-assistant-pane[data-assistant-mode=plans] .ig-plan-controls button,
+.ig-assistant-pane[data-assistant-mode=plans] .seek-flow-tools button {border-radius:6px;min-height:44px;}
+.ig-assistant-pane[data-assistant-mode=plans] :is(button,input,textarea):focus-visible {
+  outline:2px solid var(--ig-ui-focus,var(--seek-link)); outline-offset:-2px;
+}
+.ig-assistant-pane[data-assistant-mode=plans] .ig-flow-start .grid:has(>button.group) {
+  grid-template-columns:minmax(0,1fr); gap:0;
+}
+.ig-assistant-pane[data-assistant-mode=plans] .ig-flow-start button.group {
+  padding:.65rem .35rem; border:0; border-block-end:1px solid var(--ig-ui-border,var(--seek-edge));
+  border-radius:0; background:transparent; box-shadow:none;
+}

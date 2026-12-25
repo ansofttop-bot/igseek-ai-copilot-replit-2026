@@ -1,0 +1,154 @@
+/* IGseek public & account surfaces. Keep the guest workspace, mode, permissions and auth bridge intact.
+ * Uses the same surface roles as the workspace; fallbacks also support the isolated offline demo entry. */
+.ig-linear-access.ig-auth-screen {
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+  box-sizing:border-box; width:100%; min-height:0; height:100%;
+  overflow:auto; overscroll-behavior:contain;
+  padding:max(.75rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1.25rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left));
+  background:var(--ig-ui-bg,var(--background)); color:var(--ig-ui-text,var(--foreground));
+}
+.ig-linear-access .ig-account-tools {
+  display:flex; align-items:center; flex:none; width:100%; min-width:0; max-width:76rem;
+  margin:0 auto 1.25rem; gap:.3rem; padding:0; z-index:2;
+}
+.ig-linear-access .ig-account-tools > a { font-size:.9375rem; gap:.5rem; padding-inline:.25rem .75rem; }
+.ig-linear-access .ig-account-tools :is(a,button) {
+  min-height:44px; border:0; border-radius:var(--ig-ui-radius-sm,6px);
+  background:transparent; color:inherit; box-shadow:none; backdrop-filter:none;
+}
+.ig-linear-access .ig-account-tools :is(a,button):hover { background:var(--ig-ui-hover,var(--muted)); }
+.ig-linear-access .ig-language-list {
+  border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-md,8px);
+  background:var(--ig-ui-panel,var(--background)); color:var(--ig-ui-text,var(--foreground));
+  box-shadow:0 6px 20px rgb(0 0 0 / .09); inset-inline-end:0; inset-inline-start:auto;
+}
+.ig-language-list button[aria-pressed=true] { background:var(--ig-ui-selected,var(--muted)); font-weight:600; }
+.igseek-visual-shell .ig-linear-account.igseek-auth-card, .ig-linear-access .ig-linear-account.igseek-auth-card {
+  width:100%; max-width:26rem; min-width:0; flex:none; gap:0;
+  color:var(--ig-ui-text,var(--foreground)); background:var(--ig-ui-panel,var(--background));
+  border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-lg,10px);
+  padding:clamp(1.25rem,3vw,2rem); box-shadow:none; backdrop-filter:none; transform:none;
+  margin-inline:auto; margin-block:auto; overflow-wrap:anywhere; text-align:start;
+}
+.ig-account-intro {
+  display:grid; justify-items:start; gap:.4rem; width:100%; margin:0 0 1.35rem;
+}
+.ig-account-mark {
+  display:block; flex:none; width:2.5rem; height:2.5rem; margin-block-end:.6rem;
+  background:currentColor; mask-size:contain; mask-repeat:no-repeat; mask-position:center;
+  -webkit-mask-size:contain; -webkit-mask-repeat:no-repeat; -webkit-mask-position:center;
+}
+.ig-linear-account .ig-account-intro h1 { font:inherit; font-size:clamp(1.42rem,3vw,1.65rem); line-height:1.22; font-weight:640; letter-spacing:-.034em; }
+.ig-account-intro p { margin:0; font-size:.8625rem; line-height:1.5; color:var(--ig-ui-secondary,var(--muted-foreground)); }
+.ig-linear-account .ig-auth-modes {
+  display:flex; gap:2px; padding:3px; margin:0 0 1.25rem; background:var(--ig-ui-sunken,var(--muted));
+  border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-md,8px); backdrop-filter:none;
+}
+.ig-linear-account .ig-auth-modes button, .ig-linear-account .ig-auth-modes button[aria-pressed] {
+  border:1px solid transparent; border-radius:var(--ig-ui-radius-sm,6px); color:var(--ig-ui-secondary,var(--muted-foreground));
+  min-height:38px; background:transparent; box-shadow:none; transform:none;
+}
+.ig-linear-account .ig-auth-modes button[aria-pressed=true] {
+  color:var(--ig-ui-text,var(--foreground)); background:var(--ig-ui-panel,var(--background)); border-color:var(--ig-ui-border-strong,var(--border)); font-weight:600;
+}
+.ig-linear-account :is(input:not([type=checkbox]),button.w-full,a.h-12) {
+  min-height:44px; border-radius:var(--ig-ui-radius-md,8px); box-shadow:none; transform:none;
+  border:1px solid var(--ig-ui-border-strong,var(--border)); background:var(--ig-ui-panel,var(--surface)); color:var(--ig-ui-text,var(--foreground));
+}
+.ig-linear-account :is(input:not([type=checkbox]),button.w-full,a.h-12):focus-visible {
+  outline:2px solid var(--ig-ui-focus,var(--foreground)); outline-offset:2px;
+}
+.ig-linear-account button.w-full:not(:disabled):hover { background:var(--ig-ui-hover,var(--muted)); }
+.ig-linear-account :is(button[type=submit],a.h-12,.glass-button-brand), .ig-linear-account button[type=submit]:not(:disabled):hover {
+  display:flex; justify-content:center; min-height:44px; align-items:center;
+  border-radius:var(--ig-ui-radius-md,8px); border:1px solid transparent;
+  background:var(--ig-ui-accent,var(--foreground)); color:var(--ig-ui-on-accent,var(--background)); box-shadow:none;
+}
+.ig-linear-account button[type=submit]:not(:disabled):hover { filter:brightness(.93); }
+.ig-linear-account button:disabled { opacity:.53; cursor:not-allowed; }
+.ig-linear-account .ig-auth-field { gap:.4rem; }
+.ig-linear-account .ig-auth-field > :is(span,label):first-child { color:var(--ig-ui-text,var(--foreground)); padding:0; font-size:.8125rem; }
+.ig-linear-account .ig-auth-field .relative > button { border-radius:var(--ig-ui-radius-sm,6px); }
+.ig-linear-account .ig-auth-field input { border-radius:var(--ig-ui-radius-sm,6px); }
+.ig-linear-account .ig-auth-field input[aria-invalid=true] { border-color:var(--destructive); }
+.ig-linear-account .ig-accent-step { padding:0; border:0; background:none; box-shadow:none; }
+.ig-linear-account .ig-accent-step button { border-radius:var(--ig-ui-radius-md,8px); }
+.ig-linear-account .ig-account-foot { width:100%; max-width:none; padding-top:.9rem; margin-top:1.25rem; border-top:1px solid var(--ig-ui-border,var(--border)); line-height:1.6; }
+.ig-linear-account .ig-recovery { width:min(100%,26rem); }
+.ig-linear-access :is(button,a,input):focus-visible, .ig-public :is(a,button):focus-visible, .ig-terms-sheet :is(button,a):focus-visible {
+  outline:2px solid var(--ig-ui-focus,var(--foreground)); outline-offset:2px;
+}
+.ig-terms-sheet { position:fixed; inset:0; padding:0; margin:auto; width:min(calc(100% - 2rem),32rem); max-height:85dvh;
+  border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-lg,10px);
+  background:var(--ig-ui-panel,var(--background)); color:var(--ig-ui-text,var(--foreground)); }
+.ig-terms-sheet::backdrop { background:rgb(0 0 0 / .48); }
+.ig-terms-sheet > div { background:inherit; color:inherit; box-shadow:none; border:0; border-radius:0; }
+.ig-terms-sheet :is(button,a) { min-height:44px; min-width:44px; border-radius:var(--ig-ui-radius-sm,6px); }
+.ig-public-details { width:100%; max-width:46rem; margin-inline:auto; padding:.25rem 0 0; }
+.ig-public-details header { display:grid; justify-items:start; gap:.5rem; padding-block:.25rem 1.25rem; }
+.ig-public-details h1 { font-size:clamp(1.4rem,3vw,1.75rem); line-height:1.22; letter-spacing:-.035em; font-weight:650; }
+.ig-public-details header p { max-width:62ch; }
+.ig-public-details p { color:var(--ig-ui-secondary,var(--muted-foreground)); line-height:1.55; font-size:.875rem; }
+.ig-public-details header a {
+  display:inline-flex; align-items:center; gap:.4rem; min-height:40px; margin-top:.375rem; padding:.4rem .8rem;
+  background:var(--ig-ui-accent,var(--foreground)); color:var(--ig-ui-on-accent,var(--background));
+  border-radius:var(--ig-ui-radius-sm,6px); font-size:.8125rem; font-weight:600;
+}
+.ig-public-rows { margin:0; padding:0; list-style:none; border-block:1px solid var(--ig-ui-border,var(--border)); }
+.ig-public-rows li { display:grid; grid-template-columns:1.875rem minmax(0,1fr) auto; align-items:start; gap:.825rem; padding:.875rem 0; }
+.ig-public-rows li+li { border-top:1px solid var(--ig-ui-border,var(--border)); }
+.ig-public-rows h2 { font-size:.9375rem; font-weight:620; line-height:1.45; }
+.ig-public-rows p { margin-top:.2rem; }
+.ig-public-glyph { display:grid; place-items:center; width:1.875rem; height:1.875rem; color:var(--ig-ui-secondary,var(--muted-foreground)); background:var(--ig-ui-sunken,var(--muted)); border-radius:var(--ig-ui-radius-sm,6px); }
+.ig-public-tier { color:var(--ig-ui-muted,var(--muted-foreground)); font-size:.725rem; padding-top:.2rem; }
+.ig-public-credit { max-width:46rem; margin:1rem auto 0; padding:1rem 0; border-top:1px solid var(--ig-ui-border,var(--border)); color:var(--ig-ui-muted,var(--muted-foreground)); font-size:.75rem; line-height:1.65; }
+.ig-public-credit a { color:inherit; text-decoration:underline; text-underline-offset:.18em; }
+.ig-public .ig-public-sample { width:100%; max-width:45rem; background:var(--ig-ui-panel,var(--background)); color:var(--ig-ui-text,var(--foreground)); border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-lg,10px); box-shadow:none; overflow:hidden; }
+.ig-public .ig-public-sample :is(.hero-preview__bar,.hero-preview__body,.hero-preview__reply,.hero-preview__avatar,.hero-preview__artifact,.hero-preview__user,.hero-preview__agent-bg) { background-image:none; box-shadow:none; }
+.ig-public .ig-public-sample :is(.hero-preview__artifact,.hero-preview__user,.hero-preview__avatar,.hero-preview__agent-bg) { border-radius:var(--ig-ui-radius-sm,6px); background-color:var(--ig-ui-sunken,var(--muted)); }
+.ig-public .ig-public-sample .hero-preview__agents { display:flex; flex-wrap:wrap; }
+.ig-public .ig-public-sample .hero-preview__agent, .ig-public .ig-public-sample .hero-preview__bar button { min-height:40px; }
+.ig-public .ig-public-sample .hero-preview__body { min-width:0; }
+.ig-public .ig-public-sample pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ig-public-scene .ig-account-mark { width:24px; height:24px; margin:0; }
+@media (max-width:640px) {
+  .ig-linear-access .ig-account-tools { margin-bottom:.75rem; }
+  .igseek-visual-shell .ig-linear-access .ig-linear-account { padding:1.25rem 1rem; }
+  .ig-linear-account :is(input:not([type=checkbox]),textarea) { font-size:1rem; }
+  .ig-linear-account .ig-auth-modes button, .ig-public-details header a,
+  .ig-public .ig-public-sample .hero-preview__agent, .ig-public .ig-public-sample .hero-preview__bar button { min-height:44px; }
+  .ig-public-rows li { grid-template-columns:1.875rem minmax(0,1fr); }
+  .ig-public-tier { grid-column:2; padding:0; }
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.ig-linear-account,.ig-public-sample,.ig-terms-sheet) *, :is(.ig-linear-account,.ig-public-sample,.ig-terms-sheet) *::before { scroll-behavior:auto !important; transition-duration:0s !important; }
+}
+/* C26 placed !important directly on account radius, fill and borders. Only supersede those
+   legacy declarations in the new account surface; do not affect unrelated application panels. */
+.ig-linear-access.ig-auth-screen { background:var(--ig-ui-bg,var(--background)) !important; }
+.igseek-visual-shell .ig-linear-account.igseek-auth-card, .ig-linear-access .ig-linear-account.igseek-auth-card {
+  --border:var(--ig-ui-border,#d4d4d8);
+  background:var(--ig-ui-panel,var(--background)) !important; color:var(--ig-ui-text,var(--foreground)) !important;
+  border:1px solid var(--ig-ui-border,var(--border)) !important; border-radius:var(--ig-ui-radius-lg,10px) !important; box-shadow:none !important;
+}
+.dark .ig-linear-account.igseek-auth-card { --border:var(--ig-ui-border,#353539); }
+.ig-linear-access.ig-auth-screen .ig-linear-account.igseek-auth-card :is(input:not([type=checkbox]),button.w-full) {
+  border-radius:var(--ig-ui-radius-md,8px) !important;
+}
+.ig-linear-access.ig-auth-screen .ig-linear-account :is(input.bg-surface:not([type=checkbox]),button.bg-surface) {
+  background:var(--ig-ui-panel,var(--background));
+}
+.ig-public [data-igseek-public-features] { width:100%; max-width:42rem; text-align:start; border-color:var(--ig-ui-border,var(--border)); }
+.ig-public [data-igseek-public-features] dl { gap:0 1.5rem; }
+.ig-public [data-igseek-public-features] dl > div { padding-block:.7rem; border-top:1px solid var(--ig-ui-border,var(--border)); }
+.ig-public [data-igseek-public-features] dt { font-weight:600; }
+.ig-public [data-igseek-public-features] dd { color:var(--ig-ui-secondary,var(--muted-foreground)); line-height:1.55; }
+
+.ig-account-mark { -webkit-mask-image:url("../assets/igseek-logo.png"); mask-image:url("../assets/igseek-logo.png"); }
+/* Explicit account control edges outrank the old dark workspace's transparency shortcut.
+   Option buttons must still read as buttons at rest, before hover or keyboard focus. */
+.ig-linear-access.ig-auth-screen .ig-linear-account :is(input:not([type=checkbox]),button.bg-surface),
+.igseek-visual-shell .ig-linear-account button.bg-surface {
+  border:1px solid var(--ig-ui-border-strong,var(--border)); background:var(--ig-ui-panel,var(--background));
+}
+.ig-linear-access.ig-auth-screen .ig-linear-account input[aria-invalid=true] { border-color:var(--ig-ui-danger,var(--destructive)); }

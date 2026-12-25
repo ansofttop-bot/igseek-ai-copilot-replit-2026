@@ -1,0 +1,319 @@
+/*
+ * IGseek surfaces and controls. Visual reference: "Linear Style Theme Design System UI Kit
+ * for Figma | Goop", Goop.so & Jordy Arnoldussen, CC BY 4.0
+ * https://www.figma.com/community/file/1707078538037983611/
+ * https://creativecommons.org/licenses/by/4.0/ . Adapted palette, sizing,
+ * contrast, accessibility, responsive behavior and IGseek identity; CSS authored for IGseek.
+ *
+ * One palette for the document and body-mounted portals. --brand and
+ * --primary-foreground belong to the accent preference; never reset them globally.
+ */
+:root {
+  --ig-ui-bg: #fff;
+  --ig-ui-panel: #fff;
+  --ig-ui-sunken: #f7f7f8;
+  --ig-ui-hover: #efeff0;
+  --ig-ui-selected: #e8e8ec;
+  --ig-ui-border: #e4e4e8;
+  --ig-ui-border-strong: #c5c6cd;
+  --ig-ui-field-edge: #868791;
+  --ig-ui-text: #181818;
+  --ig-ui-secondary: #39393e;
+  --ig-ui-muted: #595b65;
+  --ig-ui-inverse: #fff;
+  --ig-ui-focus: #1642d0;
+  --ig-ui-danger: #af2435;
+  --ig-ui-on-danger: #fff;
+  --ig-ui-success: #236548;
+  --ig-ui-scrim: rgb(19 19 24 / 32%);
+  --ig-ui-shadow: 0 2px 6px rgb(22 22 28 / 5%), 0 12px 30px rgb(22 22 28 / 9%);
+  --ig-ui-radius-sm: 6px;
+  --ig-ui-radius-md: 8px;
+  --ig-ui-radius-lg: 10px;
+  --ig-ui-control: 2rem;
+  --ig-ui-touch: max(44px, 2.75rem);
+  --ig-ui-gap-1: .25rem;
+  --ig-ui-gap-2: .5rem;
+  --ig-ui-gap-3: .75rem;
+  --ig-ui-gap-4: 1rem;
+  --ig-ui-gap-6: 1.5rem;
+  --ig-ui-label: .75rem;
+  --ig-ui-body: .875rem;
+  --ig-ui-heading: clamp(1.25rem, 1rem + 1vw, 1.75rem);
+  --ig-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --ig-ui-motion: 120ms ease-out;
+}
+:root.dark {
+  --ig-ui-bg: #1a1a1b;
+  --ig-ui-panel: #212122;
+  --ig-ui-sunken: #141415;
+  --ig-ui-hover: #2b2b2e;
+  --ig-ui-selected: #37373b;
+  --ig-ui-border: #39393d;
+  --ig-ui-border-strong: #515158;
+  --ig-ui-field-edge: #797981;
+  --ig-ui-text: #f7f7f8;
+  --ig-ui-secondary: #dedee2;
+  --ig-ui-muted: #b2b2ba;
+  --ig-ui-inverse: #181819;
+  --ig-ui-focus: #8caaff;
+  --ig-ui-danger: #ff9a9d;
+  --ig-ui-on-danger: #381014;
+  --ig-ui-success: #8aceab;
+  --ig-ui-scrim: rgb(0 0 0 / 54%);
+  --ig-ui-shadow: 0 2px 6px rgb(0 0 0 / 14%), 0 12px 32px rgb(0 0 0 / 25%);
+}
+/* Signature is intentionally neutral in chrome. An explicitly picked preset or
+ * custom color continues to come from theme.ts, including its paired text color. */
+html:root {
+  --ig-ui-accent: var(--ig-ui-text);
+  --ig-ui-on-accent: var(--ig-ui-inverse);
+  --ig-ui-link: var(--ig-ui-focus);
+}
+html:root[data-accent]:not([data-accent="default"]) {
+  --ig-ui-accent: var(--brand);
+  --ig-ui-on-accent: var(--primary-foreground);
+  --ig-ui-link: color-mix(in srgb, var(--ig-ui-text) 68%, var(--ig-ui-accent));
+}
+/* Existing app utilities, native WebView and Radix dialogs share the palette.
+ * Workspace spacing, insets, mode state, media and avatar are route-owned. */
+html:root,
+html:root:is(.web-shell, .apk-shell, .light, .dark) {
+  --background: var(--ig-ui-bg);
+  --foreground: var(--ig-ui-text);
+  --card: var(--ig-ui-panel);
+  --card-foreground: var(--ig-ui-text);
+  --popover: var(--ig-ui-panel);
+  --popover-foreground: var(--ig-ui-text);
+  --secondary: var(--ig-ui-sunken);
+  --secondary-foreground: var(--ig-ui-secondary);
+  --muted: var(--ig-ui-hover);
+  --muted-foreground: var(--ig-ui-muted);
+  --accent: var(--ig-ui-hover);
+  --accent-foreground: var(--ig-ui-text);
+  --border: var(--ig-ui-border);
+  --input: var(--ig-ui-field-edge);
+  --destructive: var(--ig-ui-danger);
+  --destructive-foreground: var(--ig-ui-on-danger);
+  --surface: var(--ig-ui-sunken);
+  --surface-elevated: var(--ig-ui-panel);
+  --radius: var(--ig-ui-radius-md);
+  --ig-radius-control: var(--ig-ui-radius-sm);
+  --ig-radius-card: var(--ig-ui-radius-md);
+  --ig-radius-panel: var(--ig-ui-radius-lg);
+  --ig-shadow-card: none;
+  --ig-shadow-float: var(--ig-ui-shadow);
+  --ig-code-bg: var(--ig-ui-sunken);
+  --ig-code-border: var(--ig-ui-border);
+  --ig-hairline: var(--ig-ui-border);
+  --seek-bg: var(--ig-ui-bg);
+  --seek-ink: var(--ig-ui-text);
+  --seek-muted: var(--ig-ui-muted);
+  --seek-font: var(--ig-ui-font);
+  --seek-panel: var(--ig-ui-hover);
+  --seek-secondary: var(--ig-ui-panel);
+  --seek-raised: var(--ig-ui-selected);
+  --seek-line: var(--ig-ui-border);
+  --seek-edge: var(--ig-ui-border-strong);
+  --seek-satin: var(--ig-ui-panel);
+  --seek-floating: var(--ig-ui-panel);
+  --seek-rim: inset 0 0 0 1px var(--ig-ui-border);
+  --seek-shadow: var(--ig-ui-shadow);
+  --seek-radius: var(--ig-ui-radius-lg);
+  --seek-accent: var(--ig-ui-accent);
+  --seek-on-accent: var(--ig-ui-on-accent);
+  --seek-link: var(--ig-ui-link);
+  --seek-icon: var(--ig-ui-secondary);
+}
+html:root:where([data-accent="default"], :not([data-accent])) {
+  --seek-bubble: var(--ig-ui-hover);
+}
+:root[data-accent="default"] :is(.seek-root, .ig-auth-screen) {
+  --primary-foreground: var(--ig-ui-on-accent);
+}
+.seek-root, .seek-root .ig-profile-panel {
+  --border: var(--ig-ui-border);
+  --ig-hairline: var(--ig-ui-border);
+  --ig-code-border: var(--ig-ui-border);
+}
+body, button, input, textarea, select {
+  font-family: var(--ig-ui-font);
+}
+body { color: var(--ig-ui-text); }
+#root { background-color: var(--ig-ui-bg); }
+.ig-ui-heading { font-size: var(--ig-ui-heading); font-weight: 600; line-height: 1.25; letter-spacing: -.025em; }
+.ig-ui-label { font-size: var(--ig-ui-label); color: var(--ig-ui-muted); line-height: 1.4; }
+.ig-ui-card, .ig-ui-panel {
+  background: var(--ig-ui-panel);
+  color: var(--ig-ui-text);
+  border: 1px solid var(--ig-ui-border);
+  border-radius: var(--ig-ui-radius-lg);
+  box-shadow: none;
+}
+.ig-ui-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ig-ui-gap-3);
+  min-inline-size: 0;
+  min-block-size: var(--ig-ui-control);
+  padding: .375rem .625rem;
+  border-radius: var(--ig-ui-radius-sm);
+  color: var(--ig-ui-secondary);
+}
+.ig-ui-row:is([aria-current="page"], [aria-selected="true"]) {
+  background: var(--ig-ui-selected);
+  color: var(--ig-ui-text);
+  font-weight: 600;
+}
+.ig-ui-button {
+  --control-fill: transparent;
+  --control-edge: transparent;
+  --control-text: var(--ig-ui-text);
+  --control-hover: var(--ig-ui-hover);
+  --control-active: var(--ig-ui-selected);
+  background: var(--control-fill);
+  color: var(--control-text);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--ig-ui-radius-sm);
+  box-shadow: none;
+  font-weight: 500;
+  line-height: 1.25;
+  transition: background-color var(--ig-ui-motion), border-color var(--ig-ui-motion), color var(--ig-ui-motion);
+}
+.ig-ui-button--primary {
+  --control-fill: var(--ig-ui-accent);
+  --control-text: var(--ig-ui-on-accent);
+  --control-hover: color-mix(in srgb, var(--control-fill) 93%, var(--control-text));
+  --control-active: color-mix(in srgb, var(--control-fill) 88%, var(--control-text));
+}
+.ig-ui-button--danger {
+  --control-fill: var(--ig-ui-danger);
+  --control-text: var(--ig-ui-on-danger);
+  --control-hover: color-mix(in srgb, var(--control-fill) 94%, var(--control-text));
+  --control-active: color-mix(in srgb, var(--control-fill) 90%, var(--control-text));
+}
+.ig-ui-button--outline {
+  --control-fill: var(--ig-ui-panel);
+  --control-edge: var(--ig-ui-border-strong);
+}
+.ig-ui-button--secondary { --control-fill: var(--ig-ui-sunken); --control-edge: var(--ig-ui-border); }
+.ig-ui-button--ghost { --control-text: var(--ig-ui-secondary); }
+.ig-ui-button--link {
+  --control-text: var(--ig-ui-link);
+  --control-hover: transparent;
+  --control-active: transparent;
+}
+@media (hover: hover) {
+  .ig-ui-button:not(:disabled, [aria-disabled="true"]):hover { background-color: var(--control-hover); }
+  .ig-ui-row:is(a, button, [role="option"]):not(:disabled, [aria-disabled="true"]):hover { background-color: var(--ig-ui-hover); }
+}
+.ig-ui-button:not(:disabled, [aria-disabled="true"]):active { background-color: var(--control-active); }
+.ig-ui-button:is(:disabled, [aria-disabled="true"]) { opacity: .5; cursor: not-allowed; }
+:is(.igseek-input, .ig-ui-textarea, .ig-ui-select, [data-slot="input-group"]) {
+  border: 1px solid var(--ig-ui-field-edge);
+  border-radius: var(--ig-ui-radius-sm);
+  background-color: var(--ig-ui-panel);
+  color: var(--ig-ui-text);
+  box-shadow: none;
+  transition: border-color var(--ig-ui-motion);
+}
+:is(.igseek-input, .ig-ui-textarea)::placeholder { color: var(--ig-ui-muted); opacity: 1; }
+/* Grouped inputs use one field border and focus indicator at the group. */
+[data-slot="input-group"] :is(.igseek-input, .ig-ui-textarea) { border: 0; background: transparent; box-shadow: none; }
+:is(.igseek-input, .ig-ui-textarea, .ig-ui-select, [data-slot="input-group"])[aria-invalid="true"],
+[data-slot="input-group"]:has([aria-invalid="true"]) { border-color: var(--ig-ui-danger); }
+html :is(.ig-ui-button, .ig-ui-row, .igseek-input, .ig-ui-textarea, .ig-ui-select, .ig-ui-popover, .ig-ui-dialog, .igseek-dialog-content, .ig-ui-popover button, .igseek-dialog-content button):focus-visible,
+html [data-slot="input-group"]:has([data-slot="input-group-control"]:focus-visible) {
+  outline: 2px solid var(--ig-ui-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+html [data-slot="input-group"] [data-slot="input-group-control"]:focus-visible { outline: none; box-shadow: none; }
+:where(a, button, summary, select, [role="button"], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--ig-ui-focus);
+  outline-offset: 2px;
+}
+:is(.ig-ui-menu, .ig-ui-popover, .ig-ui-sheet, .ig-ui-dialog, .igseek-dialog-content) {
+  background-color: var(--ig-ui-panel);
+  color: var(--ig-ui-text);
+  border-color: var(--ig-ui-border);
+  box-shadow: var(--ig-ui-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:is(.ig-ui-menu, .ig-ui-popover) {
+  border-radius: var(--ig-ui-radius-md);
+  max-inline-size: min(calc(100vw - 1rem), var(--radix-popper-available-width, 100vw));
+}
+:is(.ig-ui-dialog, .igseek-dialog-content) {
+  border-radius: var(--ig-ui-radius-lg);
+  /* Keep each dialog’s authored width: editors legitimately open wider than confirmations. */
+}
+.ig-ui-menu { padding: .25rem; }
+.ig-ui-menu :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]) {
+  min-block-size: 2rem;
+  border-radius: var(--ig-ui-radius-sm);
+  font-size: var(--ig-ui-body);
+  line-height: 1.35;
+}
+.ig-ui-menu [data-highlighted] { background-color: var(--ig-ui-hover); color: var(--ig-ui-text); }
+.ig-ui-menu [aria-checked="true"] { font-weight: 600; }
+.ig-ui-tip {
+  background: var(--ig-ui-text);
+  color: var(--ig-ui-inverse);
+  max-inline-size: min(32ch, calc(100vw - 1.5rem));
+  overflow-wrap: anywhere;
+  border-radius: var(--ig-ui-radius-sm);
+  font-size: var(--ig-ui-label);
+  line-height: 1.45;
+  box-shadow: none;
+}
+html.web-shell body .igseek-dialog-content { background: var(--ig-ui-panel); border-color: var(--ig-ui-border); }
+html.web-shell body .igseek-dialog-overlay, :is(.ig-ui-overlay, .igseek-dialog-overlay) { background: var(--ig-ui-scrim); backdrop-filter: none; }
+/* Keep switches pill-shaped; checkboxes remain visibly square even in dark mode. */
+.ig-ui-check, .ig-ui-radio {
+  border: 1px solid var(--ig-ui-field-edge);
+  background: var(--ig-ui-panel);
+  color: var(--ig-ui-text);
+  box-shadow: none;
+}
+.ig-ui-check { border-radius: 4px; }
+.ig-ui-check[data-state="checked"] { border-color: var(--ig-ui-accent); background: var(--ig-ui-accent); color: var(--ig-ui-on-accent); }
+.ig-ui-radio[data-state="checked"] { border-color: var(--ig-ui-accent); }
+.ig-ui-radio svg { fill: var(--ig-ui-accent); color: var(--ig-ui-accent); }
+.ig-switch::before { background: var(--ig-ui-field-edge); }
+.ig-switch .ig-switch-thumb { background: var(--ig-ui-panel); }
+.ig-switch[aria-checked="true"]::before { background: var(--ig-ui-accent); }
+.ig-switch[aria-checked="true"] .ig-switch-thumb { background: var(--ig-ui-on-accent); }
+html :is(.ig-ui-check, .ig-ui-radio, .ig-switch):focus-visible {
+  outline: 2px solid var(--ig-ui-focus); outline-offset: 2px; box-shadow: none;
+}
+@media (pointer: coarse) {
+  .ig-ui-button, .ig-ui-row, .igseek-input, .ig-ui-select,
+  .ig-ui-menu :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]) {
+    min-block-size: var(--ig-ui-touch);
+  }
+  /* Enlarge the standalone hit area without changing the visible 16px mark.
+   * Row-based labels remain a single contiguous target. */
+  :is(.ig-ui-check, .ig-ui-radio) { position: relative; }
+  :is(.ig-ui-check, .ig-ui-radio)::before {
+    content: ""; position: absolute; inset: 50% auto auto 50%;
+    inline-size: var(--ig-ui-touch); block-size: var(--ig-ui-touch); transform: translate(-50%, -50%);
+  }
+  .ig-ui-button--icon { min-inline-size: var(--ig-ui-touch); }
+  .ig-ui-textarea, .igseek-input { font-size: max(1rem, 16px); }
+  [data-slot="input-group"] { min-block-size: var(--ig-ui-touch); }
+  [data-slot="input-group"] .igseek-input { min-block-size: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ig-ui-button, .ig-ui-menu, .ig-ui-popover, .ig-ui-dialog, .ig-ui-sheet, .ig-ui-tip, .igseek-dialog-content) {
+    animation-duration: .01ms;
+    transition-duration: .01ms;
+  }
+}
+@media (forced-colors: active) {
+  .ig-ui-button:focus-visible, .ig-ui-row:focus-visible, .igseek-input:focus-visible, .ig-ui-select:focus-visible,
+  [data-slot="input-group"]:has(:focus-visible) { outline: 2px solid Highlight; }
+  .ig-ui-button:not(.ig-ui-button--ghost, .ig-ui-button--link), .ig-ui-card, .ig-ui-dialog, .ig-ui-popover { border-color: ButtonText; }
+  .ig-ui-menu [data-highlighted] { outline: 1px solid Highlight; outline-offset: -2px; }
+}

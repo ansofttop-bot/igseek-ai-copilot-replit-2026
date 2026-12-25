@@ -1,0 +1,21 @@
+{
+  "fluid": true,
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index?__path=:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "buildCommand": "pnpm run vercel-build",
+  "outputDirectory": "dist/public",
+  "functions": {
+    "api/*.mjs": {
+      "includeFiles": "skills/**",
+      "maxDuration": 300
+    }
+  }
+}

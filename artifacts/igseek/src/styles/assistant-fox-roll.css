@@ -1,0 +1,34 @@
+/* A single end-over-end turn of the existing portrait. Only its inner media
+   moves; the menu button, focus target and live caption remain in place. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-ig-fox-surface][data-motion="on"] span[data-ig-avatar][data-fox-gesture="roll"] {
+    transform-origin: 50% 50%;
+    transform: none;
+    transition: none;
+    animation: ig-assistant-fox-roll 1080ms linear 1;
+  }
+
+  @keyframes ig-assistant-fox-roll {
+    0% {
+      transform: translateY(0) rotate(0deg) scale(1);
+      animation-timing-function: cubic-bezier(.30, 0, .45, 1);
+    }
+    /* Gather a little weight before taking off. */
+    14% {
+      transform: translateY(.8%) rotate(-5deg) scale(1.012, .978);
+      animation-timing-function: cubic-bezier(.46, 0, .75, .53);
+    }
+    /* Pass the apex without pausing upside down. */
+    48% {
+      transform: translateY(-3.6%) rotate(164deg) scale(.972);
+      animation-timing-function: cubic-bezier(.24, .45, .55, 1);
+    }
+    84% {
+      transform: translateY(.8%) rotate(363deg) scale(1.012, .983);
+      animation-timing-function: cubic-bezier(.25, 0, .32, 1);
+    }
+    100% {
+      transform: translateY(0) rotate(360deg) scale(1);
+    }
+  }
+}

@@ -9,7 +9,8 @@
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "build:backend": "cd artifacts/api-server && node build.mjs --vercel-only",
-    "vercel-build": "cd artifacts/api-server && node build.mjs --vercel-only"
+    "build:frontend": "pnpm --filter @workspace/igseek run build",
+    "vercel-build": "pnpm run build:backend && pnpm run build:frontend"
   },
   "private": true,
   "dependencies": {

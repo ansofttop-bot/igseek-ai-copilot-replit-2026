@@ -1,0 +1,19 @@
+/*
+ * One quiet breath: the chest rises first, the fox briefly inclines toward
+ * the conversation, then both settle. The portrait, its colours, the menu
+ * button and the status caption stay untouched. Individual transform
+ * properties compose with the existing activity pose instead of replacing it.
+ * Only the Assistant's choreography starts a beat; CSS never loops on its own.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-ig-fox-surface][data-motion="on"] [data-ig-avatar][data-fox-gesture="breathe"] {
+    animation: ig-assistant-fox-attentive-breath 2480ms cubic-bezier(.42, 0, .35, 1) 1;
+  }
+
+  @keyframes ig-assistant-fox-attentive-breath {
+    0%, 100% { translate: none; rotate: none; scale: none; }
+    34% { translate: 0 -.5%; rotate: -.55deg; scale: .995 1.029; }
+    49% { translate: 0 -.45%; rotate: -1.65deg; scale: .997 1.022; }
+    77% { translate: 0 0; rotate: -.35deg; scale: 1 1.003; }
+  }
+}

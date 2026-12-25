@@ -1,0 +1,48 @@
+/* Clear composer: only the backdrop bends, without painting a rim or glow. */
+form.seek-compose {
+  --composer-solid: color-mix(in srgb, var(--seek-panel) 74%, var(--seek-bg));
+  --composer-clear: rgb(255 255 255 / 8%);
+  background-color: var(--composer-solid);
+  background-image: none;
+}
+
+form.seek-compose,
+form.seek-compose:focus-within {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.dark form.seek-compose {
+  --composer-clear: rgb(255 255 255 / 3.5%);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  form.seek-compose {
+    background-color: var(--composer-clear);
+    -webkit-backdrop-filter: blur(3px) saturate(120%);
+    backdrop-filter: var(--seek-glass-refraction, blur(1.75px)) blur(1.25px) saturate(120%);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  form.seek-compose {
+    background: var(--composer-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  form.seek-compose,
+  form.seek-compose:focus-within {
+    background: Canvas;
+    border-color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  form.seek-compose:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}

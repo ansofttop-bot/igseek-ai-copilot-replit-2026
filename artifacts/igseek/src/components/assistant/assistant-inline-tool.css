@@ -1,0 +1,42 @@
+/* Conversation-native tools: one transcript surface, no nested decorative cards or overlay. */
+.ig-inline-tool {
+  box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+  display:grid; gap:.55rem; margin-block:.35rem; padding-block:.55rem .8rem;
+  border-block:1px solid var(--seek-edge,var(--border));
+  color:var(--foreground); font-size:.875rem; line-height:1.45; overflow-wrap:anywhere;
+}
+.ig-inline-tool-header { display:flex; align-items:center; gap:.5rem; min-width:0; }
+.ig-inline-tool-header h2 { flex:1; min-width:0; margin:0; font-size:1.1rem; line-height:1.22; font-weight:650; }
+.ig-inline-tool-icon { flex:none; display:grid; place-items:center; color:var(--muted-foreground); }
+.ig-inline-tool-close { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:999px; background:var(--seek-panel,var(--muted)); color:var(--foreground); cursor:pointer; }
+.ig-inline-tool :is(.ig-inline-tool-close,h2):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.ig-inline-tool-description { margin:0; color:var(--muted-foreground); }
+.ig-inline-tool-body { display:grid; gap:.6rem; min-width:0; }
+.ig-inline-tool :is(.ig-living,.ig-inbox,.ig-formula) { gap:.6rem; min-width:0; }
+.ig-inline-tool :is(.ig-living__step,.ig-living__claim,.ig-living__rules,.ig-inbox-panel,.ig-formula-panel) {
+  min-width:0; background:transparent; border:0; border-block-start:1px solid var(--seek-edge,var(--border));
+  border-radius:0; padding:.55rem 0;
+}
+.ig-inline-tool :is(.ig-living__notice,.ig-inbox-notice,.ig-formula-notice) { background:transparent; border:0; border-inline-start:2px solid var(--brand); border-radius:0; padding:.15rem .65rem; color:var(--muted-foreground); }
+.ig-inline-tool .ig-living__claim[data-status=changed] { border-inline-start:2px solid var(--brand); padding-inline-start:.55rem; }
+.ig-inline-tool .ig-living__claim[data-status=unknown] { border-inline-start:2px solid var(--muted-foreground); padding-inline-start:.55rem; }
+.ig-inline-tool :is(.ig-living,.ig-inbox,.ig-formula) textarea { min-height:3rem; }
+.ig-inline-tool .ig-formula-inputs { grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); }
+.ig-inline-tool .ig-formula-result { font-variant-numeric:tabular-nums; }
+@media (max-width:639px) { .ig-inline-tool-icon { display:none; } }
+
+/* One in-thread instrument: baseline, heading, input, actions. No floating cards. */
+.ig-inline-tool[data-assistant-inline-tool] {
+  background: var(--ig-ui-panel,var(--seek-bg));
+  border: 1px solid var(--ig-ui-border,var(--seek-edge)); border-radius: 10px;
+  padding: clamp(.65rem,2.4vw,1rem); gap: .55rem; min-inline-size: 0;
+}
+.ig-inline-tool .ig-inline-tool-header {border-block-end:1px solid var(--ig-ui-border,var(--seek-edge)); padding-block-end:.3rem;}
+.ig-inline-tool .ig-inline-tool-header h2 {font-size:1rem; font-weight:620; letter-spacing:-.02em;}
+.ig-inline-tool .ig-inline-tool-description {font-size:.8125rem;line-height:1.55;color:var(--ig-ui-secondary,var(--seek-muted));}
+.ig-inline-tool .ig-inline-tool-close {border-radius:6px; background:transparent;}
+.ig-inline-tool .ig-inline-tool-close:hover {background:var(--ig-ui-hover,var(--seek-secondary));}
+.ig-inline-tool :is(input:not([type=checkbox],[type=radio]),select,textarea):not([hidden]) {min-inline-size:0;max-inline-size:100%;border-radius:6px;}
+.ig-inline-tool :is(input,textarea,select,button,summary):focus-visible {outline:2px solid var(--ig-ui-focus,var(--seek-link)); outline-offset:-2px;}
+.ig-inline-tool :is(.ig-formula-result,.ig-inbox-receipt) {border-radius:6px; font-variant-numeric:tabular-nums;}
+@media(max-width:640px),(pointer:coarse){.ig-inline-tool button {min-block-size:44px;}}

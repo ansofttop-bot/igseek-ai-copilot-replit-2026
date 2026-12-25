@@ -1,0 +1,165 @@
+/* IGseek · Settings and connections. Palette, type and neutral control states
+   derive from linear-system.css. These rules never style unrelated dialogs. */
+:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) {
+  color:var(--ig-ui-text); line-height:1.45; color-scheme:inherit;
+}
+:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel)
+  :is(button,input,select,textarea,summary,a):focus-visible {
+  outline:2px solid var(--ig-ui-focus);outline-offset:2px;
+}
+:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) :is(button,input,select,textarea):disabled {cursor:not-allowed;}
+:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.ig-repo-inline) {overflow-wrap:anywhere; min-width:0;}
+/* Settings index: readable unified list instead of a pile of pill cards. */
+.seek-settings[role=dialog] {background:var(--ig-ui-bg); color:var(--ig-ui-text); border-inline-end:1px solid var(--ig-ui-border); box-shadow:none;}
+.seek-settings[role=dialog] .seek-scroll {padding-block:8px;}
+.seek-settings[role=dialog] section {border-radius:var(--ig-ui-radius-md); margin-block:0 16px; border:1px solid var(--ig-ui-border);background:var(--ig-ui-panel);box-shadow:none;}
+.seek-settings[role=dialog] section button {min-height:48px; font-size:0.875rem; padding:10px 12px;}
+.seek-settings[role=dialog] section button + button::before {background:var(--ig-ui-border);inset-inline:12px;}
+.seek-settings[role=dialog] section button small,.seek-settings[role=dialog] section em {color:var(--ig-ui-muted);font-size:0.75rem;}
+.seek-settings[role=dialog] section button[data-accent=true] {background:var(--ig-ui-selected);color:var(--ig-ui-text);}
+.seek-settings[role=dialog] .seek-search {background:var(--ig-ui-panel);border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);box-shadow:none;backdrop-filter:none;}
+.ig-profile-panel[role=dialog] {background:var(--ig-ui-panel);box-shadow:0 14px 40px #0002;border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);backdrop-filter:none;max-height:min(90dvh,var(--ig-keyboard-height,100dvh));}
+.ig-profile-panel[role=dialog] .ig-profile-modes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:3px;background:var(--ig-ui-sunken);padding:3px;border-radius:var(--ig-ui-radius-md);border:1px solid var(--ig-ui-border);}
+.ig-profile-panel[role=dialog] .ig-profile-modes button {margin:0;border-radius:var(--ig-ui-radius-sm);font-size:0.75rem;line-height:1.25;white-space:normal;}
+.ig-profile-panel[role=dialog] .ig-profile-modes button[aria-pressed=true] {background:var(--ig-ui-panel);color:var(--ig-ui-text);box-shadow:0 0 0 1px var(--ig-ui-border);}
+html.apk-shell .ig-settings-mobile,.ig-settings-mobile {background:var(--ig-ui-bg);color:var(--ig-ui-text);}
+html.apk-shell .apk-settings-screen .apk-settings-header {background:var(--ig-ui-bg);border-bottom:1px solid var(--ig-ui-border);box-shadow:none;}
+html.apk-shell .ig-settings-mobile .apk-settings-header h1 {font-size:1.375rem;letter-spacing:-.03em;}
+html.apk-shell .ig-settings-mobile .apk-settings-section {margin-block-end:24px;}
+html.apk-shell .ig-settings-mobile :is(.apk-settings-card,.apk-settings-account) {padding:14px;border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);background:var(--ig-ui-panel);box-shadow:none;}
+html.apk-shell .ig-settings-mobile :is(.apk-settings-account-name,.apk-settings-account-email) {white-space:normal;overflow-wrap:anywhere;}
+html.apk-shell .ig-settings-mobile :is(.apk-settings-avatar,.apk-settings-secondary,.apk-settings-pro,.apk-settings-icon-action,.apk-settings-back,.apk-settings-close) {box-shadow:none;min-height:44px;border-radius:var(--ig-ui-radius-md);}
+html.apk-shell .ig-settings-mobile .apk-settings-avatar {background:var(--ig-ui-sunken);border:1px solid var(--ig-ui-border);color:var(--ig-ui-text);}
+html.apk-shell .ig-settings-mobile .apk-settings-pro {color:var(--ig-ui-on-accent);background:var(--ig-ui-accent);border:1px solid transparent;}
+html.apk-shell .ig-settings-mobile .apk-settings-pro.is-active {color:var(--ig-ui-text);background:var(--ig-ui-selected);border-color:var(--ig-ui-border-strong);}
+html.apk-shell .ig-settings-mobile .apk-settings-section-heading h2 {font-size:0.875rem;font-weight:600;}
+html.apk-shell .ig-settings-mobile .apk-settings-section-heading > span {font-size:0.75rem;}
+html.apk-shell .ig-settings-mobile :is(.apk-theme-grid,.apk-settings-language-toggle) {display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);background:var(--ig-ui-sunken);}
+html.apk-shell .ig-settings-mobile :is(.apk-theme-preview,.apk-settings-language-toggle button) {display:flex;align-items:center;justify-content:center;min-height:44px;padding:6px;min-width:0;background:transparent;color:var(--ig-ui-muted);border:1px solid transparent;border-radius:var(--ig-ui-radius-sm);box-shadow:none;}
+html.apk-shell .ig-settings-mobile :is(.apk-theme-preview.is-selected,.apk-settings-language-toggle button.is-selected) {color:var(--ig-ui-text);background:var(--ig-ui-panel);border-color:var(--ig-ui-border);}
+html.apk-shell .ig-settings-mobile .apk-theme-preview-label {display:inline-flex;align-items:center;gap:8px;color:inherit;padding:0;}
+html.apk-shell .ig-settings-mobile .apk-settings-pref-row {min-height:56px;padding-block:10px;border-color:var(--ig-ui-border);}
+html.apk-shell .ig-settings-mobile button[role=switch] {position:relative;}
+html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";position:absolute;inset:-9px 0;}
+.ig-settings-mobile .ig-custom-accent-input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;}
+.ig-settings-mobile label:has(.ig-custom-accent-input:focus-visible) {outline:2px solid var(--ig-ui-focus);outline-offset:2px;}
+.ig-settings-credit {margin:24px 0 0;border-top:1px solid var(--ig-ui-border);padding-top:12px;color:var(--ig-ui-muted);font-size:0.75rem;}
+.ig-settings-credit a {color:var(--ig-ui-secondary);text-decoration:underline;text-underline-offset:2px;}
+/* The one-column mobile picker becomes a compact desktop popover. Existing
+   Radix bindings continue to own modal focus, tier gates and scroll locking. */
+.seek-choice-shade.ig-model-shade,.ig-key-shade,.igseek-dialog-overlay.ig-device-shade {background:rgb(8 10 14 / .54);backdrop-filter:none;}
+.seek-choice.ig-model-sheet {top:calc(var(--ig-keyboard-top,0px) + max(20px,7dvh)); width:min(390px,calc(100% - 32px));border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);background:var(--ig-ui-panel);color:var(--ig-ui-text);font-size:0.875rem;backdrop-filter:none;box-shadow:0 12px 40px #0003;}
+.ig-model-sheet header {border-bottom:1px solid var(--ig-ui-border);padding:8px 12px;gap:8px;}
+.ig-model-sheet header button {width:44px;height:44px;color:var(--ig-ui-secondary);background:transparent;border-radius:var(--ig-ui-radius-sm);}
+.ig-model-sheet header > small {padding:2px 6px;background:var(--ig-ui-sunken);border:1px solid var(--ig-ui-border);border-radius:4px;}
+.ig-model-sheet .seek-choice-body {padding:6px;}
+.ig-model-sheet .seek-choice-body button {min-height:44px;border-radius:var(--ig-ui-radius-sm);padding:9px 10px;line-height:1.35;color:var(--ig-ui-text);}
+.ig-model-sheet .seek-choice-body :is(small,svg),.ig-model-sheet header small {color:var(--ig-ui-muted);font-size:0.75rem;}
+.ig-model-sheet .seek-choice-links {border-color:var(--ig-ui-border);}
+.ig-model-sheet .seek-choice-body button[aria-pressed=true] {background:var(--ig-ui-selected);}
+.ig-model-sheet .seek-choice-body button[aria-pressed=true] svg {color:var(--ig-ui-text);}
+.ig-model-sheet .seek-choice-link small {white-space:normal;}
+/* Real providers share one list and one detail area, not four permanent cards. */
+.ig-connections {max-width:920px;margin-inline:auto;padding:16px clamp(12px,3vw,32px) 36px;font-size:0.875rem;width:100%;container-type:inline-size;}
+.ig-connections-heading {padding-bottom:18px;border-bottom:1px solid var(--ig-ui-border);margin-bottom:20px;}
+.ig-connections-heading h2 {font-size:1.5rem;line-height:1.25;letter-spacing:-.03em;font-weight:600;color:var(--ig-ui-text);}
+.ig-connections-heading p {margin-top:4px;font-size:0.875rem;color:var(--ig-ui-muted);}
+.ig-connections-layout {display:grid;grid-template-columns:minmax(120px,160px) minmax(0,1fr);gap:clamp(12px,2.4vw,28px);align-items:start;}
+.ig-provider-list {display:grid;min-width:0;gap:2px;}
+.ig-provider-list button {display:flex;align-items:center;gap:9px;min-width:0;min-height:38px;border-radius:var(--ig-ui-radius-sm);padding:7px 10px;text-align:start;color:var(--ig-ui-secondary);background:transparent;}
+.ig-provider-list button > svg {flex:none;}
+.ig-provider-list button > span {flex:1;font-weight:500;}
+.ig-provider-list button[aria-pressed=true] {color:var(--ig-ui-text);background:var(--ig-ui-selected);}
+.ig-provider-count {margin:12px 10px 0;font-size:0.75rem;color:var(--ig-ui-muted);}
+.ig-provider-detail {background:var(--ig-ui-panel);padding:16px;border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);min-width:0;}
+.ig-provider-detail[hidden] {display:none;}
+.ig-provider-detail h3 {font-size:1rem;letter-spacing:-.015em;}
+.ig-provider-detail button,.ig-provider-detail [class*=rounded-2xl],.ig-provider-detail a[class*=border] {border-radius:var(--ig-ui-radius-sm);box-shadow:none;}
+.ig-provider-detail form > div:focus-within {outline:2px solid var(--ig-ui-focus);outline-offset:1px;}
+.ig-provider-detail .ig-service-rows {margin:6px 0 0;}
+.ig-provider-detail .ig-service-row {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;min-height:54px;border-bottom:1px solid var(--ig-ui-border);}
+.ig-provider-detail .ig-service-row:last-child {border-bottom:0;padding-bottom:0;}
+.ig-service-row > div,.ig-provider-detail header {min-width:0;}
+.ig-service-row p {line-height:1.45;}
+.ig-service-row p:first-of-type {font-size:0.875rem;}
+.ig-service-row p:nth-of-type(2) {font-size:0.75rem;}
+.ig-repo-inline {background:var(--ig-ui-panel);border-color:var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);}
+.ig-repo-inline button {flex:none;}
+@container (max-width:570px) {
+  .ig-connections-layout {grid-template-columns:minmax(0,1fr);gap:14px;}
+  .ig-provider-list {grid-template-columns:1fr 1fr;border:1px solid var(--ig-ui-border);background:var(--ig-ui-sunken);border-radius:var(--ig-ui-radius-md);padding:3px;}
+  .ig-provider-list button {justify-content:center;min-height:44px;}
+  .ig-provider-list button > span {flex:0 1 auto;min-width:0;}
+  .ig-provider-list button[aria-pressed=true] {background:var(--ig-ui-panel);box-shadow:0 0 0 1px var(--ig-ui-border);}
+  .ig-provider-count {grid-column:1/-1;margin:0;padding:4px 8px;text-align:center;border-top:1px solid var(--ig-ui-border);}
+}
+/* Subscription stays a key-entry and plan comparison; no checkout or entitlement changes. */
+.ig-license > :is(section:first-child,form),.ig-license > section:last-child > div:last-child {border-color:var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);background:var(--ig-ui-panel);}
+.ig-license :is(h2,h3) {white-space:normal;}
+.ig-license-form button[type=submit],.ig-key-sheet button[type=submit] {background:var(--ig-ui-accent);color:var(--ig-ui-on-accent);border-radius:var(--ig-ui-radius-sm);}
+.ig-license-form button:disabled,.ig-key-sheet button:disabled {opacity:.55;}
+.ig-tier {min-width:0;border-top:1px solid var(--ig-ui-border);}
+.ig-tier:first-child {border-top:0;}
+.ig-tier-summary {display:flex;align-items:center;gap:8px;list-style:none;padding:12px;min-height:46px;color:var(--ig-ui-text);cursor:pointer;}
+.ig-tier-summary::-webkit-details-marker {display:none;}
+.ig-tier-summary > span {margin-inline-start:auto;}
+.ig-tier-summary::after {content:"";width:6px;height:6px;flex:none;margin-inline-start:3px;border-inline-end:1.5px solid var(--ig-ui-secondary);border-block-end:1.5px solid var(--ig-ui-secondary);transform:rotate(45deg);}
+.ig-tier[open] > summary::after {transform:rotate(225deg);}
+.ig-tier > ul {padding:0 12px 12px;}
+.ig-tier.is-current > summary {background:var(--ig-ui-selected);}
+.ig-key-shade {position:fixed;inset:0;z-index:75;}
+.ig-key-sheet {position:fixed;z-index:76;inset-inline:0;top:50%;transform:translateY(-50%);margin-inline:auto;width:min(460px,calc(100% - 28px));max-height:86dvh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);padding:20px;background:var(--ig-ui-panel);box-shadow:0 16px 42px #0002;}
+.ig-key-sheet button,.ig-key-sheet input {border-radius:var(--ig-ui-radius-sm);}
+.ig-key-sheet h2,.ig-device-sheet [id^=radix][class*=font-semibold] {font-size:1.25rem;line-height:1.25;letter-spacing:-.025em;}
+.ig-key-sheet input,.ig-license input {min-height:44px;}
+.ig-device-trigger {min-width:44px;min-height:44px;}
+.igseek-dialog-content.ig-device-sheet {background:var(--ig-ui-panel);color:var(--ig-ui-text);border-color:var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);backdrop-filter:none;}
+.ig-device-sheet > button:last-child {width:44px;height:44px;display:grid;place-items:center;inset-block-start:5px;inset-inline-end:5px;}
+.ig-device-sheet .ig-device-section {padding:14px 0 4px;border:0;border-top:1px solid var(--ig-ui-border);border-radius:0;}
+.ig-device-modes {display:inline-flex;flex-wrap:wrap;gap:3px;padding:3px;border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);background:var(--ig-ui-sunken);}
+.ig-device-modes button {min-height:38px;border:1px solid transparent;border-radius:var(--ig-ui-radius-sm);background:transparent;color:var(--ig-ui-secondary);}
+.ig-device-modes button[aria-pressed=true] {background:var(--ig-ui-panel);border-color:var(--ig-ui-border);color:var(--ig-ui-text);}
+.ig-device-sheet :is(input:not([type=checkbox]),textarea,select) {border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-sm);background-color:var(--ig-ui-bg);color:var(--ig-ui-text);max-width:100%;}
+.ig-device-sheet .ig-device-field {display:block;margin-top:4px;}
+.ig-device-receiver a {overflow-wrap:anywhere;}
+@media (hover:hover) {
+  .ig-provider-list button:not([aria-pressed=true]):hover,.ig-model-sheet .seek-choice-body button:hover,.seek-settings[role=dialog] section button:hover,.ig-tier-summary:hover {background:var(--ig-ui-hover);}
+}
+@media (max-width:640px) {
+  .seek-choice.ig-model-sheet,.ig-key-sheet,.igseek-dialog-content.ig-device-sheet {
+    /* VisualViewport height/top are maintained by the workspace keyboard hook. */
+    top:auto;bottom:max(0px,calc(100dvh - var(--ig-keyboard-height,100dvh) - var(--ig-keyboard-top,0px)));inset-inline:0;
+    width:100%;max-width:none;transform:none;translate:none;margin:0;
+    max-height:calc(var(--ig-keyboard-height,100dvh) - max(env(safe-area-inset-top),12px));
+    border-radius:12px 12px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 -4px 24px #0002;
+  }
+  .ig-model-sheet header {padding-block:3px;}
+  .ig-provider-detail {padding:12px;}
+  .ig-provider-detail :is(button,input),.ig-license button,.ig-device-sheet :is(button,input:not([type=checkbox]),select),.ig-key-sheet button,.ig-profile-panel .ig-profile-modes button {min-height:44px;}
+  .ig-license input,.ig-key-sheet input,.ig-provider-detail input,.ig-device-sheet input:not([type=checkbox]),.ig-device-sheet textarea {font-size:1rem;}
+  .ig-license-form input {padding-inline-end:102px;}
+  .ig-license-form button[aria-label],.ig-license-form button[title] {min-width:44px;min-height:44px;}
+  .ig-settings-mobile .ig-settings-appearance button[title],.ig-settings-mobile label:has(.ig-custom-accent-input) {min-height:44px;min-width:44px;}
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.ig-key-sheet,.ig-model-sheet,.ig-device-sheet),.ig-model-sheet .seek-choice-body {animation:none!important;transition:none!important;}
+}
+@media (max-width:640px) {
+  /* Neutralize the centered Radix primitive's independent Tailwind translate
+     properties as well as transform. Some optimizers combine translate:none
+     into transform, which would otherwise leave half the sheet offscreen. */
+  html body .igseek-dialog-content.ig-device-sheet {--tw-translate-x:0px;--tw-translate-y:0px;left:0;right:0;}
+}
+
+/* The actual web shell also has a dialog-position rule. Match its specificity
+   so that an open mobile keyboard cannot hide the device connection sheet. */
+@media (max-width:640px) {
+  html.web-shell body .igseek-dialog-content.ig-device-sheet, html.apk-shell body .igseek-dialog-content.ig-device-sheet {
+    top:auto;bottom:max(0px,calc(100dvh - var(--ig-keyboard-height,100dvh) - var(--ig-keyboard-top,0px)));
+    left:0;right:0;width:100%;max-width:none;transform:none;translate:none;margin:0;
+    --tw-translate-x:0px;--tw-translate-y:0px;
+    max-height:calc(var(--ig-keyboard-height,100dvh) - max(env(safe-area-inset-top),12px));
+    border-radius:12px 12px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom));overflow:auto;
+  }
+}
+.seek-settings[role=dialog] section button { white-space:normal; overflow-wrap:anywhere; }
