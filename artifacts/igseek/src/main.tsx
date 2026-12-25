@@ -14,6 +14,7 @@ import './styles/pages.css';
 import './styles/workspace.css';
 import './styles/liquid-glass-composer.css';
 import './styles/liquid-glass-controls.css';
+import './styles/chat-composer-geometry.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();

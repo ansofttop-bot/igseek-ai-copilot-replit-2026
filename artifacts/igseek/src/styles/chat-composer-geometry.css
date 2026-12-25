@@ -1,0 +1,16 @@
+/* Ordinary Chat only: the native keyboard leaves a shorter visible workspace.
+   Keep the long draft scrollable instead of letting it push the + row outside
+   that workspace. This uses the existing viewport contract, not a second
+   keyboard detector, and does not change the draft or its submission. */
+:root[data-ig-keyboard-open] .seek-shell[data-page="chat"] form.seek-compose:not([data-assistant-composer]) > textarea {
+  max-block-size: clamp(44px, calc(var(--ig-keyboard-height, 100dvh) - 196px), 110px);
+  overflow-y: auto !important;
+}
+
+/* While choosing a plugin/attachment, temporarily overlap the draft instead
+   of growing the popover above its visible viewport. Leave the 44px toolbar
+   accessible and keep the original nested list scroll and material. */
+:root[data-ig-keyboard-open] .seek-shell[data-page="chat"] form.seek-compose:not([data-assistant-composer]) > .seek-picker {
+  bottom: 56px;
+  max-block-size: min(362px, max(51px, calc(var(--ig-keyboard-height, 100dvh) - 86px)));
+}

@@ -92,6 +92,14 @@ form.seek-compose[data-assistant-composer] .seek-picker {
   backdrop-filter: none;
 }
 form.seek-compose[data-assistant-composer] .seek-picker button { min-block-size: 44px; overflow-wrap: anywhere; }
+/* With the on-screen keyboard open, a long draft can consume nearly all the
+   room above the composer. Let its tools temporarily overlay the draft while
+   leaving the 44px control row available. Bound the scrollable picker to the
+   actual visible workspace height, not a rem-based minimum that grows at 200%. */
+:root[data-ig-keyboard-open] form.seek-compose[data-assistant-composer] > .seek-picker {
+  bottom: 56px;
+  max-block-size: min(18rem, max(44px, calc(var(--ig-keyboard-height, 100dvh) - 72px)));
+}
 @media (forced-colors: active) {
   form.seek-compose[data-assistant-composer] { background: Canvas; border-color: CanvasText; }
   form.seek-compose[data-assistant-composer] :where(button):focus-visible { outline-color: Highlight; }

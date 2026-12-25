@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { AssistantInlineTool } from "./AssistantInlineTool";
-import { BookOpen, FileText, Paperclip, X } from "lucide-react";
+import { BookOpen, FileText, X } from "lucide-react";
+import { ControlAttachmentIcon } from "@/components/icons/CustomIcons";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogClose } from "@/components/ui/dialog";
 import { firebaseClient } from "@/lib/firebase-service";
 import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type SourceDraft } from "@/lib/assistant-sources";
@@ -95,7 +96,7 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
         onPointerDown={event => {
           // A focused composer shrinks on blur. Keep the trigger in place until click.
           if (document.activeElement instanceof HTMLTextAreaElement) event.preventDefault();
-        }}><Paperclip aria-hidden="true" size={compact ? 19 : 14} />{compact ? (sources.length > 0 && <small aria-hidden="true">{sources.length}</small>) : triggerName}</button></DialogTrigger>
+        }}><ControlAttachmentIcon size={compact ? 19 : 14} />{compact ? (sources.length > 0 && <small aria-hidden="true">{sources.length}</small>) : triggerName}</button></DialogTrigger>
       <DialogContent onCloseAutoFocus={compact ? event => {
         if (returnToMessage.current && onBackToMessage) { event.preventDefault(); onBackToMessage(); }
         returnToMessage.current = false;
