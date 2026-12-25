@@ -8,6 +8,7 @@ import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
 import { AssistantTaskRunner } from "./AssistantTaskRunner";
 import { AssistantBrief } from "./AssistantBrief";
 import { AssistantLivingConclusion } from "./AssistantLivingConclusion";
+import { AssistantSenseCheck } from "./AssistantSenseCheck";
 import { addBriefToDraft } from "@/lib/assistant-brief";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
@@ -23,6 +24,7 @@ import { backgroundRunning, cancelBackgroundChat, forgetBackgroundJob, watchBack
 import { getGitHubConnection } from "@/lib/plugins-store";
 import { githubLookup } from "@/lib/github-read";
 import { createPortal } from "react-dom";
+import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Bot,
@@ -40,6 +42,7 @@ import {
   SquarePen,
   Terminal,
   Users,
+  UsersRound,
 } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT } from "@/lib/i18n";
@@ -175,9 +178,16 @@ function AssistantThreadView({
   const workspaceTrigger = useRef<HTMLButtonElement | null>(null);
   const livingTrigger = useRef<HTMLButtonElement | null>(null);
   const [livingOpen, setLivingOpen] = useState(false);
+  const senseTrigger = useRef<HTMLButtonElement | null>(null);
+  const [senseScope, setSenseScope] = useState<string | null>(null);
+  const routeScope = useRouterState({ select: state => state.location.href });
+  const senseOpen = senseScope === routeScope;
+  // Plans and Conversation may stay mounted after a SPA navigation.
+  // Never resume an earlier shared-device session when its URL changes.
+  useLayoutEffect(() => { if (senseScope !== null && senseScope !== routeScope) setSenseScope(null); }, [senseScope, routeScope]);
   // The tool is local to this menu host and this account/thread-keyed view.
   useEffect(() => {
-    if (!controlsHost || isGuest || !uid) setLivingOpen(false);
+    if (!controlsHost || isGuest || !uid) { setLivingOpen(false); setSenseScope(null); }
   }, [controlsHost, isGuest, uid]);
   const openWorkspace = (next: AssistantPanelTab, trigger: HTMLButtonElement) => {
     if (isGuest) { onRequireAuth(); return; }
@@ -764,6 +774,20 @@ function AssistantThreadView({
             onOpenChange={setLivingOpen}
             restoreFocus={() => {
               const trigger = livingTrigger.current;
+              (trigger?.isConnected ? trigger : inputRef.current)?.focus({ preventScroll: true });
+            }} />}
+          <button type="button" className={menuButton} aria-haspopup="dialog"
+            onClick={event => {
+              if (isGuest || !uid) { requireAuthFromMenu(); return; }
+              senseTrigger.current = event.currentTarget;
+              setSenseScope(routeScope);
+            }}>
+            <UsersRound aria-hidden="true" size={16} />{isEn ? "Meaning check" : "Сверка смыслов"}
+          </button>
+          {!isGuest && uid && <AssistantSenseCheck open={senseOpen} en={isEn}
+            onOpenChange={open => setSenseScope(open ? routeScope : null)}
+            restoreFocus={() => {
+              const trigger = senseTrigger.current;
               (trigger?.isConnected ? trigger : inputRef.current)?.focus({ preventScroll: true });
             }} />}
           {!isGuest && uid && <AssistantBrief key={JSON.stringify([uid,threadId])} uid={uid} thread={threadId} en={isEn}

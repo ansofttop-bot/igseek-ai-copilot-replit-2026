@@ -35,7 +35,7 @@ before(async () => {
           if (state.manual) {
             state.sample = (mode,rows=[]) => ["server","cache","pending"].includes(mode)
               ? next({metadata:{fromCache:mode==="cache",hasPendingWrites:mode==="pending"},docs:rows.map(r=>({id:r.id,data:()=>r}))})
-              : failure({code:mode});
+              : failure({code:mode,message:"PRIVATE_FIXTURE_DIAGNOSTIC",stack:"PRIVATE_FIXTURE_TRACE",details:"PRIVATE_FIXTURE_QUERY"});
             return () => { state.sample = null; state.closed++; };
           }
           const timer = setTimeout(()=> {
@@ -243,4 +243,50 @@ test("no snapshot, denied and signed-out have distinct statuses; cached titles n
   assert.equal(await dialog.getByText("Access restored",{exact:true}).count(),0);
   assert.equal(await dialog.getByText("Local plan",{exact:true}).count(),0);
   assert.equal(flowPosts(),0);
+});
+
+test("task-load failures expose distinct safe hints and never render or log raw backend details", {timeout:140_000},async t=>{
+  const {page, dialog, emit, subscribed, flowPosts}=await openManualTasks(t);
+  const logs=[];
+  page.on("console",message=>logs.push(message.text()));
+  const error=dialog.getByRole("alert");
+  const hint=dialog.getByTestId("fox-task-load-diagnostic");
+  let subscriptions=1;
+  async function check(reason,text){
+    await error.waitFor();
+    assert.equal(await error.getAttribute("data-task-read-issue"),reason);
+    assert.equal(await hint.innerText(),text);
+    assert.equal(await dialog.getByText("No tasks yet",{exact:true}).count(),0);
+    assert.doesNotMatch(await dialog.innerText(),/PRIVATE_FIXTURE|fox_fixture/);
+    assert.ok(await dialog.getByRole("button",{name:"Retry",exact:true}).isEnabled());
+  }
+  async function retry(){
+    await dialog.getByRole("button",{name:"Retry",exact:true}).click();
+    await subscribed(++subscriptions);
+    assert.equal(await hint.count(),0);
+  }
+  await page.clock.fastForward(6500);
+  await check("timeout","A task response did not arrive in time. Try again.");
+  await retry(); await emit("resource-exhausted");
+  await check("resource-limit","The task service has reached a resource limit. Try again later.");
+  await retry(); await emit("unavailable");
+  await check("temporary-unavailable","The task service is temporarily unavailable. Try again later.");
+  await retry(); await emit("deadline-exceeded");
+  await check("timeout","A task response did not arrive in time. Try again.");
+  await retry(); await emit("failed-precondition"); await subscribed(++subscriptions);
+  await emit("failed-precondition");
+  await check("query-unavailable","The task list is not available from the service yet. Try again later.");
+  await retry(); await emit("raw-PRIVATE_FIXTURE_CODE");
+  await check("unknown","Try again later. Your tasks have not been marked empty.");
+  await retry(); await emit("failed-precondition"); await subscribed(++subscriptions);
+  await emit("unavailable");
+  await check("temporary-unavailable","The task service is temporarily unavailable. Try again later.");
+  await retry(); await emit("server");
+  await dialog.getByText("No tasks yet",{exact:true}).waitFor();
+  assert.equal(await hint.count(),0);
+  assert.equal(await error.count(),0);
+  assert.ok((await page.evaluate(()=>window.__foxFixture.queries)).every(q=>
+    q.limit===24 && q.filters.length===1 && q.filters[0][0]==="userId" && q.filters[0][1]===uid));
+  assert.equal(flowPosts(),0);
+  assert.doesNotMatch(logs.join("\n"),/PRIVATE_FIXTURE/);
 });

@@ -1,3 +1,4 @@
+import { LANDING_META_TITLE, LANDING_META_DESCRIPTION } from "@/components/landing/product-copy";
 import { saveWelcomeDraft } from "@/lib/launch";
 import { toast } from "sonner";
 import {
@@ -102,17 +103,17 @@ export const Route = createFileRoute("/")({
   },
   head: () => ({
     meta: [
-      { title: "IGseek AI: chat, code and voice" },
+      { title: LANDING_META_TITLE },
       {
         name: "description",
         content:
-          "Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek.",
+          LANDING_META_DESCRIPTION,
       },
-      { property: "og:title", content: "IGseek AI: chat, code and voice" },
+      { property: "og:title", content: LANDING_META_TITLE },
       {
         property: "og:description",
         content:
-          "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave.",
+          LANDING_META_DESCRIPTION,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

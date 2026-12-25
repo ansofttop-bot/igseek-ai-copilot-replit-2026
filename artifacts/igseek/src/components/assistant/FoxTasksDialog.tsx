@@ -10,7 +10,22 @@ import { FOX_FLOW_CACHE_KEY, FOX_FLOW_QUERY_LIMIT, foxTaskGroups, readFoxFlowCac
 import { FoxTaskReminder } from "./FoxTaskReminder";
 
 type Source = "server" | "sample" | "local";
-type Load = { status: "loading" | "error" | "denied" | "sign-in" } | { status: "ready"; source: Source; tasks: FoxTask[] };
+type TaskReadIssue = "timeout" | "resource-limit" | "temporary-unavailable" | "query-unavailable" | "unknown";
+type Load = { status: "loading" | "denied" | "sign-in" } | { status: "error"; issue: TaskReadIssue } |
+  { status: "ready"; source: Source; tasks: FoxTask[] };
+
+// Only a fixed classification can cross the UI boundary: Firestore's raw
+// error message, query, account fields, stack and arbitrary codes never do.
+function taskReadIssue(error: unknown): TaskReadIssue {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  switch (code) {
+    case "deadline-exceeded": return "timeout";
+    case "resource-exhausted": return "resource-limit";
+    case "unavailable": return "temporary-unavailable";
+    case "failed-precondition": return "query-unavailable";
+    default: return "unknown";
+  }
+}
 
 type Props = {
   open: boolean;
@@ -68,12 +83,12 @@ function useOwnerFlowTasks(uid: string | null, revision: number): Load {
       const mine = generation;
       const valid = () => mounted && mine === generation && auth.currentUser === session && currentFirebaseOwner(uid);
       let localSnapshot: FoxTask[] | null = null;
-      const fallbackToCache = () => {
+      const fallbackToCache = (issue: TaskReadIssue) => {
         if (!valid()) return;
         const blocked = taskAccessBarrier.get(session);
         if (blocked) { setLoad({status: blocked}); return; }
         const tasks = localSnapshot ?? readLocal(uid);
-        setLoad(localSnapshot !== null || tasks.length ? {status: "ready", source: "local", tasks} : {status: "error"});
+        setLoad(localSnapshot !== null || tasks.length ? {status: "ready", source: "local", tasks} : {status: "error", issue});
       };
       const watch = (ordered: boolean) => {
         if (!valid()) return;
@@ -110,16 +125,16 @@ function useOwnerFlowTasks(uid: string | null, revision: number): Load {
             setLoad({status});
           } else if (ordered && error.code === "failed-precondition") {
             stop?.();
-            try { watch(false); } catch { window.clearTimeout(deadline); fallbackToCache(); }
+            try { watch(false); } catch (failure) { window.clearTimeout(deadline); fallbackToCache(taskReadIssue(failure)); }
           } else {
             window.clearTimeout(deadline);
-            fallbackToCache();
+            fallbackToCache(taskReadIssue(error));
           }
         });
       };
       setLoad({status: "loading"});
-      deadline = window.setTimeout(fallbackToCache, 6000);
-      try { watch(true); } catch { window.clearTimeout(deadline); fallbackToCache(); }
+      deadline = window.setTimeout(() => fallbackToCache("timeout"), 6000);
+      try { watch(true); } catch (failure) { window.clearTimeout(deadline); fallbackToCache(taskReadIssue(failure)); }
     });
     return () => { mounted = false; stopReading(); closeAuth(); };
   }, [revision, uid]);
@@ -177,9 +192,17 @@ function FoxTasksBody({uid, en, liveTaskId, onSignIn, onOpenTask}: Pick<Props, "
     <div className="min-h-0 space-y-4">
       {load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">{t("Загружаем ваши задачи…", "Loading your tasks…")}</p>}
       {(load.status === "error" || load.status === "denied") && <div className="space-y-2">
-        <p role="alert" className="text-sm text-destructive">{load.status === "denied"
+        <p role="alert" className="text-sm text-destructive" data-task-read-issue={load.status === "error" ? load.issue : undefined}
+          aria-describedby={load.status === "error" ? "ig-fox-task-load-diagnostic" : undefined}>{load.status === "denied"
           ? t("У вас нет доступа к этому списку задач.", "You don’t have access to this task list.")
           : t("Не удалось загрузить список задач.", "Could not load your tasks.")}</p>
+        {load.status === "error" && <p id="ig-fox-task-load-diagnostic" data-testid="fox-task-load-diagnostic" className="text-xs text-muted-foreground">{({
+          "timeout": t("Ответ со списком задач не поступил вовремя. Повторите попытку.", "A task response did not arrive in time. Try again."),
+          "resource-limit": t("Сервис задач достиг предела доступных ресурсов. Повторите позже.", "The task service has reached a resource limit. Try again later."),
+          "temporary-unavailable": t("Сервис задач временно недоступен. Повторите позже.", "The task service is temporarily unavailable. Try again later."),
+          "query-unavailable": t("Список задач пока недоступен на сервере. Повторите позже.", "The task list is not available from the service yet. Try again later."),
+          "unknown": t("Повторите позже. Список задач не был отмечен как пустой.", "Try again later. Your tasks have not been marked empty."),
+        } satisfies Record<TaskReadIssue,string>)[load.issue]}</p>}
         <button type="button" className={button} onClick={() => setRevision(x => x + 1)}>{t("Повторить", "Retry")}</button>
       </div>}
       {groups && load.status === "ready" && load.source !== "server" && <div className="space-y-2"><p role="status" className="text-xs text-muted-foreground">

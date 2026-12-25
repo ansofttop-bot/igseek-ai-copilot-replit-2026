@@ -3,6 +3,8 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
 import logo from "@/assets/igseek-logo.png";
+import { LANDING_COPY } from "@/components/landing/product-copy";
+import { LandingProductOverview } from "@/components/landing/LandingProductOverview";
 
 // The ribbons taper toward the fox. Keep strokes thin as the canvas grows.
 const Signal = memo(function Signal() {
@@ -84,8 +86,8 @@ export function Welcome({
   ];
   const guestIntro = demo && <>
     <Signal />
-    <h1>{t("IGseek AI: chat, code and voice")}</h1>
-    <p>{t("Ask a question in Chat, build and preview a web page in Engine, or speak with Wave.")}</p>
+    <h1>{LANDING_COPY[lang].title}</h1>
+    <p>{LANDING_COPY[lang].summary}</p>
     <div className="flex flex-wrap items-baseline justify-center gap-x-4">
     <a className="seek-guest-open" href="/app" onClick={e => {
       if (openWorkspace && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -102,6 +104,7 @@ export function Welcome({
         {guestIntro}
         <StartExamples ru={ru} pick={onPick} demo={demo} />
         <small>{ru ? "Выберите пример и измените запрос. После входа вы сами решите, когда его отправить." : "Choose an example and edit the prompt. After signing in, you decide when to send it."}</small>
+        <LandingProductOverview lang={lang} />
       </section>
     );
   }
@@ -148,6 +151,7 @@ export function Welcome({
           </div>
         </>
       )}
+      {demo && <LandingProductOverview lang={lang} />}
     </section>
   );
 }
