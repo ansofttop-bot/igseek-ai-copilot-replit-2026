@@ -210,7 +210,7 @@ public final class Smoke extends Instrumentation {
                 Button read = new Button(activity); read.setContentDescription("Прочитать ответ вслух");
                 read.setOnClickListener(b -> clicks.incrementAndGet()); column.addView(read);
             });
-            column.addView(send);
+            column.addView(send,140,130);
             activity.setContentView(column);
         });
         ChatFlow flow = new ChatFlow(0,true,"Remote_0123456789abcdef.jpg");
@@ -221,8 +221,18 @@ public final class Smoke extends Instrumentation {
         ChatWindow ready = sample(automation);
         if (flow.step(ready.screen,2400)!=ChatFlow.Action.SEND ||
                 flow.step(ready.screen,2500)!=ChatFlow.Action.WAIT) throw new AssertionError("Send once");
-        if (!ChatFlow.PROMPT.equals(ready.screen.draft) || !ready.click(Labels.Kind.SEND))
-            throw new AssertionError("Cannot send prompt");
+        android.graphics.Rect target = ready.sendTarget();
+        if (!ChatFlow.PROMPT.equals(ready.screen.draft) || target == null)
+            throw new AssertionError("Cannot locate send target");
+        long start = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,
+                target.exactCenterX(),target.exactCenterY(),0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            if (!automation.injectInputEvent(event,true)) throw new AssertionError("Touch failed");
+            event.recycle();
+            SystemClock.sleep(70);
+        }
         ChatWindow answer = sample(automation);
         if (flow.step(answer.screen,3000)!=ChatFlow.Action.WAIT ||
                 flow.step(answer.screen,5100)!=ChatFlow.Action.NATIVE) throw new AssertionError("Auto read");

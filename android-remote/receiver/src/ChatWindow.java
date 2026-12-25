@@ -1,6 +1,7 @@
 package io.igseek.remote;
 
 import android.os.Bundle;
+import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.*;
 import static io.igseek.remote.Labels.Kind;
@@ -85,8 +86,10 @@ final class ChatWindow {
                         if (a.getId() == AccessibilityNodeInfo.ACTION_CLICK && Labels.kind(a.getLabel()) != Kind.OTHER)
                             kind = Labels.kind(a.getLabel());
                 }
-                if (kind == Kind.OTHER && button != null)
-                    kind = Labels.resource(n.getViewIdResourceName());
+                if (kind == Kind.OTHER) kind = Labels.resource(n.getViewIdResourceName());
+                // Some Compose icons expose only a description and bounds.
+                if (kind == Kind.SEND && button == null && !desc.isEmpty() && n.isEnabled())
+                    button = n;
                 if (filename != null) {
                     if (Labels.thumbnail(desc,filename) || Labels.thumbnail(text,filename)) thumbnails++;
                     String label = Labels.normalize(desc.isEmpty() ? text : desc);
@@ -132,6 +135,15 @@ final class ChatWindow {
             if (editor.equals(node)) return true;
         }
         return false;
+    }
+    Rect sendTarget() {
+        AccessibilityNodeInfo send = controls.get(Kind.SEND);
+        if (ambiguous || send == null || !send.isVisibleToUser() || !send.isEnabled()) return null;
+        Rect bounds = new Rect();
+        send.getBoundsInScreen(bounds);
+        if (bounds.isEmpty() || bounds.width() > 5 * bounds.height() ||
+                bounds.height() > 3 * bounds.width()) return null;
+        return bounds;
     }
     boolean click(Kind kind) {
         AccessibilityNodeInfo n = controls.get(kind);

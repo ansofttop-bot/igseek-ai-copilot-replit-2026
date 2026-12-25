@@ -22,7 +22,7 @@ final class ChatMap {
     private final long started;
     private final boolean direct;
     private final boolean canPick;
-    private long entered;
+    private long entered, readySince = -1;
     private boolean filled, openedNew;
     private String missing;
     private Stage stage = Stage.OPEN;
@@ -60,6 +60,9 @@ final class ChatMap {
     Action step(Screen s, long now) {
         if (stage == Stage.SENT || stage == Stage.FAILED) return WAIT;
         if (now - started > 30000) return fail(timeout());
+        if (s == null || !s.send || s.uploading || s.generating || s.reading ||
+                !ChatFlow.PROMPT.equals(s.draft) || s.prior || s.read || s.copy || s.prompt)
+            readySince = -1;
         if (s == null || now - started < 900) return WAIT;
         if (s.picker) {
             if (!expectsPicker()) return WAIT;
@@ -91,7 +94,14 @@ final class ChatMap {
         if (!s.editor) { missing = "Не видно поля ввода ChatGPT."; return WAIT; }
         if (s.attachments == 0) {
             missing = "В поле ChatGPT не распознано вложение фото.";
-            if (direct && !s.draft.isEmpty() && s.send) return WAIT;
+            // A direct ACTION_SEND already supplied our JPEG and prompt. Some Compose
+            // versions expose the draft and Send, but no separate thumbnail node.
+            if (direct && canPick && stage == Stage.OPEN && ChatFlow.PROMPT.equals(s.draft)) {
+                if (!s.send) { missing = "Не видна активная кнопка «Отправить»."; return WAIT; }
+                if (readySince < 0) readySince = now;
+                if (now - readySince >= 2000) return go(Stage.SENT, SEND, now);
+                return WAIT;
+            }
             if (stage == Stage.RETURN || stage == Stage.COMPOSE) return WAIT;
             // Allow direct shares to settle before adding anything ourselves.
             if (s.add && now - entered >= (direct ? 4500 : 1200)) {

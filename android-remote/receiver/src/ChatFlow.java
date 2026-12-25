@@ -19,6 +19,8 @@ final class ChatFlow {
     ChatFlow(long now, boolean direct, String name) { map = new ChatMap(now, direct, name); }
     boolean submitted() { return sent >= 0; }
 
+    boolean accepted() { return cleared && witnessed; }
+
     private Action fail(String message) { finished = true; error = message; return Action.FAIL; }
     Action step(Screen s, long now) {
         if (finished) return Action.WAIT;
@@ -31,7 +33,7 @@ final class ChatFlow {
         if (now - sent > 240000) return fail("Не удалось распознать готовый ответ. Проверьте ChatGPT.");
         if (s == null || s.ambiguous || s.picker) { stableSince = -1; return Action.WAIT; }
         if (!s.draft.isEmpty() || s.attachments > 0) {
-            if (!cleared && now - sent >= 12000 && PROMPT.equals(s.draft))
+            if (!cleared && now - sent >= 5000 && PROMPT.equals(s.draft))
                 return fail("Запрос остался в поле ChatGPT. Проверьте вложение и сеть.");
             stableSince = -1;
             return Action.WAIT;
@@ -53,7 +55,8 @@ final class ChatFlow {
     static final class Repeat {
         private long next;
         void started(long now) { next = now + 60000; }
-        boolean due(long now, boolean speaking) { return !speaking && now >= next; }
+        boolean due(long now) { return now >= next; }
+        long remaining(long now) { return Math.max(0, next - now); }
     }
 
     static int chunk(String text, int start, int max) {
