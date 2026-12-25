@@ -9,6 +9,8 @@ import { AssistantTaskRunner } from "./AssistantTaskRunner";
 import { AssistantBrief } from "./AssistantBrief";
 import { AssistantLivingConclusion } from "./AssistantLivingConclusion";
 import { AssistantSenseCheck } from "./AssistantSenseCheck";
+import { AssistantDecisionInbox } from "./AssistantDecisionInbox";
+import { validDecisionSource } from "@/lib/decision-inbox";
 import { addBriefToDraft } from "@/lib/assistant-brief";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
@@ -43,6 +45,7 @@ import {
   Terminal,
   Users,
   UsersRound,
+  ListChecks,
 } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT } from "@/lib/i18n";
@@ -182,12 +185,16 @@ function AssistantThreadView({
   const [senseScope, setSenseScope] = useState<string | null>(null);
   const routeScope = useRouterState({ select: state => state.location.href });
   const senseOpen = senseScope === routeScope;
+  const decisionTrigger = useRef<HTMLButtonElement | null>(null);
+  const [decisionScope, setDecisionScope] = useState<string | null>(null);
+  const decisionOpen = decisionScope === routeScope;
+  useLayoutEffect(() => { if (decisionScope !== null && decisionScope !== routeScope) setDecisionScope(null); }, [decisionScope, routeScope]);
   // Plans and Conversation may stay mounted after a SPA navigation.
   // Never resume an earlier shared-device session when its URL changes.
   useLayoutEffect(() => { if (senseScope !== null && senseScope !== routeScope) setSenseScope(null); }, [senseScope, routeScope]);
   // The tool is local to this menu host and this account/thread-keyed view.
   useEffect(() => {
-    if (!controlsHost || isGuest || !uid) { setLivingOpen(false); setSenseScope(null); }
+    if (!controlsHost || isGuest || !uid) { setLivingOpen(false); setSenseScope(null); setDecisionScope(null); }
   }, [controlsHost, isGuest, uid]);
   const openWorkspace = (next: AssistantPanelTab, trigger: HTMLButtonElement) => {
     if (isGuest) { onRequireAuth(); return; }
@@ -737,6 +744,23 @@ function AssistantThreadView({
     onCloseFoxMenu();
     onRequireAuth();
   };
+  const decisionIdle = !streaming && !backgroundPending && !manualActive && !voice.isRecording && !voice.isTranscribing;
+  const requestDecision = async (source: string, locale: "en" | "ru", signal: AbortSignal): Promise<unknown> => {
+    const current=auth.currentUser;
+    const valid=()=>!signal.aborted && !!current && current===auth.currentUser && current.uid===uid && !current.isAnonymous;
+    if(!decisionOpen||!decisionIdle||!validDecisionSource(source)||!valid())throw Error("401");
+    const token=await current!.getIdToken();
+    if(!token||!valid())throw Error("401");
+    const proof=getStoredSubscriptionProof(uid!);
+    const response=await fetch("/api/playbook-step?purpose=decision-inbox",{method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",signal,
+      headers:{"content-type":"application/json",authorization:"Bearer "+token,...(proof?{"x-igseek-sub-proof":proof}:{})},
+      body:JSON.stringify({workspace:"chat",textOnly:true,purpose:"decision-inbox",source,locale,model,reasoningEffort:activeEffort,
+        ...(!isPro&&!isUltra&&!proof&&!ultraModel?{freeBasic:true}:{}),...(isUltra&&ultraModel?{ultraModel}:{} )})});
+    if(!response.ok)throw Error(String(response.status));
+    const data=await response.json();
+    if(!valid())throw Error("401");
+    return data;
+  };
   const menuButton = "ig-fox-menu-button";
   return (
     <div className="ig-assistant-view flex flex-col flex-1 min-h-0 w-full max-w-3xl mx-auto px-4 sm:px-6">
@@ -789,6 +813,31 @@ function AssistantThreadView({
             restoreFocus={() => {
               const trigger = senseTrigger.current;
               (trigger?.isConnected ? trigger : inputRef.current)?.focus({ preventScroll: true });
+            }} />}
+          <button type="button" className={menuButton} aria-haspopup="dialog"
+            onClick={event => {
+              if (isGuest || !uid) { requireAuthFromMenu(); return; }
+              decisionTrigger.current = event.currentTarget;
+              setDecisionScope(routeScope);
+            }}>
+            <ListChecks aria-hidden="true" size={16} />{isEn ? "Decision Inbox" : "Разбор намерения"}
+          </button>
+          {!isGuest && uid && <AssistantDecisionInbox open={decisionOpen} en={isEn}
+            onOpenChange={open=>setDecisionScope(open?routeScope:null)}
+            request={requestDecision} canAsk={decisionIdle}
+            modelLabel={isUltra&&ultraModel?ultraModel+" · "+activeEffort:modelDisplayName}
+            canInsert={text=>decisionOpen&&decisionIdle&&!reference&&!sources.length&&addBriefToDraft(input,text)!==null}
+            onInsert={text=>{
+              if(!decisionOpen||!decisionIdle||active.current||manualActiveRef.current||reference||sources.length||auth.currentUser?.uid!==uid)return false;
+              const next=addBriefToDraft(input,text);
+              if(next===null)return false;
+              setInput(next);setDecisionScope(null);leaveForConversation();
+              requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
+              return true;
+            }}
+            restoreFocus={()=>{
+              const trigger=decisionTrigger.current;
+              (trigger?.isConnected?trigger:inputRef.current)?.focus({preventScroll:true});
             }} />}
           {!isGuest && uid && <AssistantBrief key={JSON.stringify([uid,threadId])} uid={uid} thread={threadId} en={isEn}
             canInsert={block=>!streaming && !backgroundPending && !manualActive && !voice.isRecording && !voice.isTranscribing && addBriefToDraft(input,block)!==null}

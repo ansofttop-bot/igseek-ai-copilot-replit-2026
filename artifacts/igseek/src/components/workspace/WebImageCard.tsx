@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
-import { safePhotoUrl } from "@/lib/photo-relevance";
+import { safePhotoUrl, wikiPhotoScope } from "@/lib/photo-relevance";
 
 import type { WebImagePayload } from "@/lib/web-image-payload";
 export type { WebImagePayload } from "@/lib/web-image-payload";
@@ -22,11 +22,21 @@ export function WebImageCard({ payload, t }: Props) {
   const [previewSrc,setPreviewSrc]=useState("");
   const trigger = useRef<HTMLButtonElement | null>(null);
   const images = Array.isArray(payload.images) ? payload.images.filter(img=>img && safePhotoUrl(img.url)) : [];
-  if (!images.length) return <section className="rounded-xl border border-border p-3 text-sm">
-    <p>{payload.unavailable ? t("Image search unavailable") : t("No images found")} · {payload.query}</p>
-    <a className="mt-2 inline-block text-brand underline" target="_blank" rel="noopener noreferrer"
-      href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(payload.query)}`}>{t("Open image search")}</a>
-  </section>;
+  if (!images.length) {
+    const query = typeof payload.query === "string" ? payload.query : "";
+    const scope = wikiPhotoScope(query);
+    // An outage must not silently change a named source, even for an optional
+    // manual search. Construct fixed-host links only; nothing is fetched here.
+    const manual = scope.commonsOnly
+      ? { href: "https://commons.wikimedia.org/wiki/Special:MediaSearch?" + new URLSearchParams({type:"image",search:scope.subject}), label: t("Open image search") + " · Wikimedia Commons" }
+      : scope.wikiOnly
+        ? { href: (/[а-яё]/i.test(scope.subject) ? "https://ru.wikipedia.org" : "https://en.wikipedia.org") + "/wiki/Special:Search?" + new URLSearchParams({search:scope.subject}), label: t("Search") + " · Wikipedia" }
+        : { href: "https://www.google.com/search?" + new URLSearchParams({tbm:"isch",q:query}), label: t("Open image search") };
+    return <section className="rounded-xl border border-border p-3 text-sm">
+      <p>{payload.unavailable ? t("Image search unavailable") : t("No images found")} · {query}</p>
+      {scope.subject && <a className="mt-2 inline-block text-brand underline" target="_blank" rel="noopener noreferrer" href={manual.href}>{manual.label}</a>}
+    </section>;
+  }
   return <section className="ig-ux-image-card w-full min-w-0 rounded-xl border border-border bg-surface p-3">
     <h3 className="flex items-center gap-2 text-xs font-medium mb-3"><ImageIcon size={15} className="shrink-0 text-brand" aria-hidden="true"/><span className="min-w-0 break-words">{payload.caption || t("Images for:") + " " + payload.query}</span></h3>
     <div className={images.length === 1 ? "grid gap-2" : "grid grid-cols-2 gap-2"}>

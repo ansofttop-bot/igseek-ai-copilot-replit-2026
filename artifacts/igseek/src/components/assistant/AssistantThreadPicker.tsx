@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, ChevronDown, History, Pencil, SquarePen } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { AssistantThread } from '@/lib/assistant-threads';
+import './assistant-thread-picker.css';
 
 export function AssistantThreadPicker({ threads, current, isEn, streaming, select, rename, create, focusOnMount }: {
   threads: AssistantThread[]; current: AssistantThread; isEn: boolean; streaming: boolean;
@@ -20,7 +21,7 @@ export function AssistantThreadPicker({ threads, current, isEn, streaming, selec
         <History aria-hidden="true" className="size-4 shrink-0" /><span className="max-w-[7rem] truncate sm:max-w-[12rem]">{current.title || (isEn ? 'Chats' : 'Диалоги')}</span><ChevronDown aria-hidden="true" className="size-3 shrink-0" />
       </button>
     </DialogTrigger>
-    <DialogContent className="flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-3 rounded-xl p-4">
+    <DialogContent className="ig-assistant-thread-picker flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-3 rounded-xl p-4">
       <DialogHeader className="pr-6 text-left"><DialogTitle>{history}</DialogTitle>
         <DialogDescription>{streaming ? (isEn ? 'Opening another chat stops this reply and keeps the text so far.' : 'При смене диалога ответ остановится. Полученный текст сохранится.') : (isEn ? 'Pick up where you left off.' : 'Выберите диалог, чтобы продолжить.')}</DialogDescription>
       </DialogHeader>
