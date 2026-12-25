@@ -33,7 +33,7 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
     parsedBody = JSON.parse(rawBody);
   } catch {}
 
-  const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined;
+  const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined;
   const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
   if (videoReq) {
     const token = extractBearerToken(request);

@@ -65,12 +65,16 @@ test("composer append preserves the exact current text, rejects duplicate tail a
   assert.equal(addBriefToDraft("Draft\n\n"+block,block),null);assert.equal(addBriefToDraft("Draft",""),null);
   const exact="a".repeat(DRAFT_LIMIT-block.length-2);assert.equal(addBriefToDraft(exact,block)?.length,DRAFT_LIMIT);assert.equal(addBriefToDraft(exact+"a",block),null);
 });
-test("assistant integration is a signed-in per-thread menu action; insertion only updates visible composer",()=>{
+test("assistant integration is a signed-in per-thread inline action; insertion only updates visible composer",()=>{
   const view=readFileSync(new URL("../src/components/assistant/AssistantChatView.tsx",import.meta.url),"utf8");
-  const wiring=view.split("{!isGuest && uid && <AssistantBrief")[1]?.split("}} />}")[0];
-  assert.ok(wiring);assert.match(wiring,/JSON.stringify\(\[uid,threadId\]\)/);
-  assert.match(wiring,/setInput\(next\); leaveForConversation\(\)/);
-  assert.doesNotMatch(wiring,/sendMessage|fetch\(|saveAssistantTurn|chatWithGitHub/);
+  const wiring=view.split("const inlineTool=(slot:InlineAction)=>{")[1]?.split("// Direct local access")[0];
+  assert.ok(wiring);assert.match(wiring,/if\(!uid\|\|isGuest\|\|slot\.owner!==uid\|\|slot\.scope!==routeScope\)return null/);
+  assert.match(wiring,/case "brief":return <AssistantBrief inline onClose=\{closeInline\} uid=\{uid\} thread=\{threadId\}/);
+  assert.match(view,/<AssistantThreadView key=\{history\.activeId\}/);
+  const insertion=view.split("const insertDraft=(block:string)=>{")[1]?.split("const inlineTool=")[0];
+  assert.ok(insertion);assert.match(insertion,/auth\.currentUser\?\.uid!==uid/);assert.match(insertion,/addBriefToDraft\(input,block\)/);
+  assert.match(insertion,/setInput\(next\);clearConversationAction\(true,/);
+  assert.doesNotMatch(insertion,/sendMessage|fetch\(|saveAssistantTurn|chatWithGitHub/);
   const feature=readFileSync(new URL("../src/components/assistant/AssistantBrief.tsx",import.meta.url),"utf8");
-  assert.doesNotMatch(feature,/fetch\(|sendBeacon|XMLHttpRequest|navigator\.clipboard|firebase/);
+  assert.match(feature,/briefKey\(uid,thread\)/);assert.doesNotMatch(feature,/fetch\(|sendBeacon|XMLHttpRequest|navigator\.clipboard|firebase/);
 });

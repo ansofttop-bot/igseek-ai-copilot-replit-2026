@@ -1,15 +1,22 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {Dialog,DialogClose,DialogContent,DialogDescription,DialogTitle} from "@/components/ui/dialog";
-import {X} from "lucide-react";
-import {DECISION_LIMITS as L,decisionDraft,locateDecisionCards,startDecisionReview,validDecisionSource,validInterpretation,type ReviewedCard,type ReviewState} from "@/lib/decision-inbox";
+import {X,ListChecks} from "lucide-react";
+import {DECISION_LIMITS as L,decisionDraft,locateDecisionCards,startDecisionReview,validDecisionSource,validInterpretation,type DecisionCard,type ReviewedCard,type ReviewState} from "@/lib/decision-inbox";
 import {isRevisionText} from "@/lib/revision-check";
 import "./assistant-decision-inbox.css";
-type Props={open:boolean;onOpenChange:(open:boolean)=>void;en:boolean;
+import {AssistantInlineTool} from "./AssistantInlineTool";
+type Props={open:boolean;onOpenChange:(open:boolean)=>void;en:boolean;inline?:boolean;initialSource?:string;initialCards?:readonly DecisionCard[];
   request:(source:string,locale:"en"|"ru",signal:AbortSignal)=>Promise<unknown>;canAsk:boolean;modelLabel:string;
   canInsert:(text:string)=>boolean;onInsert:(text:string)=>boolean;restoreFocus:()=>void};
 const local=(en:boolean,a:string,r:string)=>en?a:r;
-export function AssistantDecisionInbox({open,onOpenChange,en,restoreFocus,...props}:Props){
+export function AssistantDecisionInbox({open,onOpenChange,en,restoreFocus,inline=false,...props}:Props){
   const title=useRef<HTMLHeadingElement>(null);
+  if(inline)return open?<AssistantInlineTool kind="decision" title={local(en,"Decision Inbox","Разбор намерения")}
+    description={local(en,"Review requests, constraints and open questions against their source.","Проверьте требования, ограничения и открытые вопросы по исходнику.")}
+    icon={<ListChecks size={18}/>} closeLabel={local(en,"Close","Закрыть")} bodyClass="ig-inbox"
+    onClose={()=>{onOpenChange(false);restoreFocus();}}>
+      <Session {...props} en={en} close={()=>onOpenChange(false)} inline/>
+    </AssistantInlineTool>:null;
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="ig-inbox-dialog" onOpenAutoFocus={e=>{e.preventDefault();title.current?.focus({preventScroll:true});}}
       onCloseAutoFocus={e=>{e.preventDefault();restoreFocus();}}>
@@ -23,9 +30,15 @@ export function AssistantDecisionInbox({open,onOpenChange,en,restoreFocus,...pro
     </DialogContent>
   </Dialog>;
 }
-function Session({en,request,canAsk,canInsert,onInsert,close,modelLabel}:{en:boolean;request:Props["request"];canAsk:boolean;canInsert:Props["canInsert"];onInsert:Props["onInsert"];close:()=>void;modelLabel:string}){
+function Session({en,request,canAsk,canInsert,onInsert,close,modelLabel,initialSource,initialCards,inline=false}:{en:boolean;initialSource?:string;initialCards?:readonly DecisionCard[];inline?:boolean;request:Props["request"];canAsk:boolean;canInsert:Props["canInsert"];onInsert:Props["onInsert"];close:()=>void;modelLabel:string}){
   const t=(a:string,r:string)=>local(en,a,r);
-  const [source,setSource]=useState(""),[cards,setCards]=useState<ReviewedCard[]|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[preview,setPreview]=useState<string|null>(null);
+  const [source,setSource]=useState(()=>validDecisionSource(initialSource)?initialSource:"");
+  const [cards,setCards]=useState<ReviewedCard[]|null>(()=>{
+    if(initialCards===undefined)return null;
+    const verified=locateDecisionCards(source,{cards:initialCards});
+    return verified===null?null:startDecisionReview(verified);
+  });
+  const [busy,setBusy]=useState(false),[error,setError]=useState(()=>initialCards!==undefined&&cards===null?t("No valid complete set of source-backed proposals arrived. Nothing was added.","Не получен полный корректный набор предложений с точными цитатами. Ничего не добавлено."):""),[preview,setPreview]=useState<string|null>(null);
   const active=useRef<AbortController|null>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null),head=useRef<HTMLHeadingElement>(null);
   const stop=()=>{const was=active.current;active.current=null;was?.abort();if(timer.current!==null){clearTimeout(timer.current);timer.current=null;}};
   useLayoutEffect(()=>()=>stop(),[]);
@@ -55,7 +68,7 @@ function Session({en,request,canAsk,canInsert,onInsert,close,modelLabel}:{en:boo
     <p className="ig-inbox-notice">{t("The model may miss details or misunderstand a message. The quotes are checked against your source, not for semantic truth. Review every proposal. Nothing here is automatically sent as a chat message or executed.","ИИ может пропустить детали или неверно понять сообщение. Цитаты сверяются с исходником, но это не проверка смысла или достоверности. Проверьте каждое предложение. Здесь ничего автоматически не отправляется в чат и не выполняется.")}</p>
     {!cards?<form className="ig-inbox-panel ig-inbox-stack" onSubmit={e=>{e.preventDefault();void run();}}>
       <label htmlFor="ig-intent-source">{t("Paste the message to review","Вставьте сообщение для разбора")}</label>
-      <textarea id="ig-intent-source" data-testid="intent-source" rows={6} maxLength={L.source} value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setError("");}} placeholder={t("Paste a message or brief here","Вставьте сообщение или бриф")} autoComplete="off"/>
+      <textarea id="ig-intent-source" data-testid="intent-source" rows={inline?3:6} maxLength={L.source} value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setError("");}} placeholder={t("Paste a message or brief here","Вставьте сообщение или бриф")} autoComplete="off"/>
       <p className="ig-inbox-muted">{source.length}/{L.source} · <strong>{modelLabel}</strong> · {t("Only this exact text is sent once to the selected model when you press the button. No conversation, files or memory are included. Your plan and limits apply.","Только этот текст будет один раз отправлен выбранной модели по нажатию. Без диалога, файлов и памяти. Действуют ваш тариф и лимиты.")}</p>
       <button type="submit" className="ig-inbox-button ig-inbox-primary" disabled={busy||!canAsk||!validDecisionSource(source)}>{t("Send text for AI review","Отправить текст на разбор ИИ")}</button>
       {busy&&<><p role="status">{t("Reviewing this message…","Разбираю сообщение…")}</p><button type="button" className="ig-inbox-button" onClick={()=>{stop();setBusy(false);setError(t("Stopped. Nothing was added.","Остановлено. Ничего не добавлено."));}}>{t("Stop","Остановить")}</button></>}
@@ -90,7 +103,7 @@ function Session({en,request,canAsk,canInsert,onInsert,close,modelLabel}:{en:boo
         <button type="button" className="ig-inbox-button ig-inbox-primary" disabled={!draft} onClick={()=>setPreview(draft)}>{t("Create editable draft preview","Создать редактируемый черновик")}</button>
         {preview!==null&&<>
           <label htmlFor="ig-intent-preview">{t("Draft preview (not sent)","Черновик (не отправлен)")}</label>
-          <textarea id="ig-intent-preview" data-testid="intent-preview" rows={7} maxLength={L.draft} value={preview} onChange={e=>setPreview(e.target.value)} />
+          <textarea id="ig-intent-preview" data-testid="intent-preview" rows={inline?4:7} maxLength={L.draft} value={preview} onChange={e=>setPreview(e.target.value)} />
           <p className="ig-inbox-muted">{t("Append only this displayed draft to the current Assistant composer; existing text is preserved. Ordinary composer drafts can be saved on this device. Nothing is sent until you press Send yourself.","Добавится только показанный черновик в текущее поле ассистента, существующий текст сохранится. Обычный черновик может сохраняться на этом устройстве. Ничего не отправится, пока вы сами не нажмёте «Отправить».")}</p>
           <button type="button" className="ig-inbox-button ig-inbox-primary" disabled={!isRevisionText(preview,L.draft)||!canInsert(preview)} onClick={()=>{if(isRevisionText(preview,L.draft)&&onInsert(preview)){close();}else setError(t("The current draft could not be changed.","Текущий черновик не удалось изменить."));}}>{t("Append unsent draft","Добавить в поле без отправки")}</button>
         </>}

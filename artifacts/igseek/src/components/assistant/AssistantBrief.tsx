@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { AssistantInlineTool } from "./AssistantInlineTool";
 import { NotebookPen } from "lucide-react";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { BLANK, BRIEF_FIELDS, FIELD_LIMIT, LABELS, briefKey, changeBrief, loadBrief, previewBrief,
@@ -7,8 +8,8 @@ import { BLANK, BRIEF_FIELDS, FIELD_LIMIT, LABELS, briefKey, changeBrief, loadBr
 const button = "inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-3 text-sm hover:bg-muted disabled:opacity-50";
 const storage = () => window.localStorage;
 
-export function AssistantBrief({uid,thread,en,canInsert,onInsert}:{
-  uid:string;thread:string;en:boolean;canInsert:(s:string)=>boolean;onInsert:(s:string)=>boolean
+export function AssistantBrief({uid,thread,en,canInsert,onInsert,inline=false,onClose}:{
+  uid:string;thread:string;en:boolean;canInsert:(s:string)=>boolean;onInsert:(s:string)=>boolean;inline?:boolean;onClose?:()=>void
 }) {
   const title=en?"Conversation brief":"Памятка диалога";
   const key=briefKey(uid,thread);
@@ -24,6 +25,8 @@ export function AssistantBrief({uid,thread,en,canInsert,onInsert}:{
     setSnapshot(s); setFields(s.ok?s.value:{...BLANK}); setDeleting(false);setStatus("");
     setSelected([...BRIEF_FIELDS]);
   };
+  useEffect(()=>{ if(inline)reload(); },[key,inline]);
+  const close=()=>{if(inline)onClose?.();else setOpen(false);};
   const failed=en?"Could not verify the change on this device.":"Не удалось подтвердить изменение на этом устройстве.";
   const save=(value:Brief|null)=>{
     if(!snapshot || !("raw" in snapshot) || (value!==null && !snapshot.ok)) return;
@@ -39,12 +42,9 @@ export function AssistantBrief({uid,thread,en,canInsert,onInsert}:{
   };
   const formatted=previewBrief(fields,selected,en);
   const dirty=snapshot?.ok && BRIEF_FIELDS.some(k=>fields[k]!==snapshot.value[k]);
-  return <Dialog open={open} onOpenChange={v=>{if(v)reload();setOpen(v);}}>
-    <DialogTrigger asChild><button type="button" className="ig-fox-menu-button"><NotebookPen size={16} aria-hidden="true"/>{title}</button></DialogTrigger>
-    <DialogContent className="max-h-[85dvh] w-[calc(100%-1rem)] max-w-md overflow-y-auto p-4 text-foreground">
-      <DialogTitle className="pr-7">{title}</DialogTitle>
-      <DialogDescription>{en?"Keep this chat’s goals and decisions on this device. Choose which parts go into the message draft; nothing is sent until you send the message.":"Храните цель и решения этого диалога на устройстве. Выберите, что вставить в черновик. Ничего не отправится, пока вы не отправите сообщение."}</DialogDescription>
-      {snapshot && !snapshot.ok && <p role="alert" className="text-sm">{snapshot.reason==="corrupt"
+  const description=en?"Keep this chat’s goals and decisions on this device. Choose which parts go into the message draft; nothing is sent until you send the message.":"Храните цель и решения этого диалога на устройстве. Выберите, что вставить в черновик. Ничего не отправится, пока вы не отправите сообщение.";
+  const body=<>
+    {snapshot && !snapshot.ok && <p role="alert" className="text-sm">{snapshot.reason==="corrupt"
         ? (en?"The saved brief can't be read. You can delete it and start again.":"Сохранённая памятка повреждена. Её можно удалить и начать заново.")
         : (en?"Device storage is unavailable. You can still prepare a draft without saving the brief.":"Хранилище устройства недоступно. Можно подготовить черновик без сохранения памятки.")}</p>}
       {snapshot && (snapshot.ok || snapshot.reason!=="corrupt") && <>
@@ -65,7 +65,7 @@ export function AssistantBrief({uid,thread,en,canInsert,onInsert}:{
         <p className="text-xs text-muted-foreground">{en?"Closing discards unsaved edits. Deleting the brief doesn’t remove text already pasted into drafts or messages.":"При закрытии несохранённые правки пропадут. Удаление памятки не удаляет уже вставленный текст из черновиков и сообщений."}</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={button} disabled={!dirty||!BRIEF_FIELDS.some(k=>fields[k].trim())} onClick={()=>save(fields)}>{en?"Save on device":"Сохранить на устройстве"}</button>
-          <button type="button" className={button} disabled={!formatted || !canInsert(formatted)} onClick={()=>{if(onInsert(formatted)) setOpen(false);}}>
+          <button type="button" className={button} disabled={!formatted || !canInsert(formatted)} onClick={()=>{if(onInsert(formatted)) close();}}>
             {en?"Insert into draft":"Вставить в черновик"}</button>
         </div>
         {formatted && !canInsert(formatted) && <p className="text-xs text-muted-foreground">{en?"Insertion is unavailable: make sure the assistant is idle, this text isn’t already at the end, and the draft fits 16,000 characters.":"Вставка недоступна: дождитесь свободного ассистента, проверьте, что текст не повторяется в конце и черновик не длиннее 16 000 символов."}</p>}
@@ -76,6 +76,14 @@ export function AssistantBrief({uid,thread,en,canInsert,onInsert}:{
           <button type="button" className={button} onClick={()=>setDeleting(true)}>{en?"Delete saved brief":"Удалить сохранённую памятку"}</button>}
       </div>}
       <p role="status" className="text-xs" aria-live="polite">{status}</p>
+  </>;
+  if(inline)return <AssistantInlineTool kind="brief" title={title} description={description} closeLabel={en?"Close brief":"Закрыть памятку"} onClose={close}>{body}</AssistantInlineTool>;
+  return <Dialog open={open} onOpenChange={v=>{if(v)reload();setOpen(v);}}>
+    <DialogTrigger asChild><button type="button" className="ig-fox-menu-button"><NotebookPen size={16} aria-hidden="true"/>{title}</button></DialogTrigger>
+    <DialogContent className="max-h-[85dvh] w-[calc(100%-1rem)] max-w-md overflow-y-auto p-4 text-foreground">
+      <DialogTitle className="pr-7">{title}</DialogTitle>
+      <DialogDescription>{description}</DialogDescription>
+      {body}
     </DialogContent>
   </Dialog>;
 }

@@ -13,6 +13,7 @@ import { AssistantDecisionInbox } from "./AssistantDecisionInbox";
 import { validDecisionSource } from "@/lib/decision-inbox";
 import { AssistantLiveFormula } from "./AssistantLiveFormula";
 import { validFormulaSource } from "@/lib/live-formula";
+import { assistantActionIntent, readAssistantActionFrame, type AssistantConversationAction } from "@/lib/assistant-conversation-action";
 import { addBriefToDraft } from "@/lib/assistant-brief";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
@@ -33,6 +34,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   Bot,
   ChartNoAxesCombined,
+  Calculator,
+  ListChecks,
+  NotebookPen,
+  Play,
+  Paperclip,
   Check,
   Code2,
   Copy,
@@ -47,8 +53,6 @@ import {
   Terminal,
   Users,
   UsersRound,
-  ListChecks,
-  Calculator,
 } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT } from "@/lib/i18n";
@@ -93,6 +97,7 @@ type AssistantChatMessage = {
   webImages?: WebImagePayload[];
   artifacts?: Artifact[];
   sourceTurn?: boolean;
+  actionTurn?: true; // An isolated conversational handoff; neither payload nor turn is persisted.
   sourceNames?: string[];
   stopped?: boolean;
   pending?: boolean;
@@ -182,27 +187,19 @@ function AssistantThreadView({
   const t = useT();
   const [workspaceTab, setWorkspaceTab] = useState<AssistantPanelTab | null>(null);
   const workspaceTrigger = useRef<HTMLButtonElement | null>(null);
-  const livingTrigger = useRef<HTMLButtonElement | null>(null);
-  const [livingOpen, setLivingOpen] = useState(false);
   const senseTrigger = useRef<HTMLButtonElement | null>(null);
   const [senseScope, setSenseScope] = useState<string | null>(null);
   const routeScope = useRouterState({ select: state => state.location.href });
+  const routeRef=useRef(routeScope);
+  type InlineAction = { assistantId?:string; scope:string; owner:string; origin:"native"|"manual"; action:AssistantConversationAction };
+  const [conversationAction,setConversationAction]=useState<InlineAction|null>(null);
+  const actionRef=useRef<InlineAction|null>(null);
+  const currentAction=conversationAction?.scope===routeScope&&conversationAction.owner===uid&&!isGuest?conversationAction:null;
+  const decisionOpen=currentAction?.action.action==="decision-inbox";
+  const formulaOpen=currentAction?.action.action==="live-formula";
   const senseOpen = senseScope === routeScope;
-  const decisionTrigger = useRef<HTMLButtonElement | null>(null);
-  const [decisionScope, setDecisionScope] = useState<string | null>(null);
-  const decisionOpen = decisionScope === routeScope;
-  const formulaTrigger = useRef<HTMLButtonElement | null>(null);
-  const [formulaScope, setFormulaScope] = useState<string | null>(null);
-  const formulaOpen = formulaScope === routeScope;
-  useLayoutEffect(() => { if (formulaScope !== null && formulaScope !== routeScope) setFormulaScope(null); }, [formulaScope, routeScope]);
-  useLayoutEffect(() => { if (decisionScope !== null && decisionScope !== routeScope) setDecisionScope(null); }, [decisionScope, routeScope]);
-  // Plans and Conversation may stay mounted after a SPA navigation.
-  // Never resume an earlier shared-device session when its URL changes.
   useLayoutEffect(() => { if (senseScope !== null && senseScope !== routeScope) setSenseScope(null); }, [senseScope, routeScope]);
-  // The tool is local to this menu host and this account/thread-keyed view.
-  useEffect(() => {
-    if (!controlsHost || isGuest || !uid) { setLivingOpen(false); setSenseScope(null); setDecisionScope(null); setFormulaScope(null); }
-  }, [controlsHost, isGuest, uid]);
+  useEffect(() => { if (!controlsHost || isGuest || !uid) setSenseScope(null); }, [controlsHost, isGuest, uid]);
   const openWorkspace = (next: AssistantPanelTab, trigger: HTMLButtonElement) => {
     if (isGuest) { onRequireAuth(); return; }
     workspaceTrigger.current = trigger;
@@ -264,10 +261,11 @@ function AssistantThreadView({
   }, [foxState]);
   const [foxDetail, setFoxDetail] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const active = useRef<{ id: string; controller: AbortController; background?: boolean } | null>(null);
+  const active = useRef<{ id: string; controller: AbortController; background?: boolean; actionScope?:string } | null>(null);
   useLayoutEffect(() => () => {
     const request = active.current;
     active.current = null;
+    actionRef.current=null;
     request?.controller.abort();
   }, []);
   const feedRef = useRef<HTMLDivElement>(null);
@@ -338,6 +336,22 @@ function AssistantThreadView({
     setFoxDetail("");
   }, [uid,backgroundPending?.id]);
 
+  const clearConversationAction=useCallback((focus=false,notice?:string)=>{
+    const slot=actionRef.current;actionRef.current=null;setConversationAction(null);
+    if(slot?.assistantId)setMessages(prev=>prev.map(m=>m.id===slot.assistantId?{...m,content:notice??(isEn?"Tool session closed. Ask again to reopen it.":"Сеанс инструмента закрыт. Чтобы открыть его снова, попросите ассистента.")}:m));
+    if(focus)requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
+  },[isEn]);
+  useLayoutEffect(()=>{
+    routeRef.current=routeScope;
+    if(actionRef.current&&(actionRef.current.scope!==routeScope||actionRef.current.owner!==uid||isGuest))clearConversationAction();
+    const r=active.current;
+    if(r?.actionScope&&(r.actionScope!==routeScope||isGuest||!uid))stopStreaming();
+  },[routeScope,uid,isGuest,clearConversationAction,stopStreaming]);
+  useEffect(()=>{
+    const hide=()=>{if(actionRef.current)clearConversationAction();if(active.current?.actionScope)stopStreaming();};
+    window.addEventListener("pagehide",hide);return()=>window.removeEventListener("pagehide",hide);
+  },[clearConversationAction,stopStreaming]);
+
   const browserControl = useCallback(async (values: Record<string,unknown>, keepalive = false): Promise<BrowserControlReply> => {
     if (!uid || isGuest) return {ok:false,code:"browser_auth_required"};
     let token = "";
@@ -365,14 +379,19 @@ function AssistantThreadView({
   const sendMessage = useCallback(
     async (overridePrompt?: string, retryId?: string) => {
       const text = (overridePrompt ?? input).trim();
-      if (!text || streaming || backgroundPending || active.current || manualActiveRef.current) return;
+      if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
       if(reference && (!referenceAvailable || retryId || sources.length || invalidReferencePrompt)) return;
       if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
       const sourceTurn = evidence.length > 0;
-      if (!reference && !sourceTurn && !getGitHubConnection() && githubLookup(text)) {
+      // Only a fresh, explicit natural-language action, with no reference or files,
+      // opts into the isolated selected-model native tool route. No background replay.
+      const requestedAction=!retryId&&!reference&&!sourceTurn?assistantActionIntent(text):null;
+      const actionOwner=requestedAction?auth.currentUser:null;
+      if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
+      if (!requestedAction && !reference && !sourceTurn && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         setGithubRequest(text);
         setInput("");
@@ -393,20 +412,20 @@ function AssistantThreadView({
       // Build the model context first, then use the existing per-turn
       // ephemeral flag. Neither half of a reference turn becomes ordinary
       // persisted history, a pin candidate, or an implicit connector retry.
-      const ephemeralTurn=sourceTurn||Boolean(referencePin);
-      const visibleUserMsg=referencePin?{...userMsg,sourceTurn:true}:userMsg;
+      const ephemeralTurn=sourceTurn||Boolean(referencePin)||Boolean(requestedAction);
+      const visibleUserMsg=referencePin||requestedAction?{...userMsg,sourceTurn:true,...(requestedAction?{actionTurn:true as const}:{})}:userMsg;
       const assistantId = previousReply?.id ?? crypto.randomUUID();
       if (retryId) {
         if(uid)forgetBackgroundJob(uid,{id:retryId});
         setBrowserPreviews(prev => prev.filter(row => row.id !== retryId));
       }
       const placeholder: AssistantChatMessage = {
-        id: assistantId, role: "assistant", content: "", ...(ephemeralTurn ? {sourceTurn:true} : {}), activities: [], pending: true,
+        id: assistantId, role: "assistant", content: "", ...(ephemeralTurn ? {sourceTurn:true} : {}), ...(requestedAction?{actionTurn:true as const}:{}), activities: [], pending: true,
         createdAt: previousReply?.createdAt ?? new Date(started + 1).toISOString(),
       };
       const historyPayload = anchored?.messages ?? assistantContext(turns);
       const controller = new AbortController();
-      active.current = { id: assistantId, controller };
+      active.current = { id: assistantId, controller, ...(requestedAction?{actionScope:routeScope}:{}) };
       setMessages(prev => retryId ? prev.map(m => m.id === retryId ? placeholder : m) : [...prev, visibleUserMsg, placeholder]);
       if (sourceTurn) setSources([]);
       if (!ephemeralTurn && !retryId) { history.onPrompt(text); void saveAssistantTurn(uid, threadId, userMsg); }
@@ -421,7 +440,11 @@ function AssistantThreadView({
 
       try {
         let token = "";
-        if(referencePin) {
+        if(requestedAction) {
+          token=await actionOwner!.getIdToken();
+          controller.signal.throwIfAborted();
+          if(!token||auth.currentUser!==actionOwner||routeRef.current!==routeScope)throw new Error(isEn?"Sign in again before opening this tool.":"Войдите снова перед открытием инструмента.");
+        } else if(referencePin) {
           // A reference is account- and thread-scoped. Prefer Firebase exactly
           // as ordinary Assistant requests do, but reject an identity change.
           const current=auth.currentUser;
@@ -461,20 +484,26 @@ function AssistantThreadView({
         }
         controller.signal.throwIfAborted();
         const subProof = getStoredSubscriptionProof(uid || "guest");
-        const googleToken = sourceTurn||referencePin ? null : getWorkspaceAccessToken();
+        const googleToken = sourceTurn||referencePin||requestedAction ? null : getWorkspaceAccessToken();
 
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const now = new Date();
 
         const init: RequestInit = {
           method: "POST",
+          ...(requestedAction?{cache:"no-store",credentials:"same-origin",redirect:"error"}:{} ) as RequestInit,
           headers: {
             "content-type": "application/json",
             ...(token ? { authorization: `Bearer ${token}` } : {}),
             ...(subProof ? { "x-igseek-sub-proof": subProof } : {}),
             ...(googleToken ? { "x-google-access-token": googleToken } : {}),
           },
-          body: JSON.stringify(referencePin ? {
+          body: JSON.stringify(requestedAction?{
+            messages:[{role:"user",content:text}],model:model==="chat"||model==="f1"?model:"instinct",
+            ...(isUltra&&ultraModel?{ultraModel}:{}),reasoningEffort:isPro?effort:"low",agent:"universal",workspace:"assistant",browserThreadId:threadId,
+            assistantConversationAction:requestedAction,
+            ...(!isPro&&!isUltra&&!subProof&&!ultraModel?{freeBasic:true}:{}),
+          } : referencePin ? {
             messages: historyPayload,
             assistantContextPin:referencePin,
             model:model==="chat"||model==="f1"?model:"instinct",
@@ -499,7 +528,7 @@ function AssistantThreadView({
           }),
           signal: controller.signal,
         };
-        const backgroundEligible=!referencePin&&!sourceTurn&&!retryId&&!isGuest&&uid&&token&&
+        const backgroundEligible=!requestedAction&&!referencePin&&!sourceTurn&&!retryId&&!isGuest&&uid&&token&&
           !/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(text);
         // The dedicated path cannot fall back to normal tool/connector/background
         // routing, even if a browser is still talking to an older server.
@@ -508,7 +537,7 @@ function AssistantThreadView({
           setReference(null);
           setReferenceReplyId(assistantId);
         }
-        const res = referencePin ? await fetch("/api/assistant-reference",init) : sourceTurn ? await fetch("/api/chat", init) : await chatWithGitHub(init, {workspace:"assistant",
+        const res = referencePin ? await fetch("/api/assistant-reference",init) : sourceTurn||requestedAction ? await fetch("/api/chat", init) : await chatWithGitHub(init, {workspace:"assistant",
           ...(backgroundEligible&&uid?{backgroundJob:{owner:uid,id:assistantId,chatId:threadId,createdAt:placeholder.createdAt,position:Date.parse(placeholder.createdAt),onDispatch:()=>{if(active.current?.controller===controller)active.current.background=true;},onRejected:()=>{if(active.current?.controller===controller)active.current.background=false;}}}:{})});
         durableBackground=!ephemeralTurn&&res.headers.get("x-igseek-background")==="1";
         if(!ephemeralTurn&&res.headers.get("x-igseek-background-unavailable")==="1")setFoxDetail(isEn?"Background storage unavailable; keep the app open.":"Фоновое сохранение недоступно; оставь приложение открытым.");
@@ -526,6 +555,8 @@ function AssistantThreadView({
         let activities: ToolActivity[] = [];
         let workspaceCards: WorkspaceActionCardData[] = [];
         let webImages: WebImagePayload[] = [];
+        let proposedAction:AssistantConversationAction|null=null;
+        let invalidAction=false;
 
         const pushWorkspaceCard = (card: WorkspaceActionCardData) => {
           if (workspaceCards.some((c) => c.id === card.id)) return;
@@ -537,6 +568,16 @@ function AssistantThreadView({
         };
 
         await readAssistantStream(res, controller.signal, isEn, ({ event, data }) => {
+          if(requestedAction){
+            // No model narration, browser actions or other frames can substitute
+            // for the validated native handoff. Require exactly one matching receipt.
+            if(event==="assistant_action"){
+              const parsed=readAssistantActionFrame(data,text);
+              if(!parsed||parsed.action!==requestedAction||proposedAction||active.current?.controller!==controller)invalidAction=true;
+              else proposedAction=parsed;
+            }
+            return;
+          }
           if (ephemeralTurn && event !== "delta") return;
           if (event === "background_save_failed") {
             saveFailed=true;
@@ -631,6 +672,15 @@ function AssistantThreadView({
           }
         });
         controller.signal.throwIfAborted();
+        if(requestedAction){
+          if(!proposedAction||invalidAction||active.current?.controller!==controller||auth.currentUser!==actionOwner||routeRef.current!==routeScope||!uid)
+            throw new Error(isEn?"The Assistant did not return a valid tool action. Ask again or revise the request.":"Ассистент не вернул подтверждённое действие инструмента. Уточните запрос или попробуйте снова.");
+          const slot:InlineAction={assistantId,scope:routeScope,owner:uid,origin:"native",action:proposedAction};
+          // Only a terminal successful SSE stream may reveal the local session.
+          // This object is never placed in the transcript or model context.
+          actionRef.current=slot;setConversationAction(slot);
+          fullText=isEn?"The tool is ready below. Review it before continuing. This tool session isn't saved in your chat history.":"Инструмент готов ниже. Проверьте данные перед продолжением. Сеанс инструмента не сохраняется в истории диалога.";
+        }
 
         if (!ephemeralTurn) {
           for (const kind of detectWorkspaceSignInIntents(text)) {
@@ -701,7 +751,7 @@ function AssistantThreadView({
         }
       }
     },
-    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t],
+    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -753,8 +803,8 @@ function AssistantThreadView({
   };
   const decisionIdle = !streaming && !backgroundPending && !manualActive && !voice.isRecording && !voice.isTranscribing;
   const requestDecision = async (source: string, locale: "en" | "ru", signal: AbortSignal): Promise<unknown> => {
-    const current=auth.currentUser;
-    const valid=()=>!signal.aborted && !!current && current===auth.currentUser && current.uid===uid && !current.isAnonymous;
+    const current=auth.currentUser,slot=actionRef.current;
+    const valid=()=>!signal.aborted&&!!slot&&slot===actionRef.current&&slot.scope===routeRef.current&&!!current&&current===auth.currentUser&&current.uid===uid&&!current.isAnonymous;
     if(!decisionOpen||!decisionIdle||!validDecisionSource(source)||!valid())throw Error("401");
     const token=await current!.getIdToken();
     if(!token||!valid())throw Error("401");
@@ -769,8 +819,8 @@ function AssistantThreadView({
     return data;
   };
   const requestFormula = async (source: string, locale: "en" | "ru", signal: AbortSignal): Promise<unknown> => {
-    const current=auth.currentUser;
-    const valid=()=>!signal.aborted && !!current && current===auth.currentUser && current.uid===uid && !current.isAnonymous;
+    const current=auth.currentUser,slot=actionRef.current;
+    const valid=()=>!signal.aborted&&!!slot&&slot===actionRef.current&&slot.scope===routeRef.current&&!!current&&current===auth.currentUser&&current.uid===uid&&!current.isAnonymous;
     if(!formulaOpen||!decisionIdle||!validFormulaSource(source)||!valid())throw Error("401");
     const token=await current!.getIdToken();
     if(!token||!valid())throw Error("401");
@@ -783,6 +833,42 @@ function AssistantThreadView({
     const data=await response.json();
     if(!valid())throw Error("401");
     return data;
+  };
+  useEffect(()=>{
+    if(currentAction?.assistantId&&!messages.some(m=>m.id===currentAction.assistantId&&!m.stopped&&!m.error))clearConversationAction();
+  },[currentAction,messages,clearConversationAction]);
+  const closeInline=()=>clearConversationAction(true);
+  const draftAvailable=(block:string)=>decisionIdle&&!reference&&!sources.length&&addBriefToDraft(input,block)!==null;
+  const insertDraft=(block:string)=>{
+    if(!actionRef.current||!decisionIdle||active.current||manualActiveRef.current||reference||sources.length||auth.currentUser?.uid!==uid)return false;
+    const next=addBriefToDraft(input,block);if(next===null)return false;
+    setInput(next);clearConversationAction(true,isEn?"Added to your draft. Nothing was sent.":"Добавлено в черновик. Сообщение не отправлено.");return true;
+  };
+  const inlineTool=(slot:InlineAction)=>{
+    if(!uid||isGuest||slot.owner!==uid||slot.scope!==routeScope)return null;
+    const a=slot.action;
+    const common={inline:true,open:true,en:isEn,onOpenChange:(open:boolean)=>{if(!open)closeInline();},restoreFocus:()=>inputRef.current?.focus({preventScroll:true})};
+    const label=isUltra&&ultraModel?ultraModel+" · "+activeEffort:modelDisplayName;
+    switch(a.action){
+      case "living-conclusion":return <AssistantLivingConclusion {...common}/>;
+      case "decision-inbox":return <AssistantDecisionInbox {...common} initialSource={a.source} initialCards={a.cards}
+        request={requestDecision} canAsk={decisionIdle} modelLabel={label} canInsert={draftAvailable} onInsert={insertDraft}/>;
+      case "live-formula":return <AssistantLiveFormula {...common} initialSource={a.source} initialFormula={a.formula}
+        request={requestFormula} canAsk={decisionIdle} modelLabel={label}/>;
+      case "run-task":return <AssistantTaskRunner inline initialGoal={a.source} onClose={closeInline} uid={uid} isGuest={isGuest}
+        onRequireAuth={onRequireAuth} en={isEn} model={model} ultraModel={isUltra?ultraModel:undefined} effort={activeEffort}/>;
+      case "brief":return <AssistantBrief inline onClose={closeInline} uid={uid} thread={threadId} en={isEn} canInsert={draftAvailable} onInsert={insertDraft}/>;
+      case "sources":return <AssistantSources inline onClose={closeInline} uid={uid} en={isEn} disabled={!decisionIdle||Boolean(reference)} sources={sources} change={setSources}/>;
+    }
+  };
+  // Direct local access is intentionally separate from model receipts. It keeps
+  // device-only tools usable offline and never invents a model turn or a result.
+  const manualAvailable=decisionIdle&&!reference&&!githubRequest&&!currentAction;
+  const openInlineManually=(action:AssistantConversationAction["action"])=>{
+    if(!manualAvailable||actionRef.current||active.current||manualActiveRef.current)return;
+    if(!uid||isGuest||auth.currentUser?.uid!==uid||auth.currentUser.isAnonymous){onRequireAuth();return;}
+    const slot:InlineAction={scope:routeScope,owner:uid,origin:"manual",action:{id:"manual_"+crypto.randomUUID(),action}};
+    actionRef.current=slot;setConversationAction(slot);jumpToLatest();
   };
   const menuButton = "ig-fox-menu-button";
   return (
@@ -807,22 +893,6 @@ function AssistantThreadView({
           <DeviceConnectorTool uid={uid} isGuest={isGuest} en={isEn}
             initialCode={devicePairCode} clearCode={() => clearDevicePairCode?.()} onRequireAuth={requireAuthFromMenu}
             answer={messages.slice().reverse().find(m => m.role === "assistant" && !m.pending && !m.stopped && !m.error && !!m.content.trim())?.content || ""} />
-          <AssistantTaskRunner uid={uid} isGuest={isGuest} onRequireAuth={requireAuthFromMenu} en={isEn}
-            model={model} ultraModel={isUltra ? ultraModel : undefined} effort={activeEffort} />
-          <button type="button" className={menuButton} aria-haspopup="dialog"
-            onClick={event => {
-              if (isGuest || !uid) { requireAuthFromMenu(); return; }
-              livingTrigger.current = event.currentTarget;
-              setLivingOpen(true);
-            }}>
-            <ChartNoAxesCombined aria-hidden="true" size={16} />{isEn ? "Living conclusion" : "Живой вывод"}
-          </button>
-          {!isGuest && uid && <AssistantLivingConclusion open={livingOpen} en={isEn}
-            onOpenChange={setLivingOpen}
-            restoreFocus={() => {
-              const trigger = livingTrigger.current;
-              (trigger?.isConnected ? trigger : inputRef.current)?.focus({ preventScroll: true });
-            }} />}
           <button type="button" className={menuButton} aria-haspopup="dialog"
             onClick={event => {
               if (isGuest || !uid) { requireAuthFromMenu(); return; }
@@ -837,59 +907,6 @@ function AssistantThreadView({
               const trigger = senseTrigger.current;
               (trigger?.isConnected ? trigger : inputRef.current)?.focus({ preventScroll: true });
             }} />}
-          <button type="button" className={menuButton} aria-haspopup="dialog"
-            onClick={event => {
-              if (isGuest || !uid) { requireAuthFromMenu(); return; }
-              decisionTrigger.current = event.currentTarget;
-              setDecisionScope(routeScope);
-            }}>
-            <ListChecks aria-hidden="true" size={16} />{isEn ? "Decision Inbox" : "Разбор намерения"}
-          </button>
-          {!isGuest && uid && <AssistantDecisionInbox open={decisionOpen} en={isEn}
-            onOpenChange={open=>setDecisionScope(open?routeScope:null)}
-            request={requestDecision} canAsk={decisionIdle}
-            modelLabel={isUltra&&ultraModel?ultraModel+" · "+activeEffort:modelDisplayName}
-            canInsert={text=>decisionOpen&&decisionIdle&&!reference&&!sources.length&&addBriefToDraft(input,text)!==null}
-            onInsert={text=>{
-              if(!decisionOpen||!decisionIdle||active.current||manualActiveRef.current||reference||sources.length||auth.currentUser?.uid!==uid)return false;
-              const next=addBriefToDraft(input,text);
-              if(next===null)return false;
-              setInput(next);setDecisionScope(null);leaveForConversation();
-              requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
-              return true;
-            }}
-            restoreFocus={()=>{
-              const trigger=decisionTrigger.current;
-              (trigger?.isConnected?trigger:inputRef.current)?.focus({preventScroll:true});
-            }} />}
-          <button type="button" className={menuButton} aria-haspopup="dialog"
-            onClick={event => {
-              if (isGuest || !uid) { requireAuthFromMenu(); return; }
-              formulaTrigger.current = event.currentTarget;
-              setFormulaScope(routeScope);
-            }}>
-            <Calculator aria-hidden="true" size={16} />{isEn ? "Live Formula" : "Живая формула"}
-          </button>
-          {!isGuest && uid && <AssistantLiveFormula open={formulaOpen} en={isEn}
-            onOpenChange={open=>setFormulaScope(open?routeScope:null)}
-            request={requestFormula} canAsk={decisionIdle}
-            modelLabel={isUltra&&ultraModel?ultraModel+" · "+activeEffort:modelDisplayName}
-            restoreFocus={()=>{
-              const trigger=formulaTrigger.current;
-              (trigger?.isConnected?trigger:inputRef.current)?.focus({preventScroll:true});
-            }} />}
-          {!isGuest && uid && <AssistantBrief key={JSON.stringify([uid,threadId])} uid={uid} thread={threadId} en={isEn}
-            canInsert={block=>!streaming && !backgroundPending && !manualActive && !voice.isRecording && !voice.isTranscribing && addBriefToDraft(input,block)!==null}
-            onInsert={block=>{
-              if(active.current || backgroundPending || manualActiveRef.current || voice.isRecording || voice.isTranscribing) return false;
-              const next=addBriefToDraft(input,block);
-              if(next===null) return false;
-              setInput(next); leaveForConversation();
-              requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
-              return true;
-            }} />}
-          <AssistantSources uid={uid} en={isEn} disabled={streaming||Boolean(reference)} sources={sources} change={setSources}
-            onBackToMessage={leaveForConversation} />
           {!isPro && <button type="button" className={menuButton} onClick={() => { onCloseFoxMenu(); onOpenPro(); }}>
             <ArrowUpRight aria-hidden="true" size={16} />{isEn ? "Plans & key" : "Тариф и ключ"}
           </button>}
@@ -924,7 +941,9 @@ function AssistantThreadView({
           }}
         >
         {messages.length === 0 ? (
-          <AssistantWelcome lang={lang} />
+          <><AssistantWelcome lang={lang} /><p className="mx-auto max-w-[36rem] px-3 text-center text-xs leading-relaxed text-muted-foreground">
+            {isEn?"Ask me to create a live formula, review the intentions in a message, recheck a conclusion using CSV, run a file task, use your saved brief, or attach sources.":"Попросите создать живую формулу, разобрать намерения в сообщении, сверить вывод по CSV, запустить задачу по файлам, использовать памятку диалога или прикрепить источники."}
+          </p></>
         ) : (
           messages.map((m, idx) => {
             const preview = m.role === "assistant" ? browserPreviews.find(row => row.id === m.id)?.frame || m.browserPreview : undefined;
@@ -959,10 +978,12 @@ function AssistantThreadView({
                     {m.role === "assistant" ? <AssistantMarkdown content={m.content} streaming={isMsgStreaming} /> : m.content}
                   </div>
                 )}
+                {m.role==="assistant"&&currentAction?.assistantId===m.id&&!m.pending&&!m.stopped&&!m.error&&
+                  <div key={currentAction.action.id} className="mt-2 w-full min-w-0">{inlineTool(currentAction)}</div>}
                 {canAnchorAssistantTurn(m)&&<AssistantReferenceAction en={isEn} selected={reference?.id===m.id&&reference.content===m.content}
                   replace={Boolean(reference)&&reference?.id!==m.id}
-                  disabled={streaming||Boolean(backgroundPending)||Boolean(sources.length)||manualActive||Boolean(githubRequest)}
-                  onSelect={()=>{if(active.current||manualActiveRef.current||sources.length||githubRequest)return;setReference(prev=>prev?.id===m.id&&prev.content===m.content?null:{id:m.id,content:m.content});}} />}
+                  disabled={streaming||Boolean(backgroundPending)||Boolean(sources.length)||manualActive||Boolean(githubRequest)||!!currentAction}
+                  onSelect={()=>{if(active.current||manualActiveRef.current||actionRef.current||sources.length||githubRequest)return;setReference(prev=>prev?.id===m.id&&prev.content===m.content?null:{id:m.id,content:m.content});}} />}
                 {m.role === "assistant" && m.id===referenceReplyId&&<p className="mt-1 text-[11px] text-muted-foreground">{isEn?"Text-only request with a reference · not saved":"Текстовый запрос с опорой · без сохранения"}</p>}
                 {m.role === "assistant" && m.webImages?.length ? (
                   <div className="mt-2 w-full min-w-0 max-w-[88%] space-y-2">
@@ -974,7 +995,7 @@ function AssistantThreadView({
                     {m.artifacts.map(a => <ArtifactCard key={a.id} artifact={a} t={t} />)}
                   </div>
                 ) : null}
-                {m.role === "assistant" && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id} en={isEn} />}
+                {m.role === "assistant" && !m.actionTurn && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id} en={isEn} />}
                 {m.sourceNames?.length ? <p className="mt-1 max-w-[88%] break-all text-xs text-muted-foreground">{isEn ? "Sources: " : "Источники: "}{m.sourceNames.join(", ")}</p> : null}
                 {m.error && <p role="alert" className="mt-1 text-sm text-destructive">{m.error}</p>}
                 {m.role === "assistant" && !isMsgStreaming && (m.content || m.error || m.stopped) && (
@@ -1033,6 +1054,10 @@ function AssistantThreadView({
             );
           })
         )}
+        {currentAction?.origin==="manual"&&<div key={currentAction.action.id} className="w-full min-w-0">
+          <p className="mb-1 text-xs text-muted-foreground">{isEn?"Opened manually. No AI request was made.":"Открыто вручную. Запрос к ИИ не отправлялся."}</p>
+          {inlineTool(currentAction)}
+        </div>}
         </div>
         {awayFromLatest && messages.length > 0 && (
           <button
@@ -1059,7 +1084,7 @@ function AssistantThreadView({
         <Composer
           assistant={{ attachment: <AssistantSources key={JSON.stringify([uid, threadId])} compact uid={uid} en={isEn}
             onBackToMessage={() => inputRef.current?.focus({ preventScroll: true })}
-            disabled={streaming || Boolean(backgroundPending) || Boolean(reference)} sources={sources} change={setSources} /> }}
+            disabled={streaming || Boolean(backgroundPending) || Boolean(reference)||Boolean(currentAction)} sources={sources} change={setSources} /> }}
           value={input}
           change={setInput}
           field={inputRef}
@@ -1068,11 +1093,17 @@ function AssistantThreadView({
           recording={voice.isRecording}
           transcribing={voice.isTranscribing}
           busy={streaming||Boolean(backgroundPending)}
-          disabled={manualActive || voice.isRecording || voice.isTranscribing || Boolean(reference&&(!referenceAvailable||sources.length||invalidReferencePrompt))}
+          disabled={Boolean(currentAction)||manualActive || voice.isRecording || voice.isTranscribing || Boolean(reference&&(!referenceAvailable||sources.length||invalidReferencePrompt))}
           stop={stopStreaming}
           model={modelDisplayName}
           choose={() => onOpenModel?.()}
           plugins={[
+            {icon:ChartNoAxesCombined,label:isEn?"Open Living conclusion":"Открыть Живой вывод",disabled:!manualAvailable,run:()=>openInlineManually("living-conclusion")},
+            {icon:ListChecks,label:isEn?"Open Decision Inbox":"Открыть Разбор намерения",disabled:!manualAvailable,run:()=>openInlineManually("decision-inbox")},
+            {icon:Calculator,label:isEn?"Open Live Formula":"Открыть Живую формулу",disabled:!manualAvailable,run:()=>openInlineManually("live-formula")},
+            {icon:Play,label:isEn?"Open file task":"Открыть задачу по файлам",disabled:!manualAvailable,run:()=>openInlineManually("run-task")},
+            {icon:NotebookPen,label:isEn?"Open conversation brief":"Открыть памятку диалога",disabled:!manualAvailable,run:()=>openInlineManually("brief")},
+            {icon:Paperclip,label:isEn?"Select sources in chat":"Выбрать источники в чате",disabled:!manualAvailable,run:()=>openInlineManually("sources")},
             { icon: Globe, label: "GitHub", disabled:Boolean(reference), run: () => isGuest || !uid ? onRequireAuth() : setGithubRequest("GitHub") },
             {
               icon: Terminal,

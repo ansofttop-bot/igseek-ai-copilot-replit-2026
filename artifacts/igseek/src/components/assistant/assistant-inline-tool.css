@@ -1,0 +1,26 @@
+/* Conversation-native tools: one transcript surface, no nested decorative cards or overlay. */
+.ig-inline-tool {
+  box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+  display:grid; gap:.55rem; margin-block:.35rem; padding-block:.55rem .8rem;
+  border-block:1px solid var(--seek-edge,var(--border));
+  color:var(--foreground); font-size:.875rem; line-height:1.45; overflow-wrap:anywhere;
+}
+.ig-inline-tool-header { display:flex; align-items:center; gap:.5rem; min-width:0; }
+.ig-inline-tool-header h2 { flex:1; min-width:0; margin:0; font-size:1.1rem; line-height:1.22; font-weight:650; }
+.ig-inline-tool-icon { flex:none; display:grid; place-items:center; color:var(--muted-foreground); }
+.ig-inline-tool-close { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:999px; background:var(--seek-panel,var(--muted)); color:var(--foreground); cursor:pointer; }
+.ig-inline-tool :is(.ig-inline-tool-close,h2):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.ig-inline-tool-description { margin:0; color:var(--muted-foreground); }
+.ig-inline-tool-body { display:grid; gap:.6rem; min-width:0; }
+.ig-inline-tool :is(.ig-living,.ig-inbox,.ig-formula) { gap:.6rem; min-width:0; }
+.ig-inline-tool :is(.ig-living__step,.ig-living__claim,.ig-living__rules,.ig-inbox-panel,.ig-formula-panel) {
+  min-width:0; background:transparent; border:0; border-block-start:1px solid var(--seek-edge,var(--border));
+  border-radius:0; padding:.55rem 0;
+}
+.ig-inline-tool :is(.ig-living__notice,.ig-inbox-notice,.ig-formula-notice) { background:transparent; border:0; border-inline-start:2px solid var(--brand); border-radius:0; padding:.15rem .65rem; color:var(--muted-foreground); }
+.ig-inline-tool .ig-living__claim[data-status=changed] { border-inline-start:2px solid var(--brand); padding-inline-start:.55rem; }
+.ig-inline-tool .ig-living__claim[data-status=unknown] { border-inline-start:2px solid var(--muted-foreground); padding-inline-start:.55rem; }
+.ig-inline-tool :is(.ig-living,.ig-inbox,.ig-formula) textarea { min-height:3rem; }
+.ig-inline-tool .ig-formula-inputs { grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); }
+.ig-inline-tool .ig-formula-result { font-variant-numeric:tabular-nums; }
+@media (max-width:639px) { .ig-inline-tool-icon { display:none; } }

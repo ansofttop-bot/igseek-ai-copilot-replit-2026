@@ -9,6 +9,7 @@ import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type Source
 import { initialTaskProgress, readAssistantTask, type TaskArtifact } from '@/lib/assistant-task-stream';
 import type { EffortLevel } from '@/components/apk/ApkModelAgentSheet';
 import { AssistantTaskLedger } from './AssistantTaskLedger';
+import { AssistantInlineTool } from './AssistantInlineTool';
 
 import { AssistantTaskCheckpoint } from './AssistantTaskCheckpoint';
 import type { TaskCheckpoint } from '@/lib/assistant-task-checkpoint';
@@ -19,14 +20,15 @@ const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-
 type Result = { state: 'done'; artifact: TaskArtifact } | { state: 'failed'; error: string } | { state: 'cancelled' } | {state:'restored'; artifact?: TaskArtifact};
 type RunnerProps = {
   uid: string | null; isGuest: boolean; onRequireAuth: () => void; en: boolean; model: string; ultraModel?: string; effort: EffortLevel;
+  inline?: boolean; initialGoal?: string; onClose?: () => void;
 };
 export function AssistantTaskRunner(props: RunnerProps) {
   return <OwnerTaskRunner key={JSON.stringify([props.uid, props.isGuest])} {...props} />;
 }
-function OwnerTaskRunner({ uid, isGuest, onRequireAuth, en, model, ultraModel, effort }: RunnerProps) {
+function OwnerTaskRunner({ uid, isGuest, onRequireAuth, en, model, ultraModel, effort, inline = false, initialGoal = "", onClose }: RunnerProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [goal, setGoal] = useState('');
+  const [goal, setGoal] = useState(() => initialGoal.length <= GOAL_LIMIT ? initialGoal : '');
   const [sources, setSources] = useState<SourceDraft[]>([]);
   const [reading, setReading] = useState(false);
   const [fileError, setFileError] = useState('');
@@ -124,21 +126,10 @@ function OwnerTaskRunner({ uid, isGuest, onRequireAuth, en, model, ultraModel, e
     const source = sourceExcerpt('sales-sample.csv', sample);
     if (source && !goal && !sources.length) { setSources([source]); setGoal(example); }
   };
-  return <Dialog open={open} onOpenChange={next => {
-    if (next && (isGuest || !uid)) { onRequireAuth(); return; }
-    if (!next) { stop(); readOwner.current?.abort(); readOwner.current = null; setReading(false); }
-    setOpen(next);
-  }}>
-    <DialogTrigger asChild><button type="button" className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-muted/70" title={label}>
-      <Play aria-hidden="true" className="size-3.5 text-[var(--brand)]" />{label}
-    </button></DialogTrigger>
-    <DialogContent className="ig-task-run-dialog flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-3 rounded-xl p-4 sm:p-5" style={{ overflow: 'hidden' }}>
-      <DialogHeader className="shrink-0 pr-6 text-left">
-        <DialogTitle>{label}</DialogTitle>
-        <DialogDescription>{en ? 'Give the agent a goal and select files. It can count lines, summarize CSV/TSV tables, find exact text, or compare lines across files, then verify and return a Markdown report. No external actions.' :
-          'Поставьте цель и выберите файлы. Агент посчитает строки, составит сводку таблиц CSV/TSV, найдёт точный текст или сравнит строки в файлах, а затем проверит и вернёт отчёт Markdown. Без внешних действий.'}</DialogDescription>
-      </DialogHeader>
-      <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain px-1">
+  const description = en ? 'Give the agent a goal and select files. It can count lines, summarize CSV/TSV tables, find exact text, or compare lines across files, then verify and return a Markdown report. No external actions.' :
+    'Поставьте цель и выберите файлы. Агент посчитает строки, составит сводку таблиц CSV/TSV, найдёт точный текст или сравнит строки в файлах, а затем проверит и вернёт отчёт Markdown. Без внешних действий.';
+  const closeTool = () => { stop(); readOwner.current?.abort(); readOwner.current = null; setReading(false); if (inline) onClose?.(); else setOpen(false); };
+  const body = <div className={inline ? "grid min-w-0 gap-3" : "grid min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain px-1"}>
       <form className="grid min-w-0 gap-4" onSubmit={e => { e.preventDefault(); void run(); }}>
         <div className="grid gap-1.5">
           <label htmlFor={id} className="text-sm font-medium">{en ? 'Task goal' : 'Цель задачи'}</label>
@@ -169,17 +160,32 @@ function OwnerTaskRunner({ uid, isGuest, onRequireAuth, en, model, ultraModel, e
           </li>)}</ul>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <p className="max-w-[18rem] text-xs text-muted-foreground">{en ? 'Closing this window stops a run. Save a local copy or download the report before refreshing.' : 'Закрытие окна останавливает задачу. Перед обновлением страницы сохраните локальную копию или скачайте отчёт.'}</p>
+          <p className="max-w-[18rem] text-xs text-muted-foreground">{en ? 'Closing this tool stops a run. Save a local copy or download the report before refreshing.' : 'Закрытие инструмента останавливает задачу. Перед обновлением страницы сохраните локальную копию или скачайте отчёт.'}</p>
           {busy ? <button type="button" className={action} onClick={e => { e.preventDefault(); stop(); }}><Square aria-hidden="true" size={14} />{en ? 'Stop task' : 'Остановить'}</button> :
             <button type="submit" disabled={reading || !goal.trim() || !sources.length} className={primary}><Play aria-hidden="true" size={14} />{result ? (en ? 'Run again' : 'Запустить снова') : label}</button>}
         </div>
       </form>
-      {open && uid && !isGuest && <AssistantTaskCheckpoint uid={uid} en={en} canSave={!reading && (!!goal.trim() || !!sources.length || !!runGoal)}
+      {(open || inline) && uid && !isGuest && <AssistantTaskCheckpoint uid={uid} en={en} canSave={!reading && (!!goal.trim() || !!sources.length || !!runGoal)}
         allowRestore={!busy && !reading} hasCurrent={!!goal.trim() || !!sources.length || !!runGoal} snapshot={snapshot} restore={restore}/>}
       <AssistantTaskLedger regionRef={progressRegion} status={statusText} en={en} busy={busy} outcome={result?.state}
         error={result?.state === 'failed' ? result.error : undefined} pastGoal={runGoal !== goal.trim() ? runGoal : undefined}
         plan={progress.plan} artifact={shownArtifact} download={download}/>
-      </div>
+      </div>;
+  if (inline) return <AssistantInlineTool kind="run-task" title={label} description={description} closeLabel={en ? 'Close task' : 'Закрыть задачу'} onClose={closeTool}>{body}</AssistantInlineTool>;
+  return <Dialog open={open} onOpenChange={next => {
+    if (next && (isGuest || !uid)) { onRequireAuth(); return; }
+    if (!next) { stop(); readOwner.current?.abort(); readOwner.current = null; setReading(false); }
+    setOpen(next);
+  }}>
+    <DialogTrigger asChild><button type="button" className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-muted/70" title={label}>
+      <Play aria-hidden="true" className="size-3.5 text-[var(--brand)]" />{label}
+    </button></DialogTrigger>
+    <DialogContent className="ig-task-run-dialog flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-3 rounded-xl p-4 sm:p-5" style={{ overflow: 'hidden' }}>
+      <DialogHeader className="shrink-0 pr-6 text-left">
+        <DialogTitle>{label}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+      </DialogHeader>
+      {body}
     </DialogContent>
   </Dialog>;
 }

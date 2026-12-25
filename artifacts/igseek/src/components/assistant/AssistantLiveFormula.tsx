@@ -3,11 +3,18 @@ import {Dialog,DialogClose,DialogContent,DialogDescription,DialogTitle} from "@/
 import {X,Calculator} from "lucide-react";
 import {FORMULA_LIMITS as L,calculateFormula,displayFormula,initialFormulaValues,validFormulaSource,validateLiveFormula,type LiveFormula,type ValueResult} from "@/lib/live-formula";
 import "./assistant-live-formula.css";
-type Props={open:boolean;onOpenChange:(open:boolean)=>void;en:boolean;
+import {AssistantInlineTool} from "./AssistantInlineTool";
+type Props={open:boolean;onOpenChange:(open:boolean)=>void;en:boolean;inline?:boolean;initialSource?:string;initialFormula?:LiveFormula;
   request:(source:string,locale:"en"|"ru",signal:AbortSignal)=>Promise<unknown>;canAsk:boolean;modelLabel:string;restoreFocus:()=>void};
 const local=(en:boolean,a:string,r:string)=>en?a:r;
-export function AssistantLiveFormula({open,onOpenChange,en,restoreFocus,...props}:Props){
+export function AssistantLiveFormula({open,onOpenChange,en,restoreFocus,inline=false,...props}:Props){
   const title=useRef<HTMLHeadingElement>(null);
+  if(inline)return open?<AssistantInlineTool kind="formula" title={local(en,"Live Formula","Живая формула")}
+    description={local(en,"Review a calculator, then change its values directly in this chat.","Проверьте калькулятор и меняйте значения прямо в диалоге.")}
+    icon={<Calculator size={18}/>} closeLabel={local(en,"Close","Закрыть")} bodyClass="ig-formula"
+    onClose={()=>{onOpenChange(false);restoreFocus();}}>
+      <Session {...props} en={en} close={()=>onOpenChange(false)} inline/>
+    </AssistantInlineTool>:null;
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="ig-formula-dialog" onOpenAutoFocus={e=>{e.preventDefault();title.current?.focus({preventScroll:true});}}
       onCloseAutoFocus={e=>{e.preventDefault();restoreFocus();}}>
@@ -21,9 +28,11 @@ export function AssistantLiveFormula({open,onOpenChange,en,restoreFocus,...props
     </DialogContent>
   </Dialog>;
 }
-function Session({en,request,canAsk,close,modelLabel}:{en:boolean;request:Props["request"];canAsk:boolean;close:()=>void;modelLabel:string}){
+function Session({en,request,canAsk,close,modelLabel,initialSource,initialFormula,inline=false}:{en:boolean;initialSource?:string;initialFormula?:LiveFormula;inline?:boolean;request:Props["request"];canAsk:boolean;close:()=>void;modelLabel:string}){
   const t=(a:string,r:string)=>local(en,a,r);
-  const [source,setSource]=useState(""),[formula,setFormula]=useState<LiveFormula|null>(null),[values,setValues]=useState<Record<string,string>>({}),[opened,setOpened]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const [source,setSource]=useState(()=>validFormulaSource(initialSource)?initialSource:"");
+  const [formula,setFormula]=useState<LiveFormula|null>(()=>initialFormula===undefined?null:validateLiveFormula(source,initialFormula));
+  const [values,setValues]=useState<Record<string,string>>(()=>formula?initialFormulaValues(formula):{}),[opened,setOpened]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(()=>initialFormula!==undefined&&!formula?t("No valid complete calculator proposal arrived. Try a simpler whole-number problem.","Не получено полное корректное предложение калькулятора. Попробуйте более простую задачу с целыми числами."):"");
   const active=useRef<AbortController|null>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null),reviewHead=useRef<HTMLHeadingElement>(null),openHead=useRef<HTMLHeadingElement>(null);
   const stop=()=>{const was=active.current;active.current=null;was?.abort();if(timer.current!==null){clearTimeout(timer.current);timer.current=null;}};
   useLayoutEffect(()=>()=>stop(),[]);
@@ -54,7 +63,7 @@ function Session({en,request,canAsk,close,modelLabel}:{en:boolean;request:Props[
     <p className="ig-formula-notice">{t("The AI proposes a formula; check its meaning, units and quoted starting values before using it. The calculator performs bounded integer arithmetic, not arbitrary code or verified advice.","ИИ предлагает формулу; перед использованием проверьте её смысл, единицы и исходные значения по цитатам. Калькулятор делает ограниченные вычисления с целыми числами, а не исполняет произвольный код и не даёт проверенных рекомендаций.")}</p>
     {!formula?<form className="ig-formula-panel ig-formula-stack" onSubmit={e=>{e.preventDefault();void run();}}>
       <label htmlFor="ig-formula-source">{t("Describe a quantities problem","Опишите задачу с числами")}</label>
-      <textarea id="ig-formula-source" data-testid="formula-source" rows={6} maxLength={L.source} value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setError("");}} placeholder={t("23 people need 3 cards each, plus 10 spare; 8 cards per sheet. How many sheets?","23 участника по 3 карточки, 10 запасных, 8 карточек на листе. Сколько листов?")} autoComplete="off"/>
+      <textarea id="ig-formula-source" data-testid="formula-source" rows={inline?3:6} maxLength={L.source} value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setError("");}} placeholder={t("23 people need 3 cards each, plus 10 spare; 8 cards per sheet. How many sheets?","23 участника по 3 карточки, 10 запасных, 8 карточек на листе. Сколько листов?")} autoComplete="off"/>
       <p className="ig-formula-muted">{source.length}/{L.source} · <strong>{modelLabel}</strong> · {t("Only this exact text is sent once to the selected model by pressing the button. No conversation, files or memory are included. Your plan and limits apply.","Только этот текст будет один раз отправлен выбранной модели по нажатию. Без диалога, файлов и памяти. Действуют ваш тариф и лимиты.")}</p>
       <button type="submit" className="ig-formula-button ig-formula-primary" disabled={busy||!canAsk||!validFormulaSource(source)}>{t("Generate calculator with AI","Создать калькулятор с ИИ")}</button>
       {busy&&<><p role="status">{t("Proposing a formula…","Предлагаю формулу…")}</p><button type="button" className="ig-formula-button" onClick={()=>{stop();setBusy(false);setError(t("Stopped. No calculator was created.","Остановлено. Калькулятор не создан."));}}>{t("Stop","Остановить")}</button></>}

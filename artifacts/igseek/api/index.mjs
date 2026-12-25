@@ -292,7 +292,7 @@ async function dispatch(request) {
         const raw = await request.text();
         parsedBody = JSON.parse(raw);
 
-        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined;
+        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined;
         const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
         if (videoReq) {
           return handleChatWithVideoOrTextPostLive(pristine);

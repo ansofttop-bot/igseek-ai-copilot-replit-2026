@@ -1,3 +1,4 @@
+import { serveAssistantConversationAction } from "../../lib/assistant-conversation-action-server";
 import { servePlaybookStep } from "../../lib/playbook-server";
 import { serveAirRevision } from "../../lib/air-revision-server";
 import { fitsAnchor, referenceHistory, REFERENCE_MAX_MESSAGES, REFERENCE_MAX_TURN, MAX_ASSISTANT_ANCHOR_CHARS } from "../../lib/assistant-reference";
@@ -1080,7 +1081,15 @@ export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24BaseUrl = getAiKeysBaseUrl();
         let parsed: z.infer<typeof BodySchema>;
         try {
-          parsed = BodySchema.parse(await request.json());
+          const raw:unknown=await request.json();
+          // Strict explicit composer opt-in: no generic tool recovery or account
+          // action is allowed for the single native preparation tool.
+          if(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.hasOwn(raw,"assistantConversationAction")) {
+            return serveAssistantConversationAction(request,raw,(key,messages,tool,model,override,tier,effort,signal)=>
+              callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,[tool],model,false,0,override,false,false,
+                {signal,headerTimeoutMs:24_000,tier,effort,nonStreaming:true,plainText:true}));
+          }
+          parsed = BodySchema.parse(raw);
         } catch {
           return new Response(JSON.stringify({ error: "Invalid request" }), {
             status: 400,

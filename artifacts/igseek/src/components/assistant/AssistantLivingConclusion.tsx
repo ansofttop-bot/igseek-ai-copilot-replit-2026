@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, CircleHelp, FileSpreadsheet, RotateCcw, Scale
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { compare, limits, start, type Origin, type Comparison } from '@/lib/live-conclusions';
 import './assistant-living-conclusion.css';
+import { AssistantInlineTool } from './AssistantInlineTool';
 
 type Props = {
   open: boolean;
@@ -11,13 +12,20 @@ type Props = {
   /** Only a CSV deliberately selected by the user, never inferred from model prose. */
   initialCSV?: string;
   restoreFocus?: () => void;
+  inline?: boolean;
 };
 type Claim = 'sum' | 'count' | 'threshold';
 const claims: readonly Claim[] = ['sum', 'count', 'threshold'];
 const sample = (en: boolean) => en ? 'id,group,qty\na,North,5\nb,South,8\nc,North,3' : 'id,group,qty\na,Север,5\nb,Юг,8\nc,Север,3';
 
-export function AssistantLivingConclusion({ open, onOpenChange, en, initialCSV, restoreFocus }: Props) {
+export function AssistantLivingConclusion({ open, onOpenChange, en, initialCSV, restoreFocus, inline = false }: Props) {
   const title = useRef<HTMLHeadingElement>(null);
+  if (inline) return open ? <AssistantInlineTool kind="living" title={en ? 'Living conclusion' : 'Живой вывод'}
+    description={en ? 'Compare fixed conclusions when your data changes.' : 'Сверяйте зафиксированные выводы, когда меняются исходные данные.'}
+    closeLabel={en ? 'Close comparison' : 'Закрыть сверку'} icon={<Scale size={18}/>} bodyClass="ig-living"
+    onClose={() => { onOpenChange(false); restoreFocus?.(); }}>
+    <LivingSession en={en} initialCSV={initialCSV} inline />
+  </AssistantInlineTool> : null;
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="ig-living-dialog" onOpenAutoFocus={event => {
       event.preventDefault();
@@ -38,7 +46,7 @@ export function AssistantLivingConclusion({ open, onOpenChange, en, initialCSV, 
   </Dialog>;
 }
 
-function LivingSession({ en, initialCSV = '' }: { en: boolean; initialCSV?: string }) {
+function LivingSession({ en, initialCSV = '', inline = false }: { en: boolean; initialCSV?: string; inline?: boolean }) {
   const t = (english: string, russian: string) => en ? english : russian;
   const id = useId();
   const [a, setA] = useState(initialCSV);
@@ -142,8 +150,8 @@ function LivingSession({ en, initialCSV = '' }: { en: boolean; initialCSV?: stri
     </div>;
   };
   return <>
-    <p className="ig-living__notice">{t('Three local calculations only: total, row count and threshold. This checks the supplied table, not real-world facts or claims in an AI answer. Nothing is sent to the model, uploaded or saved. Closing this window discards the comparison.',
-      'Только три локальных расчёта: сумма, число строк и порог. Проверяются данные таблицы, а не факты о мире или утверждения ответа ИИ. Данные не отправляются модели, не загружаются и не сохраняются. При закрытии окна сверка сбрасывается.')}</p>
+    <p className="ig-living__notice">{t('Three local calculations only: total, row count and threshold. This checks the supplied table, not real-world facts or claims in an AI answer. Nothing is sent to the model, uploaded or saved. Closing the tool discards the comparison.',
+      'Только три локальных расчёта: сумма, число строк и порог. Проверяются данные таблицы, а не факты о мире или утверждения ответа ИИ. Данные не отправляются модели, не загружаются и не сохраняются. При закрытии инструмента сверка сбрасывается.')}</p>
     <details className="ig-living__rules">
       <summary>{t('What your CSV must contain', 'Требования к CSV')}</summary>
       <p>{t('UTF-8, comma-separated, up to 64 KiB and 1,000 data rows (32 columns at most). Use the headers id, group, qty. IDs must be unique; quantity and threshold must be whole numbers from 0 to 1,000,000,000. Group names match exactly after trimming and Unicode normalization. Missing quantities make the total and threshold unverifiable; an ambiguous ID can invalidate the whole comparison.',
@@ -158,7 +166,7 @@ function LivingSession({ en, initialCSV = '' }: { en: boolean; initialCSV?: stri
         }}>{t('Try sample', 'Подставить пример')}</button>
       </div>
       <label htmlFor={id + 'a'}>{t('Original CSV text', 'Текст исходного CSV')}</label>
-      <textarea id={id + 'a'} rows={4} value={a} spellCheck={false} onChange={e => setText('a', e.target.value)}
+      <textarea id={id + 'a'} rows={inline ? 3 : 4} value={a} spellCheck={false} onChange={e => setText('a', e.target.value)}
         placeholder={'id,group,qty'} className="ig-living__csv" />
       {reading === 'a' && <p role="status">{t('Reading file…', 'Чтение файла…')}</p>}
       <div className="ig-living__fields">
@@ -191,7 +199,7 @@ function LivingSession({ en, initialCSV = '' }: { en: boolean; initialCSV?: stri
         <p className="ig-living__muted">{t('Choose changed data. Every check uses the fixed original and the same rules.', 'Выберите изменившиеся данные. Каждая сверка использует зафиксированный исходник и те же правила.')}</p>
         {fileInput('b')}
         <label htmlFor={id + 'b'}>{t('Updated CSV text', 'Текст обновлённого CSV')}</label>
-        <textarea id={id + 'b'} rows={4} value={b} spellCheck={false} onChange={e => setText('b', e.target.value)}
+        <textarea id={id + 'b'} rows={inline ? 3 : 4} value={b} spellCheck={false} onChange={e => setText('b', e.target.value)}
           placeholder={'id,group,qty'} className="ig-living__csv"/>
         {reading === 'b' && <p role="status">{t('Reading file…', 'Чтение файла…')}</p>}
         {errorB && <p role="alert" className="ig-living__error">{errorB}</p>}
