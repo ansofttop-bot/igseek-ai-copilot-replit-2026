@@ -34,7 +34,7 @@ final class ChatWindow {
         screen.read = controls.containsKey(Kind.READ);
         screen.copy = screen.prompt ? responseCopy : controls.containsKey(Kind.COPY);
         screen.prior = controls.containsKey(Kind.HISTORY);
-        screen.generating = controls.containsKey(Kind.GENERATING);
+        screen.generating |= controls.containsKey(Kind.GENERATING);
         screen.newChat = controls.containsKey(Kind.NEW_CHAT);
         screen.reading = controls.containsKey(Kind.STOP_READ);
         screen.answer = answer.toString().trim();
@@ -79,6 +79,7 @@ final class ChatWindow {
                         visit(n.getChild(i),depth+1,null);
                     return;
                 }
+                if (Labels.thinking(text) || Labels.thinking(desc)) screen.generating = true;
                 Kind kind = Labels.kind(n.getContentDescription());
                 if (kind == Kind.OTHER && n.getChildCount() == 0) kind = Labels.kind(text);
                 if (kind == Kind.OTHER && canClick(n)) {
@@ -114,10 +115,10 @@ final class ChatWindow {
                 } else if ((Labels.prompt(text) || Labels.prompt(desc)) && !insideEditor(n,depth)) {
                     screen.prompt = true;
                 } else if (screen.prompt && !ended && n.getChildCount() == 0 &&
-                        !String.valueOf(n.getClassName()).endsWith("Button") && !"ChatGPT".equals(text)) {
+                        !String.valueOf(n.getClassName()).endsWith("Button") && !"DeepSeek".equals(text)) {
                     String line = text.isEmpty() && button == null ? desc : text;
-                    if (!line.isEmpty() && !Labels.thumbnail(line,filename) && !line.equals("ChatGPT сказал:") &&
-                            !line.equals("ChatGPT said:")) answer.append(line).append('\n');
+                    if (!line.isEmpty() && !Labels.thumbnail(line,filename) && !Labels.responseHeader(line) &&
+                            !Labels.thinking(line)) answer.append(line).append('\n');
                 }
             }
             for (int i = 0; i < n.getChildCount() && visited <= 600; i++) visit(n.getChild(i),depth+1,button);

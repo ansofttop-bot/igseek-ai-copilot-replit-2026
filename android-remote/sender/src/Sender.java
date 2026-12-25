@@ -38,7 +38,7 @@ public final class Sender extends Panel {
         label("01     ЗАДНЯЯ КАМЕРА", 12, SUB, small ? 12 : 24).setLetterSpacing(.1f);
         capture = button("Сделать фото", MINT, BG, small ? 80 : 98, 9, () -> send(Wire.CAPTURE));
         label("02     ЗАПРОС  «РЕШИ»", 12, SUB, small ? 14 : 27).setLetterSpacing(.1f);
-        solve = button("Открыть ChatGPT", BLUE, BG, small ? 80 : 98, 9, () -> send(Wire.SOLVE));
+        solve = button("Открыть DeepSeek", BLUE, BG, small ? 80 : 98, 9, () -> send(Wire.SOLVE));
         capture.setOnLongClickListener(v -> timer(Wire.CAPTURE));
         solve.setOnLongClickListener(v -> timer(Wire.SOLVE));
         reset = button("Сбросить цикл", SURFACE, SUB, 48, 16, () -> send(Wire.RESET));
@@ -48,11 +48,11 @@ public final class Sender extends Panel {
         placement.width = ViewGroup.LayoutParams.WRAP_CONTENT;
         placement.gravity = Gravity.CENTER_HORIZONTAL;
         reset.setLayoutParams(placement);
-        label("Удерживайте «Сделать фото» или «Открыть ChatGPT», чтобы поставить таймер.", 14, SUB, 18);
+        label("Удерживайте «Сделать фото» или «Открыть DeepSeek», чтобы поставить таймер.", 14, SUB, 18);
         if (state != null && state.getString("ticket") != null) {
             ticket = UUID.fromString(state.getString("ticket"));
             paired = state.getString("address");
-            message = "Снимок готов. Нажмите «Открыть ChatGPT».";
+            message = "Снимок готов. Нажмите «Открыть DeepSeek».";
         }
     }
 
@@ -105,7 +105,7 @@ public final class Sender extends Panel {
         ui.removeCallbacks(tick);
         page.setKeepScreenOn(false);
         capture.setText("Сделать фото");
-        solve.setText("Открыть ChatGPT");
+        solve.setText("Открыть DeepSeek");
         message = ticket == null ? "Таймер отменён." : "Таймер отменён. Фото готово к отправке.";
         color = SUB;
         refresh();
@@ -144,7 +144,7 @@ public final class Sender extends Panel {
         current = attempt;
         ticket = null;
         message = resetting ? "Возвращаю приёмник на главный экран…" :
-            photo ? "Телефон №2 делает снимок…" : "Жду отправки запроса в ChatGPT…";
+            photo ? "Телефон №2 делает снимок…" : "Жду отправки запроса в DeepSeek…";
         color = SUB; refresh();
         worker.execute(() -> {
             if (old != null) old.close();
@@ -176,12 +176,12 @@ public final class Sender extends Panel {
                     } else message = "Сброс не подтверждён. Проверьте приёмник и разблокируйте телефон №2.";
                 } else if (photo && reply == Wire.SAVED) {
                     ticket = request.ticket; paired = target.getAddress();
-                    message = "Фото сохранено. Нажмите «Открыть ChatGPT»."; color = MINT;
+                    message = "Фото сохранено. Нажмите «Открыть DeepSeek»."; color = MINT;
                 } else if (op == Wire.SOLVE && reply == Wire.SUBMITTED) {
                     message = "Нажата отправка. Для нового фото нажмите «Сбросить цикл»."; color = MINT;
                 } else if (reply == Wire.CAMERA_ERROR) message = "Не удалось сделать снимок. Проверьте телефон №2.";
                 else if (reply == Wire.INVALID) message = "Снимок устарел. Сделайте новый.";
-                else if (reply == Wire.CHAT_ERROR) message = "Отправка не подтверждена. Проверьте ChatGPT на телефоне №2.";
+                else if (reply == Wire.CHAT_ERROR) message = "Отправка не подтверждена. Проверьте DeepSeek на телефоне №2.";
                 else if (reply == Wire.AUDIO_ERROR) message = "Проверьте наушники на телефоне №2.";
                 else if (reply == Wire.NOT_READY || reply == Wire.BUSY) message = "Подготовьте приёмник и включите приём.";
                 else message = "Нет подтверждения. Проверьте приёмник перед повтором.";

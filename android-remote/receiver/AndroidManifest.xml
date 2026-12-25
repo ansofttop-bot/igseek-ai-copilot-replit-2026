@@ -10,7 +10,7 @@
     <queries>
         <package android:name="com.android.documentsui"/>
         <package android:name="com.google.android.documentsui"/>
-        <package android:name="com.openai.chatgpt"/>
+        <package android:name="com.deepseek.chat"/>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
     <application android:allowBackup="false" android:label="Приёмник" android:icon="@drawable/ic_remote"
@@ -23,7 +23,7 @@
             </intent-filter>
         </activity>
         <service android:name="io.igseek.remote.ChatAssistant"
-            android:label="Приёмник • ChatGPT" android:exported="true"
+            android:label="Приёмник • DeepSeek" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService"/>

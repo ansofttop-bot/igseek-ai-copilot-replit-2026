@@ -7,7 +7,7 @@ import io.igseek.remote.ChatFlow.Screen;
 /** One instance per photo. Transitions consume UI observations, never screen coordinates. */
 final class ChatMap {
     enum Stage { OPEN, NEW, MENU, PICKER, RETURN, COMPOSE, SENT, FAILED }
-    static final String CHAT = "com.openai.chatgpt";
+    static final String CHAT = "com.deepseek.chat";
     static final String FILES = "com.android.documentsui";
     static final String GOOGLE_FILES = "com.google.android.documentsui";
     static boolean documents(String pkg) { return FILES.equals(pkg) || GOOGLE_FILES.equals(pkg); }
@@ -49,9 +49,9 @@ final class ChatMap {
     private String timeout() {
         if (missing != null) return missing;
         switch (stage) {
-            case MENU: return "В меню ChatGPT не найден пункт «Файлы».";
+            case MENU: return "В меню DeepSeek нет пункта «Документ» или «Файлы».";
             case PICKER: return "В системном окне нет снимка с нужным именем.";
-            case RETURN: return "ChatGPT не подтвердил добавление выбранного снимка.";
+            case RETURN: return "DeepSeek не подтвердил добавление выбранного снимка.";
             case COMPOSE: return "Вложение или кнопка отправки не готовы.";
             default: return "Не распознан новый чат с фото или кнопкой вложений.";
         }
@@ -71,12 +71,12 @@ final class ChatMap {
             return WAIT;
         }
         if (s.ambiguous) return fail("Несколько подходящих элементов. Отправка отменена.");
-        if (s.uploadError) return fail("ChatGPT сообщил об ошибке загрузки фото.");
+        if (s.uploadError) return fail("DeepSeek не смог загрузить фото или распознать текст.");
         if (s.attachments > 1) return fail("Больше одного вложения. Отправка отменена.");
         if (!s.draft.isEmpty() && !ChatFlow.PROMPT.equals(s.draft))
             return fail("В поле есть другой текст. Отправка отменена.");
         missing = null;
-        if (s.uploading) { missing = "ChatGPT не закончил загрузку фото."; return WAIT; }
+        if (s.uploading) { missing = "DeepSeek не закончил обработку фото."; return WAIT; }
         if (s.generating || s.reading) return WAIT;
         if (expectsPicker()) return WAIT; // A cancelled or unrecognized picker is never a successful selection.
         boolean history = s.prior || s.read || s.copy || s.prompt;
@@ -85,15 +85,18 @@ final class ChatMap {
             openedNew = true;
             return go(Stage.NEW, NEW_CHAT, now);
         }
-        if (history) { missing = "Откройте новый пустой чат в ChatGPT."; return WAIT; }
+        if (history) { missing = "Откройте новый пустой чат в DeepSeek."; return WAIT; }
         if (stage == Stage.MENU) {
             if (s.attachments != 0) return fail("Фото появилось во время выбора. Проверьте вложения.");
             if (s.files) return go(Stage.PICKER, OPEN_FILES, now);
             return WAIT;
         }
-        if (!s.editor) { missing = "Не видно поля ввода ChatGPT."; return WAIT; }
+        if (s.files && !s.add && !direct && stage != Stage.RETURN && stage != Stage.COMPOSE &&
+                canPick && s.editor && s.attachments == 0 && s.draft.isEmpty() && now - entered >= 1200)
+            return go(Stage.PICKER, OPEN_FILES, now);
+        if (!s.editor) { missing = "Не видно поля ввода DeepSeek."; return WAIT; }
         if (s.attachments == 0) {
-            missing = "В поле ChatGPT не распознано вложение фото.";
+            missing = "В поле DeepSeek не распознано вложение фото.";
             // A direct ACTION_SEND already supplied our JPEG and prompt. Some Compose
             // versions expose the draft and Send, but no separate thumbnail node.
             if (direct && canPick && stage == Stage.OPEN && ChatFlow.PROMPT.equals(s.draft)) {

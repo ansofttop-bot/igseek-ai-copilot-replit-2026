@@ -111,7 +111,7 @@ public final class ChatAssistant extends AccessibilityService {
         PendingIntent stop = PendingIntent.getBroadcast(this, 0, new Intent(this, Stop.class),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_status).setContentTitle("Приёмник • ChatGPT")
+            .setSmallIcon(R.drawable.ic_status).setContentTitle("Приёмник • DeepSeek")
             .setContentText(detail).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true).setOngoing(true)
             .addAction(new Notification.Action.Builder(null, "Стоп", stop).build()).build();
@@ -127,7 +127,7 @@ public final class ChatAssistant extends AccessibilityService {
         try {
             update(SystemClock.elapsedRealtime());
         } catch (RuntimeException e) {
-            stop("Не удалось распознать интерфейс ChatGPT.");
+            stop("Не удалось распознать интерфейс DeepSeek.");
         }
         if (running()) {
             long delay = local ? 1000 : 450;
@@ -159,14 +159,14 @@ public final class ChatAssistant extends AccessibilityService {
             if (action == ChatFlow.Action.PICK_FILE) {
                 if (!picker.select()) { stop("Не удалось выбрать сделанный снимок."); return; }
                 pickerEvents(false);
-                notice("Проверяю вложение в ChatGPT…");
+                notice("Проверяю вложение в DeepSeek…");
             }
             return;
         }
         if (!APP.equals(pkg)) {
             if (absent == 0) absent = now;
-            if (entered && now - absent > 2000) { stop("Окно ChatGPT закрыто."); return; }
-            if (!entered && now - started > 30000) stop("ChatGPT не открыл окно отправки.");
+            if (entered && now - absent > 2000) { stop("Окно DeepSeek закрыто."); return; }
+            if (!entered && now - started > 30000) stop("DeepSeek не открыл окно отправки.");
             return;
         }
         entered = true; absent = 0;
@@ -193,7 +193,7 @@ public final class ChatAssistant extends AccessibilityService {
                 stop("Чат изменился. Повтор остановлен."); return;
             }
             if (stoppingAt != 0 && now - stoppingAt > 4000) {
-                stop("ChatGPT не остановил озвучку."); return;
+                stop("DeepSeek не остановил озвучку."); return;
             }
             if (media || s.reading) {
                 if (stoppingAt == 0) {
@@ -229,7 +229,7 @@ public final class ChatAssistant extends AccessibilityService {
                 break;
             case OPEN_ADD:
                 if (!view.click(Kind.ADD)) { stop("Не удалось открыть меню вложений."); break; }
-                notice("Ищу пункт «Файлы»…");
+                notice("Ищу «Документ» или «Файлы»…");
                 break;
             case OPEN_FILES:
                 pickerEvents(true);
@@ -279,7 +279,7 @@ public final class ChatAssistant extends AccessibilityService {
         stoppingAt = 0; nativeRead = true; playbackSeen = false; audioStart = now;
         repeat.started(now);
         keepAwake();
-        notice("Читает ChatGPT • повтор через минуту");
+        notice("Читает DeepSeek • повтор через минуту");
     }
     private void startLocal() {
         local = true; voiceReady = false;

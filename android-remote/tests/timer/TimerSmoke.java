@@ -19,7 +19,7 @@ public final class TimerSmoke extends Instrumentation {
             runOnMainSync(() -> {
                 try {
                     if (!button(host.page,"Сделать фото").isLongClickable() ||
-                        !button(host.page,"Открыть ChatGPT").isLongClickable())
+                        !button(host.page,"Открыть DeepSeek").isLongClickable())
                         throw new AssertionError("Long press missing");
                     for (int op : new int[]{Wire.CAPTURE, Wire.SOLVE}) {
                         AtomicInteger picked = new AtomicInteger();

@@ -10,7 +10,7 @@ import android.widget.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Installed only on the CI emulator. Does not launch or sign in to ChatGPT. */
+/** Installed only on the CI emulator. Does not launch or sign in to DeepSeek. */
 public final class Smoke extends Instrumentation {
     @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
     @Override public void onStart() {
@@ -41,7 +41,7 @@ public final class Smoke extends Instrumentation {
                 throw new AssertionError("Invalid image");
             report.putString("photo", size.outWidth + "x" + size.outHeight);
             Intent share = activity.share(uri);
-            if (!Intent.ACTION_SEND.equals(share.getAction()) || !ChatAssistant.APP.equals(share.getPackage())
+            if (!Intent.ACTION_SEND.equals(share.getAction()) || !"com.deepseek.chat".equals(share.getPackage())
                     || !ChatFlow.PROMPT.equals(share.getStringExtra(Intent.EXTRA_TEXT))
                     || !uri.equals(share.getParcelableExtra(Intent.EXTRA_STREAM))
                     || !uri.equals(share.getClipData().getItemAt(0).getUri())
@@ -117,11 +117,11 @@ public final class Smoke extends Instrumentation {
             menu.setPadding(20,120,20,20);
             menu.addView(new EditText(activity));
             Button plus = new Button(activity);
-            plus.setContentDescription("Добавить фото и файлы");
+            plus.setContentDescription("Вложения");
             plus.setOnClickListener(v -> {
                 menu.removeAllViews();
                 Button files = new Button(activity);
-                files.setText("Files");
+                files.setText("Документ");
                 files.setAllCaps(false);
                 files.setOnClickListener(b -> request.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 42));
@@ -197,13 +197,13 @@ public final class Smoke extends Instrumentation {
                         android.view.accessibility.AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(v,info);
                     info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-                        android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,"Отправить сообщение"));
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,"Отправить в DeepSeek"));
                 }
             });
             send.setOnClickListener(v -> {
                 if (ChatFlow.PROMPT.contentEquals(input.getText())) clicks.incrementAndGet();
                 column.removeAllViews();
-                for (String line : new String[]{"Вы сказали:\nреши", "42"}) {
+                for (String line : new String[]{"Вы: реши", "DeepSeek:", "Thought for 2 seconds", "42"}) {
                     TextView text = new TextView(activity);
                     text.setText(line); column.addView(text);
                 }

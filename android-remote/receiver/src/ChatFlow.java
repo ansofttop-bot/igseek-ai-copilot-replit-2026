@@ -30,11 +30,11 @@ final class ChatFlow {
             if (action == Action.SEND) sent = now;
             return action;
         }
-        if (now - sent > 240000) return fail("Не удалось распознать готовый ответ. Проверьте ChatGPT.");
+        if (now - sent > 240000) return fail("Не удалось распознать готовый ответ. Проверьте DeepSeek.");
         if (s == null || s.ambiguous || s.picker) { stableSince = -1; return Action.WAIT; }
         if (!s.draft.isEmpty() || s.attachments > 0) {
             if (!cleared && now - sent >= 5000 && PROMPT.equals(s.draft))
-                return fail("Запрос остался в поле ChatGPT. Проверьте вложение и сеть.");
+                return fail("Запрос остался в поле DeepSeek. Проверьте вложение и сеть.");
             stableSince = -1;
             return Action.WAIT;
         }

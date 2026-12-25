@@ -13,7 +13,7 @@ adb shell am start -W -n io.igseek.sender/io.igseek.remote.Sender
 adb shell uiautomator dump /data/local/tmp/remote.xml
 adb exec-out cat /data/local/tmp/remote.xml > build/sender.xml
 grep -q 'Сделать фото' build/sender.xml
-grep -q 'Открыть ChatGPT' build/sender.xml
+grep -q 'Открыть DeepSeek' build/sender.xml
 grep -q 'Сбросить цикл' build/sender.xml
 adb shell am force-stop io.igseek.sender
 adb install build/timer/checks.apk

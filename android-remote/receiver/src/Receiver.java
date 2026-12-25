@@ -53,13 +53,13 @@ public final class Receiver extends Panel implements Link.Listener {
         start = button("Включить приём", BLUE, BG, 64, 16, this::toggle);
         checks = label("", 14, SUB, 16);
         access = button("Настроить озвучку и отправку", SURFACE, LIGHT, 54, 12, this::explain);
-        label("Заранее войдите в ChatGPT и выберите наушники для мультимедиа. Держите приёмник открытым. По второй команде он передаст снимок в ChatGPT и попробует отправить «реши».", 14, SUB, 14);
+        label("Заранее войдите в DeepSeek и выберите наушники для мультимедиа. Держите приёмник открытым. По второй команде он передаст снимок в DeepSeek и попробует отправить «реши».", 14, SUB, 14);
         label("Для нового снимка нажмите «Сбросить цикл» на пульте. Повтор озвучки можно остановить в уведомлении.", 14, SUB, 10);
     }
 
     private void explain() {
-        new AlertDialog.Builder(this).setTitle("Управление ChatGPT")
-            .setMessage("Включите «Приёмник • ChatGPT» в специальных возможностях. Служба сможет читать интерфейс ChatGPT и касаться кнопки отправки. После прямой передачи фото при невидимой миниатюре может уйти только текст. Если прямая передача не сработает, она откроет «Файлы» и по точному имени выберет снимок в системном окне. На время сеанса в «Файлах» будет доступен источник Remote только с этим снимком. Во время сеанса она отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
+        new AlertDialog.Builder(this).setTitle("Управление DeepSeek")
+            .setMessage("Включите «Приёмник • DeepSeek» в специальных возможностях. Служба сможет читать интерфейс DeepSeek и касаться кнопки отправки. После прямой передачи фото при невидимой миниатюре может уйти только текст. Если прямая передача не сработает, она откроет «Файлы» и по точному имени выберет снимок в системном окне. На время сеанса в «Файлах» будет доступен источник Remote только с этим снимком. Во время сеанса она отправляет «реши» и включает чтение ответа. Текст ответа не передаётся пульту.\n\nРазрешайте доступ только на своём устройстве. После работы службу можно отключить.")
             .setPositiveButton("Открыть настройки", (d,i) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             .setNegativeButton("Отмена", null).show();
     }
@@ -85,8 +85,8 @@ public final class Receiver extends Panel implements Link.Listener {
     private String check() {
         if (!granted()) return "Разрешите доступ к камере, Bluetooth и уведомлениям.";
         if (!bluetoothReady() || peer == null) return "Выберите пульт в списке Bluetooth.";
-        if (!available()) return "Установите приложение ChatGPT.";
-        if (ChatAssistant.active == null) return "Включите службу «Приёмник • ChatGPT».";
+        if (!available()) return "Установите приложение DeepSeek.";
+        if (ChatAssistant.active == null) return "Включите службу «Приёмник • DeepSeek».";
         if (!AudioGuard.headphones(this)) return "Подключите наушники к этому телефону.";
         if (!unlocked()) return "Разблокируйте телефон.";
         return null;
@@ -101,7 +101,7 @@ public final class Receiver extends Panel implements Link.Listener {
             if (reason != null) note(reason, SUB);
             else note(error == null ? "Готов к работе. Включите приём." : error, error == null ? MINT : ALERT);
         }
-        checks.setText("ChatGPT  " + (available() ? "✓" : "—") + "      Служба  " +
+        checks.setText("DeepSeek  " + (available() ? "✓" : "—") + "      Служба  " +
             (ChatAssistant.active != null ? "✓" : "—") + "      Наушники  " +
             (AudioGuard.headphones(this) ? "✓" : "—"));
     }
@@ -187,8 +187,8 @@ public final class Receiver extends Panel implements Link.Listener {
             disarm(true);
         } catch (RuntimeException e) {
             answer.complete(Wire.CHAT_ERROR);
-            assistant.stop("Не удалось передать фото в ChatGPT.");
-            note("Ошибка передачи в ChatGPT.", ALERT);
+            assistant.stop("Не удалось передать фото в DeepSeek.");
+            note("Ошибка передачи в DeepSeek.", ALERT);
         }
     }
     void capture(Wire wire, CompletableFuture<Integer> answer) {
