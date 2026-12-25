@@ -59,7 +59,7 @@ public final class Checks {
         s.prior = false; s.copy = true; check(f.step(s,1700) == WAIT);
         s.copy = false;
         check(f.step(s,2000) == FILL); check(f.step(s,2050) == WAIT);
-        s.draft = "реши"; s.send = false; check(f.step(s,2200) == WAIT);
+        s.draft = ChatFlow.PROMPT; s.send = false; check(f.step(s,2200) == WAIT);
         s.send = true; check(f.step(s,2500) == ChatFlow.Action.SEND);
         check(f.step(s,2600) == WAIT);
         s.attachments = 0; s.draft = ""; s.read = true;
@@ -73,7 +73,7 @@ public final class Checks {
         s = new ChatFlow.Screen(); s.editor = s.send = true; s.attachments = 1;
         s.draft = "старое сообщение";
         check(new ChatFlow(0).step(s,2100) == FAIL);
-        s.draft = "реши";
+        s.draft = ChatFlow.PROMPT;
         f = new ChatFlow(0);
         check(f.step(s,1200) == ChatFlow.Action.SEND);
         s.attachments = 0; s.draft = ""; s.copy = true; s.prompt = true;
@@ -84,12 +84,17 @@ public final class Checks {
         check(Labels.thumbnail("Attached image",name));
         check(Labels.thumbnail(name + ", JPEG",name));
         check(!Labels.thumbnail("different.jpg",name));
-        check(Labels.prompt("Вы сказали:\nреши"));
+        check(ChatFlow.PROMPT.equals("Реши упражнения на фотографии. Используй ТОЛЬКО обычный текст без сложных оформлений. Если в задаче несколько действий, распиши поочерёдно. При этом не создавай гигантский текст."));
+        check(Labels.prompt("Вы сказали:\n" + ChatFlow.PROMPT));
+        check(Labels.prompt("You: " + ChatFlow.PROMPT.replace("обычный текст","обычный\nтекст")));
+        check(!Labels.prompt("реши"));
+        check(!Labels.prompt(ChatFlow.PROMPT + " ещё"));
+        check(!Labels.prompt(ChatFlow.PROMPT.substring(0,55)));
         check(Labels.kind("Зачитать вслух")==READ);
         check(Labels.kind("Send message button")==Labels.Kind.SEND);
         f = new ChatFlow(0,true,name);
         s = new ChatFlow.Screen();
-        s.editor=s.send=s.add=true; s.draft="реши";
+        s.editor=s.send=s.add=true; s.draft=ChatFlow.PROMPT;
         check(f.step(s,5000)==WAIT);
         s.attachments=1;
         check(f.step(s,5100)==ChatFlow.Action.SEND);
@@ -103,7 +108,7 @@ public final class Checks {
         check(f.step(s,4000)==LOCAL);
         f = new ChatFlow(0,true,name);
         s = new ChatFlow.Screen();
-        s.editor=s.send=true; s.draft="реши";
+        s.editor=s.send=true; s.draft=ChatFlow.PROMPT;
         check(f.step(s,1000)==WAIT);
         s.uploading=true;
         check(f.step(s,3100)==WAIT);
@@ -114,7 +119,7 @@ public final class Checks {
         check(f.step(s,7200)==WAIT && !f.accepted());
         s.draft=""; s.generating=true;
         check(f.step(s,7900)==WAIT && f.accepted());
-        s.draft="реши"; s.generating=false;
+        s.draft=ChatFlow.PROMPT; s.generating=false;
         f=new ChatFlow(0,false,name);
         check(f.step(s,1000)==WAIT && f.step(s,4000)==WAIT);
         s.prior=true;
@@ -233,7 +238,7 @@ public final class Checks {
         check(f.step(s,6000) == WAIT);
         s.uploading = false;
         check(f.step(s,6500) == FILL);
-        s.draft = "реши";
+        s.draft = ChatFlow.PROMPT;
         check(f.step(s,7000) == SEND);
         check(f.step(s,7800) == WAIT);
 
@@ -261,7 +266,7 @@ public final class Checks {
         check(f.step(s,4500) == WAIT);
         s.attachments = 1;
         check(f.step(s,5200) == FILL);
-        s.draft = "реши"; s.send = false;
+        s.draft = ChatFlow.PROMPT; s.send = false;
         check(f.step(s,6000) == WAIT);
         s.send = true;
         check(f.step(s,6600) == SEND);
@@ -280,7 +285,7 @@ public final class Checks {
         f = new ChatFlow(0,false,name);
         check(f.step(s,1700) == OPEN_ADD);
         check(f.step(s,2000) == OPEN_FILES);
-        s.attachments = 1; s.send = true; s.draft = "реши";
+        s.attachments = 1; s.send = true; s.draft = ChatFlow.PROMPT;
         check(f.step(s,2600) == WAIT); // returned without exact selection
         check(f.step(s,31000) == FAIL);
         s.ambiguous = true; check(new ChatFlow(0,true,name).step(s,5000) == FAIL);

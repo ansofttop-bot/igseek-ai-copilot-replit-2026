@@ -205,7 +205,7 @@ public final class Smoke extends Instrumentation {
             send.setOnClickListener(v -> {
                 if (ChatFlow.PROMPT.contentEquals(input.getText())) clicks.incrementAndGet();
                 column.removeAllViews();
-                for (String line : new String[]{"Вы: реши", "DeepSeek:", "Thought for 2 seconds", "42"}) {
+                for (String line : new String[]{"Вы: " + ChatFlow.PROMPT, "DeepSeek:", "Thought for 2 seconds", "42"}) {
                     TextView text = new TextView(activity);
                     text.setText(line); column.addView(text);
                 }
@@ -263,7 +263,7 @@ public final class Smoke extends Instrumentation {
             list.addView(content);
             int height = activity.getResources().getDisplayMetrics().heightPixels;
             TextView prompt = new TextView(activity);
-            prompt.setText("Вы: реши");
+            prompt.setText("Вы: " + ChatFlow.PROMPT);
             content.addView(prompt);
             for (int i=0;i<8;i++) {
                 TextView part = new TextView(activity);
@@ -278,7 +278,7 @@ public final class Smoke extends Instrumentation {
         });
         ChatFlow flow = new ChatFlow(0);
         ChatFlow.Screen ready = new ChatFlow.Screen();
-        ready.editor=ready.send=true; ready.attachments=1; ready.draft="реши";
+        ready.editor=ready.send=true; ready.attachments=1; ready.draft=ChatFlow.PROMPT;
         if (flow.step(ready,1000)!=ChatFlow.Action.SEND) throw new AssertionError("Setup");
         ChatWindow current = sample(automation);
         if (current.screen.read) throw new AssertionError("Button must start offscreen");

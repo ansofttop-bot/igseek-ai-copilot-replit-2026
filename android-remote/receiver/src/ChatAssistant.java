@@ -249,7 +249,7 @@ public final class ChatAssistant extends AccessibilityService {
                 notice("Ищу снимок по точному имени…");
                 break;
             case FILL:
-                if (!view.fill()) stop("Не удалось вставить «реши».");
+                if (!view.fill()) stop("Не удалось вставить запрос к фотографии.");
                 break;
             case SEND:
                 if (!pressSend(view, currentWindow)) { stop("Не удалось нажать «Отправить»."); break; }

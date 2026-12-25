@@ -43,7 +43,9 @@ final class Labels {
     }
     static boolean prompt(String value) {
         String text = normalize(value).replaceAll("\\s+", " ");
-        return text.equals("вы: реши") || text.equals("you: реши") || text.equals("реши") || text.equals("вы сказали: реши") || text.equals("you said: реши");
+        String request = normalize(ChatFlow.PROMPT);
+        return text.equals(request) || text.equals("вы: " + request) || text.equals("you: " + request)
+            || text.equals("вы сказали: " + request) || text.equals("you said: " + request);
     }
     static boolean thumbnail(String value, String name) {
         String text = normalize(value);

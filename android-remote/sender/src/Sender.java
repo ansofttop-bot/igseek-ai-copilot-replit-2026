@@ -37,7 +37,7 @@ public final class Sender extends Panel {
         boolean small = getResources().getConfiguration().screenHeightDp < 680;
         label("01     ЗАДНЯЯ КАМЕРА", 12, SUB, small ? 12 : 24).setLetterSpacing(.1f);
         capture = button("Сделать фото", MINT, BG, small ? 80 : 98, 9, () -> send(Wire.CAPTURE));
-        label("02     ЗАПРОС  «РЕШИ»", 12, SUB, small ? 14 : 27).setLetterSpacing(.1f);
+        label("02     РЕШЕНИЕ ПО ФОТО", 12, SUB, small ? 14 : 27).setLetterSpacing(.1f);
         solve = button("Открыть DeepSeek", BLUE, BG, small ? 80 : 98, 9, () -> send(Wire.SOLVE));
         capture.setOnLongClickListener(v -> timer(Wire.CAPTURE));
         solve.setOnLongClickListener(v -> timer(Wire.SOLVE));
@@ -92,7 +92,7 @@ public final class Sender extends Panel {
         }
         boolean photo = task.operation == Wire.CAPTURE;
         message = photo ? "Таймер фото. Нажмите ещё раз для отмены." :
-            "Таймер запроса «реши». Нажмите ещё раз для отмены.";
+            "Таймер запроса. Нажмите ещё раз для отмены.";
         color = photo ? MINT : BLUE;
         (photo ? capture : solve).setText(Delay.clock(left) + "   ·   Отменить");
         refresh();

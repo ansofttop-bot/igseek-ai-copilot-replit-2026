@@ -58,7 +58,7 @@ final class TimerDialog {
         ScrollView scroll = new ScrollView(host);
         scroll.addView(box);
         AlertDialog dialog = new AlertDialog.Builder(host)
-            .setTitle(op == Wire.CAPTURE ? "Таймер фото" : "Таймер запроса «реши»")
+            .setTitle(op == Wire.CAPTURE ? "Таймер фото" : "Таймер запроса")
             .setView(scroll).setNegativeButton("Отмена",null)
             .setPositiveButton("Запустить",null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {

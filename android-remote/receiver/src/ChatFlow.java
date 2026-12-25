@@ -2,7 +2,7 @@ package io.igseek.remote;
 
 /** Single-use state machine. No retries after clicking Send, including on an uncertain result. */
 final class ChatFlow {
-    static final String PROMPT = "реши";
+    static final String PROMPT = "Реши упражнения на фотографии. Используй ТОЛЬКО обычный текст без сложных оформлений. Если в задаче несколько действий, распиши поочерёдно. При этом не создавай гигантский текст.";
     enum Action { WAIT, SCROLL, NEW_CHAT, OPEN_ADD, OPEN_FILES, PICK_FILE, FILL, SEND, NATIVE, LOCAL, FAIL }
     static final class Screen {
         boolean editor, send, prior, generating, prompt, read, copy, newChat, reading;
