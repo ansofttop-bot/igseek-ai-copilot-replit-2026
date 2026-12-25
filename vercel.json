@@ -4,38 +4,15 @@
     {
       "source": "/api/:path*",
       "destination": "/api/index?__path=:path*"
-    },
-    {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
     }
   ],
   "buildCommand": "pnpm run vercel-build",
-  "outputDirectory": "artifacts/igseek/dist/public",
+  "outputDirectory": "artifacts/api-server/public",
   "functions": {
     "api/*.mjs": {
       "includeFiles": "artifacts/igseek/skills/**",
       "maxDuration": 300
     }
   },
-  "headers": [
-    {
-      "source": "/app",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex"
-        }
-      ]
-    },
-    {
-      "source": "/app/:path*",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex"
-        }
-      ]
-    }
-  ]
+  "framework": null
 }

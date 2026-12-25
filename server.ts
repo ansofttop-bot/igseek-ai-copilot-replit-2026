@@ -1,9 +1,7 @@
 import "dotenv/config";
 import express from "express";
-import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { createServer as createViteServer } from "vite";
 
 import { handleChatPost } from "./src/routes/api/chat";
 import { handleFlowRequest } from "./src/routes/api/flow";
@@ -487,25 +485,8 @@ export async function createAppServer() {
 
 
 
-  // Dev Vite middleware vs Prod dist/ SPA fallback
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), "dist");
-    app.use(express.static(distDir));
-    app.get("*", (_req, res) => {
-      const indexHtml = path.join(distDir, "index.html");
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
-      } else {
-        res.status(404).send("Build missing: run npm run build");
-      }
-    });
-  }
+  // API-only during the frontend reset. Never serve a stale client bundle.
+  app.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
   return app;
 }

@@ -8,7 +8,8 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
-    "vercel-build": "pnpm --filter @workspace/api-server exec node build.mjs --vercel-only && pnpm --filter @workspace/igseek run build"
+    "build:backend": "cd artifacts/api-server && node build.mjs --vercel-only",
+    "vercel-build": "cd artifacts/api-server && node build.mjs --vercel-only"
   },
   "private": true,
   "dependencies": {

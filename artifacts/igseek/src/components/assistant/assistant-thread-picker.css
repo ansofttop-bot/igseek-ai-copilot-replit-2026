@@ -1,9 +1,0 @@
-/* With a short viewport or large mobile text, the streaming warning can
-   consume the full flex height. Scroll the whole history dialog so the
-   warning and every actual conversation remain reachable. Desktop keeps
-   the existing separately scrolling list and fixed header. */
-@media(max-width:40rem),(max-height:34rem){
-  [role="dialog"].ig-assistant-thread-picker{overflow-y:auto!important;overscroll-behavior:contain}
-  .ig-assistant-thread-picker>:is(div,ul,button:not(.absolute)){flex-shrink:0}
-  .ig-assistant-thread-picker>ul{overflow:visible}
-}
