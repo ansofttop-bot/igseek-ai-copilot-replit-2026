@@ -14,6 +14,9 @@ public final class Sender extends Panel {
     private UUID ticket;
     private String paired;
     private Button capture, solve, reset;
+    private Delay delay;
+    private android.app.AlertDialog dialog;
+    private final Runnable tick = this::updateTimer;
     // Identity of this attempt also guards UI callbacks already queued on the main thread.
     private volatile Attempt current;
     private static final class Attempt {
@@ -36,6 +39,8 @@ public final class Sender extends Panel {
         capture = button("Сделать фото", MINT, BG, small ? 80 : 98, 9, () -> send(Wire.CAPTURE));
         label("02     ЗАПРОС  «РЕШИ»", 12, SUB, small ? 14 : 27).setLetterSpacing(.1f);
         solve = button("Открыть ChatGPT", BLUE, BG, small ? 80 : 98, 9, () -> send(Wire.SOLVE));
+        capture.setOnLongClickListener(v -> timer(Wire.CAPTURE));
+        solve.setOnLongClickListener(v -> timer(Wire.SOLVE));
         reset = button("Сбросить цикл", SURFACE, SUB, 48, 16, () -> send(Wire.RESET));
         reset.setTextSize(15);
         reset.setMinWidth(dp(176));
@@ -43,7 +48,7 @@ public final class Sender extends Panel {
         placement.width = ViewGroup.LayoutParams.WRAP_CONTENT;
         placement.gravity = Gravity.CENTER_HORIZONTAL;
         reset.setLayoutParams(placement);
-        label("Фото и ответ остаются на телефоне №2. Пульт получает только статус команды.", 14, SUB, 18);
+        label("Удерживайте «Сделать фото» или «Открыть ChatGPT», чтобы поставить таймер.", 14, SUB, 18);
         if (state != null && state.getString("ticket") != null) {
             ticket = UUID.fromString(state.getString("ticket"));
             paired = state.getString("address");
@@ -57,6 +62,59 @@ public final class Sender extends Panel {
             state.putString("ticket", ticket.toString()); state.putString("address", paired);
         }
     }
+    private boolean timer(int op) {
+        if (delay != null || current != null || peer == null || !bluetoothReady() ||
+                (op == Wire.SOLVE && ticket == null)) return true;
+        dialog = TimerDialog.show(this,op, seconds -> {
+            if (!visible || peer == null || !bluetoothReady() || current != null ||
+                    (op == Wire.SOLVE && ticket == null)) { reload(); return; }
+            delay = new Delay(op,peer.getAddress(),ticket,seconds,SystemClock.elapsedRealtime());
+            page.setKeepScreenOn(true);
+            updateTimer();
+        });
+        return true;
+    }
+    private void updateTimer() {
+        Delay task = delay;
+        if (task == null) return;
+        long now = SystemClock.elapsedRealtime();
+        long left = task.remaining(now);
+        if (!visible || peer == null || !bluetoothReady()) {
+            cancelTimer();
+            reload();
+            return;
+        }
+        if (left == 0) {
+            boolean valid = task.take(now,peer.getAddress(),ticket);
+            cancelTimer();
+            if (valid) send(task.operation);
+            return;
+        }
+        boolean photo = task.operation == Wire.CAPTURE;
+        message = photo ? "Таймер фото. Нажмите ещё раз для отмены." :
+            "Таймер запроса «реши». Нажмите ещё раз для отмены.";
+        color = photo ? MINT : BLUE;
+        (photo ? capture : solve).setText(Delay.clock(left) + "   ·   Отменить");
+        refresh();
+        ui.postDelayed(tick, (left-1)%1000+1);
+    }
+    private void cancelTimer() {
+        if (delay == null) return;
+        delay.cancel();
+        delay = null;
+        ui.removeCallbacks(tick);
+        page.setKeepScreenOn(false);
+        capture.setText("Сделать фото");
+        solve.setText("Открыть ChatGPT");
+        message = ticket == null ? "Таймер отменён." : "Таймер отменён. Фото готово к отправке.";
+        color = SUB;
+        refresh();
+    }
+    @Override protected void onPause() {
+        if (dialog != null) { dialog.dismiss(); dialog = null; }
+        cancelTimer();
+        super.onPause();
+    }
     @Override void changedPeer() { ticket = null; message = "Включите приём на телефоне №2."; color = SUB; }
     @Override void refresh() {
         boolean busy = current != null;
@@ -64,11 +122,17 @@ public final class Sender extends Panel {
         boolean ready = !busy && connected;
         enable(reset, connected && (!busy || current.request.operation != Wire.RESET));
         if (ticket != null && (peer == null || !peer.getAddress().equals(paired))) changedPeer();
-        enable(choose, !busy); enable(capture, ready); enable(solve, ready && ticket != null);
+        enable(choose, !busy && delay == null);
+        enable(capture, ready && (delay == null || delay.operation == Wire.CAPTURE));
+        enable(solve, ready && ticket != null && (delay == null || delay.operation == Wire.SOLVE));
         if (peer != null) note(message, color);
     }
     private void send(int op) {
         boolean resetting = op == Wire.RESET;
+        if (delay != null) {
+            cancelTimer();
+            if (!resetting) return;
+        }
         Attempt old = current;
         if (old != null && (!resetting || old.request.operation == Wire.RESET)) return;
         if (op == Wire.SOLVE && ticket == null) return;

@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.igseek.timerchecks">
+    <application android:allowBackup="false" android:label="Timer CI checks"/>
+    <instrumentation android:name="io.igseek.remote.TimerSmoke" android:targetPackage="io.igseek.sender"/>
+</manifest>

@@ -16,6 +16,9 @@ grep -q 'Сделать фото' build/sender.xml
 grep -q 'Открыть ChatGPT' build/sender.xml
 grep -q 'Сбросить цикл' build/sender.xml
 adb shell am force-stop io.igseek.sender
+adb install build/timer/checks.apk
+adb shell am instrument -w io.igseek.timerchecks/io.igseek.remote.TimerSmoke | tee build/timer/result.txt
+grep -q TIMER_DIALOG_OK build/timer/result.txt
 echo "Sender launched with both commands and reset on API $api"
 if [[ "${1:-}" == --sender-only ]]; then exit 0; fi
 adb install -g build/apks/receiver.apk

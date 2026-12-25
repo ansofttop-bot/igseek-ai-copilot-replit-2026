@@ -179,7 +179,31 @@ public final class Checks {
         s.uploadError = false; s.draft = "личный черновик"; s.attachments = 0;
         check(new ChatFlow(0,true,name).step(s,5000) == FAIL);
     }
+    private static void timers() {
+        UUID id = UUID.randomUUID();
+        for (int op : new int[]{Wire.CAPTURE,Wire.SOLVE}) {
+            Delay task = new Delay(op,"A",id,5,700);
+            check(task.remaining(700)==5000);
+            check(Delay.clock(task.remaining(701)).equals("00:05"));
+            check(!task.take(5699,"A",id));
+            check(task.take(5700,"A",id));
+            check(!task.take(5800,"A",id));
+            task = new Delay(op,"A",id,1,0);
+            task.cancel();
+            check(!task.take(1000,"A",id));
+            check(!new Delay(op,"A",id,1,0).take(1000,"B",id));
+        }
+        check(!new Delay(Wire.SOLVE,"A",id,1,0).take(1000,"A",UUID.randomUUID()));
+        check(Delay.clock(3599000).equals("59:59"));
+        check(Delay.clock(59999).equals("01:00"));
+        for (int seconds : new int[]{0,-1,3600}) {
+            try { new Delay(Wire.CAPTURE,"A",null,seconds,0); throw new AssertionError(); }
+            catch (IllegalArgumentException expected) { checks++; }
+        }
+        try { new Delay(Wire.SOLVE,"A",null,5,0); throw new AssertionError(); }
+        catch (IllegalArgumentException expected) { checks++; }
+    }
     public static void main(String[] args) throws Exception {
-        wire(); ui(); routes(); System.out.println("Passed " + checks + " checks");
+        wire(); ui(); routes(); timers(); System.out.println("Passed " + checks + " checks");
     }
 }

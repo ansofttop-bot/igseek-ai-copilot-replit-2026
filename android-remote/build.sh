@@ -9,7 +9,7 @@ platform="$sdk/platforms/android-35/android.jar"
 compile_java() { java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 "$@"; }
 
 mkdir -p build/{tests,apks}
-compile_java -d build/tests shared/src/Wire.java receiver/src/{ChatFlow,ChatMap,Labels}.java tests/*.java
+compile_java -d build/tests sender/src/Delay.java shared/src/Wire.java receiver/src/{ChatFlow,ChatMap,Labels}.java tests/*.java
 java -ea -cp build/tests io.igseek.remote.Checks
 
 if [[ ! -e build/debug.jks ]]; then
@@ -20,7 +20,7 @@ fi
 for app in sender receiver; do
   # The controller only needs paired Bluetooth. MediaStore capture on the receiver requires API 29.
   case "$app" in
-    sender)   min_api=24; version_code=3; version_name=1.2 ;;
+    sender)   min_api=24; version_code=4; version_name=1.3 ;;
     receiver) min_api=29; version_code=3; version_name=1.2 ;;
   esac
   out="build/$app"
@@ -57,17 +57,23 @@ done
 
 # This instrumentation package stays outside build/apks and is never distributed.
 if [[ "${1:-}" == "--device-tests" ]]; then
-  out=build/device
-  rm -rf "$out"
-  mkdir -p "$out"/{classes,dex}
-  "$bt/aapt2" link -I "$platform" --manifest tests/device/AndroidManifest.xml \
-    --min-sdk-version 29 --target-sdk-version 35 -o "$out/raw.apk"
-  compile_java -source 8 -target 8 -Xlint:-options -bootclasspath "$platform:$bt/core-lambda-stubs.jar" \
-    -classpath build/receiver/classes -d "$out/classes" tests/device/Smoke.java
-  (cd "$out/classes" && zip -q -r ../tests.jar .)
-  "$bt/d8" --min-api 29 --lib "$platform" --classpath build/receiver/app.jar --output "$out/dex" "$out/tests.jar"
-  zip -q -j "$out/raw.apk" "$out"/dex/*.dex
-  "$bt/zipalign" -f 4 "$out/raw.apk" "$out/aligned.apk"
-  "$bt/apksigner" sign --ks build/debug.jks --ks-pass pass:android --key-pass pass:android \
-    --out "$out/checks.apk" "$out/aligned.apk"
+  for suite in device timer; do
+    case "$suite" in
+      device) target=receiver; api=29 ;;
+      timer) target=sender; api=24 ;;
+    esac
+    out=build/$suite
+    rm -rf "$out"
+    mkdir -p "$out"/{classes,dex}
+    "$bt/aapt2" link -I "$platform" --manifest "tests/$suite/AndroidManifest.xml" \
+      --min-sdk-version "$api" --target-sdk-version 35 -o "$out/raw.apk"
+    compile_java -source 8 -target 8 -Xlint:-options -bootclasspath "$platform:$bt/core-lambda-stubs.jar" \
+      -classpath "build/$target/classes" -d "$out/classes" "tests/$suite/"*.java
+    (cd "$out/classes" && zip -q -r ../tests.jar .)
+    "$bt/d8" --min-api "$api" --lib "$platform" --classpath "build/$target/app.jar" --output "$out/dex" "$out/tests.jar"
+    zip -q -j "$out/raw.apk" "$out"/dex/*.dex
+    "$bt/zipalign" -f 4 "$out/raw.apk" "$out/aligned.apk"
+    "$bt/apksigner" sign --ks build/debug.jks --ks-pass pass:android --key-pass pass:android \
+      --out "$out/checks.apk" "$out/aligned.apk"
+  done
 fi
