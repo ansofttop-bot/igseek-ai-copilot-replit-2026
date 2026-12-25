@@ -61,7 +61,15 @@ export function readVisibleBlocks(prose) {
     const heading=/^H[1-6]$/.test(tag), block=heading||['P','LI','TR','BLOCKQUOTE','PRE','DIV','UL','OL','TABLE','SECTION','FIGCAPTION'].includes(tag);
     const old=kind;if(block)flush();if(heading)kind='heading';
     if(tag==='TD'||tag==='TH')chunk+=(chunk?' | ':'');
+    const standaloneStrong=tag==='P' && n.childElementCount===1 &&
+      n.firstElementChild?.tagName==='STRONG' &&
+      Array.from(n.childNodes).every(child=>child.nodeType===1 || child.nodeType===8 ||
+        (child.nodeType===3 && !child.nodeValue?.trim()));
+    const priorBlocks=blocks.length;
     for(const child of n.childNodes)walk(child,depth+1);
+    // Models often emit explicit slide labels as a whole bold paragraph
+    // instead of a Markdown heading. Ordinary bold or inline prose stays body.
+    if(standaloneStrong && blocks.length===priorBlocks && /^(?:Slide|Слайд)\s+[1-9]\d{0,2}\s*[:–—-]\s*\S[^\r\n]*$/iu.test(chunk.trim()))kind='heading';
     if(block)flush();kind=old;
   };
   walk(prose,0);flush();return blocks;

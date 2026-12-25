@@ -7,6 +7,7 @@ import { AssistantMarkdown } from "@/components/workspace/AssistantMarkdown";
 import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
 import { AssistantTaskRunner } from "./AssistantTaskRunner";
 import { AssistantBrief } from "./AssistantBrief";
+import { AssistantLivingConclusion } from "./AssistantLivingConclusion";
 import { addBriefToDraft } from "@/lib/assistant-brief";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
@@ -25,6 +26,7 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Bot,
+  ChartNoAxesCombined,
   Check,
   Code2,
   Copy,
@@ -171,6 +173,12 @@ function AssistantThreadView({
   const t = useT();
   const [workspaceTab, setWorkspaceTab] = useState<AssistantPanelTab | null>(null);
   const workspaceTrigger = useRef<HTMLButtonElement | null>(null);
+  const livingTrigger = useRef<HTMLButtonElement | null>(null);
+  const [livingOpen, setLivingOpen] = useState(false);
+  // The tool is local to this menu host and this account/thread-keyed view.
+  useEffect(() => {
+    if (!controlsHost || isGuest || !uid) setLivingOpen(false);
+  }, [controlsHost, isGuest, uid]);
   const openWorkspace = (next: AssistantPanelTab, trigger: HTMLButtonElement) => {
     if (isGuest) { onRequireAuth(); return; }
     workspaceTrigger.current = trigger;
@@ -744,6 +752,20 @@ function AssistantThreadView({
             answer={messages.slice().reverse().find(m => m.role === "assistant" && !m.pending && !m.stopped && !m.error && !!m.content.trim())?.content || ""} />
           <AssistantTaskRunner uid={uid} isGuest={isGuest} onRequireAuth={requireAuthFromMenu} en={isEn}
             model={model} ultraModel={isUltra ? ultraModel : undefined} effort={activeEffort} />
+          <button type="button" className={menuButton} aria-haspopup="dialog"
+            onClick={event => {
+              if (isGuest || !uid) { requireAuthFromMenu(); return; }
+              livingTrigger.current = event.currentTarget;
+              setLivingOpen(true);
+            }}>
+            <ChartNoAxesCombined aria-hidden="true" size={16} />{isEn ? "Living conclusion" : "Живой вывод"}
+          </button>
+          {!isGuest && uid && <AssistantLivingConclusion open={livingOpen} en={isEn}
+            onOpenChange={setLivingOpen}
+            restoreFocus={() => {
+              const trigger = livingTrigger.current;
+              (trigger?.isConnected ? trigger : inputRef.current)?.focus({ preventScroll: true });
+            }} />}
           {!isGuest && uid && <AssistantBrief key={JSON.stringify([uid,threadId])} uid={uid} thread={threadId} en={isEn}
             canInsert={block=>!streaming && !backgroundPending && !manualActive && !voice.isRecording && !voice.isTranscribing && addBriefToDraft(input,block)!==null}
             onInsert={block=>{

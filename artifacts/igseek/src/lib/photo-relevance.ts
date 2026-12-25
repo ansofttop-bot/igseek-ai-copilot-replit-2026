@@ -27,19 +27,21 @@ export function stripPhotoCreationDenial(value: string): string {
 
 // A named Wikimedia source is an actual restriction, not a subject token.
 // Keep the original query for the UI, but search only for its subject.
-export function wikiPhotoScope(value: string): { subject: string; wikiOnly: boolean } {
+export function wikiPhotoScope(value: string): { subject: string; wikiOnly: boolean; commonsOnly: boolean } {
   const clean = value.trim();
   // Only inspect a bounded suffix for the short, explicit source directive.
   const tail = clean.slice(-96);
-  const match = /\s+(?:(?:в|из|на)\s+(?:википеди[ию]|википедия|wikipedia)|(?:in|on|from)\s+wikipedia)\s*[.!?]*$/iu.exec(tail);
+  const commons = /\s+(?:в|из|на|с|со|in|on|from)\s+(?:wikimedia\s+commons|викисклад(?:а|е)?)\s*[.!?]*$/iu.exec(tail);
+  const match = commons ?? /\s+(?:(?:в|из|на)\s+(?:википеди[ию]|википедия|wikipedia)|(?:in|on|from)\s+wikipedia)\s*[.!?]*$/iu.exec(tail);
   return match
-    ? { subject: clean.slice(0, clean.length - tail.length + match.index).trim(), wikiOnly: true }
-    : { subject: clean, wikiOnly: false };
+    ? { subject: clean.slice(0, clean.length - tail.length + match.index).trim(), wikiOnly: true, commonsOnly: Boolean(commons) }
+    : { subject: clean, wikiOnly: false, commonsOnly: false };
 }
 
-export function boundedPhotoLookupQuery(value: string, wikiOnly = false): string {
+export function boundedPhotoLookupQuery(value: string, wikiOnly: boolean | "commons" = false): string {
   const scoped = wikiPhotoScope(value);
-  const source = " from Wikipedia";
+  // A model's alternate spelling cannot drop the user's narrower source.
+  const source = wikiOnly === "commons" || scoped.commonsOnly ? " from Wikimedia Commons" : " from Wikipedia";
   return wikiOnly || scoped.wikiOnly
     ? scoped.subject.slice(0, 160 - source.length).trimEnd() + source
     : scoped.subject.slice(0, 160);
@@ -111,19 +113,24 @@ export function explicitPhotoSubject(text: string): string | null {
     );
   const m =
     text.match(
-      /(?:^|[.!?\n]\s*)(?:покажи|найди|поищи|скинь|пришли|отправь)\s+(?:мне\s+)?(?:реальн[а-яё]*\s+)?(?:фото|фотку|фотки|фотографию|фотографии|картинки|картинку|изображения|изображение)\s+([^?!\n]{2,160})/i,
+      /(?:^|[.!?\n]\s*)(?:(?:найди|поищи)\s+и\s+покажи|покажи|найди|поищи|скинь|пришли|отправь)\s+(?:мне\s+)?(?:(?:реальн|настоящ)[а-яё]*\s+)?(?:фото|фотку|фотки|фотографию|фотографии|картинки|картинку|изображения|изображение)\s+([^?!\n]{2,160})/i,
     ) ||
     text.match(
       /^(?:покажи|show)\s+(?:(?:мне|me|a)\s+)*((?:кота|кошку|котика|cat|dog|собаку))[.!?]*$/i,
     ) ||
     text.match(/(?:^|[.!?\n]\s*)как\s+выгляд(?:ит|ят)\s+([^?!\n]{2,160})/i) ||
+    // A compound retrieval-and-display command needs an explicit subject
+    // introduced by "of"; "find and show a photo editing app" is not one.
     text.match(
-      /(?:^|[.!?\n]\s*)(?:show|find|send)\s+(?:me\s+)?(?:(?:a|real)\s+)*(?:photo|picture|image)s?\s+(?:of\s+)?([^?!\n]{2,160})/i,
+      /(?:^|[.!?\n]\s*)(?:find|search\s+for|look\s+for)\s+and\s+show\s+(?:me\s+)?(?:(?:a|an|real|actual)\s+)*(?:photographs?|photos?|pictures?|images?)\s+of\s+([^?!\n]{2,160})/i,
+    ) ||
+    text.match(
+      /(?:^|[.!?\n]\s*)(?:show|find|send)\s+(?:me\s+)?(?:(?:a|an|real|actual)\s+)*(?:photographs?|photos?|pictures?|images?)\s+(?!(?:editing|editor|generator|generation|caption|description|metadata|search|recognition|analysis|workshop|class)\b)(?:of\s+)?([^?!\n]{2,160})/i,
     ) ||
     // With "search/look for" require "of": a photo editor, image search
     // engine or photo workshop is not a request for a photo of that thing.
     text.match(
-      /(?:^|[.!?\n]\s*)(?:search\s+for|look\s+for)\s+(?:(?:a|real)\s+)*(?:photo|picture|image)s?\s+of\s+([^?!\n]{2,160})/i,
+      /(?:^|[.!?\n]\s*)(?:search\s+for|look\s+for)\s+(?:(?:a|an|real|actual)\s+)*(?:photographs?|photos?|pictures?|images?)\s+of\s+([^?!\n]{2,160})/i,
     ) ||
     text.match(
       /(?:^|[.!?\n]\s*)what\s+(?:does|do)\s+(.{2,120}?)\s+look\s+like/i,
@@ -135,7 +142,13 @@ export function explicitPhotoSubject(text: string): string | null {
     )[0]
     ?.replace(/[.,;:]+$/, "")
     .trim();
-  return subject && words(subject).length ? subject : null;
+  if (!subject || !words(subject).length) return null;
+  // A long subject can clip off an explicit source at the capture boundary.
+  // Never downgrade that source into an unrestricted lookup.
+  const scope = wikiPhotoScope(text);
+  if (m?.[1].length === 160 && scope.wikiOnly && !wikiPhotoScope(subject).wikiOnly)
+    return boundedPhotoLookupQuery(subject, scope.commonsOnly ? "commons" : true);
+  return subject;
 }
 // A page-image title is the identity of the *article*. A file caption is
 // descriptive metadata, so don't penalise ordinary modifiers in other catalogs.

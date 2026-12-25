@@ -16,7 +16,16 @@ const browserHeaders = {
   "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
 };
 
-async function wiki(term: string, commons: boolean): Promise<Photo[]> {
+// An explicit Commons lookup only accepts media from the named catalog's
+// own CDN, not arbitrary URLs in upstream metadata.
+function commonsMediaUrl(raw: unknown): raw is string {
+  if (!safePhotoUrl(raw)) return false;
+  const url = new URL(raw);
+  return ["https://upload.wikimedia.org","https://thumb.wikimedia.org"].includes(url.origin)
+    && url.pathname.startsWith("/wikipedia/commons/");
+}
+
+async function wiki(term: string, commons: boolean, strictCommons = false): Promise<Photo[]> {
   const host = commons
     ? "commons.wikimedia.org"
     : /[а-яё]/i.test(term)
@@ -59,6 +68,7 @@ async function wiki(term: string, commons: boolean): Promise<Photo[]> {
     (a, b) => (a.index ?? 0) - (b.index ?? 0),
   )) {
     const info = page.imageinfo?.[0];
+    if (strictCommons && !/^File:/i.test(page.title)) continue;
     if (
       commons &&
       (!info || info.width < 280 || !/^image\/(jpeg|png|webp)$/.test(info.mime))
@@ -70,11 +80,12 @@ async function wiki(term: string, commons: boolean): Promise<Photo[]> {
       .replace(/^File:/i, "")
       .replace(/\.(jpe?g|webp|png)$/i, "")
       .replaceAll("_", " ");
-    if (safePhotoUrl(url) && photoMatches(term, title)) {
+    const safeMedia = strictCommons ? commonsMediaUrl : safePhotoUrl;
+    if (safeMedia(url) && photoMatches(term, title)) {
       photos.push({
         title: title.slice(0, 150),
         url,
-        thumbnail: safePhotoUrl(thumb) ? thumb : url,
+        thumbnail: safeMedia(thumb) ? thumb : url,
         source: host,
       });
     }
@@ -294,6 +305,16 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
       const verified = checked.filter((item): item is Photo => item !== null);
       if (verified.length) return verified.slice(0, 4);
     }
+    return [];
+  }
+
+  if (scoped.commonsOnly) {
+    // A named Commons-only source is stricter than general Wikimedia search.
+    // No article, other index or generation fallback when it is unavailable.
+    const candidates = await wiki(term, true, true);
+    const found = await check([candidates]);
+    if (found.length) return found;
+    if (seen.size) throw new Error("Requested Commons media unavailable");
     return [];
   }
 

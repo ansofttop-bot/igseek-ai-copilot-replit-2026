@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { currentVisualRequest, chatVisualIntent } from "../src/lib/chat-visual-intent.ts";
+import { wikiPhotoScope, boundedPhotoLookupQuery } from "../src/lib/photo-relevance.ts";
 
 const classify = (text: string, previousImage = false, mode = false) =>
   chatVisualIntent(currentVisualRequest(text), mode, previousImage);
@@ -92,4 +93,39 @@ test("explicit retrieval overrides image mode; unqualified image prompts remain 
   for(const text of ["Search for an image editor", "Search for a photo editor", "Look for a photo generator"])
     assert.equal(classify(text).search,false,text);
   assert.equal(classify("Search for a real photo of a tiger, without images.",false,true).search,false);
+});
+
+test("compound photo-display requests and photograph synonyms are explicit retrieval, never generation",()=>{
+  for (const [text, subject] of [
+    ["Find and show a real photograph of the Eiffel Tower from Wikimedia Commons. Do not generate any image.","the Eiffel Tower from Wikimedia Commons"],
+    ["Find a real photograph of the Eiffel Tower from Wikimedia Commons. Do not generate any image.","the Eiffel Tower from Wikimedia Commons"],
+    ["Find photographs of the Eiffel Tower on Wikipedia.","the Eiffel Tower on Wikipedia"],
+    ["Search for and show a photograph of the Eiffel Tower from Wikimedia Commons.","the Eiffel Tower from Wikimedia Commons"],
+    ["Найди и покажи настоящее фото Эйфелевой башни с Викисклада. Не генерируй изображение.","Эйфелевой башни с Викисклада"],
+    ["Покажи реальное фото Эйфелевой башни из Wikimedia Commons.","Эйфелевой башни из Wikimedia Commons"],
+  ]) for (const mode of [false,true]) assert.deepEqual(classify(text,true,mode),{direct:false,generate:false,edit:false,search:true,photo:subject},text);
+  for(const text of [
+    "Show me how to find a photograph of the Eiffel Tower.",
+    "Find and show a photo editing app.",
+    "Find and show a photo editing app. Do not generate any image.",
+    "Find and show a photograph of the Eiffel Tower. Do not show photos.",
+    "Find a photo of a tiger. No images, only text.",
+    'Describe the phrase "Find and show a photograph of the Eiffel Tower".',
+  ]) assert.deepEqual(classify(text,true),{direct:false,generate:false,edit:false,search:false,photo:null},text);
+});
+
+test("named Commons scope remains stricter than Wikipedia through alternate queries and clipping",()=>{
+  for (const q of ["Eiffel Tower from Wikimedia Commons","Эйфелева башня с Викисклада","Eiffel Tower из Wikimedia Commons"]){
+    const scope=wikiPhotoScope(q);
+    assert.ok(scope.wikiOnly && scope.commonsOnly);
+    assert.doesNotMatch(scope.subject,/Commons|Викисклад/);
+  }
+  const long=classify("Find and show a photo of the Eiffel Tower "+"Paris ".repeat(100)+"from Wikimedia Commons. Do not generate any image.");
+  assert.ok(long.photo && wikiPhotoScope(long.photo).commonsOnly);
+  assert.equal(classify("Find and show a photo editing app.",true,true).generate,false);
+  for(const candidate of ["Eiffel Tower from Wikipedia","Eiffel Tower "+"Paris ".repeat(100)]){
+    const q=boundedPhotoLookupQuery(candidate,"commons");
+    assert.ok(q.length<=160);
+    assert.ok(wikiPhotoScope(q).commonsOnly);
+  }
 });

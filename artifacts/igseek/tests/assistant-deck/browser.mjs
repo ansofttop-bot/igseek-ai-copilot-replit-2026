@@ -1,6 +1,6 @@
 /** Run from an IGseek checkout with jszip + Playwright/Chromium installed. No external traffic. */
 import {createServer} from 'node:http';import {readFile,mkdir} from 'node:fs/promises';import {join,resolve} from 'node:path';import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {chromium} from 'playwright-core';
 const require=createRequire(import.meta.url), src=fileURLToPath(new URL('../../src/components/assistant/deck/',import.meta.url));
 const jszip=require.resolve('jszip/dist/jszip.min.js'), out=resolve(process.argv[2]||'assistant-deck-output');
 await mkdir(out,{recursive:true});
@@ -19,7 +19,30 @@ const browser=await chromium.launch({...(process.env.CHROMIUM?{executablePath:pr
 try {
  const page=await browser.newPage({viewport:{width:360,height:720},acceptDownloads:true}),errs=[],foreign=[];
  page.on('pageerror',e=>errs.push(e.message));await page.route('**/*',route=>{if(new URL(route.request().url()).origin!==origin){foreign.push(route.request().url());return route.abort();}return route.continue();});
- await page.goto(origin);await page.locator('#open').click();const btn=n=>page.getByRole('button',{name:n,exact:true});
+ await page.goto(origin);
+ const structured=await page.evaluate(async()=>{
+   const {readVisibleBlocks,splitSlides}=await import('/deck-model.mjs');
+   const {makePptx}=await import('/deck-pptx.mjs');
+   const root=document.createElement('article');document.body.append(root);
+   function split(html){
+     root.innerHTML=html;return splitSlides(readVisibleBlocks(root),true);
+   }
+   const english=split('<p><strong>Slide 1: Welcome</strong></p><p>First body</p><p><strong>Slide 2: Plan</strong></p><p>Second body</p>');
+   const russian=split('<p><strong>Слайд 1 — Начало</strong></p><p>Первый текст</p><p><strong>Слайд 2 – План</strong></p><p>Второй текст</p>');
+   const ordinary=split('<p><strong>Important</strong></p><p><strong>Slide 1: Inline</strong> is a sentence.</p><p>Slide 2: plain</p><p><strong>Slide 3: Hidden</strong><span> not standalone</span></p><p><strong>Lead<br>Slide 4: Not standalone</strong></p>');
+   const semantic=split('<h2>Section A</h2><p>First body</p><h2>Section B</h2><p>Second body</p>');
+   root.remove();
+   return {english,russian,ordinary,semantic,bytes:Array.from(await makePptx(english))};
+ });
+ assert.deepEqual(structured.english,[{title:'Slide 1: Welcome',body:'First body'},{title:'Slide 2: Plan',body:'Second body'}]);
+ assert.deepEqual(structured.russian,[{title:'Слайд 1 — Начало',body:'Первый текст'},{title:'Слайд 2 – План',body:'Второй текст'}]);
+ assert.equal(structured.ordinary.length,1);assert.match(structured.ordinary[0].body,/Important\nSlide 1: Inline is a sentence\.\nSlide 2: plain\nSlide 3: Hidden not standalone\nLead\nSlide 4: Not standalone/);
+ assert.equal(structured.semantic.length,2);
+ const pptx=await require('jszip').loadAsync(Uint8Array.from(structured.bytes),{checkCRC32:true});
+ assert.equal(Object.keys(pptx.files).filter(p=>/^ppt\/slides\/slide\d+\.xml$/.test(p)).length,2);
+ assert.match(await pptx.file('ppt/slides/slide2.xml').async('string'),/Slide 2: Plan.*Second body/s);
+ console.log('PASS numbered standalone bold slide labels, no arbitrary bold or inline heading, actual generated PPTX has two slides.');
+ await page.locator('#open').click();const btn=n=>page.getByRole('button',{name:n,exact:true});
  const title=page.getByLabel('Заголовок'),body=page.getByLabel('Текст',{exact:true}),selector=page.getByRole('combobox');
  assert.equal(await selector.inputValue(),'0');assert.equal(await title.inputValue(),'Введение');
  await selector.selectOption('1');await title.fill('Отредактировано <&> 😀');await body.fill('Конечное значение');await btn('Сдвинуть раньше').click();

@@ -183,3 +183,42 @@ test("stale canonical media can use a corroborating same-subject Commons file", 
   const result = await searchWebImages("Apollo 8 on Wikipedia");
   assert.deepEqual(result.map(p=>p.url),[img("commons-same-subject")]);
 });
+
+test("Commons-only lookup preserves the source and probes only matching raster media from its own CDN", async t => {
+  const requests:string[]=[];
+  t.mock.method(globalThis,"fetch",async(input:unknown)=>{
+    const u=new URL(String(input));requests.push(u.href);
+    if(u.hostname==="commons.wikimedia.org"){
+      assert.equal(u.searchParams.get("gsrsearch"),"eiffel tower");
+      return Response.json({query:{pages:[
+        {title:"File:Banana.jpg",imageinfo:[{width:900,mime:"image/jpeg",url:img("banana")}]},
+        {title:"File:Eiffel Tower remote.jpg",imageinfo:[{width:900,mime:"image/jpeg",url:"https://example.invalid/eiffel.jpg"}]},
+        {title:"File:Eiffel Tower Wikipedia local.jpg",imageinfo:[{width:900,mime:"image/jpeg",url:"https://upload.wikimedia.org/wikipedia/en/eiffel.jpg"}]},
+        {title:"File:Eiffel Tower tiny.jpg",imageinfo:[{width:64,mime:"image/jpeg",url:img("tiny")}]},
+        {title:"File:Eiffel Tower vector.svg",imageinfo:[{width:900,mime:"image/svg+xml",url:img("svg")}]},
+        {title:"File:Eiffel Tower.jpg",imageinfo:[{width:900,mime:"image/jpeg",url:img("actual"),thumburl:"https://example.invalid/false.jpg"}]},
+      ]}});
+    }
+    if(u.href===img("actual"))return new Response(null,{headers:{"content-type":"image/jpeg"}});
+    throw new Error("Unrequested lookup or probe");
+  });
+  assert.deepEqual((await searchWebImages("Eiffel Tower from Wikimedia Commons")).map(p=>p.url),[img("actual")]);
+  assert.deepEqual(requests.map(s=>new URL(s).hostname),["commons.wikimedia.org","upload.wikimedia.org"]);
+});
+
+for (const state of ["empty","unavailable","stale"] as const) test("Commons-only "+state+" never changes the source or synthesizes an image",async t=>{
+  const requests:string[]=[];
+  t.mock.method(globalThis,"fetch",async(input:unknown)=>{
+    const url=new URL(String(input));requests.push(url.hostname);
+    if(url.hostname==="commons.wikimedia.org"){
+      if(state==="unavailable")return new Response(null,{status:503});
+      return Response.json(state==="empty"?{batchcomplete:""}:{query:{pages:[{title:"File:Eiffel Tower.jpg",imageinfo:[{width:900,mime:"image/jpeg",url:img("stale")}]}]}});
+    }
+    if(url.href===img("stale"))return new Response(null,{status:404});
+    throw Error("Source escape");
+  });
+  const result=await handlePhotoSearch(new Request("https://example.invalid/api/photo-search?"+new URLSearchParams({q:"Eiffel Tower from Wikimedia Commons"})));
+  assert.equal(result.status,state==="empty"?200:503);
+  if(state==="empty")assert.deepEqual((await result.json()).photos,[]);
+  assert.deepEqual(requests,state==="stale"?["commons.wikimedia.org","upload.wikimedia.org"]:["commons.wikimedia.org"]);
+});

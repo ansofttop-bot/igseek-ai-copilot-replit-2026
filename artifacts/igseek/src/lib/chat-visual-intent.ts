@@ -1,7 +1,7 @@
 // Plan visual operations once, from the human's current instruction. A generic
 // "generate" says nothing about the output medium. Never use a previous answer,
 // an attached document's contents, or a filename as an image-generation prompt.
-import { explicitPhotoSubject, noPhotoLookup, stripPhotoCreationDenial } from "./photo-relevance.ts";
+import { explicitPhotoSubject, noPhotoLookup, stripPhotoCreationDenial, wikiPhotoScope } from "./photo-relevance.ts";
 
 const visualNoun = /(?:^|[^\p{L}\p{N}])(?:картин(?:к[а-яё]*|[ауые])|изображени[а-яё]*|фото(?:графи[а-яё]*)?|фотк[а-яё]*|сним[ко][а-яё]*|арт(?:ы|а)?|открытк[а-яё]*|лого(?:тип[а-яё]*)?|аватар[а-яё]*|постер[а-яё]*|обложк[а-яё]*|иллюстраци[а-яё]*|баннер[а-яё]*|рисун[а-яё]*|портрет[а-яё]*|drawings?|sketches?|images?|pictures?|photos?|photographs?|art|artwork|logos?|illustrations?|posters?|portraits?|banners?|avatars?|cover art)(?![\p{L}\p{N}])/iu;
 const typedOutput = /(?:\.(?:txt|csv|tsv|md|json|yaml|yml|zip|pdf|docx?|pptx?|xlsx?|html?)(?![\p{L}\p{N}])|(?:текстов[а-яё]*|скачиваем[а-яё]*)\s+(?:файл|документ)|(?:в|как)\s+(?:одн[а-яё]*\s+)?(?:файл|таблиц|документ|архив)|\b(?:text|markdown|csv|json|zip)\s+(?:file|document|archive)\b|\b(?:in|as|into)\s+(?:a |an?\s+downloadable\s+)?(?:file|document|spreadsheet|archive)\b)/iu;
@@ -27,7 +27,7 @@ function visualDeliverable(afterVerb: string): boolean {
   const before = afterVerb.slice(0, match.index).trim().split(/\s+/u).filter(Boolean);
   if (before.length > 7 || !before.every(token => modifier.test(token))) return false;
   // English compound nouns where the "image" only modifies the real output.
-  return !/^\s+(?:analysis|captions?|titles?|prompts?|descriptions?|metadata|generator|generation|models?|classifiers?|editor|search|viewer|recognition|sources?|urls?|links?|files? list)\b/iu.test(afterVerb.slice(match.index+match[0].length));
+  return !/^\s+(?:analysis|captions?|titles?|prompts?|descriptions?|metadata|generator|generation|models?|classifiers?|editor|editing|search|viewer|recognition|sources?|urls?|links?|files? list)\b/iu.test(afterVerb.slice(match.index+match[0].length));
 }
 const noVisualResult = { direct:false, generate:false, edit:false, search:false, photo:null } as const;
 
@@ -65,8 +65,11 @@ export function chatVisualIntent(instruction: string, imageMode: boolean, hasEdi
   if (imageMode) {
     const retrieval = /^(?:найди|поищи|find|search\s+for|look\s+for)\s/iu.test(text)
       || /(?:реальн[а-яё]*|\breal\b|википеди[а-яё]*|\bwikipedia\b)/iu.test(text);
-    if (photo && retrieval && lookUp.test(text) && visualDeliverable(text.replace(lookUp, "")))
+    if (photo && (retrieval || wikiPhotoScope(photo).wikiOnly))
       return {...noVisualResult, search:true, photo};
+    // A non-visual search for a photo editor/app is not license to draw one.
+    if (!photo && /^(?:найди|поищи|find|search\s+for|look\s+for)\s/iu.test(text) &&
+        !visualDeliverable(text.replace(lookUp, ""))) return noVisualResult;
     return {...noVisualResult, direct:true, generate:true};
   }
   const noun = visualNoun.test(text);

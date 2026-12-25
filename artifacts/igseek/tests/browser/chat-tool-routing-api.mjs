@@ -240,3 +240,79 @@ test("long model alternate photo query stays within original Wikipedia restricti
     assert.equal(readCards(frames).flatMap(c=>c.images).length,0);assert.match(frames,/^event: done$/m);
   }finally{mock.mock.restore();}
 });
+
+test("direct Commons photograph: compound command and source restriction survive without any model or generation call", async t=>{
+  const prompt="Find and show a real photograph of the Eiffel Tower from Wikimedia Commons. Do not generate any image.";
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async input=>{
+    const url=new URL(String(input));requests.push(url);
+    if(url.href===host+"/chat/completions")return sse({finish_reason:"stop",delta:{content:"Wrong route"}});
+    if(url.hostname==="commons.wikimedia.org"){
+      assert.equal(url.searchParams.get("gsrsearch"),"eiffel tower");
+      return Response.json({query:{pages:[
+        {title:"File:Eiffel Tower.jpg",imageinfo:[{width:800,mime:"image/jpeg",url:wikiImage}]}
+      ]}});
+    }
+    if(url.href===wikiImage)return new Response(null,{headers:{"content-type":"image/jpeg"}});
+    throw Error("Unexpected route");
+  });
+  for (const imageMode of [false,true]){
+    requests.length=0;
+    const response=await POST(requestFor(prompt,{imageMode}));assert.equal(response.status,200);
+    const frames=await response.text();
+    const cards=readCards(frames);assert.equal(cards.length,1,frames);
+    assert.deepEqual(cards[0].images.map(p=>({url:p.url,source:p.source})),[{url:wikiImage,source:"commons.wikimedia.org"}]);
+    assert.deepEqual(requests.map(url=>url.hostname),["commons.wikimedia.org","upload.wikimedia.org"]);
+    assert.match(frames,/find_web_image/);assert.match(frames,/^event: done$/m);
+    assert.doesNotMatch(frames,/^event: (?:image|image_start|image_error|image_limit)$/m);
+  }
+});
+
+test("failed direct Commons search reports empty or unavailable with no alternative-source or generator call",async t=>{
+  let unavailable=false;
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async input=>{
+    const url=new URL(String(input));requests.push(url.hostname);
+    if(url.hostname==="commons.wikimedia.org")return unavailable?new Response(null,{status:503}):Response.json({batchcomplete:""});
+    throw Error("Source escape");
+  });
+  for(unavailable of [false,true]){
+    requests.length=0;
+    const res=await POST(requestFor("Find and show a real photograph of the Eiffel Tower from Wikimedia Commons. Do not generate any image."));
+    assert.equal(res.status,200);const frames=await res.text();const cards=readCards(frames);
+    assert.deepEqual(requests,["commons.wikimedia.org"]);assert.equal(cards.length,1,frames);
+    assert.deepEqual(cards[0].images,[]);assert.equal(Boolean(cards[0].unavailable),unavailable);
+    assert.match(frames,unavailable?/temporarily unavailable/:/No matching photos could be verified/);
+    assert.doesNotMatch(frames,/^event: image$/m);assert.match(frames,/^event: done$/m);
+  }
+});
+
+test("model alternate from a different catalog cannot loosen explicit Commons-only scope",async t=>{
+  const contacts=[];let calls=0,lookups=0;
+  t.mock.method(globalThis,"fetch",async(input,opts)=>{
+    const url=new URL(String(input));contacts.push(url.hostname);
+    if(url.href===host+"/chat/completions"){
+      const body=JSON.parse(opts.body);calls++;
+      if(calls===1){
+        assert.ok(body.tools.some(t=>t.function.name==="find_web_image"));
+        assert.ok(!body.tools.some(t=>t.function.name==="generate_image"));
+        return sse({finish_reason:"tool_calls",delta:{tool_calls:[{index:0,id:"commons_alt",type:"function",function:{name:"find_web_image",arguments:'{"query":"Eiffel Tower from Wikipedia"}'}}]}});
+      }
+      const receipt=body.messages.find(m=>m.role==="tool"&&m.tool_call_id==="commons_alt");
+      assert.equal(JSON.parse(receipt.content).ok,true);
+      assert.match(JSON.parse(receipt.content).query,/ from Wikimedia Commons$/);
+      return sse({finish_reason:"stop",delta:{content:"Eiffel Tower."}});
+    }
+    if(url.hostname==="commons.wikimedia.org"){
+      assert.equal(url.searchParams.get("gsrsearch"),"eiffel tower");
+      return ++lookups===1?Response.json({batchcomplete:""}):Response.json({query:{pages:[{title:"File:Eiffel Tower.jpg",imageinfo:[{width:800,mime:"image/jpeg",url:wikiImage}]}]}});
+    }
+    if(url.href===wikiImage)return new Response(null,{headers:{"content-type":"image/jpeg"}});
+    throw Error("Source escape");
+  });
+  const result=await POST(requestFor("Find and show a real photograph of the Eiffel Tower from Wikimedia Commons and explain what the tower is. Do not generate any image."));
+  assert.equal(result.status,200);const frames=await result.text();
+  assert.equal(calls,2);assert.equal(lookups,2);
+  assert.deepEqual(new Set(contacts),new Set(["commons.wikimedia.org","upload.wikimedia.org","127.0.0.1"]));
+  assert.deepEqual(readCards(frames).flatMap(c=>c.images.map(p=>p.url)),[wikiImage]);assert.match(frames,/^event: done$/m);
+});

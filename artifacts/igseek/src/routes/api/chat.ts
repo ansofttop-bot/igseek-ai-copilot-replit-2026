@@ -3353,8 +3353,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       if (!candidate) throw new Error("missing query");
                       // Preserve an explicit Wikimedia-only request when the
                       // model offers an alternate spelling or translation.
-                      const scopedPhoto = requestedPhoto ? wikiPhotoScope(requestedPhoto).wikiOnly : false;
-                      const query = boundedPhotoLookupQuery(candidate, scopedPhoto);
+                      const sourceScope = requestedPhoto ? wikiPhotoScope(requestedPhoto) : null;
+                      const scopedPhoto = sourceScope?.wikiOnly ?? false;
+                      const query = boundedPhotoLookupQuery(candidate, sourceScope?.commonsOnly ? "commons" : scopedPhoto);
                       if (displayedPhoto || photoQueries.size >= 2 || photoQueries.has(query.toLowerCase())) {
                         throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
                       }
