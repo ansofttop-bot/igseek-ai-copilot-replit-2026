@@ -38,7 +38,6 @@ public final class ChatAssistant extends AccessibilityService {
     private int windowId;
     private long stoppingAt;
     private long started, absent, audioStart, renewed;
-    private String answer = "";
     private final BroadcastReceiver unplug = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { if (running()) stop("Наушники отключены."); }
     };
@@ -73,7 +72,7 @@ public final class ChatAssistant extends AccessibilityService {
         receipt = result;
         ShotProvider.offer(this,filename,photoUri);
         stoppingAt = 0; absent = 0; entered = local = voiceReady = nativeRead = playbackSeen = false;
-        answer = "";
+        repeat.clear();
         IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(unplug, filter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(unplug, filter);
@@ -146,6 +145,16 @@ public final class ChatAssistant extends AccessibilityService {
         }
         if (!AudioGuard.headphones(this)) { stop("Проверьте вывод звука в наушники."); return; }
         AccessibilityNodeInfo root = getRootInActiveWindow();
+        // A missing tree during a DeepSeek redraw is not a switch to another app.
+        if (root == null && (local || nativeRead) && !repeat.text().isEmpty()) {
+            if (now - renewed >= 240000L) keepAwake();
+            if (local && voiceReady && repeat.due(now)) speakLocal();
+            if (nativeRead && repeat.due(now) && !getSystemService(AudioManager.class).isMusicActive()) {
+                nativeRead = false;
+                startLocal();
+            }
+            return;
+        }
         String pkg = root == null ? "" : String.valueOf(root.getPackageName());
         if (flow.map.expectsPicker() && systemFiles(pkg)) {
             absent = 0;
@@ -173,49 +182,48 @@ public final class ChatAssistant extends AccessibilityService {
         int currentWindow = root.getWindowId();
         if (now - renewed >= 240000L) keepAwake();
         if (local) {
-            if (currentWindow != windowId) { stop("Окно чата изменилось."); return; }
             if (voiceReady && repeat.due(now)) speakLocal();
             return;
         }
         ChatWindow view = new ChatWindow(root, flow.submitted() ? null : filename);
         ChatFlow.Screen s = view.screen;
         if (nativeRead) {
+            if (currentWindow == windowId && now - audioStart <= 15000) repeat.recover(s);
             boolean media = getSystemService(AudioManager.class).isMusicActive();
             if (media || s.reading) playbackSeen = true;
             if (!playbackSeen && now - audioStart > 15000) {
-                if (answer.isEmpty()) { stop("Не удалось подтвердить начало озвучки."); return; }
+                if (repeat.text().isEmpty()) { stop("Не удалось подтвердить начало озвучки."); return; }
                 nativeRead = false;
                 startLocal();
                 return;
             }
             if (!repeat.due(now)) return;
-            if (s.generating || currentWindow != windowId || !s.draft.isEmpty() || s.ambiguous) {
+            if (s.generating || !s.draft.isEmpty() || s.attachments != 0) {
                 stop("Чат изменился. Повтор остановлен."); return;
             }
             if (stoppingAt != 0 && now - stoppingAt > 4000) {
                 stop("DeepSeek не остановил озвучку."); return;
             }
             if (media || s.reading) {
-                if (stoppingAt == 0) {
-                    stoppingAt = now;
-                    if (s.reading) view.click(Kind.STOP_READ);
-                    else if (s.read && !answer.isEmpty() && answer.equals(s.answer))
-                        view.click(Kind.READ);
+                if (stoppingAt == 0 && currentWindow == windowId && !s.ambiguous) {
+                    if (s.reading && view.click(Kind.STOP_READ)) stoppingAt = now;
+                    else if (!s.reading && s.read && !repeat.text().isEmpty() &&
+                            repeat.text().equals(s.answer) && view.click(Kind.READ)) stoppingAt = now;
                 }
                 return;
             }
             if (stoppingAt != 0 && now - stoppingAt < 350) return;
-            if (stoppingAt != 0 && !answer.isEmpty()) {
+            if (stoppingAt != 0 && !repeat.text().isEmpty()) {
                 nativeRead = false;
                 startLocal();
                 return;
             }
-            if (currentWindow != windowId || !s.draft.isEmpty() || s.attachments != 0 ||
-                    !s.answer.equals(answer)) {
-                stop("Ответ больше не виден. Повтор остановлен."); return;
+            switch (repeat.replay(s, currentWindow == windowId, now)) {
+                case NATIVE: readNative(view, now); break;
+                case LOCAL: nativeRead = false; startLocal(); break;
+                case FAIL: stop("DeepSeek не предоставил текст для повтора. Откройте ответ."); break;
+                default: break;
             }
-            if (!s.read && !answer.isEmpty()) { nativeRead = false; startLocal(); return; }
-            readNative(view, now);
             return;
         }
         ChatFlow.Action action = flow.step(s,now);
@@ -245,7 +253,7 @@ public final class ChatAssistant extends AccessibilityService {
                 break;
             case NATIVE:
             case LOCAL:
-                answer = s.answer;
+                repeat.remember(s);
                 windowId = currentWindow;
                 if (s.read) readNative(view, now);
                 else startLocal();
@@ -272,7 +280,7 @@ public final class ChatAssistant extends AccessibilityService {
     }
     private void readNative(ChatWindow view, long now) {
         if (!view.click(Kind.READ)) {
-            if (answer.isEmpty()) stop("Не удалось включить «Прочитать вслух».");
+            if (repeat.text().isEmpty()) stop("Не удалось включить «Прочитать вслух».");
             else { nativeRead = false; startLocal(); }
             return;
         }
@@ -309,6 +317,7 @@ public final class ChatAssistant extends AccessibilityService {
     }
     private void speakLocal() {
         if (!running() || tts == null || !AudioGuard.headphones(this)) { stop("Нет вывода в наушники."); return; }
+        String answer = repeat.text();
         int limit = Math.min(3500,TextToSpeech.getMaxSpeechInputLength());
         voiceReady = true;
         repeat.started(SystemClock.elapsedRealtime());
@@ -342,7 +351,7 @@ public final class ChatAssistant extends AccessibilityService {
         }
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
         if (screen != null && screen.isHeld()) screen.release();
-        screen = null; answer = "";
+        screen = null; repeat.clear();
         try { unregisterReceiver(unplug); } catch (IllegalArgumentException ignored) {}
         getSystemService(NotificationManager.class).cancel(NOTICE);
         local = voiceReady = nativeRead = playbackSeen = entered = false;

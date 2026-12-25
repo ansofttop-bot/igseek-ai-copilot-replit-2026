@@ -54,6 +54,26 @@ final class ChatFlow {
 
     static final class Repeat {
         private long next;
+        private String saved = "";
+        void remember(Screen s) { saved = s.answer; }
+        void recover(Screen s) {
+            if (saved.isEmpty() && s.prompt && !s.ambiguous && !s.generating &&
+                    s.draft.isEmpty() && (s.copy || s.read || s.reading)) saved = s.answer;
+        }
+        String text() { return saved; }
+        void clear() { saved = ""; next = Long.MAX_VALUE; }
+
+        // Called only after playback has stopped. A changed render must never replace
+        // the original answer or make us click the controls of a different response.
+        Action replay(Screen s, boolean sameWindow, long now) {
+            if (!due(now)) return Action.WAIT;
+            if (s != null && (s.generating || !s.draft.isEmpty() || s.attachments > 0))
+                return Action.FAIL;
+            if (sameWindow && s != null && !s.ambiguous && s.read && saved.equals(s.answer))
+                return Action.NATIVE;
+            if (!saved.isEmpty()) return Action.LOCAL;
+            return now - next < 15000 ? Action.WAIT : Action.FAIL;
+        }
         void started(long now) { next = now + 60000; }
         boolean due(long now) { return now >= next; }
         long remaining(long now) { return Math.max(0, next - now); }

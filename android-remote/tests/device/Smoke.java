@@ -208,7 +208,7 @@ public final class Smoke extends Instrumentation {
                     text.setText(line); column.addView(text);
                 }
                 Button read = new Button(activity); read.setContentDescription("Прочитать ответ вслух");
-                read.setOnClickListener(b -> clicks.incrementAndGet()); column.addView(read);
+                read.setOnClickListener(b -> { clicks.incrementAndGet(); column.removeAllViews(); column.addView(new EditText(activity)); }); column.addView(read);
             });
             column.addView(send,140,130);
             activity.setContentView(column);
@@ -236,9 +236,19 @@ public final class Smoke extends Instrumentation {
         ChatWindow answer = sample(automation);
         if (flow.step(answer.screen,3000)!=ChatFlow.Action.WAIT ||
                 flow.step(answer.screen,5100)!=ChatFlow.Action.NATIVE) throw new AssertionError("Auto read");
+        ChatFlow.Repeat repeat = new ChatFlow.Repeat();
+        repeat.remember(answer.screen);
+        repeat.started(5100);
         if (!"42".equals(answer.screen.answer) || !answer.screen.read || !answer.click(Labels.Kind.READ))
             throw new AssertionError("Cannot locate test answer");
         waitForIdleSync();
+        ChatWindow hidden = sample(automation);
+        if (hidden.screen.read || !hidden.screen.answer.isEmpty() ||
+                repeat.replay(hidden.screen,true,65100)!=ChatFlow.Action.LOCAL ||
+                !"42".equals(repeat.text())) throw new AssertionError("Lost cached reply after redraw");
+        repeat.started(65100);
+        if (!repeat.due(125100) || !"42".equals(repeat.text())) throw new AssertionError("Second replay");
+        repeat.clear();
         if (clicks.get() != 2) throw new AssertionError("Unexpected action count " + clicks);
     }
     private ChatWindow sample(UiAutomation automation) throws Exception {
