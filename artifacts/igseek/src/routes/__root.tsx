@@ -5,6 +5,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -14,7 +15,6 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { useT } from "../lib/i18n";
 import { OfflineIndicator } from "../components/PWAInstallButton";
-import { DeepResearchAddon } from "../components/research/DeepResearchAddon";
 import { AutoAssistantBridge } from "../components/assistant/AutoAssistantBridge";
 
 function NotFoundComponent() {
@@ -86,16 +86,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "IGseek — AI chat, code and voice in one workspace" },
+      { title: "IGseek AI: chat, code and voice" },
       { name: "description", content: "Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek." },
-      { property: "og:title", content: "IGseek — AI chat, code and voice in one workspace" },
+      { property: "og:title", content: "IGseek AI: chat, code and voice" },
       { property: "og:description", content: "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "IGseek — AI chat, code and voice in one workspace" },
+      { name: "twitter:card", content: "summary" },
+      { name: "twitter:title", content: "IGseek AI: chat, code and voice" },
       { name: "twitter:description", content: "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
-      { property: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/275c7252-c1b1-4196-a873-39093d00e91e/id-preview-6eeefbb4--4d883304-0e25-4ed1-9564-783db9e13478.lovable.app-1785243954539.png" },
+      { property: "og:image", content: "https://igseekai.vercel.app/pwa-512x512.png" },
+      { name: "twitter:image", content: "https://igseekai.vercel.app/pwa-512x512.png" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -130,6 +130,17 @@ function RootPendingComponent() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const path = useRouterState({ select: state => state.location.pathname });
+
+  useEffect(() => {
+    if (path === "/") return;
+    // The deploy serves one SPA document. Its homepage canonical is not the workspace's URL.
+    const home = Array.from(document.head.querySelectorAll("[data-igseek-home]"));
+    home.forEach(node => node.remove());
+    const robots = /^\/app\/?$/.test(path) ? document.createElement("meta") : null;
+    if (robots) { robots.name = "robots"; robots.content = "noindex"; document.head.append(robots); }
+    return () => { document.head.append(...home); robots?.remove(); };
+  }, [path]);
 
   useEffect(() => {
     import("@/lib/theme").then(({ getStoredTheme, applyTheme }) => {
@@ -143,7 +154,6 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
-      <DeepResearchAddon />
       <AutoAssistantBridge />
       <OfflineIndicator />
     </QueryClientProvider>

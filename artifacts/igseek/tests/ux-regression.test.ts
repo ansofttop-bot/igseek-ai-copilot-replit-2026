@@ -336,3 +336,21 @@ test("keyboard motion starts on the first frame beyond the idle browser chrome",
   assert.deepEqual(keyboardBounds(844, 795, 0, 1, true, false, 40), { height: 795, top: 0 });
   assert.equal(keyboardBounds(844, 804, 0, 1, false, true, 40), null);
 });
+
+test("AIR fast path skips the Instinct verification request at effective Low without changing effort or paid higher profiles", async () => {
+  const { getModelExecutionProfile } = await import("../src/lib/deepseek-models.ts");
+  for (const tier of ["free", "pro", "ultra"] as const) {
+    for (const effort of ["none", "minimal", "low"] as const)
+      assert.equal(getModelExecutionProfile("instinct", tier, effort).useVerificationPass, false);
+  }
+  for (const tier of ["pro", "ultra"] as const) {
+    for (const effort of ["medium", "high", "xhigh"] as const)
+      assert.equal(getModelExecutionProfile("instinct", tier, effort).useVerificationPass, true);
+    assert.equal(getModelExecutionProfile("instinct", tier, "low", true).useVerificationPass, true);
+  }
+  // Existing plan locks are unchanged.
+  assert.equal(getModelExecutionProfile("instinct", "free", "xhigh").reasoningEffort, "low");
+  assert.equal(getModelExecutionProfile("instinct", "free", "xhigh").useVerificationPass, false);
+  assert.equal(getModelExecutionProfile("chat", "pro", "high").useVerificationPass, false);
+  assert.equal(getModelExecutionProfile("f1", "pro", "high").useVerificationPass, false);
+});

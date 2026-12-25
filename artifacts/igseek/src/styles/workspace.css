@@ -2468,6 +2468,8 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 
 /* Separate the editable prompt from the sample answer, not just by font weight. */
 .seek-intro h1 { max-width: 27ch; font-size: clamp(1.5rem, 3.3vw, 2.45rem); line-height: 1.11; }
+.seek-guest-open { display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:44px;margin-top:.75rem;padding:0 1.15rem;border-radius:2rem;background:var(--seek-ink);color:var(--seek-bg);font-size:.94rem;font-weight:650;text-decoration:none; }
+.seek-guest-open:focus-visible { outline:2px solid var(--seek-accent);outline-offset:3px; }
 .seek-intro .seek-start { padding: .5rem; border-radius: 22px; }
 .seek-start article { margin: .5rem 0; padding: 1rem; border-radius: 14px; background: var(--seek-bg); }
 .seek-start article strong { font-size: 1rem; line-height: 1.4; letter-spacing: -.015em; }
@@ -2572,3 +2574,17 @@ html body .igseek-dialog-content.ig-plan-connections { max-height: calc(var(--ig
 @media (pointer: coarse) {
   .ig-studio-panel select { min-height: 44px; }
 }
+
+/* Keep the connection status in flow so it never covers composer controls at large text sizes. */
+.seek-offline-inline {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: .375rem;
+  margin: 0 0 .25rem;
+  color: var(--color-muted-foreground, currentColor);
+  font-size: .75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+body:has(.seek-offline-inline) .seek-offline-floating { display: none; }

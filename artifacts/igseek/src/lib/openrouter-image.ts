@@ -64,18 +64,66 @@ function hasCompletePng(buffer: Buffer): boolean {
   return false;
 }
 
+// Lightweight structural checks, not full pixel decoding. Keep valid
+// progressive JPEGs and WebP variants; reject obvious partial/error payloads
+// before reporting a generation as successful.
+function hasCompleteJpeg(buffer: Buffer): boolean {
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return false;
+  let hasFrame = false;
+  for (let offset = 2; offset + 3 < buffer.length;) {
+    if (buffer[offset++] !== 0xff) return false;
+    while (offset < buffer.length && buffer[offset] === 0xff) offset++;
+    if (offset >= buffer.length) return false;
+    const marker = buffer[offset++];
+    if (marker === 0xd9 || marker === 0xd8 || marker === 0x00) return false;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > buffer.length) return false;
+    const size = buffer.readUInt16BE(offset);
+    const end = offset + size;
+    if (size < 2 || end > buffer.length) return false;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      // Frame dimensions and component count must exist.
+      if (size < 8 || buffer.readUInt16BE(offset + 5) === 0 || buffer[offset + 7] === 0) return false;
+      hasFrame = true;
+    }
+    if (marker === 0xda) {
+      // Scan data must be present before the end marker; this works for
+      // baseline as well as progressive/multiple-scan JPEGs.
+      return hasFrame && size >= 6 && buffer.indexOf(Buffer.from([0xff, 0xd9]), end + 1) !== -1;
+    }
+    offset = end;
+  }
+  return false;
+}
+
+function hasCompleteWebp(buffer: Buffer): boolean {
+  if (buffer.length < 20 || buffer.toString("latin1", 0, 4) !== "RIFF" ||
+      buffer.toString("latin1", 8, 12) !== "WEBP") return false;
+  const end = buffer.readUInt32LE(4) + 8;
+  if (end < 20 || end > buffer.length) return false;
+  let hasPixels = false;
+  let offset = 12;
+  for (; offset + 8 <= end;) {
+    const type = buffer.toString("latin1", offset, offset + 4);
+    const size = buffer.readUInt32LE(offset + 4);
+    const start = offset + 8;
+    const next = start + size + (size % 2);
+    if (next > end) return false;
+    if (type === "VP8 " && size >= 10 && buffer[start + 3] === 0x9d &&
+        buffer[start + 4] === 0x01 && buffer[start + 5] === 0x2a) hasPixels = true;
+    if (type === "VP8L" && size >= 5 && buffer[start] === 0x2f) hasPixels = true;
+    // Animated WebP is supported too: a frame needs its 16-byte header
+    // followed by at least one subchunk header and payload.
+    if (type === "ANMF" && size > 24) hasPixels = true;
+    offset = next;
+  }
+  return hasPixels && offset === end;
+}
+
 function detectImageFormat(buffer: Buffer): { mimeType: string; ext: string } | null {
   if (hasCompletePng(buffer)) return { mimeType: "image/png", ext: "png" };
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return { mimeType: "image/jpeg", ext: "jpg" };
-  }
-  if (
-    buffer.length >= 12 &&
-    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
-    buffer.subarray(8, 12).toString("ascii") === "WEBP"
-  ) {
-    return { mimeType: "image/webp", ext: "webp" };
-  }
+  if (hasCompleteJpeg(buffer)) return { mimeType: "image/jpeg", ext: "jpg" };
+  if (hasCompleteWebp(buffer)) return { mimeType: "image/webp", ext: "webp" };
   return null;
 }
 

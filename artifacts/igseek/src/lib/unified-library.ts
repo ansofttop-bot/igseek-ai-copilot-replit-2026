@@ -181,7 +181,7 @@ export function collectLocalUnifiedLibrary(opts?: {
       }
       if (Array.isArray(m.artifacts)) {
         for (const art of m.artifacts) {
-          if (art?.kind === "workspace_file" || art?.kind === "workspace_zip") continue; // receipts are not empty plaintext files
+          if (art?.kind === "workspace_file" || art?.kind === "workspace_zip" || art?.kind === "schedule_scenario") continue; // receipts are not empty plaintext files
           const name = art.title
             ? art.title.includes(".")
               ? art.title

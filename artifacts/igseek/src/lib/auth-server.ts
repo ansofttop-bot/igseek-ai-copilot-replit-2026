@@ -8,6 +8,7 @@ export interface VerifiedFirebaseToken {
   uid: string;
   email?: string;
   emailVerified?: boolean;
+  signInProvider?: string;
   issuer: string;
   audience: string;
   issuedAt: number;
@@ -183,7 +184,10 @@ export async function verifyFirebaseIdToken(
   const verified = crypto.verify("RSA-SHA256", signingInput, publicKey, sigBytes);
   if (!verified) return null;
 
+  const signInProvider = payload.firebase && typeof payload.firebase === "object"
+    ? (payload.firebase as Record<string, unknown>).sign_in_provider : undefined;
   return {
+    ...(typeof signInProvider === "string" ? { signInProvider } : {}),
     uid: sub,
     email: typeof payload.email === "string" ? payload.email : undefined,
     emailVerified: Boolean(payload.email_verified),

@@ -1,6 +1,6 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { CheckCircle2, CircleAlert, Clock, Lightbulb, Square, X } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleHelp, ChevronRight, Lightbulb, Square, X } from "lucide-react";
 import { useLang, useT, type LangCode } from "@/lib/i18n";
 import type { ToolActivity, ToolName } from "@/lib/tool-activity";
 import {
@@ -17,6 +17,7 @@ const names = {
   reasoning: ["Deep reasoning", "Глубокий анализ", "Análisis profundo", "Analyse approfondie", "تحليل معمّق"],
   share_workspace_file: ["Attaching file", "Прикрепление файла", "Adjuntando archivo", "Ajout du fichier", "إرفاق الملف"],
   share_workspace_zip: ["Attaching ZIP", "Прикрепление ZIP", "Adjuntando ZIP", "Ajout du ZIP", "إرفاق ZIP"],
+  create_vector_animation: ["Animating vectors", "Создание векторной анимации", "Animación vectorial", "Animation vectorielle", "رسوم متجهة"],
   create_artifact: [
     "File creation",
     "Создание файла",
@@ -46,6 +47,8 @@ const names = {
     "Recherche de photos",
     "البحث عن صور",
   ],
+  convert_units: ["Unit conversion", "Перевод единиц", "Conversión de unidades", "Conversion des unités", "تحويل الوحدات"],
+  optimize_schedule: ["Schedule optimization", "Расчёт расписания", "Optimización del horario", "Optimisation du planning", "تحسين الجدول الزمني"],
   manage_calendar_event: [
     "Calendar proposal",
     "Карточка события",
@@ -148,12 +151,36 @@ const names = {
   ],
 } satisfies Record<ToolName | "thinking" | "reasoning", string[]>;
 
+const detailsTitles = ["Tool activity", "Действия инструментов", "Actividad de herramientas", "Activité des outils", "نشاط الأدوات"];
+const replyPending = ["Preparing reply", "Готовлю ответ", "Preparando respuesta", "Préparation de la réponse", "جارٍ إعداد الرد"];
 const statusLabels = {
   running: ["Running", "Выполняется", "En curso", "En cours", "قيد التنفيذ"],
   complete: ["Done", "Выполнено", "Completado", "Terminé", "اكتمل"],
   cancelled: ["Stopped", "Остановлено", "Detenido", "Interrompu", "توقف"],
   failed: ["Failed", "Ошибка", "Error", "Échec", "تعذّر التنفيذ"],
+  unconfirmed: ["Unconfirmed", "Не подтверждено", "Sin confirmar", "Non confirmé", "غير مؤكد"],
 };
+
+const unconfirmedNotes = [
+  "No final result was received for unconfirmed actions. Check the result before repeating an action.",
+  "Для неподтверждённых действий итог не получен. Проверьте результат перед повтором действия.",
+  "No se recibió un resultado final de las acciones sin confirmar. Comprueba el resultado antes de repetir una acción.",
+  "Aucun résultat final n’a été reçu pour les actions non confirmées. Vérifiez le résultat avant de répéter une action.",
+  "لم تصل نتيجة نهائية للإجراءات غير المؤكدة. تحقق من النتيجة قبل تكرار أي إجراء.",
+];
+const receiptNotes = [
+  "These statuses describe tool execution, not verification of the answer’s accuracy.",
+  "Статусы показывают выполнение инструментов, а не проверку достоверности ответа.",
+  "Estos estados describen la ejecución de herramientas, no la verificación de la exactitud de la respuesta.",
+  "Ces états décrivent l’exécution des outils, pas la vérification de l’exactitude de la réponse.",
+  "توضح هذه الحالات تنفيذ الأدوات، وليس التحقق من دقة الإجابة.",
+];
+type DisplayState = keyof typeof statusLabels;
+function activityState(item: ToolActivity, streaming: boolean, stopped?: boolean): DisplayState {
+  if (item.state === "failed" && item.unconfirmed === true) return "unconfirmed";
+  if (!streaming && item.state === "running") return stopped ? "cancelled" : "unconfirmed";
+  return item.state;
+}
 
 /**
  * Miniature theme-adaptive IGseek Fox with real tail-wagging animation.
@@ -247,13 +274,14 @@ function formatRunningHeadline(
   isRu: boolean,
   reasoning: boolean,
 ): string {
-  const focus = active ?? last;
-  if (focus) {
-    if (focus.tool === "debian_terminal") {
+  // Once a receipt arrives, do not claim that a finished tool is still running.
+  if (active) {
+    if (active.tool === "debian_terminal") {
       return isRu ? "Выполняется команда в терминале" : "Running terminal command";
     }
-    return names[focus.tool][language];
+    return names[active.tool][language];
   }
+  if (last) return replyPending[language];
   if (reasoning) {
     return isRu ? "Обдумывание" : "Thinking";
   }
@@ -273,6 +301,18 @@ export const ToolProgress = memo(function ToolProgress({
   const t = useT();
 
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const dialogId = useId();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const dialogControl = {
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": summaryOpen,
+    "aria-controls": summaryOpen ? dialogId : undefined,
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+      opener.current = event.currentTarget;
+      setSummaryOpen(true);
+    },
+  };
   const [elapsedSec, setElapsedSec] = useState(0);
   const startedAtRef = useRef<number | null>(null);
 
@@ -317,23 +357,35 @@ export const ToolProgress = memo(function ToolProgress({
     return null;
   }
 
-  const finalState = items?.some(item => item.state === "failed") ? "failed"
-    : stopped || items?.some(item => item.state === "cancelled" || item.state === "running") ? "cancelled"
+  const displayStates = items?.map(item => activityState(item, streaming, stopped)) ?? [];
+  const hasUnconfirmed = displayStates.includes("unconfirmed");
+  const finalState = displayStates.includes("failed") ? "failed"
+    : hasUnconfirmed ? "unconfirmed"
+    : stopped || displayStates.includes("cancelled") || displayStates.includes("running") ? "cancelled"
     : "complete";
-  const finalHeadline = finalState === "complete"
-    ? formatCompletedHeadline(items, language, isRu)
-    : statusLabels[finalState][language];
+  // Report only observed tool receipts. A later successful file action does not
+  // retroactively make an earlier terminal action successful (or vice versa).
+  const finalHeadline = (() => {
+    if (finalState === "complete") return formatCompletedHeadline(items, language, isRu);
+    if (!items?.length || (stopped && items.every(item => item.state === "complete"))) return statusLabels[finalState][language];
+    if (items.length === 1) return `${names[items[0].tool][language]} · ${statusLabels[finalState][language]}`;
+    const counts = { failed: 0, unconfirmed: 0, cancelled: 0, complete: 0 };
+    for (const st of displayStates) counts[st === "running" ? "cancelled" : st]++;
+    return (["failed", "unconfirmed", "cancelled", "complete"] as const)
+      .filter(state => counts[state] > 0)
+      .map(state => `${statusLabels[state][language]}: ${counts[state]}`).join(" · ");
+  })();
 
   const stepPreview = active ?? last;
 
   return (
-    <div className="ig-exec-wrap">
+    <div className="ig-exec-wrap" ref={wrap}>
       {live ? (
         <div className="ig-exec-live-block">
           <button
             type="button"
             className="ig-exec-trigger is-live"
-            onClick={() => setSummaryOpen(true)}
+            {...dialogControl}
           >
             <MiniFox mode={hasRealTask ? "task" : "idle"} />
             <span role="status" className="ig-exec-label is-shimmer">
@@ -348,12 +400,13 @@ export const ToolProgress = memo(function ToolProgress({
             <button
               type="button"
               className="ig-exec-step-row"
-              data-state={stepPreview.state}
-              onClick={() => setSummaryOpen(true)}
+              data-state={activityState(stepPreview, streaming, stopped)}
+              {...dialogControl}
             >
               <ActivityGlyph kind={stepPreview.tool} active={stepPreview.state === "running"} />
               <span className="ig-exec-step-text">
                 {names[stepPreview.tool][language]}
+                {stepPreview.state !== "running" && ` · ${statusLabels[activityState(stepPreview, streaming, stopped)][language]}`}
                 {stepPreview.detail ? (
                   <code className="ig-exec-step-code"> · {stepPreview.detail}</code>
                 ) : null}
@@ -365,10 +418,13 @@ export const ToolProgress = memo(function ToolProgress({
         <button
           type="button"
           className="ig-exec-trigger is-done"
-          onClick={() => setSummaryOpen(true)}
+          data-state={finalState}
+          {...dialogControl}
         >
           {finalState === "failed" ? (
             <CircleAlert className="ig-exec-done-ico is-err" size={16} strokeWidth={1.7} />
+          ) : finalState === "unconfirmed" ? (
+            <CircleHelp className="ig-exec-done-ico" size={16} strokeWidth={1.7} />
           ) : finalState === "cancelled" ? (
             <Square className="ig-exec-done-ico" size={14} strokeWidth={1.7} />
           ) : (
@@ -380,6 +436,7 @@ export const ToolProgress = memo(function ToolProgress({
           {elapsedSec > 0 && (
             <span className="ig-exec-timer">· {secSuffix}</span>
           )}
+          <ChevronRight className="ig-exec-chevron" size={14} aria-hidden="true" />
         </button>
       ) : stopped ? (
         <div className="ig-activity-stopped">{statusLabels.cancelled[language]}</div>
@@ -389,9 +446,14 @@ export const ToolProgress = memo(function ToolProgress({
       <Dialog.Root open={summaryOpen} onOpenChange={setSummaryOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="ig-summary-overlay" />
-          <Dialog.Content className="ig-summary-sheet" aria-describedby={undefined}>
+          <Dialog.Content id={dialogId} className="ig-summary-sheet" aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              // The live step can be replaced by a final receipt while this is open.
+              const target = opener.current?.isConnected ? opener.current : wrap.current?.querySelector<HTMLButtonElement>(".ig-exec-trigger");
+              if (target) { event.preventDefault(); target.focus({ preventScroll: true }); }
+            }}>
             <div className="ig-summary-head">
-              <Dialog.Title className="ig-summary-title">Summary</Dialog.Title>
+              <Dialog.Title className="ig-summary-title">{detailsTitles[language]}</Dialog.Title>
               <Dialog.Close className="ig-summary-close" aria-label={t("Close")}>
                 <X size={18} strokeWidth={1.7} />
               </Dialog.Close>
@@ -405,11 +467,7 @@ export const ToolProgress = memo(function ToolProgress({
                   <Lightbulb size={16} strokeWidth={1.6} className="ig-summary-meta-ico" />
                 )}
                 <span className="ig-summary-meta-text">
-                  {live
-                    ? isRu
-                      ? "Выполняется задача…"
-                      : "Running task…"
-                    : finalHeadline}
+                  {live ? formatRunningHeadline(active, last, language, isRu, reasoning) : finalHeadline}
                 </span>
                 {elapsedSec > 0 && (
                   <span className="ig-summary-meta-time">{secSuffix}</span>
@@ -419,7 +477,7 @@ export const ToolProgress = memo(function ToolProgress({
               {items && items.length > 0 && (
                 <ol className="ig-summary-list" aria-label={t("Tools")}>
                   {items.map((item) => {
-                    const st = !streaming && item.state === "running" ? "cancelled" : item.state;
+                    const st = activityState(item, streaming, stopped);
                     return (
                       <li key={item.id} className="ig-summary-item" data-state={st}>
                         <span className="ig-summary-item-ico">
@@ -440,6 +498,12 @@ export const ToolProgress = memo(function ToolProgress({
                     );
                   })}
                 </ol>
+              )}
+              {hasItems && (
+                <div className="ig-summary-notes">
+                  {hasUnconfirmed && <p role="note">{unconfirmedNotes[language]}</p>}
+                  <p>{receiptNotes[language]}</p>
+                </div>
               )}
             </div>
           </Dialog.Content>

@@ -181,14 +181,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = "i
   );
 };
 
-export const OfflineIndicator: React.FC = () => {
+export const OfflineIndicator: React.FC<{ inline?: boolean }> = ({ inline = false }) => {
   const isOnline = useOnlineStatus();
   const lang = useLang();
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
-      <WifiOff size={13} />
+    <div role="status" className={inline ? "seek-offline-inline" : "seek-offline-floating pointer-events-none fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-lg"}>
+      <WifiOff aria-hidden="true" size={13} />
       <span>{lang === "ru" ? "Офлайн-режим" : "Offline Mode"}</span>
     </div>
   );

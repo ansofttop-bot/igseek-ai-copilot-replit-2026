@@ -8,12 +8,18 @@ import { downloadBrowserBlob } from "@/lib/download-browser-file";
 import type { Artifact } from "@/lib/artifact-payload";
 import { workspaceZipBlob } from "@/lib/workspace-zip-client";
 import { isApkRuntime } from "@/lib/app-runtime";
+import { VectorAnimationCard } from "./VectorAnimationCard";
+import { VECTOR_ANIMATION_LANGUAGE } from "@/lib/vector-animation";
 import { useLang } from "@/lib/i18n";
+import { ScheduleScenarioCard } from "./ScheduleScenarioCard";
+import { SCHEDULE_SCENARIO_LANGUAGE } from "@/lib/schedule-scenario";
 
 export function ArtifactCard({ artifact, t, archiveOwner }: {
   artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null;
 }) {
   const ru = useLang() === "ru";
+  if (artifact.kind === "schedule_scenario" && artifact.language === SCHEDULE_SCENARIO_LANGUAGE) return <ScheduleScenarioCard content={artifact.content} ru={ru} />;
+  if (!artifact.kind && artifact.language === VECTOR_ANIMATION_LANGUAGE) return <VectorAnimationCard title={artifact.title} content={artifact.content} ru={ru} />;
   if (artifact.kind === "workspace_file") return <WorkspaceFileCard artifact={artifact} owner={archiveOwner} ru={ru} />;
   const isZip = artifact.kind === "workspace_zip";
   const apk = isZip && isApkRuntime();

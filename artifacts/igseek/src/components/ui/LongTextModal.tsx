@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Eye, Maximize2, Pencil, Save, X } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { AssistantMarkdown } from "../workspace/AssistantMarkdown";
 
 export function stripAttachmentsForLineCount(text: string | undefined | null): string {
   if (!text) return "";
@@ -131,6 +132,8 @@ export function LongTextModal({
   const explicitLines = draft ? draft.split(/\r?\n/).length : 0;
   const charCount = draft.length;
   const hasChanges = draft !== initialText;
+  // Read-only messages come from Chat/Engine; drafts and source files stay literal.
+  const formattedReply = readOnly && !monospace;
 
   const handleCopy = async () => {
     try {
@@ -206,11 +209,14 @@ export function LongTextModal({
         <div className="flex-1 min-h-0 overflow-hidden p-4 sm:p-6 flex flex-col">
           {mode === "view" || readOnly ? (
             <div
-              className={`flex-1 min-h-[45vh] max-h-[65vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-950/70 p-4 text-[13.5px] sm:text-[14.5px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] select-text ${
+              role="region"
+              aria-label={title}
+              className={`flex-1 min-w-0 min-h-[45vh] max-h-[65vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-950/70 p-4 text-[13.5px] sm:text-[14.5px] leading-relaxed break-words [overflow-wrap:anywhere] select-text ${formattedReply ? "whitespace-normal" : "whitespace-pre-wrap"} ${
                 monospace ? "font-mono text-[12.5px]" : "font-sans"
               }`}
             >
-              {draft || <span className="text-zinc-400 italic">{t("No text")}</span>}
+              {!draft ? <span className="text-zinc-400 italic">{t("No text")}</span>
+                : formattedReply ? <AssistantMarkdown content={draft} /> : draft}
             </div>
           ) : (
             <textarea

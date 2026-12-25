@@ -28,9 +28,9 @@ export function AssistantThreadPicker({ threads, current, isEn, streaming, selec
         <SquarePen aria-hidden="true" className="size-4" />{untitled}</button>
       <ul className="min-h-0 overflow-y-auto overscroll-contain" aria-label={history}>
         {threads.map(thread => <li key={thread.id} className="flex items-center gap-1 border-t border-border py-1">
-          {editing === thread.id ? <form className="flex w-full min-w-0 gap-1" onSubmit={e => { e.preventDefault(); if (!name.trim()) return; rename(thread.id, name); setEditing(''); }}>
+          {editing === thread.id ? <form className="flex w-full min-w-0 flex-wrap gap-1" onSubmit={e => { e.preventDefault(); if (!name.trim()) return; rename(thread.id, name); setEditing(''); }}>
             <input autoFocus aria-label={isEn ? 'Chat name' : 'Название диалога'} value={name} onChange={e => setName(e.target.value)} maxLength={64}
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-base" />
+              className="min-w-0 max-w-full flex-[1_1_12ch] rounded-md border border-border bg-background px-2 text-base" />
             <button type="submit" disabled={!name.trim()} className="min-h-10 px-2 text-sm disabled:opacity-50">{isEn ? 'Save' : 'Сохранить'}</button>
             <button type="button" onClick={() => setEditing('')} className="px-2 text-sm text-muted-foreground">{isEn ? 'Cancel' : 'Отмена'}</button>
           </form> : <>

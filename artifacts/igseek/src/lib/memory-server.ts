@@ -39,6 +39,7 @@ export type AuthedUser = {
   client: unknown;
   token: string;
   isJwt: boolean;
+  signInProvider?: string;
 };
 
 const PROJECT_ID =
@@ -64,7 +65,7 @@ export async function getUserFromToken(token: string): Promise<AuthedUser | null
     if (parts.length === 3) {
       const verified = await verifyFirebaseIdToken(token);
       if (verified?.uid) {
-        return { id: verified.uid, client: null, token, isJwt: true };
+        return { id: verified.uid, client: null, token, isJwt: true, ...(verified.signInProvider ? {signInProvider:verified.signInProvider} : {}) };
       }
       return null;
     }

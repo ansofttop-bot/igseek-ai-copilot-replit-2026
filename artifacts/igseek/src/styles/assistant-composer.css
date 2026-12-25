@@ -1,0 +1,99 @@
+/* Only the Assistant opts into this dock; other workspaces keep their glass composer. */
+form.seek-compose[data-assistant-composer] {
+  --dock-surface: color-mix(in srgb, var(--seek-bg) 85%, var(--seek-panel));
+  --dock-line: color-mix(in srgb, var(--seek-ink) 15%, transparent);
+  flex-wrap: wrap;
+  gap: 2px;
+  min-inline-size: 0;
+  padding: 6px;
+  border: 1px solid var(--dock-line);
+  border-radius: 22px;
+  background: linear-gradient(160deg, var(--dock-surface), var(--seek-panel));
+  color: var(--seek-ink);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--seek-bg) 65%, transparent), 0 3px 12px #0000000c;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+form.seek-compose[data-assistant-composer]:focus-within {
+  border-color: color-mix(in srgb, var(--seek-link) 55%, var(--dock-line));
+}
+form.seek-compose[data-assistant-composer] > textarea {
+  flex: 0 0 100%;
+  inline-size: 100%;
+  padding: 5px 8px;
+  margin: 0;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  line-height: 1.4;
+  text-align: start;
+}
+form.seek-compose[data-assistant-composer] > :is(button,.ig-compose-source),
+form.seek-compose[data-assistant-composer] .ig-compose-attachment {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+form.seek-compose[data-assistant-composer] > .seek-model {
+  flex: 1 1 44px;
+  margin: 0;
+  padding-inline: 5px;
+  gap: 3px;
+  color: var(--seek-ink);
+}
+form.seek-compose[data-assistant-composer] > .seek-model strong {
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+}
+form.seek-compose[data-assistant-composer] :is(.seek-plus, .seek-mic, .ig-compose-attachment) {
+  border-radius: 14px;
+}
+form.seek-compose[data-assistant-composer] .ig-compose-attachment {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--seek-secondary);
+  color: var(--seek-ink);
+}
+form.seek-compose[data-assistant-composer] .ig-compose-attachment small {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+  min-width: 1.1em;
+  padding-inline: 2px;
+  border-radius: 99px;
+  font: bold .7rem/1.2 var(--seek-font);
+  background: var(--seek-ink);
+  color: var(--seek-bg);
+}
+form.seek-compose[data-assistant-composer] :where(button):focus-visible {
+  outline: 2px solid var(--seek-link);
+  outline-offset: -3px;
+}
+form.seek-compose[data-assistant-composer] :where(button):disabled { opacity: .48; }
+form.seek-compose[data-assistant-composer] .ig-compose-voice-status {
+  order: -2;
+  flex: 0 0 100%;
+  padding-inline: 8px;
+  color: var(--seek-muted);
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+form.seek-compose[data-assistant-composer] .ig-compose-voice-status:empty { display: none; }
+form.seek-compose[data-assistant-composer] .seek-picker {
+  inline-size: min(100%, 22rem);
+  bottom: calc(100% + 6px);
+  max-block-size: min(18rem, max(5rem, calc(var(--ig-keyboard-height, 100dvh) - 13rem)));
+  padding: 5px;
+  border: 1px solid var(--dock-line);
+  border-radius: 17px;
+  background: var(--seek-bg);
+  color: var(--seek-ink);
+  scroll-padding: 5px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+form.seek-compose[data-assistant-composer] .seek-picker button { min-block-size: 44px; overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  form.seek-compose[data-assistant-composer] { background: Canvas; border-color: CanvasText; }
+  form.seek-compose[data-assistant-composer] :where(button):focus-visible { outline-color: Highlight; }
+  form.seek-compose[data-assistant-composer] .ig-compose-attachment small { border: 1px solid ButtonText; }
+}

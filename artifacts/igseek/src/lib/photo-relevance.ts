@@ -10,11 +10,43 @@ function words(value: string) {
       .toLowerCase()
       .replace(/ё/g, "е")
       .match(/[\p{L}\p{N}]+/gu)
-      ?.filter((w) => w.length > 1 && !stop.has(w)) || []
+      ?.filter((w) => (w.length > 1 || /^\p{N}$/u.test(w)) && !stop.has(w)) || []
   );
 }
+// Only a standalone negative instruction to create/edit a visual can be
+// ignored for a positive lookup. Do not remove arbitrary quoted text,
+// "without images", or a negated search/display instruction.
+const negativeCreationClause = String.raw`(?:не\s+(?:(?:надо|нужно)\s+)?(?:генерируй(?:те)?|генерировать|сгенерируй(?:те)?|сгенерировать|рисуй(?:те)?|рисовать|нарисуй(?:те)?|нарисовать|создавай(?:те)?|создавать|создай(?:те)?|создать|редактируй(?:те)?|редактировать|отредактируй(?:те)?|отредактировать)(?:\s+(?:(?:мне|новое|новую|своё|свое|свою)\s+)*(?:изображени[а-яё]+|картин[а-яё]+|фото(?:графи[а-яё]*)?|фотк[а-яё]+|рисун[а-яё]+|его|её|их))?|(?:do not|don't|don’t|never)\s+(?:generate|create|draw|edit|make)(?:\s+(?:(?:an?|the|any|new|your own)\s+)*(?:images?|pictures?|photos?|photographs?|illustrations?|it|them))?)`;
+
+export function stripPhotoCreationDenial(value: string): string {
+  const clean = value.trim();
+  const leading = new RegExp(String.raw`^${negativeCreationClause}(?:\s*[,.;!?]\s*(?:(?:но|а|but|и|and)\s+)?|\s+(?:но|а|but)\s+)`, "iu");
+  const trailing = new RegExp(String.raw`(?:\s*[,.;!?]\s*|\s+(?:и|но|а|and|but)\s+)(?:(?:но|а|but|и|and)\s+)?${negativeCreationClause}\s*[.!?]*$`, "iu");
+  return clean.replace(leading, "").replace(trailing, "").trim();
+}
+
+// A named Wikimedia source is an actual restriction, not a subject token.
+// Keep the original query for the UI, but search only for its subject.
+export function wikiPhotoScope(value: string): { subject: string; wikiOnly: boolean } {
+  const clean = value.trim();
+  // Only inspect a bounded suffix for the short, explicit source directive.
+  const tail = clean.slice(-96);
+  const match = /\s+(?:(?:в|из|на)\s+(?:википеди[ию]|википедия|wikipedia)|(?:in|on|from)\s+wikipedia)\s*[.!?]*$/iu.exec(tail);
+  return match
+    ? { subject: clean.slice(0, clean.length - tail.length + match.index).trim(), wikiOnly: true }
+    : { subject: clean, wikiOnly: false };
+}
+
+export function boundedPhotoLookupQuery(value: string, wikiOnly = false): string {
+  const scoped = wikiPhotoScope(value);
+  const source = " from Wikipedia";
+  return wikiOnly || scoped.wikiOnly
+    ? scoped.subject.slice(0, 160 - source.length).trimEnd() + source
+    : scoped.subject.slice(0, 160);
+}
+
 export function photoQuery(value: string) {
-  const tokens = words(value);
+  const tokens = words(wikiPhotoScope(value).subject);
   // Remove presentation hints, retaining subject modifiers (red panda ≠ panda).
   const subject = tokens.filter(
     (w) => !/^(?:cute|beautiful|милый|милого|красивый|красивого)$/u.test(w),
@@ -60,7 +92,11 @@ function stem(w: string) {
       )
     : w;
 }
+export const noPhotoLookup = /(?:не\s+(?:(?:надо|нужно)\s+)?(?:ищи(?:те)?|искать|найди(?:те)?|находить|показывай(?:те)?|покажи(?:те)?|показывать|присылай(?:те)?|пришли(?:те)?|отправляй(?:те)?|отправь(?:те)?)|\b(?:do not|don't|don’t|never)\s+(?:search|look\s+for|find|show|send|display)\b)/iu;
+
 export function explicitPhotoSubject(text: string): string | null {
+  text = stripPhotoCreationDenial(text);
+  if (noPhotoLookup.test(text)) return null;
   if (
     /(?:нарисуй|сгенерируй|создай|generate|draw|create|edit|отредактируй)/i.test(
       text,
@@ -75,7 +111,7 @@ export function explicitPhotoSubject(text: string): string | null {
     );
   const m =
     text.match(
-      /(?:^|[.!?\n]\s*)(?:покажи|найди|скинь|пришли|отправь)\s+(?:мне\s+)?(?:реальн[а-яё]*\s+)?(?:фото|фотку|фотки|фотографию|фотографии|картинки|картинку|изображения|изображение)\s+([^?!\n]{2,160})/i,
+      /(?:^|[.!?\n]\s*)(?:покажи|найди|поищи|скинь|пришли|отправь)\s+(?:мне\s+)?(?:реальн[а-яё]*\s+)?(?:фото|фотку|фотки|фотографию|фотографии|картинки|картинку|изображения|изображение)\s+([^?!\n]{2,160})/i,
     ) ||
     text.match(
       /^(?:покажи|show)\s+(?:(?:мне|me|a)\s+)*((?:кота|кошку|котика|cat|dog|собаку))[.!?]*$/i,
@@ -83,6 +119,11 @@ export function explicitPhotoSubject(text: string): string | null {
     text.match(/(?:^|[.!?\n]\s*)как\s+выгляд(?:ит|ят)\s+([^?!\n]{2,160})/i) ||
     text.match(
       /(?:^|[.!?\n]\s*)(?:show|find|send)\s+(?:me\s+)?(?:(?:a|real)\s+)*(?:photo|picture|image)s?\s+(?:of\s+)?([^?!\n]{2,160})/i,
+    ) ||
+    // With "search/look for" require "of": a photo editor, image search
+    // engine or photo workshop is not a request for a photo of that thing.
+    text.match(
+      /(?:^|[.!?\n]\s*)(?:search\s+for|look\s+for)\s+(?:(?:a|real)\s+)*(?:photo|picture|image)s?\s+of\s+([^?!\n]{2,160})/i,
     ) ||
     text.match(
       /(?:^|[.!?\n]\s*)what\s+(?:does|do)\s+(.{2,120}?)\s+look\s+like/i,
@@ -95,6 +136,14 @@ export function explicitPhotoSubject(text: string): string | null {
     ?.replace(/[.,;:]+$/, "")
     .trim();
   return subject && words(subject).length ? subject : null;
+}
+// A page-image title is the identity of the *article*. A file caption is
+// descriptive metadata, so don't penalise ordinary modifiers in other catalogs.
+export function exactPhotoArticle(query: string, title: string): boolean {
+  const subject = words(photoQuery(query)).map(stem);
+  const article = words(title).map(stem);
+  return subject.length > 0 && subject.length === article.length &&
+    subject.every((token, i) => token === article[i]);
 }
 export function photoMatches(query: string, title: string): boolean {
   const q = [...new Set(words(photoQuery(query)).map(stem))];

@@ -1,9 +1,10 @@
 import { auth } from "./firebase";
+import { backgroundRunning, type BackgroundState } from "./background-chat-client";
 import { firebaseClient } from "./firebase-service";
 import { subscribeCloudChatMessages } from "./cloud-sync";
 import { belongsToAssistant, legacyThreadId, type AssistantThread } from "./assistant-threads";
 
-export type HistoryItem = { id: string; role: "user" | "assistant"; content: string; createdAt: string };
+export type HistoryItem = { id: string; role: "user" | "assistant"; content: string; createdAt: string; backgroundStatus?: BackgroundState; backgroundDeadline?:string };
 const signedIn = (uid: string | null): uid is string =>
   Boolean(uid && uid !== "guest" && !uid.startsWith("local_") && uid === auth.currentUser?.uid);
 
@@ -38,8 +39,16 @@ export function watchAssistantHistory<T extends HistoryItem & { pending?: boolea
         if (row.id === resetId) continue;
         const existing = byId.get(row.id);
         // A cloud echo may be the previous successful version during/after a retry.
-        if (existing?.pending || existing?.error || existing?.stopped) continue;
-        byId.set(row.id, { ...existing, id: row.id, role: row.role, content: row.content, createdAt: row.created_at } as T);
+        if (existing?.pending || (!row.background_status && (existing?.error || existing?.stopped))) continue;
+        const background=row.background_status==="running"&&!backgroundRunning(row.background_status,row.background_deadline)?"failed":row.background_status;
+        if(existing?.backgroundStatus&&existing.backgroundStatus!=="running"&&(!background||background==="running"))continue;
+        byId.set(row.id, { ...existing, id: row.id, role: row.role, content: row.content, createdAt: row.created_at,
+          ...(background?{backgroundStatus:background,backgroundDeadline:row.background_deadline,pending:false,
+            stopped:background==="cancelled",error:background==="failed"&&!row.content?"Фоновая генерация прервалась.":undefined,
+            browserPreview:row.background_preview,
+            artifacts:row.artifacts||existing && (existing as any).artifacts || undefined,
+            webImages:row.web_images||existing && (existing as any).webImages || undefined}:{}),
+        } as T);
       }
       return [...byId.values()].filter(m => Date.parse(m.createdAt) > cutoff)
         .sort((a,b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));

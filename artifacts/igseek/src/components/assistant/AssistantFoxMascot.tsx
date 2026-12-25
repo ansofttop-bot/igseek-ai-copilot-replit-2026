@@ -1,5 +1,6 @@
-import { memo, useEffect, useRef, useState, type MouseEvent } from "react";
-import { FoxMedia, useFoxReducedMotion } from "./FoxMedia";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { avatarPose, useAvatarMotion } from "./assistant-avatar-motion";
+import "./assistant-avatar-motion.css";
 
 export type FoxActivityState =
   | "idle"
@@ -15,33 +16,22 @@ export type FoxActivityState =
   | "success"
   | "error";
 
-const STATE_LABELS_RU: Record<Exclude<FoxActivityState, "idle">, string> = {
-  listening: "Слушаю запрос…",
-  thinking: "Анализирую задачу…",
-  terminal: "Терминал Debian…",
-  files: "Файлы Debian…",
-  browser: "Открываю страницу…",
-  search: "Ищу в сети…",
-  workspace: "Google Workspace…",
-  subagent: "Запускаю субагента…",
-  speaking: "Формирую ответ…",
-  success: "Выполнено",
-  error: "Требуется проверка",
+// Caption is the one accessible source of status; motion is decorative.
+// "speaking" is the existing name for a real text delta, not speech playback.
+const LABELS: Record<Exclude<FoxActivityState, "idle">, readonly string[]> = {
+  listening: ["Listening…", "Слушаю…", "Escuchando…", "Écoute…", "جارٍ الاستماع…"],
+  thinking: ["Processing request…", "Обрабатываю запрос…", "Procesando solicitud…", "Traitement de la demande…", "جارٍ معالجة الطلب…"],
+  terminal: ["Using terminal…", "Работаю с терминалом…", "Usando el terminal…", "Utilisation du terminal…", "جارٍ استخدام الطرفية…"],
+  files: ["Working with files…", "Работаю с файлами…", "Procesando archivos…", "Traitement des fichiers…", "جارٍ التعامل مع الملفات…"],
+  browser: ["Using browser…", "Работаю в браузере…", "Usando el navegador…", "Utilisation du navigateur…", "جارٍ استخدام المتصفح…"],
+  search: ["Searching…", "Ищу…", "Buscando…", "Recherche…", "جارٍ البحث…"],
+  workspace: ["Using workspace tools…", "Работаю с инструментами…", "Usando herramientas…", "Utilisation des outils…", "جارٍ استخدام الأدوات…"],
+  subagent: ["Running subagent…", "Работает субагент…", "Ejecutando subagente…", "Sous-agent en cours…", "الوكيل الفرعي يعمل…"],
+  speaking: ["Writing reply…", "Пишу ответ…", "Escribiendo respuesta…", "Rédaction de la réponse…", "جارٍ كتابة الرد…"],
+  success: ["Reply ready", "Ответ готов", "Respuesta lista", "Réponse prête", "الرد جاهز"],
+  error: ["Needs attention", "Требуется проверка", "Requiere atención", "À vérifier", "بحاجة إلى مراجعة"],
 };
-
-const STATE_LABELS_EN: Record<Exclude<FoxActivityState, "idle">, string> = {
-  listening: "Listening…",
-  thinking: "Thinking…",
-  terminal: "Debian terminal…",
-  files: "Debian files…",
-  browser: "Browsing…",
-  search: "Searching web…",
-  workspace: "Google Workspace…",
-  subagent: "Running subagent…",
-  speaking: "Responding…",
-  success: "Done",
-  error: "Needs attention",
-};
+const langIndex: Record<string, number> = { en: 0, ru: 1, es: 2, fr: 3, ar: 4 };
 
 export interface FoxThemeVisuals {
   isDark: boolean;
@@ -197,6 +187,72 @@ const OPEN_TASKS: Record<string, string> = {
   ar: "فتح قائمة المساعد",
 };
 
+// Use the original ring-free rendered fox, not a reconstruction. The idle
+// PNG is a lossless extraction of frame 0 from its exact original MP4, since
+// some video compositors never present a decoded but never-played frame.
+const AssistantFoxPortrait = memo(function AssistantFoxPortrait({
+  theme, motion, state,
+}: {theme: FoxThemeVisuals; motion: boolean; state: FoxActivityState}) {
+  const prefix = theme.isDark ? "/fox/fox-" : "/fox/fox-light-";
+  const src = prefix + "ear-blink.mp4";
+  const originalPoster = "/fox/fox-logo.png";
+  const still = prefix + "ear-blink-still.png";
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [failedStill, setFailedStill] = useState<string | null>(null);
+  const fallback = motion && failedStill !== still ? still : originalPoster;
+  const playing = motion && failedSrc !== src &&
+    state !== "idle" && state !== "success" && state !== "error";
+
+  const portrait = (painted: boolean) => <img src={fallback} className="ig-fox-video"
+    style={{filter:theme.videoFilter, visibility:painted ? "hidden" : "visible"}}
+    alt="" aria-hidden="true" onError={() => setFailedStill(still)} />;
+  if (!playing) return portrait(false);
+  return <OriginalFoxClip key={src + ":" + state} src={src} poster={fallback}
+    filter={theme.videoFilter} onFailure={() => setFailedSrc(src)} portrait={portrait} />;
+});
+
+/** One finite video for a real state. Never overlay an unpresented frame
+ * with the still; if blocked or unsupported the original still stays shown. */
+function OriginalFoxClip({src, poster, filter, portrait, onFailure}: {
+  src: string; poster: string; filter: string;
+  portrait: (painted: boolean) => ReactNode; onFailure: () => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [painted, setPainted] = useState(false);
+  useLayoutEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    let mounted = true;
+    let frame: number | undefined;
+    if (video.requestVideoFrameCallback) {
+      frame = video.requestVideoFrameCallback(() => {
+        if (mounted && !video.paused && !video.ended) setPainted(true);
+      });
+    }
+    if (document.visibilityState === "visible")
+      void video.play().catch(() => { /* preserve the original still */ });
+    return () => {
+      mounted = false;
+      if (frame !== undefined) video.cancelVideoFrameCallback?.(frame);
+      video.pause();
+    };
+  }, []);
+  return <>
+    {portrait(painted)}
+    <video ref={ref} src={src} poster={poster} className="ig-fox-video ig-fox-avatar-clip"
+      style={{filter, opacity:painted ? 1 : 0}}
+      muted playsInline preload="auto" aria-hidden="true" tabIndex={-1}
+      onTimeUpdate={event => {
+        const video = event.currentTarget;
+        // Legacy media engines do not expose requestVideoFrameCallback.
+        if (!video.requestVideoFrameCallback && !video.paused && video.currentTime > 0)
+          setPainted(true);
+      }}
+      onEnded={() => setPainted(false)}
+      onError={onFailure} />
+  </>;
+}
+
 export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   state = "idle",
   detail,
@@ -212,42 +268,8 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   isUltra?: boolean;
   onOpenTasks?: () => void;
 }) {
-  const isEn = lang === "en";
+  const {ref, motion} = useAvatarMotion();
   const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
-  const label = state === "idle" ? "" : detail || (isEn ? STATE_LABELS_EN[state] : STATE_LABELS_RU[state]);
-  // The other activity videos have rings painted into their frames. Keep the
-  // ring-free blink and tail wag here; work states are announced in the caption.
-  const prefix = themeVisuals.isDark ? "/fox/fox-" : "/fox/fox-light-";
-  const videoSrc = `${prefix}ear-blink.mp4`;
-  const reducedMotion = useFoxReducedMotion();
-  const [tapped, setTapped] = useState(false);
-  const openTimer = useRef<number | null>(null);
-  const reactionSrc = `${prefix}tail-wag.mp4`;
-  const tasksLabel = OPEN_TASKS[lang] || OPEN_TASKS.en;
-  function openTasks(event: MouseEvent<HTMLButtonElement>) {
-    if (!onOpenTasks || openTimer.current !== null) return;
-    // Safari doesn't always focus clicked buttons. Give the dialog a reliable
-    // return-focus target without moving the surrounding conversation.
-    event.currentTarget.focus({ preventScroll: true });
-    if (reducedMotion) {
-      onOpenTasks();
-      return;
-    }
-    setTapped(true);
-    openTimer.current = window.setTimeout(() => {
-      openTimer.current = null;
-      setTapped(false);
-      onOpenTasks();
-    }, 205);
-  }
-
-  useEffect(() => () => {
-    if (openTimer.current !== null) {
-      window.clearTimeout(openTimer.current);
-      openTimer.current = null;
-    }
-  }, []);
-
   useEffect(() => {
     const syncTheme = () => {
       const next = detectFoxThemeVisuals();
@@ -278,38 +300,44 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     };
   }, []);
 
+  const pose = avatarPose(state);
+  const label = state === "idle" ? "" : detail || LABELS[state][langIndex[lang] ?? 0];
+  const tasksLabel = OPEN_TASKS[lang] || OPEN_TASKS.en;
+  function openTasks(event: MouseEvent<HTMLButtonElement>) {
+    // Don't delay a menu action for an animation. Safari needs an explicit
+    // return-focus target for pointer activation.
+    event.currentTarget.focus({ preventScroll: true });
+    onOpenTasks?.();
+  }
+  const avatar = <span className="ig-fox-orb-wrap ig-fox-video-orb">
+    <span className="ig-fox-motion" data-ig-avatar="" aria-hidden="true"
+      data-avatar-state={motion ? pose : "idle"} data-ig-avatar-pose={motion ? pose : "idle"}>
+      <AssistantFoxPortrait theme={themeVisuals} motion={motion} state={state} />
+    </span>
+  </span>;
+
   return (
     <div
+      ref={ref}
       className="ig-fox-stage"
       data-fox-state={state}
+      data-ig-fox-surface=""
       data-fox-theme={themeVisuals.isDark ? "dark" : "light"}
+      data-motion={motion ? "on" : "off"}
     >
       {onOpenTasks ? (
         <button
           type="button"
           className="ig-fox-trigger"
           data-fox-task-trigger
-          data-fox-tapped={tapped}
           aria-label={tasksLabel}
           aria-haspopup="dialog"
           title={tasksLabel}
           onClick={openTasks}
         >
-          <span className="ig-fox-orb-wrap ig-fox-video-orb">
-            <FoxMedia
-              src={videoSrc}
-              className="ig-fox-video"
-              filter={themeVisuals.videoFilter}
-              reactionSrc={reactionSrc}
-              reactOnTap={tapped}
-            />
-          </span>
+          {avatar}
         </button>
-      ) : (
-        <div className="ig-fox-orb-wrap ig-fox-video-orb">
-          <FoxMedia src={videoSrc} className="ig-fox-video" filter={themeVisuals.videoFilter} />
-        </div>
-      )}
+      ) : avatar}
 
       <div className="ig-fox-caption">
         <div className="sr-only">

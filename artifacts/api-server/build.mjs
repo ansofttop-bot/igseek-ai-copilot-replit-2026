@@ -20,7 +20,7 @@ const external = [
   "ffi-napi", "grpc", "hiredis", "kerberos", "leveldown", "miniflare", "mysql2",
   "newrelic", "odbc", "piscina", "realm", "ref-napi", "rocksdb", "sass-embedded",
   "sequelize", "serialport", "snappy", "tinypool", "usb", "workerd", "wrangler",
-  "zeromq", "zeromq-prebuilt", "playwright", "puppeteer", "puppeteer-core", "electron",
+  "zeromq", "zeromq-prebuilt", "playwright", "playwright-core", "@vercel/sandbox", "puppeteer", "puppeteer-core", "electron",
 ];
 const banner = {
   js: "import { createRequire as __bannerCrReq } from 'node:module';\n" +
@@ -48,6 +48,21 @@ function tanstackServerStubPlugin() {
 
 async function buildAll() {
   const vercelOnly = process.argv.includes("--vercel-only");
+  // Embed only our trusted worker code in the function; Chromium/driver archives
+  // are verified inside the disposable VM. No large binary or externally hosted
+  // worker script to trace, and no operator-uploaded custom image to pay for.
+  const worker = await esbuild({
+    entryPoints: [path.resolve(artifactDir, "../igseek/src/lib/vercel-browser-worker.ts")],
+    bundle: true, write: false, format: "esm", platform: "node", target: "node24",
+    external: ["playwright-core"], metafile: true, minifySyntax: true,
+  });
+  const thirdPartyWorkerInputs = Object.keys(worker.metafile.inputs).filter(input => input.includes("node_modules/"));
+  if (thirdPartyWorkerInputs.length || worker.outputFiles.length !== 1)
+    throw new Error("Sandbox worker unexpectedly includes a third-party host dependency.");
+  const define = {
+    __IGSEEK_SANDBOX_WORKER__: JSON.stringify(worker.outputFiles[0].text),
+    __IGSEEK_SANDBOX_INSTALLER__: JSON.stringify(await readFile(path.resolve(artifactDir, "../igseek/sandbox/install-browser.mjs"), "utf8")),
+  };
   if (!vercelOnly) {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
@@ -60,7 +75,7 @@ async function buildAll() {
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
     logLevel: "info",
-    external,
+    external, define,
     sourcemap: "linked",
     plugins: [
       {
@@ -94,7 +109,7 @@ async function buildAll() {
     outExtension: { ".js": ".mjs" },
     entryNames: "[name]",
     logLevel: "info",
-    external,
+    external, define,
     sourcemap: false,
     plugins: [
       tanstackServerStubPlugin(),

@@ -38,6 +38,7 @@ const glyphs = {
       <path d="M13 4v10m-3 0 3 3 3-3M8 20h10" />
     </>
   ),
+  create_vector_animation: (<><rect x="3" y="5" width="20" height="16" rx="3"/><path d="m11 9 6 4-6 4z" /><path className="ig-film" d="M3 19h20"/></>),
   create_artifact: (
     <>
       <path d="M5 22V4h10l5 5v13zM15 4v6h5" />
@@ -74,6 +75,8 @@ const glyphs = {
       </g>
     </>
   ),
+  convert_units: (<><path d="M4 8h17m-4-4 4 4-4 4M22 18H5m4-4-4 4 4 4" /></>),
+  optimize_schedule: (<><path d="M4 3v19h19" /><path d="M7 7h5m-2 5h8m-3 5h7" strokeWidth="2.6" /></>),
   manage_calendar_event: (
     <>
       <rect x="3" y="5" width="20" height="17" rx="4" />

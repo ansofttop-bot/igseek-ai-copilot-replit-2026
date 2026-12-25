@@ -2,12 +2,15 @@
 // mail, attachment contents or access tokens into a progress event.
 export const toolNames = [
   "create_artifact",
+  "create_vector_animation",
   "share_workspace_zip",
   "share_workspace_file",
   "generate_image",
   "edit_image",
   "web_search",
   "find_web_image",
+  "convert_units",
+  "optimize_schedule",
   "manage_calendar_event",
   "manage_google_task",
   "manage_gmail",
@@ -32,6 +35,8 @@ export type ToolActivity = {
   tool: ToolName;
   state: "running" | "complete" | "failed" | "cancelled";
   detail?: string;
+  /** Local request settlement without a terminal receipt; not an explicit tool failure. */
+  unconfirmed?: true;
 };
 
 export function isToolName(value: unknown): value is ToolName {
@@ -89,5 +94,6 @@ export function applyActivityFrame(items: ToolActivity[] = [], raw: string): Too
 export function settleActivities(items: ToolActivity[] | undefined, aborted: boolean) {
   if (!items?.some((item) => item.state === "running")) return items;
   const state: ToolActivity["state"] = aborted ? "cancelled" : "failed";
-  return items.map((item) => (item.state === "running" ? { ...item, state } : item));
+  return items.map((item) => (item.state === "running"
+    ? { ...item, state, ...(!aborted ? { unconfirmed: true as const } : {}) } : item));
 }

@@ -7,8 +7,10 @@ import { useT } from "@/lib/i18n";
 import type { AssistantWorkspaceMode } from "@/lib/workspace-navigation";
 import { FOX_FLOW_CACHE_KEY, FOX_FLOW_QUERY_LIMIT, foxTaskGroups, readFoxFlowCache, summarizeFoxFlowTask, type FoxTask } from "@/lib/fox-task-summary";
 
+import { FoxTaskReminder } from "./FoxTaskReminder";
+
 type Source = "server" | "sample" | "local";
-type Load = { status: "loading" | "error" | "sign-in" } | { status: "ready"; source: Source; tasks: FoxTask[] };
+type Load = { status: "loading" | "error" | "denied" | "sign-in" } | { status: "ready"; source: Source; tasks: FoxTask[] };
 
 type Props = {
   open: boolean;
@@ -37,6 +39,10 @@ function readLocal(uid: string) {
   catch { return []; }
 }
 
+// A rejected read cannot be reauthorized by a local snapshot after Retry or
+// reopening the menu. A new Firebase user session has a separate identity.
+const taskAccessBarrier = new WeakMap<NonNullable<typeof auth.currentUser>, "denied" | "sign-in">();
+
 function useOwnerFlowTasks(uid: string | null, revision: number): Load {
   const [load, setLoad] = useState<Load>({status: "loading"});
   useEffect(() => {
@@ -54,17 +60,20 @@ function useOwnerFlowTasks(uid: string | null, revision: number): Load {
     };
     const closeAuth = onAuthStateChanged(auth, () => {
       stopReading();
-      if (!mounted || !currentFirebaseOwner(uid)) {
+      const session = auth.currentUser;
+      if (!mounted || !session || session.uid !== uid || session.isAnonymous) {
         if (mounted) setLoad({status: "sign-in"});
         return;
       }
       const mine = generation;
-      const valid = () => mounted && mine === generation && currentFirebaseOwner(uid);
-      let localSnapshot: FoxTask[] = [];
+      const valid = () => mounted && mine === generation && auth.currentUser === session && currentFirebaseOwner(uid);
+      let localSnapshot: FoxTask[] | null = null;
       const fallbackToCache = () => {
         if (!valid()) return;
-        const tasks = localSnapshot.length ? localSnapshot : readLocal(uid);
-        setLoad(tasks.length ? {status: "ready", source: "local", tasks} : {status: "error"});
+        const blocked = taskAccessBarrier.get(session);
+        if (blocked) { setLoad({status: blocked}); return; }
+        const tasks = localSnapshot ?? readLocal(uid);
+        setLoad(localSnapshot !== null || tasks.length ? {status: "ready", source: "local", tasks} : {status: "error"});
       };
       const watch = (ordered: boolean) => {
         if (!valid()) return;
@@ -76,17 +85,30 @@ function useOwnerFlowTasks(uid: string | null, revision: number): Load {
           : query(scoped, owner, limit(FOX_FLOW_QUERY_LIMIT));
         stop = onSnapshot(source, {includeMetadataChanges: true}, snapshot => {
           if (!valid()) return;
+          const local = snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites;
+          const blocked = taskAccessBarrier.get(session);
+          if (local && blocked) { setLoad({status: blocked}); return; }
           const tasks = snapshot.docs.map(d => summarizeFoxFlowTask(uid, d.data(), d.id)).filter(task => task !== null);
-          if (snapshot.metadata.fromCache) {
-            localSnapshot = tasks;
-            if (tasks.length) setLoad({status: "ready", source: "local", tasks});
+          if (local) {
+            // Even an empty observed cache differs from having no snapshot. Keep the
+            // listener for server updates; the first-snapshot deadline is now satisfied.
+            window.clearTimeout(deadline);
+            localSnapshot = tasks.length || snapshot.metadata.hasPendingWrites ? tasks : readLocal(uid);
+            setLoad({status: "ready", source: "local", tasks: localSnapshot});
             return;
           }
           window.clearTimeout(deadline);
+          taskAccessBarrier.delete(session);
+          localSnapshot = tasks;
           setLoad({status: "ready", source: ordered ? "server" : "sample", tasks});
         }, error => {
           if (!valid()) return;
-          if (ordered && error.code === "failed-precondition") {
+          if (error.code === "permission-denied" || error.code === "unauthenticated") {
+            const status = error.code === "unauthenticated" ? "sign-in" : "denied";
+            taskAccessBarrier.set(session, status);
+            stopReading(); // Drop queued callbacks as well as cached task contents.
+            setLoad({status});
+          } else if (ordered && error.code === "failed-precondition") {
             stop?.();
             try { watch(false); } catch { window.clearTimeout(deadline); fallbackToCache(); }
           } else {
@@ -154,16 +176,19 @@ function FoxTasksBody({uid, en, liveTaskId, onSignIn, onOpenTask}: Pick<Props, "
   return <>
     <div className="min-h-0 space-y-4">
       {load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">{t("Загружаем ваши задачи…", "Loading your tasks…")}</p>}
-      {load.status === "error" && <div className="space-y-2">
-        <p role="alert" className="text-sm text-destructive">{t("Не удалось загрузить список задач.", "Could not load your tasks.")}</p>
+      {(load.status === "error" || load.status === "denied") && <div className="space-y-2">
+        <p role="alert" className="text-sm text-destructive">{load.status === "denied"
+          ? t("У вас нет доступа к этому списку задач.", "You don’t have access to this task list.")
+          : t("Не удалось загрузить список задач.", "Could not load your tasks.")}</p>
         <button type="button" className={button} onClick={() => setRevision(x => x + 1)}>{t("Повторить", "Retry")}</button>
       </div>}
-      {groups && load.status === "ready" && load.source !== "server" && <p role="status" className="text-xs text-muted-foreground">
+      {groups && load.status === "ready" && load.source !== "server" && <div className="space-y-2"><p role="status" className="text-xs text-muted-foreground">
         {load.source === "local" ? t("Локальная копия. Текущие статусы не проверены.", "Local copy. Current statuses haven’t been verified.")
           : t("Показана часть сохранённых задач.", "Showing a limited selection of saved tasks.")}
-      </p>}
+      </p>{load.source === "local" && <button type="button" className={button} onClick={() => setRevision(x => x + 1)}>{t("Обновить список", "Refresh tasks")}</button>}</div>}
+      {groups && (groups.active.length > 0 || groups.recent.length > 0) && <FoxTaskReminder en={en} tasks={[...groups.active, ...groups.recent]} />}
       {groups && !groups.active.length && !groups.recent.length && <div className="rounded-xl border border-dashed border-border p-4">
-        <p className="text-sm font-medium">{t("Пока нет задач", "No tasks yet")}</p>
+        <p className="text-sm font-medium">{load.status === "ready" && load.source === "local" ? t("В локальной копии нет задач", "No tasks in the local copy") : t("Пока нет задач", "No tasks yet")}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t("Здесь появятся сохранённые планы IGseek и их статусы.", "Saved IGseek plans and their statuses will appear here.")}</p>
       </div>}
       {groups && ([["active", t("Работа и подтверждение", "Work and approvals")], ["recent", t("Недавние", "Recent")]] as const).map(([key, title]) =>

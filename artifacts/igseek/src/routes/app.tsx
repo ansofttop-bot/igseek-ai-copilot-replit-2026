@@ -1,7 +1,8 @@
 import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-file-client";
 import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
-import type { Artifact } from "@/lib/artifact-payload";
+import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
+import { VECTOR_ANIMATION_LANGUAGE } from "@/lib/vector-animation";
 import { discardWorkspaceZipsExcept, readWorkspaceZipFrame } from "@/lib/workspace-zip-client";
 import { ZIP_FRAME_EVENT } from "@/lib/workspace-zip";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
@@ -12,10 +13,16 @@ import { AssistantFoxMascot, type FoxActivityState } from "@/components/assistan
 import { FoxTasksDialog } from "@/components/assistant/FoxTasksDialog";
 import { isWorkspaceTarget, validateWorkspaceSearch, workspaceHref, type AssistantWorkspaceMode, type WorkspaceTab as TabId, type WorkspaceTarget } from "@/lib/workspace-navigation";
 import type { AssistantThread } from "@/lib/assistant-threads";
+import { ChatFindBar, chatFindTitle, type ChatFindHandle } from "@/components/workspace/ChatFindBar";
 import { splitUserContent, historyFiles } from "@/lib/drawer-history";
 import { validateWorkspaceAction, busySlots } from "@/lib/workspace-action";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
+import { DeepResearchAddon, startDeepResearch } from "@/components/research/DeepResearchAddon";
+import { researchEnabled } from "@/lib/research-notebook";
 import { chatWithGitHub } from "@/lib/github-agent";
+import { backgroundRunning, backgroundStatus, cancelBackgroundChat, forgetBackgroundJob, watchBackgroundRecovery, saveBackgroundLocalResult, type BackgroundState } from "@/lib/background-chat-client";
+import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
+import { AssistantBrowserPreview, type BrowserControlReply } from "@/components/assistant/AssistantBrowserPreview";
 import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
 import { takeWelcomeDraft } from "@/lib/launch";
@@ -30,6 +37,11 @@ import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
+import { ReplyRevisionLab } from "@/components/workspace/ReplyRevisionLab";
+import type { PlaybookStepInput } from "@/lib/playbook";
+import { isRevisionText, MAX_REVISION_QUESTION, MAX_REVISION_ORIGINAL, type RevisionCase } from "@/lib/revision-check";
+import { EditDestinationDialog } from "@/components/workspace/EditDestinationDialog";
+import { BranchFailure, prepareEditBranch, persistGuestBranch } from "@/lib/chat-edit-branch";
 import { ActionMenu, Composer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
   CircleUserRound,
@@ -127,6 +139,8 @@ import {
 } from "@/lib/subscription-client";
 import { SubscriptionPanel } from "@/components/subscription/SubscriptionPanel";
 import { RegistrationProOfferModal } from "@/components/subscription/RegistrationProOfferModal";
+const TeachbackStudio = lazy(() => import("@/components/workspace/TeachbackStudio"));
+const PlaybookStudio = lazy(() => import("@/components/workspace/PlaybookStudio"));
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
 const AssistantChatView = lazy(() => import("@/components/assistant/AssistantChatView").then((m) => ({ default: m.AssistantChatView })));
 import { isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
@@ -158,6 +172,7 @@ import {
   BarChart3,
   Compass,
   Bookmark,
+  Layers,
   Library,
   ChevronDown,
   ChevronLeft,
@@ -216,16 +231,12 @@ import {
   Film,
   HardDriveDownload,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { AssistantMarkdown } from "@/components/workspace/AssistantMarkdown";
+import "katex/dist/katex.min.css";
 import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
 import { recentTurns } from "@/lib/chat-window";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
 import { ToolProgress } from "@/components/workspace/ToolProgress";
-import { cleanAssistantMarkdown } from "@/lib/assistant-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import "katex/dist/katex.min.css";
 import mermaid from "mermaid";
 
 import logoAsset from "@/assets/igseek-logo.png";
@@ -295,9 +306,12 @@ import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 import { hasDeviceBridge } from "@/lib/device";
 import { SpeechLanguage } from "@/components/SpeechLanguage";
 import { replyLocale, speechPreference } from "@/lib/speech-locale";
+import { readReplySpeechRate } from "@/lib/reply-speech-rate";
+import { ReplySpeechRate } from "@/components/workspace/ReplySpeechRate";
 import { WaveLiveCall } from "@/components/wave/WaveLiveCall";
 import { LocalModelsView } from "@/components/local/LocalModelsView";
-import { parseEngineFileBlocks, buildEnginePreviewHtml } from "@/lib/engine-preview";
+import { parseEngineFileBlocks } from "@/lib/engine-file-blocks";
+const EnginePreviewFrame = lazy(() => import("@/components/workspace/EnginePreviewFrame"));
 
 export const Route = createFileRoute("/app")({
   validateSearch: validateWorkspaceSearch,
@@ -459,6 +473,12 @@ async function compressImageDataUrlIfNeeded(dataUrl: string, maxChars = 200_000)
 
 type ChatMessage = {
   id: string;
+  browserPreview?: BrowserPreview;
+  backgroundStatus?: BackgroundState;
+  backgroundDeadline?: string;
+  backgroundPosition?: number;
+  backgroundSaveFailed?: boolean;
+  backgroundLocalSaved?: boolean;
   activities?: ToolActivity[];
   stopped?: boolean;
   role: "user" | "assistant";
@@ -500,6 +520,21 @@ type ChatMessage = {
   limitCooldown?: LimitCooldownPayload;
 };
 
+// Only current, ordinary text is eligible; never pass activities, variant history,
+// hidden reasoning, linked targets or attachments to an AIR revision.
+const revisionEligibility = new WeakMap<ChatMessage, boolean>();
+function isRevisionMessage(m: ChatMessage | undefined, role: ChatMessage["role"]) {
+  if (!m || m.role !== role) return false;
+  const known = revisionEligibility.get(m); if (known !== undefined) return known;
+  const ok = isRevisionText(m.content, role === "user" ? MAX_REVISION_QUESTION : MAX_REVISION_ORIGINAL) &&
+    !/<!--|<\/?[A-Za-z][^>]*>|!?\[[^\]\n]*\]\s*[([]|^\s*\[[^\]]+\]:/m.test(m.content) &&
+    !m.stopped && !m.limitCooldown && !m.imageFallbackNotice && !m.pendingImage && !m.browserPreview &&
+    !m.artifacts?.length && !m.images?.length && !m.webImages?.length && !m.refusals?.length &&
+    !m.calendarEvents?.length && !m.taskEvents?.length && !m.gmailEvents?.length && !m.notifications?.length &&
+    !m.tabTransitions?.length && !m.memorySaved && !m.activities?.length &&
+    (!m.backgroundStatus || m.backgroundStatus === "complete") && !/^⚠(?:️)?\s/u.test(m.content);
+  revisionEligibility.set(m, ok); return ok;
+}
 const GUEST_ID = "guest";
 const EMPTY_ASSISTANT_THREADS: AssistantThread[] = [];
 const GUEST_KEY = "igseek:guest";
@@ -802,6 +837,8 @@ function Index() {
         assistantMsg: ChatMessage;
         assistantPosition: number;
         receipt?: PromptReceipt | null;
+        backgroundDispatched?:boolean;
+        backgroundOwner?:string;
       }
     >
   >(new Map());
@@ -811,6 +848,7 @@ function Index() {
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const chatFindRef = useRef<ChatFindHandle>(null);
   const stickToBottomRef = useRef(true);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -824,8 +862,15 @@ function Index() {
   }, [messages.length]);
   const isSending = Boolean(
     (activeChatId && generatingChatIds.has(activeChatId)) ||
-    messages.some((m) => streamingMsgIds.has(m.id)),
+    messages.some((m) => streamingMsgIds.has(m.id) || backgroundRunning(m.backgroundStatus,m.backgroundDeadline)),
   );
+  useEffect(()=>{
+    const jobs=messages.filter(m=>m.backgroundStatus==="running"&&m.backgroundDeadline);
+    if(!jobs.length)return;
+    const remaining=Math.max(0,Math.min(...jobs.map(m=>Date.parse(m.backgroundDeadline!)))-Date.now());
+    const timer=setTimeout(()=>setMessages(prev=>prev.map(m=>m.backgroundStatus==="running"&&!backgroundRunning(m.backgroundStatus,m.backgroundDeadline)?{...m,backgroundStatus:"failed",content:m.content||"⚠ Фоновая генерация не завершилась в отведённое время. Повторите запрос."}:m)),remaining+100);
+    return ()=>clearTimeout(timer);
+  },[messages]);
   const [activeEngineChatId, setActiveEngineChatId] = useState<string | null>(null);
   const activeEngineChatIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -852,6 +897,13 @@ function Index() {
   };
 
   const [chats, setChats] = useState<ChatRow[]>([]);
+  const [editChoice, setEditChoice] = useState<{owner:string; chat:string; id:string; draft:string; oldText:string; tail:string[]} | null>(null);
+  const [forkBusy,setForkBusy] = useState(false);
+  const [forkError,setForkError] = useState("");
+  const forkLock = useRef(false);
+  const editScope = useRef({owner:user?.id, chat:activeChatId, tab});
+  editScope.current = {owner:user?.id, chat:activeChatId, tab};
+  useEffect(()=>{setEditChoice(null);setForkError("");},[activeChatId,user?.id,tab]);
   const [assistantIndex, setAssistantIndex] = useState<{ uid: string; threads: AssistantThread[] } | null>(null);
   // Only inspect cached messages while history is visible. No per-chat network reads.
   const [drawerFiles, setDrawerFiles] = useState<ReturnType<typeof historyFiles>>();
@@ -1232,6 +1284,39 @@ function Index() {
     };
   }, [user?.id, isGuest]);
 
+  // Direct owner-authenticated recovery is independent of Firestore's reactive
+  // client collection, which can return a stale/empty snapshot after reload.
+  useEffect(()=>{
+    if(!user?.id||isGuest||!activeChatId||user.id.startsWith("local_"))return;
+    const owner=user.id,chatId=activeChatId;
+    return watchBackgroundRecovery(owner,chatId,result=>{
+      if(activeChatIdRef.current!==chatId||subscriptionFirebaseAuth.currentUser?.uid!==owner||discardedMsgIdsRef.current.has(result.meta.id)||deletedChatIdsRef.current.has(chatId))return;
+      setMessages(prev=>{
+        const current=prev.find(m=>m.id===result.meta.id);
+        if(current&&current.backgroundStatus&&current.backgroundStatus!=="running"&&result.status==="running")return prev;
+        if(current?.backgroundSaveFailed&&!result.localOnly&&result.status!=="complete")return prev;
+        const recovered:ChatMessage={
+          ...current,id:result.meta.id,role:"assistant",content:result.content||current?.content||"",
+          timestamp:formatMessageTimestamp(result.meta.createdAt),reasoning:result.reasoning??current?.reasoning,
+          artifacts:result.artifacts??current?.artifacts,webImages:result.webImages??current?.webImages,
+          browserPreview:result.browserPreview??current?.browserPreview,
+          images:(result.images as ChatMessage["images"])??current?.images,
+          calendarEvents:(result.calendarEvents as ChatMessage["calendarEvents"])??current?.calendarEvents,
+          taskEvents:(result.taskEvents as ChatMessage["taskEvents"])??current?.taskEvents,
+          gmailEvents:(result.gmailEvents as ChatMessage["gmailEvents"])??current?.gmailEvents,
+          refusals:(result.refusals as ChatMessage["refusals"])??current?.refusals,
+          tabTransitions:(result.tabTransitions as ChatMessage["tabTransitions"])??current?.tabTransitions,
+          memorySaved:result.memorySaved||current?.memorySaved,
+          backgroundStatus:result.status,backgroundDeadline:result.deadline,backgroundPosition:result.meta.position,
+          backgroundSaveFailed:Boolean(result.localOnly),backgroundLocalSaved:Boolean(result.localOnly),
+          stopped:result.status==="cancelled",
+        };
+        if(current)return prev.map(m=>m.id===current.id?recovered:m);
+        const next=[...prev];next.splice(Math.min(result.meta.position,next.length),0,recovered);return next;
+      });
+    },id=>backgroundJobsRef.current.get(chatId)?.assistantMsg.id===id);
+  },[user?.id,activeChatId,isGuest]);
+
   useEffect(() => {
     if (!user || isGuest || user.id === GUEST_ID || user.id.startsWith("local_") || !activeChatId) return;
     const chatId = activeChatId;
@@ -1300,7 +1385,13 @@ function Index() {
             tabTransitions: (r.tab_transitions as ChatMessage["tabTransitions"] | null) ?? prevMsg?.tabTransitions ?? undefined,
             memorySaved: Boolean(r.memory_saved) || prevMsg?.memorySaved || undefined,
             activities: prevMsg?.activities,
-            stopped: prevMsg?.stopped,
+            browserPreview: r.background_preview ?? prevMsg?.browserPreview,
+            backgroundStatus: prevMsg?.backgroundStatus&&prevMsg.backgroundStatus!=="running"&&(!r.background_status||r.background_status==="running")?prevMsg.backgroundStatus:r.background_status==="running"&&!backgroundRunning(r.background_status,r.background_deadline)?"failed":r.background_status??prevMsg?.backgroundStatus,
+            backgroundDeadline: r.background_deadline??prevMsg?.backgroundDeadline,
+            backgroundPosition:prevMsg?.backgroundPosition??r.position,
+            backgroundSaveFailed:prevMsg?.backgroundSaveFailed&&r.background_status!=="complete",
+            backgroundLocalSaved:prevMsg?.backgroundLocalSaved&&r.background_status!=="complete",
+            stopped: r.background_status==="cancelled"||prevMsg?.stopped,
             variants: mergedVariants,
             activeVariantIndex:
               typeof r.active_variant_index === "number"
@@ -1316,7 +1407,7 @@ function Index() {
           (m) =>
             !mappedIds.has(m.id) &&
             (pendingIds.has(m.id) ||
-              liveStreamingIds.has(m.id) ||
+              liveStreamingIds.has(m.id) || Boolean(m.backgroundStatus) ||
               m.images?.some((img) => typeof img.dataUrl === "string" && img.dataUrl.startsWith("data:image/"))),
         );
         // Keep locally-streamed content if the stored copy is still behind (e.g. partial save).
@@ -1326,7 +1417,13 @@ function Index() {
           if (!local) return m;
           return (local.content?.length ?? 0) >= (m.content?.length ?? 0) ? { ...m, ...local } : m;
         });
-        return unsyncedTail.length > 0 ? [...reconciled, ...unsyncedTail] : reconciled;
+        if(!unsyncedTail.length)return reconciled;
+        const combined:ChatMessage[]=[...reconciled];
+        for(const m of unsyncedTail){
+          if(m.backgroundPosition!==undefined)combined.splice(Math.min(m.backgroundPosition,combined.length),0,m);
+          else combined.push(m);
+        }
+        return combined;
       });
     };
     const replay = (id: string) => { if (id === chatId && deferred) apply(deferred); };
@@ -2108,16 +2205,37 @@ function Index() {
     }
   }, [messages]);
 
+  const normalBrowserControl = async (values:Record<string,unknown>,keepalive=false):Promise<BrowserControlReply> => {
+    const current=subscriptionFirebaseAuth.currentUser, threadId=activeChatId;
+    if(!current||current.uid!==user?.id||!threadId||isGuest)return {ok:false,code:"browser_auth_required"};
+    try{
+      const token=await current.getIdToken();
+      if(subscriptionFirebaseAuth.currentUser?.uid!==current.uid)return {ok:false,code:"browser_auth_required"};
+      const response=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({...values,threadId}),keepalive});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok||data.ok!==true)return {ok:false,code:data.code};
+      return {ok:true,preview:readBrowserPreview(JSON.stringify(data.preview)),controlId:data.controlId,frameId:data.frameId};
+    }catch{return {ok:false,code:"browser_unavailable"};}
+  };
+
   const stopStreaming = () => {
     // A background chat keeps its own stream, cancellation token and receipt.
     const key = activeChatId ?? "__pending__";
     const job = backgroundJobsRef.current.get(key);
+    if (!job) {
+      const restored = messages.find(m=>backgroundRunning(m.backgroundStatus,m.backgroundDeadline));
+      if(restored&&user?.id) void cancelBackgroundChat(user.id,restored.id).then(ok=>{
+        if(ok)setMessages(prev=>prev.map(m=>m.id===restored.id?{...m,backgroundStatus:"cancelled",stopped:true}:m));
+        else toast.error(t("Could not stop the background generation. Refresh and retry."));
+      });
+    }
     if (job) {
       if (isWithinCancelRefundWindow(job.receipt) && refundPrompt(job.receipt)) {
         toast.info(t("Request cancelled within 5s — prompt refunded."));
       }
       if (activeChatReceiptRef.current === job.receipt) activeChatReceiptRef.current = null;
       const id = job.assistantMsg.id;
+      if(job.backgroundDispatched&&job.backgroundOwner)void cancelBackgroundChat(job.backgroundOwner,id).then(ok=>{if(ok)setMessages(prev=>prev.map(m=>m.id===id?{...m,backgroundStatus:"cancelled"}:m));});
       job.controller.abort();
       backgroundJobsRef.current.delete(key);
       setMessages((prev) =>
@@ -2241,6 +2359,9 @@ function Index() {
           refusals: (r.refusals as ChatMessage["refusals"] | null) ?? undefined,
           tabTransitions: (r.tab_transitions ?? r.tabTransitions ?? undefined) as ChatMessage["tabTransitions"] | undefined,
           memorySaved: Boolean(r.memory_saved ?? r.memorySaved) || undefined,
+          browserPreview:r.background_preview?readBrowserPreview(JSON.stringify(r.background_preview)):undefined,
+          backgroundStatus: backgroundStatus(r.background_status),
+          backgroundDeadline: r.background_deadline,
           variants: Array.isArray(r.variants) ? (r.variants as ChatMessageVariant[]) : undefined,
           activeVariantIndex: typeof (r.active_variant_index ?? r.activeVariantIndex) === "number" ? (r.active_variant_index ?? r.activeVariantIndex) : undefined,
         })),
@@ -2255,6 +2376,7 @@ function Index() {
 
     const activeJob = backgroundJobsRef.current.get(chatId);
     if (activeJob) {
+      if(activeJob.backgroundDispatched&&activeJob.backgroundOwner)void cancelBackgroundChat(activeJob.backgroundOwner,activeJob.assistantMsg.id);
       activeJob.controller.abort();
       backgroundJobsRef.current.delete(chatId);
       setGeneratingChatIds((prev) => {
@@ -2289,6 +2411,7 @@ function Index() {
       toast.error(t("Failed to delete chat from cloud"));
       return;
     }
+    forgetBackgroundJob(user.id,{chatId});
     toast.success(t("Chat deleted"));
   };
 
@@ -2347,6 +2470,7 @@ function Index() {
       setGeneratingChatIds((prev) => new Set(prev).add(chatId));
     }
 
+    let durableBackground = false,backgroundDispatched=false;
     let rafFlushId: number | null = null;
     let flushedFirstToken = false;
     const flushLiveUiNow = () => {
@@ -2504,6 +2628,7 @@ function Index() {
       })();
       const requestPayload = JSON.stringify({
         messages: payloadMessages,
+        ...(chatId && user && !isGuest && !user.id.startsWith("local_") ? {browserChatId:chatId}:{}),
         reasoning: thinking && subscriptionState.isPro,
         councilMode: councilMode && subscriptionState.isPro,
         webSearch,
@@ -2554,8 +2679,15 @@ function Index() {
       });
 
       const subProof = getStoredSubscriptionProof(user?.id);
+      const lastPrompt=payloadMessages.filter(m=>m.role==="user").at(-1)?.content||"";
+      // Binary generation and local workspace-file transfer have their own
+      // foreground handlers. Never lose a large binary on a background write.
+      const deepResearch=researchEnabled();
+      const canBackground=Boolean(!deepResearch&&chatId&&user&&!isGuest&&!user.id.startsWith("local_")&&accessToken&&!regenMeta&&
+        !sentAttachments.length&&!/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(lastPrompt));
       const runStreamAttempt = async () => {
-        const res = await chatWithGitHub({
+        if(canBackground&&preSavePromise)await preSavePromise;
+        const init:RequestInit = {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -2565,7 +2697,16 @@ function Index() {
           },
           body: requestPayload,
           signal: controller.signal,
-        }, {workspace:"chat"});
+        };
+        const res=deepResearch ? await startDeepResearch(init,lastPrompt,lang==="ru",JSON.stringify([user?.id??null,chatId]))
+          : await chatWithGitHub(init, {workspace:"chat",...(canBackground&&chatId&&user?{backgroundJob:{owner:user.id,id:assistantMsg.id,chatId,position:assistantPosition,createdAt:new Date().toISOString(),onDispatch:()=>{backgroundDispatched=true;const j=backgroundJobsRef.current.get(jobKey);if(j?.controller===controller){j.backgroundDispatched=true;j.backgroundOwner=user.id;}},onRejected:()=>{backgroundDispatched=false;const j=backgroundJobsRef.current.get(jobKey);if(j?.controller===controller)j.backgroundDispatched=false;}}}:{})});
+        durableBackground=res.headers.get("x-igseek-background")==="1";
+        if(durableBackground){
+          currentAssistantMsg.backgroundStatus="running";
+          currentAssistantMsg.backgroundPosition=assistantPosition;
+          currentAssistantMsg.backgroundDeadline=new Date(Date.now()+240_000).toISOString();
+          updateLiveUi(true);
+        }else if(res.headers.get("x-igseek-background-unavailable")==="1")toast.warning(t("Background storage unavailable. Keep this page open until the reply finishes."));
 
         if (!res.ok) throw await readApiError(res);
         if (!res.body) {
@@ -2616,6 +2757,10 @@ function Index() {
         for (const {event:currentEvent,data:raw} of sse.push(value,done)) {
           {
             {
+              if(currentEvent==="background_save_failed"){
+                currentAssistantMsg.backgroundSaveFailed=true;
+                updateLiveUi(true);continue;
+              }
               if(currentEvent==="done"){receivedDone=true;continue;}
               if(currentEvent==="stream_warning"){partialWarning=true;continue;}
               if (currentEvent === "tool_activity") {
@@ -2623,7 +2768,10 @@ function Index() {
                 updateLiveUi(true);
                 continue;
               }
-              if (currentEvent === "delta") {
+              if (currentEvent === "browser_preview") {
+                const frame=readBrowserPreview(raw);
+                if(frame){currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
+              } else if (currentEvent === "delta") {
                 try {
                   contentBuf += readTextDelta(raw);
                   currentAssistantMsg.content = contentBuf;
@@ -2654,8 +2802,8 @@ function Index() {
                 }
               } else if (currentEvent === "artifact") {
                 try {
-                  const art = JSON.parse(raw) as Artifact;
-                  if (art?.kind === "workspace_zip" || art?.kind === "workspace_file") continue; // ZIP is accepted only from its dedicated validated event.
+                  const art = readArtifactFrame(raw);
+                  if (!art) continue; // ZIP is accepted only from its dedicated validated event.
                   currentAssistantMsg.artifacts = [...(currentAssistantMsg.artifacts ?? []), art];
                   updateLiveUi();
                   // Persist immediately so chat artifacts are available in Library even
@@ -2665,7 +2813,7 @@ function Index() {
                     typescript: "ts", ts: "ts", tsx: "tsx", jsx: "jsx",
                     python: "py", py: "py", json: "json", yaml: "yml",
                     yml: "yml", markdown: "md", md: "md", sql: "sql",
-                    bash: "sh", sh: "sh", text: "txt", txt: "txt",
+                    bash: "sh", sh: "sh", text: "txt", txt: "txt", "vector-animation": "json",
                   };
                   const artifactExt = extMapForLibrary[art.language?.toLowerCase()] || "txt";
                   const artifactName = `${(art.title || "artifact").replace(/\.(?:html?|css|js|jsx|ts|tsx|py|json|ya?ml|md|sql|sh|txt)$/i, "")}.${artifactExt}`;
@@ -2880,11 +3028,12 @@ function Index() {
         !currentAssistantMsg.taskEvents?.length &&
         !currentAssistantMsg.gmailEvents?.length &&
         !currentAssistantMsg.refusals?.length &&
-        !currentAssistantMsg.tabTransitions?.length
+        !currentAssistantMsg.tabTransitions?.length && !currentAssistantMsg.browserPreview
       ) {
         currentAssistantMsg.content = "⚠️ " + t("Failed to get a response from the server. Please try again.");
       }
       currentAssistantMsg.pendingImage = undefined;
+      if(durableBackground)currentAssistantMsg.backgroundStatus=receivedDone&&!partialWarning?"complete":"failed";
       updateLiveUi(true);
     } catch (err: any) {
       currentAssistantMsg.pendingImage = undefined;
@@ -2984,6 +3133,15 @@ function Index() {
         updateLiveUi(true);
       }
       if (chatId) {
+        if(currentAssistantMsg.backgroundSaveFailed&&user?.id&&hasGeneratedOutput&&!discardedMsgIdsRef.current.has(assistantMsg.id)&&!deletedChatIdsRef.current.has(chatId)){
+          const frame=currentAssistantMsg.browserPreview;
+          currentAssistantMsg.backgroundLocalSaved=saveBackgroundLocalResult({owner:user.id,id:assistantMsg.id,chatId,position:assistantPosition,createdAt:new Date().toISOString()},
+            {content:currentAssistantMsg.content,reasoning:currentAssistantMsg.reasoning,artifacts:currentAssistantMsg.artifacts,images:currentAssistantMsg.images,
+              web_images:currentAssistantMsg.webImages,calendar_events:currentAssistantMsg.calendarEvents,task_events:currentAssistantMsg.taskEvents,gmail_events:currentAssistantMsg.gmailEvents,
+              refusals:currentAssistantMsg.refusals,tab_transitions:currentAssistantMsg.tabTransitions,memory_saved:currentAssistantMsg.memorySaved,
+              background_preview:frame?{...frame,url:frame.origin}:undefined},currentAssistantMsg.backgroundStatus||"failed",currentAssistantMsg.backgroundDeadline);
+          updateLiveUi(true);
+        }
         if (ownsJobSlot || !backgroundJobsRef.current.has(chatId)) {
           setGeneratingChatIds((prev) => {
             const next = new Set(prev);
@@ -2993,7 +3151,13 @@ function Index() {
         }
 
         const asst = currentAssistantMsg;
-        if (user && !deletedChatIdsRef.current.has(chatId) && !discardedMsgIdsRef.current.has(asst.id)) {
+        if(durableBackground||backgroundDispatched){
+          if(savingChatIdRef.current===chatId)savingChatIdRef.current=null;
+          pendingLocalMsgIdsRef.current.delete(asst.id);
+          if(chatEnsureMeta?.userMsg)pendingLocalMsgIdsRef.current.delete(chatEnsureMeta.userMsg.id);
+          replayMessagesRef.current?.(chatId);
+        }
+        if (!durableBackground && !backgroundDispatched && user && !deletedChatIdsRef.current.has(chatId) && !discardedMsgIdsRef.current.has(asst.id)) {
           const forGuest = isGuest || user.id === GUEST_ID;
           const nowIso = new Date().toISOString();
           if (forGuest) {
@@ -3277,6 +3441,7 @@ function Index() {
     if (activeChatId) {
       const job = backgroundJobsRef.current.get(activeChatId);
       if (job) {
+        if(job.backgroundDispatched&&job.backgroundOwner)void cancelBackgroundChat(job.backgroundOwner,job.assistantMsg.id);
         job.controller.abort();
         backgroundJobsRef.current.delete(activeChatId);
         setStreamingMsgIds((prev) => {
@@ -3300,6 +3465,7 @@ function Index() {
     };
     pendingLocalMsgIdsRef.current.add(assistantMsg.id);
     for (const id of removedIds) {
+      if(user?.id)forgetBackgroundJob(user.id,{id});
       pendingLocalMsgIdsRef.current.delete(id);
       discardedMsgIdsRef.current.add(id);
     }
@@ -3339,6 +3505,125 @@ function Index() {
       }
     }
     await runAssistantTurn(baseMessages, activeChatId, assistantMsg, idx + 1, [], receipt, undefined, editPreSavePromise);
+  };
+
+
+  // Teachback never reads the transcript; the dialog owns the entire unsaved deck.
+  const [teachback, setTeachback] = useState<{owner:string; chat:string|null} | null>(null);
+  const teachbackInScope = !!teachback && !!user && teachback.owner===user.id && teachback.chat===activeChatId && tab==="chat" && !isSending && !isLocked;
+  useEffect(() => { if (teachback && !teachbackInScope) setTeachback(null); }, [teachback,teachbackInScope]);
+
+  // Playbook runs are ephemeral and scoped to the current account and chat.
+  // Mounting, editing and accepting never call the provider; only Run does.
+  const [playbook, setPlaybook] = useState<{owner:string; chat:string|null} | null>(null);
+  const playbookInScope = !!playbook && playbook.owner===user?.id && playbook.chat===activeChatId && tab==="chat" && !isSending && !isLocked;
+  useEffect(() => {if (playbook && !playbookInScope) setPlaybook(null);}, [playbook,playbookInScope]);
+  const playbookFreeBasic = !!playbook && playbookInScope && !isGuest && subscriptionState.plan==="free" &&
+    !subscriptionState.isPro && !subscriptionState.isUltra && !subscriptionState.proof && !ultraModel &&
+    !getStoredSubscriptionProof(playbook.owner);
+  const submitPlaybook = async (input:PlaybookStepInput, signal:AbortSignal):Promise<string> => {
+    const current=subscriptionFirebaseAuth.currentUser;
+    const inScope=()=>!!playbook && !signal.aborted && editScope.current.owner===playbook.owner &&
+      editScope.current.tab==="chat" && editScope.current.chat===playbook.chat &&
+      activeChatIdRef.current===playbook.chat && subscriptionFirebaseAuth.currentUser===current;
+    if (!playbookInScope || !current || current.isAnonymous || current.uid!==playbook?.owner || !inScope()) throw new Error("401");
+    const token=await current.getIdToken();
+    if (!token || !inScope()) throw new Error("401");
+    const proof=getStoredSubscriptionProof(current.uid);
+    // Keep same-origin hosting authentication (e.g. a protected deployment).
+    // App identity remains the explicit, server-verified Firebase Bearer token.
+    const response=await fetch("/api/playbook-step",{method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",signal,
+      headers:{"content-type":"application/json",authorization:"Bearer "+token,...(proof?{"x-igseek-sub-proof":proof}:{})},
+      body:JSON.stringify({workspace:"chat",textOnly:true,model,reasoningEffort:subscriptionState.isPro?effort:"low",
+        ...(playbookFreeBasic && !proof ? {freeBasic:true}:{}),...(subscriptionState.isUltra && ultraModel ? {ultraModel}:{}),...input})});
+    if (!response.ok) throw new Error(String(response.status));
+    const data=await response.json();
+    if (!inScope() || typeof data?.output!=="string") throw new Error("invalid");
+    return data.output;
+  };
+  const [revisionSource, setRevisionSource] = useState<{owner:string; chat:string; id:string; qid:string; question:string; original:string}|null>(null);
+  const revisionTrigger = useRef<HTMLButtonElement|null>(null);
+  const openRevisionRef = useRef<(id:string, trigger:HTMLButtonElement)=>void>(()=>{});
+  openRevisionRef.current = (id,trigger) => {
+    if (!user || !activeChatId || tab!=="chat" || isSending || isLocked) return;
+    const i=messages.findIndex(m=>m.id===id), a=messages[i], q=messages[i-1];
+    if (!a || !q || streamingMsgIds.has(a.id) || !isRevisionMessage(q,"user") || !isRevisionMessage(a,"assistant")) return;
+    revisionTrigger.current=trigger;
+    setRevisionSource({owner:user.id,chat:activeChatId,id:a.id,qid:q.id,question:q.content,original:a.content});
+  };
+  const openRevision = useCallback((id:string,trigger:HTMLButtonElement)=>openRevisionRef.current(id,trigger),[]);
+  const revisionIndex=revisionSource?messages.findIndex(m=>m.id===revisionSource.id):-1;
+  const revisionInScope=!!revisionSource && revisionSource.owner===user?.id && revisionSource.chat===activeChatId && tab==="chat" && !isSending && !isLocked &&
+    revisionIndex>0 && messages[revisionIndex-1].id===revisionSource.qid && messages[revisionIndex-1].content===revisionSource.question &&
+    messages[revisionIndex].content===revisionSource.original && isRevisionMessage(messages[revisionIndex-1],"user") && isRevisionMessage(messages[revisionIndex],"assistant");
+  useEffect(()=>{ if (revisionSource && !revisionInScope) setRevisionSource(null); },[revisionSource,revisionInScope]);
+  const submitRevision=async (input:RevisionCase,signal:AbortSignal) => {
+    const current=subscriptionFirebaseAuth.currentUser, source=revisionSource;
+    const inScope=()=>!!source && !signal.aborted && editScope.current.owner===source.owner && editScope.current.tab==="chat" && editScope.current.chat===source.chat && activeChatIdRef.current===source.chat && subscriptionFirebaseAuth.currentUser===current;
+    if(!revisionInScope || !current || current.isAnonymous || current.uid!==source?.owner || !inScope()) throw new Error("401");
+    const token=await current.getIdToken(); if(!token || !inScope())throw new Error("401");
+    const proof=getStoredSubscriptionProof(current.uid);
+    const response=await fetch("/api/air-revision",{method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",signal,
+      headers:{"content-type":"application/json",authorization:"Bearer "+token,...(proof?{"x-igseek-sub-proof":proof}:{})},
+      body:JSON.stringify({workspace:"chat",textOnly:true,model,reasoningEffort:subscriptionState.isPro?effort:"low",...(subscriptionState.isUltra && ultraModel?{ultraModel}:{}),...input})});
+    if(!response.ok)throw new Error(String(response.status));
+    const data=await response.json();
+    if(!inScope() || !isRevisionText(data?.revision,MAX_REVISION_ORIGINAL)) throw new Error("invalid");
+    return data.revision as string;
+  };
+  const requestEditDestination = (id:string, draft:string) => {
+    const index = messages.findIndex(m=>m.id===id && m.role==="user");
+    if (index<0 || !user || !activeChatId || isSending || !draft.trim()) {
+      if (isSending) toast.info(lang==="ru"?"Сначала дождитесь окончания ответа.":"Wait for the current reply to finish.");
+      return;
+    }
+    setForkError("");
+    setEditChoice({owner:user.id,chat:activeChatId,id,draft,oldText:messages[index].content,tail:messages.slice(index+1).map(m=>m.id)});
+  };
+  // Older bubbles are memoized; always resolve edits against the latest visible conversation.
+  const destinationRef = useRef(requestEditDestination);
+  destinationRef.current = requestEditDestination;
+  const chooseEditDestination = useCallback((id:string,draft:string)=>destinationRef.current(id,draft),[]);
+  const submitEditDestination = async (fork:boolean) => {
+    if (!editChoice || !user || forkLock.current) return;
+    const {owner,chat,id,draft,oldText,tail} = editChoice;
+    const current=()=>editScope.current.owner===owner && editScope.current.tab==="chat" && editScope.current.chat===chat && activeChatIdRef.current===chat;
+    const index=messages.findIndex(m=>m.id===id && m.role==="user");
+    if (!current() || isSending || index<0 || messages[index].content!==oldText ||
+        messages.length!==index+1+tail.length || tail.some((v,i)=>messages[index+1+i].id!==v)) {
+      setEditChoice(null);
+      toast.error(lang==="ru"?"Чат изменился. Откройте редактирование заново.":"The chat changed. Reopen the editor."); return;
+    }
+    if (isLocked) {setEditChoice(null);setProfileOpen(true);return;}
+    if (!fork) {setEditChoice(null); await editMessage(id,draft); return;}
+    if (input.trim() || attachments.length) {
+      setForkError(lang==="ru"?"В поле ввода уже есть черновик. Сохраните или отправьте его перед созданием нового чата.":"There is already a composer draft. Save or send it before creating a new chat.");return;
+    }
+    forkLock.current=true; setForkBusy(true);setForkError("");
+    try {
+      const title=(lang==="ru"?"Ветка: ":"Branch: ")+chatTitleFrom(draft);
+      const branch=prepareEditBranch(messages,id,draft,title);
+      if (isGuest) {
+        persistGuestBranch(window.localStorage,GUEST_STORE_KEY,chat,branch);
+      } else {
+        if(subscriptionFirebaseAuth.currentUser?.uid!==owner) throw new BranchFailure("unavailable");
+        const {persistAccountBranch}=await import("@/lib/chat-edit-branch-cloud");
+        await persistAccountBranch(owner,chat,branch,current);
+      }
+      if (!current()) return;
+      setChats(prev=>[branch.header,...prev.filter(c=>c.id!==branch.header.id)]);
+      setActiveChatId(branch.header.id); activeChatIdRef.current=branch.header.id;
+      setMessages(branch.rows.map(({id,role,content})=>({id,role,content})));
+      setInput(branch.draft);setEditChoice(null);
+      toast.success(lang==="ru"?"Новый чат создан. Проверьте и отправьте вопрос.":"New chat created. Review and send your question.");
+    } catch (e) {
+      if(!current())return;
+      const code=e instanceof BranchFailure?e.message:"save";
+      setForkError(code==="text"?(lang==="ru"?"Эту переписку нельзя перенести как простой текст. Исходный чат не изменён.":"This conversation cannot be copied as plain text. The original is unchanged."):
+        code==="size"?(lang==="ru"?"Для новой ветки подходит до 60 предыдущих сообщений и 160 000 символов.":"A branch supports up to 60 previous messages and 160,000 characters."):
+        code==="changed"?(lang==="ru"?"Исходный чат изменился. Откройте его заново.":"The original changed. Reopen it before trying again."):
+        (lang==="ru"?"Не удалось подтвердить сохранение нового чата. Исходный чат не изменён.":"Could not confirm storage for the new chat. The original is unchanged."));
+    } finally {forkLock.current=false;setForkBusy(false);}
   };
 
   const regenerateMessage = async (msgId: string) => {
@@ -3486,6 +3771,7 @@ function Index() {
     if (activeChatId) {
       const job = backgroundJobsRef.current.get(activeChatId);
       if (job && ids.includes(job.assistantMsg.id)) {
+        if(job.backgroundDispatched&&job.backgroundOwner)void cancelBackgroundChat(job.backgroundOwner,job.assistantMsg.id);
         job.controller.abort();
         backgroundJobsRef.current.delete(activeChatId);
         setGeneratingChatIds((prev) => {
@@ -3497,6 +3783,7 @@ function Index() {
     }
 
     for (const id of ids) {
+      if(user?.id)forgetBackgroundJob(user.id,{id});
       pendingLocalMsgIdsRef.current.delete(id);
       discardedMsgIdsRef.current.add(id);
     }
@@ -3831,6 +4118,7 @@ function Index() {
     openProfileTab(section);
   };
   const chatActions = [
+    { icon: Search, label: chatFindTitle(lang), run: () => chatFindRef.current?.open() },
     { icon: SquarePen, label: t("New chat"), run: startChat },
     {
       icon: Bookmark,
@@ -3866,8 +4154,23 @@ function Index() {
         }
       }}
     >
+      {teachback && teachbackInScope && <Suspense fallback={null}><TeachbackStudio key={JSON.stringify([teachback.owner,teachback.chat])}
+        ru={lang==="ru"} close={()=>setTeachback(null)} restoreFocus={()=>composerRef.current?.form?.querySelector<HTMLButtonElement>("button.seek-plus")?.focus({preventScroll:true})}/></Suspense>}
+      {playbook && playbookInScope && <Suspense fallback={null}><PlaybookStudio key={JSON.stringify([playbook.owner,playbook.chat])}
+        ru={lang==="ru"} canAsk={!!subscriptionFirebaseAuth.currentUser && !isGuest && !subscriptionFirebaseAuth.currentUser.isAnonymous && subscriptionFirebaseAuth.currentUser.uid===user.id}
+        modelLabel={(subscriptionState.isUltra && ultraModel ? ultraModel : MODELS.find(m=>m.id===model)?.name || "IGseek") + (playbookFreeBasic ? " · Free · Low" : "")}
+        timeoutMs={subscriptionState.isPro && (effort==="medium" || effort==="high" || effort==="xhigh") ? 90_000 : 30_000}
+        request={submitPlaybook} close={()=>setPlaybook(null)} restoreFocus={()=>composerRef.current?.form?.querySelector<HTMLButtonElement>("button.seek-plus")?.focus({preventScroll:true})}/></Suspense>}
+      {revisionSource && revisionInScope && <ReplyRevisionLab key={JSON.stringify([revisionSource.owner,revisionSource.chat,revisionSource.id])}
+        ru={lang==="ru"} question={revisionSource.question} original={revisionSource.original}
+        canAsk={!!subscriptionFirebaseAuth.currentUser && !isGuest && !subscriptionFirebaseAuth.currentUser.isAnonymous && subscriptionFirebaseAuth.currentUser.uid===user.id}
+        request={submitRevision} close={()=>setRevisionSource(null)} restoreFocus={()=>{const el=revisionTrigger.current;if(el?.isConnected)el.focus({preventScroll:true});}} />}
+      <EditDestinationDialog open={Boolean(editChoice && editChoice.owner===user.id && editChoice.chat===activeChatId && tab==="chat")}
+        ru={lang==="ru"} following={editChoice?.tail.length??0} busy={forkBusy} error={forkError}
+        onClose={()=>{if(!forkLock.current)setEditChoice(null);}} onBranch={()=>void submitEditDestination(true)} onReplace={()=>void submitEditDestination(false)} />
+      {tab==="chat" && <DeepResearchAddon key={`deep-research:${user.id}`} scope={JSON.stringify([user.id,activeChatId])} />}
       <WorkspaceDrawer
-        key={user.id}
+        key={`workspace-drawer:${user.id}`}
         open={mobileNavOpen}
         close={() => setMobileNavOpen(false)}
         go={go}
@@ -4052,6 +4355,7 @@ function Index() {
         ) : (
           <>
             {tab === "chat" ? (
+              <>
               <Header
                 menu={showMenu}
                 holdMenu={() => setHomeAssistOpen(true)}
@@ -4059,6 +4363,8 @@ function Index() {
                 wave={() => go("wave")}
                 actions={messages.length ? chatActions : undefined}
               />
+              <ChatFindBar key={JSON.stringify([user.id, activeChatId])} ref={chatFindRef} lang={lang} scope={scrollContainerRef} revision={messages} />
+              </>
             ) : (
               tab === "assistant" ? (
                 <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)}
@@ -4115,20 +4421,24 @@ function Index() {
                       />
                     ) : (
                       <div key="chat" className="seek-feed">
-                        {messages.map((m) => (
+                        {messages.map((m,idx) => (
                           <MessageBubble
                             key={m.id}
                             message={m}
+                            onRevision={!isSending && !isLocked && activeChatId && isRevisionMessage(m,"assistant") && isRevisionMessage(messages[idx-1],"user") ? openRevision:undefined}
                             archiveOwner={user?.id}
                             isStreamingLast={streamingMsgIds.has(m.id)}
                             isPro={subscriptionState.isPro}
                             onOpenSubscription={() => openProfileTab("subscription")}
-                            onEdit={editMessage}
+                            onEdit={chooseEditDestination}
                             onUpdateText={updateMessageText}
                             onDelete={deleteMessage}
                             onRegenerate={regenerateMessage}
                             onSelectVariant={selectMessageVariant}
                             disableRegenerate={isSending}
+                            browserControl={m.browserPreview && !isGuest && messages.filter(x=>x.browserPreview).at(-1)?.id===m.id ? normalBrowserControl:undefined}
+                            onBrowserManualChange={active=>{if(active)stopStreaming();}}
+                            onStopBackground={stopStreaming}
                           />
                         ))}
                         <div ref={messagesEndRef} />
@@ -4147,6 +4457,7 @@ function Index() {
                       <AssistantWorkspace
                         key={user.id}
                         mode={assistantMode}
+                        onModeChange={next => setTab("assistant", next)}
                         prepareConversation={foxTasksOpen}
                         conversation={
                           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
@@ -4540,6 +4851,11 @@ function Index() {
                       },
                     },
                     {
+                      icon: Film,
+                      label: lang==="ru"?"Векторная анимация":"Vector animation",
+                      run: () => { setInput(prev=>(lang==="ru"?"Создай интерактивную векторную анимацию: ":"Create an interactive vector animation: ")+prev.trim());composerRef.current?.focus(); },
+                    },
+                    {
                       icon: Globe,
                       label: t("Web search"),
                       chip: t("Search"),
@@ -4548,6 +4864,8 @@ function Index() {
                     },
                     { icon: Library, label: t("Library"), chip: true, run: chooseFromLibrary },
                     { icon: BookOpen, label: t("Skills"), chip: true, run: () => go("skills") },
+                    { icon: BookOpen, label: lang==="ru"?"IGseek Ученик":"IGseek Teachback", disabled: isSending || isLocked, run: () => setTeachback({owner:user.id,chat:activeChatId}) },
+                    { icon: Layers, label: "IGseek Playbook", disabled: isSending || isLocked, run: () => setPlaybook({owner:user.id,chat:activeChatId}) },
                     { icon: Brain, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
                     { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
                     { icon: Film, label: t("Video Studio"), chip: true, run: () => go("video") },
@@ -5011,24 +5329,7 @@ const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
   );
 });
 
-const MARKDOWN_REMARK_PLUGINS = [remarkGfm, remarkMath];
-const MARKDOWN_REHYPE_PLUGINS = [rehypeKatex];
-const ENGINE_REMARK_PLUGINS = [remarkGfm];
-
 const MARKDOWN_COMPONENTS = {
-  img({src,alt}:any){
-    // Search results and generated images use verified structured cards, not arbitrary model-supplied URLs.
-    return typeof src==="string"&&/^https:\/\//i.test(src)?<a href={src} target="_blank" rel="noopener noreferrer" className="underline break-all">{alt||src}</a>:<span>{alt||""}</span>;
-  },
-  table({ children }: any) {
-    return (
-      <div className="not-prose my-3 w-full max-w-full min-w-0 overflow-x-auto rounded-[14px] border border-zinc-200/80 dark:border-white/[0.09] bg-white/85 dark:bg-black/25">
-        <table className="w-full min-w-max border-collapse text-left text-xs sm:text-[13px] tabular-nums">
-          {children}
-        </table>
-      </div>
-    );
-  },
   thead({ children }: any) {
     return (
       <thead className="border-b border-zinc-200/80 dark:border-white/10 bg-zinc-100/80 dark:bg-white/[0.04] text-zinc-900 dark:text-zinc-100 font-semibold">
@@ -5059,8 +5360,9 @@ const MARKDOWN_COMPONENTS = {
   code({ inline, className, children, ...props }: any) {
     const match = /language-(\w+)/.exec(className || "");
     const lang = match?.[1] ?? "text";
-    const raw = String(children ?? "").replace(/\n$/, "");
-    if (inline || (!match && !raw.includes("\n"))) {
+    const text = String(children ?? "");
+    const raw = text.replace(/\n$/, "");
+    if (inline || (!match && !text.includes("\n"))) {
       return (
         <code
           className="rounded-md bg-zinc-200/60 dark:bg-white/[0.08] px-1.5 py-0.5 text-[0.85em] font-mono text-zinc-900 dark:text-zinc-100"
@@ -5080,20 +5382,12 @@ const MARKDOWN_COMPONENTS = {
   },
 };
 
-const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={MARKDOWN_REMARK_PLUGINS}
-      rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
-      components={MARKDOWN_COMPONENTS}
-    >
-      {cleanAssistantMarkdown(content)}
-    </ReactMarkdown>
-  );
+const MemoMarkdown = memo(function MemoMarkdown({ content, streaming = false }: { content: string; streaming?: boolean }) {
+  return <AssistantMarkdown content={content} streaming={streaming} components={MARKDOWN_COMPONENTS} bare />;
 });
 
 const EngineMarkdown = memo(function EngineMarkdown({ content }: { content: string }) {
-  return <ReactMarkdown remarkPlugins={ENGINE_REMARK_PLUGINS}>{cleanAssistantMarkdown(content)}</ReactMarkdown>;
+  return <AssistantMarkdown content={content} />;
 });
 
 function GeneratedImageCard({ image }: { image: GeneratedImage }) {
@@ -6375,7 +6669,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
   if (!cleaned) return;
   const utter = new SpeechSynthesisUtterance(cleaned);
   utter.lang = replyLocale(cleaned, speechPreference() || readStoredLang());
-  utter.rate = 1.04;
+  utter.rate = readReplySpeechRate();
   utter.onend = () => {
     if (activeTtsMessageId === msgId) notifyTtsListeners(null);
   };
@@ -6388,6 +6682,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
 
 const MessageBubble = memo(function MessageBubble({
   message,
+  onRevision,
   archiveOwner,
   isStreamingLast,
   isPro = false,
@@ -6398,8 +6693,10 @@ const MessageBubble = memo(function MessageBubble({
   onRegenerate,
   onSelectVariant,
   disableRegenerate = false,
+  browserControl, onBrowserManualChange, onStopBackground,
 }: {
   message: ChatMessage;
+  onRevision?: (id:string,trigger:HTMLButtonElement)=>void;
   archiveOwner?: string | null;
   isStreamingLast: boolean;
   isPro?: boolean;
@@ -6410,6 +6707,9 @@ const MessageBubble = memo(function MessageBubble({
   onRegenerate?: (id: string) => void;
   onSelectVariant?: (id: string, variantIdx: number) => void;
   disableRegenerate?: boolean;
+  browserControl?: (values:Record<string,unknown>,keepalive?:boolean)=>Promise<BrowserControlReply>;
+  onBrowserManualChange?: (active:boolean)=>void;
+  onStopBackground?:()=>void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -6678,6 +6978,7 @@ const MessageBubble = memo(function MessageBubble({
   };
 
   const handleEditAction = () => {
+    suppressClickRef.current = false;
     setMenuOpen(false);
     setDraft(displayTextForCount);
     setIsEditing(true);
@@ -6776,7 +7077,7 @@ const MessageBubble = memo(function MessageBubble({
     message.refusals?.length ||
     message.tabTransitions?.length ||
     message.pendingImage ||
-    message.limitCooldown
+    message.limitCooldown || message.browserPreview
   );
   const hasWideBlock = !isUser && (
     hasAnyCards ||
@@ -7141,6 +7442,9 @@ const MessageBubble = memo(function MessageBubble({
                 streaming={isStreamingLast}
                 stopped={message.stopped}
               />
+              {backgroundRunning(message.backgroundStatus,message.backgroundDeadline)&&<div className="my-2 flex items-center gap-2 text-sm text-muted-foreground"><span className="animate-pulse">●</span>{isRu?"Работает в фоне. Можно закрыть приложение.":"Running in the background. You can close the app."}<button className="underline" onClick={onStopBackground}>{isRu?"Остановить":"Stop"}</button></div>}
+              {message.backgroundSaveFailed&&<div role="status" className="my-2 text-sm text-amber-600">{isRu?(message.backgroundLocalSaved?"Облачное сохранение не подтверждено. Ответ сохранён на этом устройстве.":"Облачное сохранение не подтверждено. Ответ виден только сейчас."):(message.backgroundLocalSaved?"Cloud save unconfirmed. Saved on this device.":"Cloud save unconfirmed. Keep or copy the visible reply.")}</div>}
+              {message.browserPreview&&<AssistantBrowserPreview frame={message.browserPreview} en={!isRu} control={browserControl} onManualChange={onBrowserManualChange}/>}
               {shouldRenderBubble && (
                 <div
                   className="seek-answer"
@@ -7164,9 +7468,9 @@ const MessageBubble = memo(function MessageBubble({
                     </div>
                   )}
                   {message.content ? (
-                    <div className="min-w-0 max-w-full">
+                    <div data-no-longpress="" className="min-w-0 max-w-full select-text">
                       <div className="prose prose-sm dark:prose-invert max-w-none min-w-0 text-[15px] leading-[1.6] break-words [overflow-wrap:anywhere] [word-break:break-word] prose-p:my-2 prose-p:leading-[1.6] prose-headings:mt-3 prose-headings:mb-1.5 prose-headings:font-semibold prose-headings:tracking-tight prose-headings:break-words prose-h1:text-lg prose-h2:text-base prose-h3:text-[15px] prose-a:text-brand">
-                        <MemoMarkdown content={message.content} />
+                        <MemoMarkdown content={message.content} streaming={isStreamingLast} />
                         {isStreamingLast && !message.activities?.some(item => item.state === "running") && (
                           <span className="inline-block h-3.5 w-1.5 -mb-0.5 ml-0.5 animate-pulse rounded-[1px] bg-brand" />
                         )}
@@ -7308,13 +7612,13 @@ const MessageBubble = memo(function MessageBubble({
                         type="button"
                         onClick={() => {
                           if (!isPro) {
-                            toast.info("Озвучка ответов ИИ доступна в IGseek Pro");
+                            toast.info(t("Reading AI replies aloud is available in IGseek Pro"));
                             onOpenSubscription?.();
                             return;
                           }
                           toggleSpeechForMessage(message.id, copyableText);
                         }}
-                        title={isSpeaking ? "Остановить озвучку" : "Озвучить ответ (Pro)"}
+                        title={t(isSpeaking ? "Stop reading aloud" : "Read aloud (Pro)")}
                         className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                           isSpeaking
                             ? "text-amber-600 bg-amber-500/15 dark:text-amber-400"
@@ -7324,6 +7628,7 @@ const MessageBubble = memo(function MessageBubble({
                         {isSpeaking ? <Square className="h-2.5 w-2.5 fill-current" /> : <Volume2 className="h-3 w-3" />}
                       </button>
                     )}
+                    {!isUser && isPro && copyableText.trim().length > 0 && <ReplySpeechRate lang={lang} />}
                     {!isUser && onRegenerate && (
                       <button
                         type="button"
@@ -7385,6 +7690,9 @@ const MessageBubble = memo(function MessageBubble({
                     )}
                     <button title={t("More")} aria-label={t("More")} onClick={()=>openActionMenu()}><EllipsisVertical/></button>
                   </div>
+                  {onRevision && !isStreamingLast && <button type="button" aria-haspopup="dialog" className="mx-1 inline-flex min-h-9 items-center gap-1.5 rounded-xl px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand)]" onClick={e=>onRevision(message.id,e.currentTarget)}>
+                    <SlidersHorizontal size={14} aria-hidden="true"/>{isRu?"Проверить правку":"Check a revision"}
+                  </button>}
                   {!isUser && isPro && variants.length > 1 && (
                     <button
                       type="button"
@@ -7437,6 +7745,7 @@ const MessageBubble = memo(function MessageBubble({
   );
 }, (prev, next) =>
   prev.message === next.message &&
+  prev.onRevision === next.onRevision &&
   prev.isStreamingLast === next.isStreamingLast &&
   prev.isPro === next.isPro &&
   prev.disableRegenerate === next.disableRegenerate
@@ -7822,7 +8131,7 @@ function LibraryView({
         }
         if (Array.isArray(m.artifacts)) {
           for (const art of m.artifacts) {
-            if (art.kind === "workspace_zip" || art.kind === "workspace_file") continue; // live downloads are not plaintext Library items
+            if (art.kind === "workspace_zip" || art.kind === "workspace_file" || art.kind === "schedule_scenario") continue; // live downloads are not plaintext Library items
             list.push({
               id: art.id || `${m.id}_art`,
               name: art.title
@@ -9100,7 +9409,7 @@ function EngineView({
     }
   };
 
-  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload }>>(INITIAL_ENGINE_MESSAGES);
+  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
   const filesRef = useRef<Record<string, string>>(files);
@@ -9111,7 +9420,7 @@ function EngineView({
   const scheduleCloudEngineSave = (
     chatId: string,
     nextFiles: Record<string, string>,
-    nextMessages: Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload }>,
+    nextMessages: Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>,
     nextActiveFile: string,
     immediate = false
   ) => {
@@ -9486,6 +9795,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       let reasoningText = "";
       let activeToolStatus = "";
       let lastLivePushAt = 0;
+      const engineVectorArtifacts: Artifact[] = [];
 
       const formatStreamingPreview = (rawText: string, rawReasoning: string, toolStatus: string) => {
         const cleaned = rawText
@@ -9516,6 +9826,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
             id: streamingMsgId,
             role: "assistant" as const,
             content: previewContent,
+            ...(engineVectorArtifacts.length?{artifacts:[...engineVectorArtifacts]}:{}),
           },
         ]);
       };
@@ -9574,10 +9885,11 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 } catch {}
               } else if (currentEvent === "artifact") {
                 try {
-                  const art = JSON.parse(raw);
-                  if (art && typeof art.content === "string") {
-                    collectedArtifacts.push(art);
-                  }
+                  const art = readArtifactFrame(raw);
+                  if (art?.language===VECTOR_ANIMATION_LANGUAGE) {
+                    if(!engineVectorArtifacts.some(a=>a.id===art.id))engineVectorArtifacts.push(art);
+                    pushStreamingBubble(true);
+                  } else if (art) collectedArtifacts.push(art);
                 } catch {}
               } else if (currentEvent === "error") {
                 engineInterrupted=true;
@@ -9598,7 +9910,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       }
 
       if(!engineDone||engineInterrupted) throw new Error(t("Response interrupted. Retry before applying files."));
-      if (!fullText.trim() && collectedArtifacts.length === 0) {
+      if (!fullText.trim() && collectedArtifacts.length === 0 && engineVectorArtifacts.length === 0) {
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
@@ -9611,7 +9923,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
 
       let cleanText = parsedEngine.cleanChatText;
       if (!cleanText) {
-        cleanText = "✅ " + t("Code generated successfully! Updated files available in Files tab.");
+        cleanText = engineVectorArtifacts.length ? (lang==="ru"?"Интерактивная анимация создана.":"Interactive animation created.") : "✅ " + t("Code generated successfully! Updated files available in Files tab.");
       }
 
       const nextChatMsgs = [
@@ -9621,6 +9933,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           role: "assistant" as const,
           content: cleanText,
           filesUpdated: updatedFilesList.length ? updatedFilesList : undefined,
+          ...(engineVectorArtifacts.length?{artifacts:engineVectorArtifacts}:{}),
         },
       ];
 
@@ -9685,7 +9998,6 @@ Engine Studio automatically parses these blocks and writes files directly into t
     }
   };
 
-  const previewHtml = useMemo(() => buildEnginePreviewHtml(files), [files]);
 
   const renderProjectSelector = () => {
     const currentProj = projects.find((p) => p.id === selectedProjectId);
@@ -10152,13 +10464,14 @@ Engine Studio automatically parses these blocks and writes files directly into t
                       />
                     ) : (
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${
+                      className={`${msg.artifacts?.length ? "w-full max-w-full" : "max-w-[85%]"} rounded-2xl px-4 py-3 text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${
                         msg.role === "user"
                           ? "bg-black text-white dark:bg-zinc-800 dark:text-white"
                           : "bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100"
                       }`}
                     >
-                      <EngineMarkdown content={msg.id === "init" ? t(msg.content) : msg.content} />
+                      {msg.role === "assistant" ? <EngineMarkdown content={msg.id === "init" ? t(msg.content) : msg.content} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
+                      {!!msg.artifacts?.length && <div className="mt-3 min-w-0 w-full space-y-2">{msg.artifacts.map(a=><ArtifactCard key={a.id} artifact={a} t={t}/>)}</div>}
 
                       {isLongTextOverLimit(msg.id === "init" ? t(msg.content) : msg.content) && (
                         <div className="mt-2.5 flex justify-end">
@@ -10375,13 +10688,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
                       : "w-full h-full min-h-[400px] rounded-xl border border-zinc-800 shadow-xl overflow-hidden"
                   }`}
                 >
-                  <iframe
-                    title={t("Live preview")}
-                    srcDoc={previewHtml}
-                    sandbox="allow-scripts allow-forms"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full bg-zinc-950 border-0"
-                  />
+                  <Suspense fallback={<div role="status" className="p-3 text-sm text-zinc-400">{t("Live preview")}…</div>}>
+                    <EnginePreviewFrame files={files} title={t("Live preview")} />
+                  </Suspense>
                 </div>
               </div>
             </div>

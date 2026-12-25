@@ -74,7 +74,7 @@ def check(browser, origin, width, height, lang, theme, screens):
             expect(feed.get_by_role("button")).to_have_count(0)
             expect(feed.locator(".ig-fox-stage")).to_have_count(0)
             expect(fox).to_have_count(1)
-            expect(fox).to_have_attribute("data-fox-theme", theme)
+            expect(page.locator("html")).to_have_class(re.compile(r"\b" + theme + r"\b"))
             expect(fox).to_have_attribute("data-fox-state", "idle")
             expect(fox.get_by_role("status")).to_be_empty()
             caption = fox.get_by_text("IGseek Assistant", exact=True).locator("xpath=..")
@@ -97,12 +97,17 @@ def check(browser, origin, width, height, lang, theme, screens):
         if screens:
             screens.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screens / f"assistant-{lang}-{theme}-{width}x{height}.png"), animations="disabled")
-        # Normal motion requests the shipped theme-specific fox, not a copied
-        # avatar. A browser without an MP4 decoder may fall back to the poster.
-        media = "/fox/fox-" + ("light-" if theme == "light" else "") + "ear-blink.mp4"
-        with page.expect_request(lambda request: urlsplit(request.url).path == media):
-            page.emulate_media(reduced_motion="no-preference")
+        # The original fox artwork is restored; finite state-only motion.
+        # Motion preferences change live, but idle stays completely still.
+        page.emulate_media(reduced_motion="no-preference")
+        expect(fox).to_have_attribute("data-motion", "on")
+        assert fox.evaluate("e => e.getAnimations({subtree:true}).length === 0")
+        expect(fox.locator("img")).to_have_attribute("src", "/fox/fox-" + ("light-" if theme == "light" else "") + "ear-blink-still.png")
+        expect(fox.locator("video")).to_have_count(0)
         page.emulate_media(reduced_motion="reduce")
+        expect(fox).to_have_attribute("data-motion", "off")
+        expect(fox.locator("[data-ig-avatar]")).to_have_count(1)
+        expect(fox.locator("video")).to_have_count(0)
         expect(fox.locator("img")).to_have_attribute("src", "/fox/fox-logo.png")
         assert page.evaluate("k => JSON.parse(localStorage.getItem(k)||'[]').length", f"igseek:assistant-chat:v1:{uid}") == 0
         fox_button.click()
@@ -114,7 +119,7 @@ def check(browser, origin, width, height, lang, theme, screens):
 
         voice.click()
         expect(fox).to_have_attribute("data-fox-state", "listening")
-        expect(fox.get_by_role("status")).to_have_text(choose("Listening…", "Слушаю запрос…"))
+        expect(fox.get_by_role("status")).to_have_text(choose("Listening…", "Слушаю…"))
         btn(choose("Stop recording", "Остановить запись")).click()
         expect(fox).to_have_attribute("data-fox-state", "idle")
         fox_button.click()

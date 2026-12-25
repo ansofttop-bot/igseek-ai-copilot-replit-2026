@@ -90,7 +90,12 @@ function bridge(handler: Handler) {
   };
 }
 
+router.all("/playbook-step", bridge((handlers as unknown as {handlePlaybookStepPost: Handler}).handlePlaybookStepPost));
+router.all("/air-revision", bridge((handlers as unknown as {handleAirRevisionPost: Handler}).handleAirRevisionPost));
+router.all("/assistant-reference", bridge((handlers as unknown as {handleAssistantReferencePost: Handler}).handleAssistantReferencePost));
+router.all("/browser-control", bridge((handlers as unknown as { handleAssistantBrowserControl: Handler }).handleAssistantBrowserControl));
 router.all("/device-connector", bridge((handlers as unknown as { handleDeviceConnectorRequest: Handler }).handleDeviceConnectorRequest));
+router.all("/background-chat", bridge(request => (handlers as unknown as {handleBackgroundChat:(req:Request,handler:Handler,schedule:(p:Promise<void>)=>void)=>Promise<Response>}).handleBackgroundChat(request, ((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler, p => { void p.catch(()=>{}); })));
 router.all("/chat", bridge(((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler));
 router.all("/assistant", bridge(async (request) => {
   if (request.method !== "POST") return new Response(JSON.stringify({error:"Method not allowed"}),{status:405,headers:{"content-type":"application/json"}});

@@ -101,12 +101,15 @@ def run(browser, server):
         expect(assistant.get_by_text("First local chunk.", exact=True)).to_be_visible()
         expect(page.locator("header .ig-fox-video-orb video, .ig-mini-fox video")).to_have_count(0)
 
-        # The OS preference can change without reloading the app. A browser
-        # without an MP4 decoder may fall back to the poster after requesting it.
-        with page.expect_request(re.compile(r"/fox/fox-(?:light-)?tail-wag\.mp4")):
-            page.emulate_media(reduced_motion="no-preference")
+        # Toggle OS preference; reduced uses the exact original poster.
+        header = page.locator("header [data-ig-fox-surface]")
+        page.emulate_media(reduced_motion="no-preference")
+        expect(header).to_have_attribute("data-motion", "on")
         page.emulate_media(reduced_motion="reduce")
-        expect(page.locator("header .ig-fox-video-orb video, .ig-mini-fox video")).to_have_count(0)
+        expect(header).to_have_attribute("data-motion", "off")
+        expect(header.locator("[data-ig-avatar]")).to_have_count(1)
+        expect(header.locator("video")).to_have_count(0)
+        expect(header.locator("img")).to_have_attribute("src","/fox/fox-logo.png")
 
         fox = page.locator("header .ig-fox-video-orb")
         fox_before = fox.bounding_box()
@@ -122,7 +125,7 @@ def run(browser, server):
         server.frames.put(("delta", " Extra text." * 115))
         server.frames.put(("tool_activity", {**tool, "state": "failed"}))
         server.frames.put(("done", {}))
-        failed = assistant.get_by_role("button", name=re.compile(r"^Failed\b"))
+        failed = assistant.get_by_role("button", name=re.compile(r"\bFailed\b"))
         expect(failed).to_be_visible()
         at_bottom()
         failed.tap()

@@ -951,7 +951,7 @@ async function claimKeyAtomicallyInFirestore(
 }
 
 // ---------- PostgreSQL / Supabase PostgREST durable store ----------
-async function pgGetUserSubscription(uid: string): Promise<SignedProofPayload | null> {
+async function pgGetUserSubscription(uid: string, readOnly = false): Promise<SignedProofPayload | null> {
   if (isSupabaseRestConfigured()) {
     const restRows = await supabaseRestSelect<{
       plan?: string;
@@ -977,7 +977,7 @@ async function pgGetUserSubscription(uid: string): Promise<SignedProofPayload | 
     }
   }
 
-  if (!(await ensurePostgresSubTables())) return null;
+  if (readOnly ? !isPostgresConfigured() : !(await ensurePostgresSubTables())) return null;
   try {
     const pool = getPostgresPool();
     const { rows } = await pool.query(
@@ -1395,6 +1395,7 @@ export function invalidateUserTierCache(uid: string): void {
 export async function resolveEffectiveUserTier(
   authed: AuthedUser | null,
   fallbackProofHeader?: string | null,
+  options?: {readOnly?: boolean},
 ): Promise<{
   tier: SubscriptionPlan;
   isPro: boolean;
@@ -1405,6 +1406,8 @@ export async function resolveEffectiveUserTier(
     return { tier: "free", isPro: false, isUltra: false, expiresAt: null };
   }
 
+  // Isolated text operations need entitlement verification but never reconciliation writes.
+  const readOnly = options?.readOnly === true;
   const now = Date.now();
   const verifiedHeader = verifySubscriptionProof(fallbackProofHeader, authed.id);
   const cached = TIER_CACHE.get(authed.id);
@@ -1428,7 +1431,7 @@ export async function resolveEffectiveUserTier(
   if (verifiedHeader && verifiedHeader.expiresAt > now) {
     const freshProof = signSubscriptionProof(verifiedHeader);
     const plan: SubscriptionPlan = verifiedHeader.plan === "ultra" ? "ultra" : "pro";
-    TIER_CACHE.set(authed.id, {
+    if (!readOnly) TIER_CACHE.set(authed.id, {
       plan,
       isPro: true,
       isUltra: plan === "ultra",
@@ -1439,7 +1442,7 @@ export async function resolveEffectiveUserTier(
       proof: freshProof,
       checkedAt: now,
     });
-    maybeBackgroundHealProfile(authed, verifiedHeader, freshProof);
+    if (!readOnly) maybeBackgroundHealProfile(authed, verifiedHeader, freshProof);
     return {
       tier: plan,
       isPro: true,
@@ -1449,11 +1452,11 @@ export async function resolveEffectiveUserTier(
   }
 
   // Durable PostgreSQL check (immune to Firestore 429)
-  const pgSub = await pgGetUserSubscription(authed.id);
+  const pgSub = await pgGetUserSubscription(authed.id,readOnly);
   if (pgSub && pgSub.expiresAt > now) {
     const freshProof = signSubscriptionProof(pgSub);
     const plan: SubscriptionPlan = pgSub.plan === "ultra" ? "ultra" : "pro";
-    TIER_CACHE.set(authed.id, {
+    if (!readOnly) TIER_CACHE.set(authed.id, {
       plan,
       isPro: true,
       isUltra: plan === "ultra",
@@ -1464,7 +1467,7 @@ export async function resolveEffectiveUserTier(
       proof: freshProof,
       checkedAt: now,
     });
-    maybeBackgroundHealProfile(authed, pgSub, freshProof);
+    if (!readOnly) maybeBackgroundHealProfile(authed, pgSub, freshProof);
     return {
       tier: plan,
       isPro: true,
@@ -1497,7 +1500,7 @@ export async function resolveEffectiveUserTier(
     if (authProof && authProof.expiresAt > now) {
       const freshProof = signSubscriptionProof(authProof);
       const plan: SubscriptionPlan = authProof.plan === "ultra" ? "ultra" : "pro";
-      TIER_CACHE.set(authed.id, {
+      if (!readOnly) TIER_CACHE.set(authed.id, {
         plan,
         isPro: true,
         isUltra: plan === "ultra",
@@ -1515,6 +1518,7 @@ export async function resolveEffectiveUserTier(
         expiresAt: new Date(authProof.expiresAt).toISOString(),
       };
     }
+    if (readOnly) throw new Error("Cannot verify current plan");
     return { tier: "free", isPro: false, isUltra: false, expiresAt: null };
   }
 
@@ -1540,11 +1544,11 @@ export async function resolveEffectiveUserTier(
   if (bestVerified && bestVerified.expiresAt > now) {
     const freshProof = signSubscriptionProof(bestVerified);
     const plan: SubscriptionPlan = bestVerified.plan === "ultra" ? "ultra" : "pro";
-    void pgUpsertUserSubscription(bestVerified, freshProof);
-    if (!verifiedProfile || profile?.plan !== plan || profileProofToken !== freshProof) {
+    if (!readOnly) void pgUpsertUserSubscription(bestVerified, freshProof);
+    if (!readOnly && (!verifiedProfile || profile?.plan !== plan || profileProofToken !== freshProof)) {
       maybeBackgroundHealProfile(authed, bestVerified, freshProof);
     }
-    TIER_CACHE.set(authed.id, {
+    if (!readOnly) TIER_CACHE.set(authed.id, {
       plan,
       isPro: true,
       isUltra: plan === "ultra",
@@ -1563,7 +1567,7 @@ export async function resolveEffectiveUserTier(
     };
   }
 
-  if ((profile?.plan === "pro" || profile?.plan === "ultra") && !profileFallback.isLifetime && bestVerified && bestVerified.expiresAt <= now) {
+  if (!readOnly && (profile?.plan === "pro" || profile?.plan === "ultra") && !profileFallback.isLifetime && bestVerified && bestVerified.expiresAt <= now) {
     void patchUserProfileFields(authed, {
       plan: "free",
       subscription_status: "expired",
@@ -1571,7 +1575,7 @@ export async function resolveEffectiveUserTier(
     });
   }
 
-  TIER_CACHE.set(authed.id, { plan: "free", isPro: false, isUltra: false, expiresAtMs: 0, checkedAt: now });
+  if (!readOnly) TIER_CACHE.set(authed.id, { plan: "free", isPro: false, isUltra: false, expiresAtMs: 0, checkedAt: now });
   return { tier: "free", isPro: false, isUltra: false, expiresAt: null };
 }
 

@@ -2,26 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isUserProStatus } from "@/lib/prompt-limits";
 
-interface ResearchStep {
-  id: string;
-  label: string;
-  query?: string;
-  status: "pending" | "active" | "done";
-}
+import { researchNotebook, RESEARCH_ENABLED as STORAGE_KEY, type Notebook } from "@/lib/research-notebook";
+import { ResearchEvidencePanel } from "./ResearchEvidencePanel";
 
-interface ResearchSession {
-  active: boolean;
-  finished: boolean;
-  collapsed: boolean;
-  topic: string;
-  phase: "plan" | "search" | "verify" | "report" | "done" | "error";
-  steps: ResearchStep[];
-  sources: Array<{ domain: string; url: string }>;
-  startedAt: number;
-  elapsedSec: number;
-}
-
-const STORAGE_KEY = "igseek:deep_research_enabled";
+const EVENT="igseek:research-notebook";
+type Session=Notebook & {scope:string};
 const USAGE_KEY = "igseek:deep_research_daily_usage_v1";
 const FREE_DAILY_LIMIT = 3;
 
@@ -79,87 +64,26 @@ function TelescopeIcon({ size = 16, className = "" }: { size?: number; className
   );
 }
 
-/** Extract plain assistant text from IGseek's SSE /api/chat response. */
-async function readChatSseText(res: Response): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let text = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(payload);
-        if (typeof parsed === "string") {
-          text += parsed;
-        } else if (typeof parsed?.content === "string") {
-          text += parsed.content;
-        } else if (typeof parsed?.delta === "string") {
-          text += parsed.delta;
-        } else if (typeof parsed?.text === "string") {
-          text += parsed.text;
-        } else if (typeof parsed?.choices?.[0]?.delta?.content === "string") {
-          text += parsed.choices[0].delta.content;
-        }
-      } catch {
-        // Non-JSON data chunk
-      }
-    }
+// Called exclusively by the ordinary Chat composer; other modes and requests are untouched.
+export async function startDeepResearch(init:RequestInit,topic:string,isRu:boolean,scope:string) {
+  const base=JSON.parse(String(init.body));
+  if(base.userAttachments?.length || /<!--IGFILE:|!\[[^\]]*\]\(data:/i.test(topic))
+    throw Error(isRu?"Исследование пока работает только с текстовым вопросом.":"Research currently supports a text question only.");
+  if(!isUserProStatus() && readDailyUsage()>=FREE_DAILY_LIMIT){
+    window.dispatchEvent(new CustomEvent(EVENT,{detail:{limit:true,scope}}));
+    throw Error(isRu?"Дневной лимит исследований исчерпан.":"Daily research limit reached.");
   }
-  return text.trim();
+  if(!isUserProStatus())incrementDailyUsage();
+  const headers=new Headers(init.headers);headers.set("x-igseek-internal-research","1");
+  return researchNotebook({topic,isRu,signal:init.signal || new AbortController().signal,
+    request:(stage,content)=>fetch("/api/chat",{method:"POST",headers,signal:init.signal,
+      body:JSON.stringify({workspace:"chat",researchStage:stage,model:stage==="report"?base.model:"f1",
+        ...(stage==="report"?{reasoning:true,reasoningEffort:base.reasoningEffort,ultraModel:base.ultraModel}:{}),
+        messages:[{role:"user",content}]})}),
+    publish:data=>window.dispatchEvent(new CustomEvent(EVENT,{detail:{...data,scope}}))});
 }
 
-function extractUrls(text: string): Array<{ domain: string; url: string }> {
-  const found: Array<{ domain: string; url: string }> = [];
-  const seen = new Set<string>();
-  const matches = text.match(/https?:\/\/[^\s)\]>\"'`]+/g) || [];
-  for (const raw of matches) {
-    const url = raw.replace(/[.,;:!?]+$/, "");
-    try {
-      const host = new URL(url).hostname.replace(/^www\./, "");
-      if (!host || seen.has(url)) continue;
-      seen.add(url);
-      found.push({ domain: host, url });
-      if (found.length >= 12) break;
-    } catch {
-      // ignore invalid url
-    }
-  }
-  return found;
-}
-
-function parsePlannedQueries(planText: string, fallbackTopic: string): string[] {
-  const lines = planText
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^[\s\-*•\d.)]+/, "").replace(/^["'`]+|["'`]+$/g, "").trim())
-    .filter((l) => l.length >= 6 && l.length <= 160 && !l.startsWith("#"));
-  const unique: string[] = [];
-  for (const l of lines) {
-    if (!unique.some((u) => u.toLowerCase() === l.toLowerCase())) {
-      unique.push(l);
-    }
-    if (unique.length >= 3) break;
-  }
-  if (unique.length === 0) {
-    return [
-      `${fallbackTopic} overview key facts`,
-      `${fallbackTopic} comparison pros cons latest`,
-      `${fallbackTopic} data statistics sources`,
-    ];
-  }
-  return unique;
-}
-
-export function DeepResearchAddon() {
+export function DeepResearchAddon({scope}:{scope:string}) {
   const [enabled, setEnabled] = useState<boolean>(() => {
     try {
       return typeof window !== "undefined" && window.localStorage.getItem(STORAGE_KEY) === "1";
@@ -167,15 +91,34 @@ export function DeepResearchAddon() {
       return false;
     }
   });
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("igseek:research-change", { detail: enabled }));
   }, [enabled]);
 
   const [usedToday, setUsedToday] = useState<number>(() => readDailyUsage());
   const [limitNotice, setLimitNotice] = useState<boolean>(false);
-  const [session, setSession] = useState<ResearchSession | null>(null);
+  const [latest,setSession] = useState<Session|null>(null);
+  const scopeRef=useRef(scope);scopeRef.current=scope;
+  const [collapsed,setCollapsed]=useState(false);
+  const [elapsedSec,setElapsedSec]=useState(0);
+  const session=latest?.scope===scope?latest:null;
+  const active=Boolean(session && ["plan","search","report"].includes(session.phase));
+  useEffect(()=>{
+    setSession(prev=>prev?.scope===scope?prev:null);
+    setCollapsed(false);
+  },[scope]);
+  useEffect(()=>{
+    function receive(event:Event){
+      const next=(event as CustomEvent<Session & {limit?:boolean}>).detail;
+      if(!next||next.scope!==scopeRef.current)return;
+      setUsedToday(readDailyUsage());
+      if(next.limit){setLimitNotice(true);setEnabled(false);try{window.localStorage.setItem(STORAGE_KEY,"0");}catch{}return;}
+      if(next.phase==="plan"){setCollapsed(false);setLimitNotice(false);}
+      setSession(prev=>prev && prev.startedAt>next.startedAt?prev:next);
+    }
+    window.addEventListener(EVENT,receive);
+    return ()=>window.removeEventListener(EVENT,receive);
+  },[]);
   const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
 
   const isPro = isUserProStatus();
@@ -198,18 +141,12 @@ export function DeepResearchAddon() {
     });
   };
 
-  // Timer for live elapsed seconds while research is running
-  useEffect(() => {
-    if (!session || !session.active || session.finished) return;
-    const id = window.setInterval(() => {
-      setSession((prev) =>
-        prev && prev.active && !prev.finished
-          ? { ...prev, elapsedSec: Math.max(0, Math.floor((Date.now() - prev.startedAt) / 1000)) }
-          : prev,
-      );
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [session?.active, session?.finished]);
+  useEffect(()=>{
+    if(!session)return;
+    const tick=()=>setElapsedSec(Math.max(0,Math.floor((Date.now()-session.startedAt)/1000)));
+    tick();if(!active)return;
+    const timer=window.setInterval(tick,1000);return ()=>window.clearInterval(timer);
+  },[session?.startedAt,active]);
 
   // 1. Ensure active-chat composer ALSO uses a clean "+" button (not a messy inline strip)
   // 2. Mount Deep Research button cleanly INSIDE the "+" popover menu (.apk-tools-menu-content)
@@ -248,250 +185,6 @@ export function DeepResearchAddon() {
     const observer = new MutationObserver(() => upgradeComposers());
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, []);
-
-  // Intercept POST /api/chat when Deep Research mode is enabled
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const originalFetch = window.fetch.bind(window);
-
-    const wrappedFetch: typeof window.fetch = async (input, init) => {
-      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
-
-      if (
-        !enabledRef.current ||
-        method !== "POST" ||
-        !urlStr.includes("/api/chat") ||
-        (init?.headers && new Headers(init.headers).get("x-igseek-internal-research") === "1")
-      ) {
-        return originalFetch(input, init);
-      }
-
-      // Enforce daily limit: 3/day on Free, unlimited on Pro
-      if (!isUserProStatus()) {
-        const currentUsed = readDailyUsage();
-        if (currentUsed >= FREE_DAILY_LIMIT) {
-          setUsedToday(currentUsed);
-          setLimitNotice(true);
-          setEnabled(false);
-          try {
-            window.localStorage.setItem(STORAGE_KEY, "0");
-          } catch {
-            // ignore
-          }
-          return originalFetch(input, init);
-        }
-        const updatedCount = incrementDailyUsage();
-        setUsedToday(updatedCount);
-      }
-
-      let bodyObj: Record<string, any> | null = null;
-      try {
-        if (typeof init?.body === "string") {
-          bodyObj = JSON.parse(init.body);
-        }
-      } catch {
-        bodyObj = null;
-      }
-
-      if (!bodyObj || !Array.isArray(bodyObj.messages) || bodyObj.messages.length === 0) {
-        return originalFetch(input, init);
-      }
-
-      const lastUserMsg = [...bodyObj.messages].reverse().find((m: any) => m?.role === "user");
-      const topic = String(lastUserMsg?.content || "").trim().slice(0, 600);
-      if (!topic) {
-        return originalFetch(input, init);
-      }
-
-      const baseHeaders = new Headers(init?.headers || {});
-      baseHeaders.set("x-igseek-internal-research", "1");
-      if (!baseHeaders.has("content-type")) {
-        baseHeaders.set("content-type", "application/json");
-      }
-
-      const startedAt = Date.now();
-      setSession({
-        active: true,
-        finished: false,
-        collapsed: false,
-        topic: topic.slice(0, 120),
-        phase: "plan",
-        steps: [
-          { id: "plan", label: "Формирую план исследования", status: "active" },
-          { id: "search", label: "Многошаговый поиск по источникам", status: "pending" },
-          { id: "verify", label: "Сверка фактов и пробелов", status: "pending" },
-          { id: "report", label: "Сборка подробного отчёта", status: "pending" },
-        ],
-        sources: [],
-        startedAt,
-        elapsedSec: 0,
-      });
-
-      try {
-        // Stage 1: Planning 3 distinct search sub-queries
-        const planRes = await originalFetch(urlStr, {
-          method: "POST",
-          headers: baseHeaders,
-          signal: init?.signal,
-          body: JSON.stringify({
-            ...bodyObj,
-            model: "f1",
-            reasoning: false,
-            webSearch: false,
-            councilMode: false,
-            messages: [
-              {
-                role: "user",
-                content:
-                  `Break this research question into 3 concise, distinct web search queries (one per line, no numbering, no extra text):\n\n${topic}`,
-              },
-            ],
-          }),
-        });
-        const planText = planRes.ok ? await readChatSseText(planRes) : "";
-        const subQueries = parsePlannedQueries(planText, topic.slice(0, 80));
-
-        setSession((prev) =>
-          prev
-            ? {
-                ...prev,
-                phase: "search",
-                steps: [
-                  { id: "plan", label: "План исследования готов", status: "done" },
-                  ...subQueries.map((q, idx) => ({
-                    id: `q_${idx}`,
-                    label: `Поиск ${idx + 1}`,
-                    query: q,
-                    status: "active" as const,
-                  })),
-                  { id: "verify", label: "Сверка фактов и пробелов", status: "pending" },
-                  { id: "report", label: "Сборка подробного отчёта", status: "pending" },
-                ],
-              }
-            : prev,
-        );
-
-        // Stage 2: Parallel web-search rounds
-        const collectedFindings: string[] = [];
-        const collectedSources: Array<{ domain: string; url: string }> = [];
-
-        await Promise.all(
-          subQueries.map(async (q, idx) => {
-            try {
-              const r = await originalFetch(urlStr, {
-                method: "POST",
-                headers: baseHeaders,
-                signal: init?.signal,
-                body: JSON.stringify({
-                  ...bodyObj,
-                  model: "f1",
-                  reasoning: false,
-                  webSearch: true,
-                  councilMode: false,
-                  messages: [
-                    {
-                      role: "user",
-                      content:
-                        `Use web search to investigate: "${q}". Return concise factual findings with exact figures, dates, and full source URLs.`,
-                    },
-                  ],
-                }),
-              });
-              const finding = r.ok ? await readChatSseText(r) : "";
-              if (finding) {
-                collectedFindings.push(`### Sub-query ${idx + 1}: ${q}\n${finding.slice(0, 3500)}`);
-                const urls = extractUrls(finding);
-                for (const u of urls) {
-                  if (!collectedSources.some((s) => s.url === u.url)) {
-                    collectedSources.push(u);
-                  }
-                }
-              }
-            } catch {
-              // continue with remaining queries
-            } finally {
-              setSession((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      sources: [...collectedSources].slice(0, 12),
-                      steps: prev.steps.map((s) => (s.id === `q_${idx}` ? { ...s, status: "done" } : s)),
-                    }
-                  : prev,
-              );
-            }
-          }),
-        );
-
-        // Stage 3: Cross-check & transition to final report synthesis
-        setSession((prev) =>
-          prev
-            ? {
-                ...prev,
-                phase: "report",
-                steps: prev.steps.map((s) =>
-                  s.id === "verify"
-                    ? { ...s, status: "done" }
-                    : s.id === "report"
-                      ? { ...s, status: "active" }
-                      : s,
-                ),
-              }
-            : prev,
-        );
-
-        const dossier = collectedFindings.join("\n\n");
-        const enhancedMessages = [
-          ...bodyObj.messages.slice(0, -1),
-          {
-            role: "user",
-            content:
-              `${topic}\n\n` +
-              `[IGseek Deep Research Dossier — multi-round web findings]\n` +
-              `${dossier || "Perform a thorough web-grounded analysis."}\n\n` +
-              `Instructions: Cross-check the findings above, note any gaps or conflicts, and write a comprehensive, well-structured research report in the user's language with clear headings, comparisons where helpful, and clickable Markdown links to the primary sources.`,
-          },
-        ];
-
-        const finalRes = await originalFetch(urlStr, {
-          ...init,
-          headers: baseHeaders,
-          body: JSON.stringify({
-            ...bodyObj,
-            webSearch: true,
-            reasoning: true,
-            messages: enhancedMessages,
-          }),
-        });
-
-        setSession((prev) =>
-          prev
-            ? {
-                ...prev,
-                active: false,
-                finished: true,
-                phase: "done",
-                elapsedSec: Math.max(1, Math.floor((Date.now() - startedAt) / 1000)),
-                steps: prev.steps.map((s) => ({ ...s, status: "done" })),
-              }
-            : prev,
-        );
-
-        return finalRes;
-      } catch (err) {
-        setSession((prev) =>
-          prev ? { ...prev, active: false, finished: true, phase: "error" } : prev,
-        );
-        throw err;
-      }
-    };
-
-    window.fetch = wrappedFetch;
-    return () => {
-      window.fetch = originalFetch;
-    };
   }, []);
 
   const [uiLang, setUiLang] = useState<"ru" | "en">(() => {
@@ -618,7 +311,7 @@ export function DeepResearchAddon() {
               type="button"
               onClick={() => setLimitNotice(false)}
               className="rounded-lg px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent"
-              aria-label="Закрыть"
+              aria-label={isRu ? "Закрыть" : "Close"}
             >
               ✕
             </button>
@@ -630,10 +323,10 @@ export function DeepResearchAddon() {
       {session && (
         <div
           className="ig-dr-card fixed bottom-28 left-1/2 z-40 w-[min(92vw,540px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-border/80 bg-background/90 p-3.5 shadow-2xl backdrop-blur-xl"
-          role="status"
-          aria-live="polite"
+          role="region"
+          aria-label={isRu?"Глубокое исследование":"Deep Research"}
         >
-          {session.active && (
+          {active && (
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-primary/15">
               <div className="ig-dr-scanbar h-full w-2/5 rounded-full bg-gradient-to-r from-transparent via-primary to-transparent" />
             </div>
@@ -642,7 +335,7 @@ export function DeepResearchAddon() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                {session.active && (
+                {active && (
                   <span className="ig-dr-orbit pointer-events-none absolute inset-0 rounded-xl border border-dashed border-primary/50" />
                 )}
                 <TelescopeIcon size={16} />
@@ -650,11 +343,11 @@ export function DeepResearchAddon() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                   <span>
-                    {session.active
+                    {active
                       ? isRu
                         ? "Глубокое исследование"
                         : "Deep Research"
-                      : session.phase === "error"
+                      : session.phase === "cancelled" ? (isRu ? "Исследование отменено" : "Research cancelled") : session.phase === "error"
                         ? isRu
                           ? "Ошибка исследования"
                           : "Research error"
@@ -663,7 +356,7 @@ export function DeepResearchAddon() {
                           : "Research complete"}
                   </span>
                   <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {session.elapsedSec}s
+                    {elapsedSec}s
                   </span>
                 </div>
                 <p className="truncate text-[11px] text-muted-foreground">{session.topic}</p>
@@ -673,17 +366,18 @@ export function DeepResearchAddon() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setSession((p) => (p ? { ...p, collapsed: !p.collapsed } : p))}
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed(v=>!v)}
                 className="rounded-lg px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                {session.collapsed ? "Показать" : "Свернуть"}
+                {collapsed ? (isRu ? "Показать" : "Show") : (isRu ? "Свернуть" : "Collapse")}
               </button>
-              {!session.active && (
+              {!active && (
                 <button
                   type="button"
                   onClick={() => setSession(null)}
                   className="rounded-lg px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                  aria-label="Закрыть"
+                  aria-label={isRu ? "Закрыть" : "Close"}
                 >
                   ✕
                 </button>
@@ -691,55 +385,12 @@ export function DeepResearchAddon() {
             </div>
           </div>
 
-          {!session.collapsed && (
-            <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
-              {session.steps.map((step) => (
-                <div key={step.id} className="flex items-start gap-2 text-xs">
-                  <span
-                    className={`mt-1 h-2 w-2 shrink-0 rounded-full transition-colors ${
-                      step.status === "done"
-                        ? "bg-emerald-500"
-                        : step.status === "active"
-                          ? "animate-pulse bg-primary"
-                          : "bg-muted-foreground/30"
-                    }`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className={
-                        step.status === "active"
-                          ? "font-medium text-foreground"
-                          : step.status === "done"
-                            ? "text-muted-foreground"
-                            : "text-muted-foreground/60"
-                      }
-                    >
-                      {step.label}
-                    </span>
-                    {step.query && (
-                      <p className="truncate text-[11px] text-muted-foreground/80">«{step.query}»</p>
-                    )}
-                  </div>
-                </div>
-              ))}
-
-              {session.sources.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1.5">
-                  {session.sources.map((src) => (
-                    <a
-                      key={src.url}
-                      href={src.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                    >
-                      <span>{src.domain}</span>
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {!collapsed && <div className="mt-2 border-t border-border/60 pt-2">
+            <ResearchEvidencePanel isRu={isRu} topic={session.topic} phase={session.phase}
+              rounds={session.rounds} sources={session.sources} />
+            {session.phase==="done" && <p className="mt-1 text-[11px] text-muted-foreground">{isRu?"Выводы отчёта сформулировала модель. Сверяйте ссылки с найденными источниками.":"The report is model-written. Compare its citations with the sources returned above."}</p>}
+            {active && <p className="mt-1 text-[11px] text-muted-foreground">{isRu?"До окончания исследования оставьте чат открытым.":"Keep this chat open until the research finishes."}</p>}
+          </div>}
         </div>
       )}
     </>

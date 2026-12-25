@@ -1,7 +1,7 @@
 // Plan visual operations once, from the human's current instruction. A generic
 // "generate" says nothing about the output medium. Never use a previous answer,
 // an attached document's contents, or a filename as an image-generation prompt.
-import { explicitPhotoSubject } from "./photo-relevance.ts";
+import { explicitPhotoSubject, noPhotoLookup, stripPhotoCreationDenial } from "./photo-relevance.ts";
 
 const visualNoun = /(?:^|[^\p{L}\p{N}])(?:картин(?:к[а-яё]*|[ауые])|изображени[а-яё]*|фото(?:графи[а-яё]*)?|фотк[а-яё]*|сним[ко][а-яё]*|арт(?:ы|а)?|открытк[а-яё]*|лого(?:тип[а-яё]*)?|аватар[а-яё]*|постер[а-яё]*|обложк[а-яё]*|иллюстраци[а-яё]*|баннер[а-яё]*|рисун[а-яё]*|портрет[а-яё]*|drawings?|sketches?|images?|pictures?|photos?|photographs?|art|artwork|logos?|illustrations?|posters?|portraits?|banners?|avatars?|cover art)(?![\p{L}\p{N}])/iu;
 const typedOutput = /(?:\.(?:txt|csv|tsv|md|json|yaml|yml|zip|pdf|docx?|pptx?|xlsx?|html?)(?![\p{L}\p{N}])|(?:текстов[а-яё]*|скачиваем[а-яё]*)\s+(?:файл|документ)|(?:в|как)\s+(?:одн[а-яё]*\s+)?(?:файл|таблиц|документ|архив)|\b(?:text|markdown|csv|json|zip)\s+(?:file|document|archive)\b|\b(?:in|as|into)\s+(?:a |an?\s+downloadable\s+)?(?:file|document|spreadsheet|archive)\b)/iu;
@@ -14,7 +14,7 @@ const draw = /^(?:нарисуй(?:те)?|изобрази(?:те)?|сфотка
 const generate = /^(?:сгенерируй(?:те)?|нагенерируй(?:те)?|создай(?:те)?|сделай(?:те)?|генерируй(?:те)?|generate|create|make|design)\s+/iu;
 const edit = /^(?:отредактируй|поменяй|измени|перекрась|убери|удали|добавь|замени|отретушируй|улучши|сделай|перерисуй|дорисуй|edit|modify|change|remove|add|replace|restyle|retouch|make)\s+/iu;
 const visualChange = /(?:\b(?:retouch|restyle)\b|перекрась|дорисуй|перерисуй|отретушируй|(?:^|\s)(?:фон[а-яё]*|цвет[а-яё]*|лиц[оаеу]|глаз[а-яё]*|волос[а-яё]*|шляп[а-яё]*|одежд[а-яё]*|надпис[а-яё]*|ярче|темнее|светлее|размыт[а-яё]*|неб[оае]|на (?:н[её]м|ней)|ему|ей|на фото|в стиле|background|colou?rs?|face|hair|eyes?|clothes|hat|brighter|darker|blurred|sky|lighting|contrast|saturation)(?:\s|[,.!?]|$))/iu;
-const lookUp = /^(?:покажи|найди|поищи|скинь|пришли|отправь|выведи|прикрепи|show|find|search|send)\s+/iu;
+const lookUp = /^(?:покажи|найди|поищи|скинь|пришли|отправь|выведи|прикрепи|show|find|search(?:\s+for)?|look\s+for|send)\s+/iu;
 // Between a generic creation verb and its object allow modifiers, not arbitrary
 // nouns or prepositions: "two beautiful pictures" but not "a caption for a picture".
 const modifier = /^(?:мне|нам|ещ[её]|эту|это|этот|эти|моё|мою|мой|пожалуйста|од(?:но|ну|ин)|дв[еа]|три|четыре|пять|несколько|пару|много|очень|[а-яё]+(?:ую|юю|ое|ее|ие|ые|ый|ий|ой|ых|их)|me|us|please|an?|the|this|these|that|my|our|some|another|one|two|three|four|five|several|new|real|realistic|actual|beautiful|cute|red|blue|green|golden|white|black|dark|light|colourful|colorful|pixel|digital|abstract|detailed|watercolou?r|cinematic|photorealistic|stylized|high-resolution|high-quality|vector|3d|\d{1,3})$/iu;
@@ -42,17 +42,36 @@ export function chatVisualIntent(instruction: string, imageMode: boolean, hasEdi
   const clean = instruction.trim();
   const text = clean.replace(/^(?:(?:пожалуйста|ладно|тогда|просто|please|just|hey)[,\s]+)*(?:(?:можешь|можете|можно|давай|can you|could you|would you)\s+)?(?:(?:пожалуйста|please)[,\s]+)?/iu, "")
     .replace(/^нарисовать\s+/iu, "нарисуй ").replace(/^сгенерировать\s+/iu, "сгенерируй ");
-  const denied = noVisual.test(text) || noVisualTask.test(clean);
-  if (!text || denied) return noVisualResult;
+  const lookupText = stripPhotoCreationDenial(text);
+  const creationDenied = lookupText !== text;
+  if (!lookupText || noVisual.test(lookupText) || noPhotoLookup.test(lookupText) || noVisualTask.test(clean)) return noVisualResult;
+  if (creationDenied) {
+    // A real photo request is a separate operation: never let the user's
+    // negation turn into a generation prompt (including stale image mode).
+    // Only explicit lookups may survive removal of a creation denial.
+    if (typedOutput.test(lookupText) || terminalCommand.test(lookupText) ||
+        asksForWords.test(lookupText) || editNonVisualObject.test(lookupText) || textAsMedium.test(lookupText)) return noVisualResult;
+    const photo = explicitPhotoSubject(lookupText);
+    const search = Boolean(photo) || lookUp.test(lookupText) && visualDeliverable(lookupText.replace(lookUp, ""));
+    return {...noVisualResult, search, photo:search ? photo : null};
+  }
   // Slash mode explicitly requests a picture; ordinary UI mode must not
   // silently reinterpret a new text-file instruction or a negation.
   if (imageCommand.test(text)) return {...noVisualResult, direct:true, generate:true};
   if (typedOutput.test(text) || terminalCommand.test(text) || asksForWords.test(text) || editNonVisualObject.test(text) || textAsMedium.test(text)) return noVisualResult;
-  if (imageMode) return {...noVisualResult, direct:true, generate:true};
+  const photo = explicitPhotoSubject(text);
+  // A mode is a fallback for open-ended prompts, not permission to synthesize
+  // a picture that the user explicitly asked us to retrieve from a source.
+  if (imageMode) {
+    const retrieval = /^(?:найди|поищи|find|search\s+for|look\s+for)\s/iu.test(text)
+      || /(?:реальн[а-яё]*|\breal\b|википеди[а-яё]*|\bwikipedia\b)/iu.test(text);
+    if (photo && retrieval && lookUp.test(text) && visualDeliverable(text.replace(lookUp, "")))
+      return {...noVisualResult, search:true, photo};
+    return {...noVisualResult, direct:true, generate:true};
+  }
   const noun = visualNoun.test(text);
   const wantsEdit = hasEditableImage && edit.test(text) &&
     (visualChange.test(text) || noun && !/^(?:сделай|make)\s/iu.test(text) && visualDeliverable(text.replace(edit,"")));
-  const photo = explicitPhotoSubject(text);
   const search = !wantsEdit && (Boolean(photo) || lookUp.test(text) && visualDeliverable(text.replace(lookUp, "")));
   const wantsGeneration = !wantsEdit && !search && (
     draw.test(text) && !/^draw (?:a )?(?:conclusions?|comparisons?|parallels?|lots|money|funds)\b/iu.test(text) ||

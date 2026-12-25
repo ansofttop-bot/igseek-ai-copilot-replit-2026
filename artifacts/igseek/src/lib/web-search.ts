@@ -1,3 +1,5 @@
+import { parseResearchQuery, selectResearchHits, focusedResearchQuery } from "./research-relevance";
+
 export interface WebSearchHit {
   title: string;
   url: string;
@@ -8,6 +10,7 @@ export interface WebSearchHit {
 export interface WebSearchRichResult {
   hits: WebSearchHit[];
   groundedSummary?: string;
+  discardedCount?: number;
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -59,7 +62,7 @@ function isRelevantHit(title: string, snippet: string, url: string, keywords: st
 }
 
 
-async function searchDuckDuckGoInstant(query: string): Promise<WebSearchHit[]> {
+async function searchDuckDuckGoInstant(query: string, research=false): Promise<WebSearchHit[]> {
   try {
     const res = await fetch(
       `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
@@ -73,7 +76,7 @@ async function searchDuckDuckGoInstant(query: string): Promise<WebSearchHit[]> {
     const hits: WebSearchHit[] = [];
     if (data?.AbstractText && data?.AbstractURL) {
       hits.push({
-        title: String(data.Heading || query),
+        title: String(data.Heading || (research ? "" : query)),
         url: String(data.AbstractURL),
         snippet: String(data.AbstractText).slice(0, 420),
         source: String(data.AbstractSource || "DuckDuckGo IA"),
@@ -93,7 +96,7 @@ async function searchDuckDuckGoInstant(query: string): Promise<WebSearchHit[]> {
   }
 }
 
-async function searchDuckDuckGoHtml(query: string): Promise<WebSearchHit[]> {
+async function searchDuckDuckGoHtml(query: string, research=false): Promise<WebSearchHit[]> {
   try {
     const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
       headers: {
@@ -110,7 +113,7 @@ async function searchDuckDuckGoHtml(query: string): Promise<WebSearchHit[]> {
       return [];
     }
 
-    const blocks = html.split(/class="result\s+results_links/).slice(1, 10);
+    const blocks = html.split(/class="result\s+results_links/).slice(1, research ? 19 : 10);
     const hits: WebSearchHit[] = [];
     for (const block of blocks) {
       const aMatch = block.match(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
@@ -130,7 +133,7 @@ async function searchDuckDuckGoHtml(query: string): Promise<WebSearchHit[]> {
       if (title) {
         hits.push({ title, url: href, snippet, source: "DuckDuckGo" });
       }
-      if (hits.length >= 6) break;
+      if (hits.length >= (research ? 12 : 6)) break;
     }
     return hits;
   } catch {
@@ -138,10 +141,10 @@ async function searchDuckDuckGoHtml(query: string): Promise<WebSearchHit[]> {
   }
 }
 
-async function searchBingRss(query: string): Promise<WebSearchHit[]> {
+async function searchBingRss(query: string, research=false): Promise<WebSearchHit[]> {
   const isCyr = /[а-яА-ЯёЁ]/.test(query);
   const keywords = extractQueryKeywords(query);
-  const relaxed = keywords.slice(0, 4).join(" ");
+  const relaxed = research ? "" : keywords.slice(0, 4).join(" ");
   const attempts = isCyr
     ? [
         `q=${encodeURIComponent(query)}&format=rss&cc=RU`,
@@ -168,12 +171,12 @@ async function searchBingRss(query: string): Promise<WebSearchHit[]> {
       const itemRe =
         /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>[\s\S]*?<description>([\s\S]*?)<\/description>[\s\S]*?<\/item>/g;
       let m: RegExpExecArray | null;
-      while ((m = itemRe.exec(xml)) && hits.length < 6) {
+      while ((m = itemRe.exec(xml)) && hits.length < (research ? 12 : 6)) {
         const title = stripHtmlTags(m[1]).slice(0, 200);
         const url = decodeHtmlEntities(m[2]).trim();
         const snippet = stripHtmlTags(m[3]).slice(0, 420);
         if (!title || !url.startsWith("http")) continue;
-        if (isRelevantHit(title, snippet, url, keywords)) {
+        if (research || isRelevantHit(title, snippet, url, keywords)) {
           hits.push({ title, url, snippet, source: "Bing" });
         }
       }
@@ -184,7 +187,7 @@ async function searchBingRss(query: string): Promise<WebSearchHit[]> {
   return [];
 }
 
-async function searchGoogleNewsRss(query: string): Promise<WebSearchHit[]> {
+async function searchGoogleNewsRss(query: string, research=false): Promise<WebSearchHit[]> {
   const isCyr = /[а-яА-ЯёЁ]/.test(query);
   const keywords = extractQueryKeywords(query);
   const locale = isCyr ? "hl=ru&gl=RU&ceid=RU:ru" : "hl=en-US&gl=US&ceid=US:en";
@@ -199,7 +202,7 @@ async function searchGoogleNewsRss(query: string): Promise<WebSearchHit[]> {
     const itemRe =
       /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>(?:[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>)?[\s\S]*?(?:<description>([\s\S]*?)<\/description>)?[\s\S]*?<\/item>/g;
     let m: RegExpExecArray | null;
-    while ((m = itemRe.exec(xml)) && hits.length < 5) {
+    while ((m = itemRe.exec(xml)) && hits.length < (research ? 12 : 5)) {
       const title = stripHtmlTags(m[1]).slice(0, 200);
       const url = decodeHtmlEntities(m[2]).trim();
       const pub = m[3] ? stripHtmlTags(m[3]) : "";
@@ -208,8 +211,8 @@ async function searchGoogleNewsRss(query: string): Promise<WebSearchHit[]> {
         .filter(Boolean)
         .join(" • ")
         .slice(0, 360);
-      if (title && url.startsWith("http") && isRelevantHit(title, snippet, url, keywords)) {
-        hits.push({ title, url, snippet: snippet || title, source: "Google News" });
+      if (title && url.startsWith("http") && (research || isRelevantHit(title, snippet, url, keywords))) {
+        hits.push({ title, url, snippet: research ? snippet : (snippet || title), source: "Google News" });
       }
     }
     return hits;
@@ -218,14 +221,14 @@ async function searchGoogleNewsRss(query: string): Promise<WebSearchHit[]> {
   }
 }
 
-async function searchWikipedia(query: string): Promise<WebSearchHit[]> {
+async function searchWikipedia(query: string, research=false): Promise<WebSearchHit[]> {
   const isCyr = /[а-яА-ЯёЁ]/.test(query);
   const keywords = extractQueryKeywords(query);
   const relaxed = keywords.slice(0, 3).join(" ") || query;
   const hosts = isCyr ? ["ru.wikipedia.org", "en.wikipedia.org"] : ["en.wikipedia.org", "ru.wikipedia.org"];
 
   for (const host of hosts) {
-    for (const term of [query, relaxed]) {
+    for (const term of research ? [query] : [query, relaxed]) {
       if (!term) continue;
       try {
         const res = await fetch(
@@ -294,17 +297,21 @@ async function fetchPageExcerpt(url: string): Promise<string> {
   }
 }
 
-export async function searchWebRich(query: string, limit = 6): Promise<WebSearchRichResult> {
+export async function searchWebRich(query: string, limit = 6, profile: "normal"|"research" = "normal"): Promise<WebSearchRichResult> {
   const cleanQ = query.trim();
   if (!cleanQ) return { hits: [] };
-  const focusedQ = buildFocusedQuery(cleanQ);
+  const research = profile === "research";
+  const parsed = research ? parseResearchQuery(cleanQ) : undefined;
+  if(parsed && (parsed.invalidSite || !parsed.text)) return {hits:[],discardedCount:0};
+  const focusedQ = parsed ? focusedResearchQuery(cleanQ) : buildFocusedQuery(cleanQ);
+  if(!focusedQ) return {hits:[],...(research?{discardedCount:0}:{})};
 
   const [ddgIaRes, ddgRes, bingRes, gnewsRes, wikiRes] = await Promise.allSettled([
-    searchDuckDuckGoInstant(focusedQ),
-    searchDuckDuckGoHtml(focusedQ),
-    searchBingRss(focusedQ),
-    searchGoogleNewsRss(focusedQ),
-    searchWikipedia(focusedQ),
+    searchDuckDuckGoInstant(focusedQ,research),
+    searchDuckDuckGoHtml(focusedQ,research),
+    searchBingRss(focusedQ,research),
+    searchGoogleNewsRss(focusedQ,research),
+    searchWikipedia(focusedQ,research),
   ]);
 
   const combined: WebSearchHit[] = [
@@ -314,6 +321,10 @@ export async function searchWebRich(query: string, limit = 6): Promise<WebSearch
     ...(gnewsRes.status === "fulfilled" ? gnewsRes.value : []),
     ...(wikiRes.status === "fulfilled" ? wikiRes.value : []),
   ];
+
+  // Research ranks ALL bounded provider candidates before truncation and never
+  // replaces the provider's evidence snippet with an arbitrary page excerpt.
+  if(research) return selectResearchHits(cleanQ,combined,limit);
 
   const seenUrls = new Set<string>();
   const unique: WebSearchHit[] = [];

@@ -208,12 +208,12 @@ export function SubscriptionPanel({
       accent: false,
       features: isRu
         ? [
-            "Чат, веб-поиск и терминал Debian Linux",
+            "Чат и веб-поиск",
             "5 фото в сутки, 4 запуска планов ассистента и 4 запуска Engine",
             "До 12 фактов в облачной памяти",
           ]
         : [
-            "Chat, web search, and Debian Linux terminal",
+            "Chat and web search",
             "5 photos per day, 4 Assistant plan runs, and 4 Engine runs",
             "Up to 12 saved facts in Cloud Memory",
           ],

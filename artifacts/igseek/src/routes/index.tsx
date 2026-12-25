@@ -102,20 +102,20 @@ export const Route = createFileRoute("/")({
   },
   head: () => ({
     meta: [
-      { title: "IGseek — AI chat, code and voice in one workspace" },
+      { title: "IGseek AI: chat, code and voice" },
       {
         name: "description",
         content:
           "Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek.",
       },
-      { property: "og:title", content: "IGseek — AI chat, code and voice in one workspace" },
+      { property: "og:title", content: "IGseek AI: chat, code and voice" },
       {
         property: "og:description",
         content:
           "Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave.",
       },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Landing,
@@ -525,6 +525,7 @@ function Landing() {
                 ) : (
                   <Welcome
                     demo={example}
+                    openWorkspace={signIn}
                     onPick={(prompt) => {
                       setDraft((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
                       field.current?.focus();

@@ -1,3 +1,7 @@
+import { readBrowserPreview, type BrowserPreview } from "./browser-preview";
+import { backgroundStatus, type BackgroundState } from "./background-chat-client";
+import { readArtifactFrame, type Artifact } from "./artifact-payload";
+import { VECTOR_ANIMATION_LANGUAGE, parseVectorAnimation } from "./vector-animation";
 import { refreshCollection, requireOwner, uploadConfirmed } from "./sync-repair";
 import { keepLocal, ownedBy } from "./sync-merge";
 import {
@@ -174,6 +178,9 @@ export interface SyncedProjectRow {
 }
 
 export interface SyncedChatMessageRow {
+  background_status?: BackgroundState;
+  background_deadline?: string;
+  background_preview?: BrowserPreview;
   id: string;
   chat_id: string;
   role: "user" | "assistant";
@@ -215,6 +222,7 @@ export interface CloudEngineMessage {
   role: "user" | "assistant";
   content: string;
   filesUpdated?: string[];
+  artifacts?: Artifact[];
   limitCooldown?: {
     scope: "engine" | "chat" | "flow" | "image";
     used?: number;
@@ -792,6 +800,9 @@ export function subscribeCloudChatMessages(
       filtered.push({
         id,
         chat_id: msgChatId,
+        background_status: backgroundStatus(data.background_status),
+        background_deadline: typeof data.background_deadline === "string" ? data.background_deadline : undefined,
+        background_preview: data.background_preview ? readBrowserPreview(JSON.stringify(data.background_preview)) : undefined,
         role: data.role === "assistant" ? "assistant" : "user",
         content: String(data.content ?? ""),
         reasoning: data.reasoning ?? null,
@@ -1124,10 +1135,22 @@ export async function saveCloudEngineProject(
     totalBytes += val.length;
   }
 
+  let sceneBudget = Math.max(0, Math.min(80_000, 750_000-totalBytes));
+  const engineScenes = (value: unknown) => {
+    if(!Array.isArray(value))return [];
+    const result:Artifact[]=[];
+    for(const item of value.slice(0,4)){
+      const a=readArtifactFrame(JSON.stringify(item));
+      if(!a||a.language!==VECTOR_ANIMATION_LANGUAGE||a.content.length>sceneBudget||!parseVectorAnimation(a.content))continue;
+      sceneBudget-=a.content.length;result.push(a);
+    }
+    return result;
+  };
   const trimmedMessages = (input.chatMessages || []).slice(-200).map((m) => ({
     id: String(m.id || `msg_${Date.now()}`),
     role: m.role === "user" ? ("user" as const) : ("assistant" as const),
     content: String(m.content || "").slice(0, 60_000),
+    ...(m.artifacts?.length?{artifacts:engineScenes(m.artifacts)}:{}),
     ...(Array.isArray(m.filesUpdated) && m.filesUpdated.length > 0
       ? { filesUpdated: m.filesUpdated.slice(0, 50) }
       : {}),

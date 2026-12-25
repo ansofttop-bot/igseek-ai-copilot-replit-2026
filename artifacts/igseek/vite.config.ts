@@ -57,6 +57,11 @@ export default defineConfig({
   },
   root: path.resolve(import.meta.dirname),
   build: {
+    // Independent HTML entry: the public fixture never boots the account, database or chat router.
+    rolldownOptions: { input: {
+      index: path.resolve(import.meta.dirname, 'index.html'),
+      animation: path.resolve(import.meta.dirname, 'animation-demo.html'),
+    } },
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
   },

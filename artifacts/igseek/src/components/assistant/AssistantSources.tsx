@@ -4,14 +4,15 @@ import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, D
 import { firebaseClient } from "@/lib/firebase-service";
 import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type SourceDraft } from "@/lib/assistant-sources";
 
-type Props = { uid: string | null; en: boolean; disabled: boolean; sources: SourceDraft[]; change: (next: SourceDraft[]) => void; onBackToMessage?: () => void };
+type Props = { uid: string | null; en: boolean; disabled: boolean; sources: SourceDraft[]; change: (next: SourceDraft[]) => void; onBackToMessage?: () => void; compact?: boolean };
 const button = "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50";
-export function AssistantSources({uid, en, disabled, sources, change, onBackToMessage}: Props) {
+export function AssistantSources({uid, en, disabled, sources, change, onBackToMessage, compact = false}: Props) {
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const [items, setItems] = useState<SourceDraft[] | null>(null);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const returnToMessage = useRef(false);
   const active = useRef<AbortController | null>(null);
   const cancel = () => { active.current?.abort(); active.current = null; };
   useEffect(() => cancel, []);
@@ -52,14 +53,18 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
     finally { finish(job); }
   };
   const title = en ? "Attach sources" : "Прикрепить источники";
-  return <div className="mb-1 flex min-w-0 items-center gap-2 text-xs">
+  const triggerName = sources.length ? (en ? `Sources (${sources.length})` : `Источники (${sources.length})`) : title;
+  return <div className={compact ? "ig-compose-source" : "mb-1 flex min-w-0 items-center gap-2 text-xs"}>
     <Dialog open={open} onOpenChange={next => { cancel(); setReading(false); setError(""); setItems(null); setOpen(next); }}>
-      <DialogTrigger asChild><button type="button" className={button} disabled={disabled}
+      <DialogTrigger asChild><button type="button" className={compact ? "ig-compose-attachment" : button} aria-label={compact ? triggerName : undefined} title={compact ? triggerName : undefined} disabled={disabled}
         onPointerDown={event => {
           // A focused composer shrinks on blur. Keep the trigger in place until click.
           if (document.activeElement instanceof HTMLTextAreaElement) event.preventDefault();
-        }}><Paperclip size={14} />{sources.length ? (en ? `Sources (${sources.length})` : `Источники (${sources.length})`) : title}</button></DialogTrigger>
-      <DialogContent className="max-h-[80dvh] w-[94vw] max-w-lg overflow-y-auto rounded-xl p-4 sm:p-5">
+        }}><Paperclip aria-hidden="true" size={compact ? 19 : 14} />{compact ? (sources.length > 0 && <small aria-hidden="true">{sources.length}</small>) : triggerName}</button></DialogTrigger>
+      <DialogContent onCloseAutoFocus={compact ? event => {
+        if (returnToMessage.current && onBackToMessage) { event.preventDefault(); onBackToMessage(); }
+        returnToMessage.current = false;
+      } : undefined} className="max-h-[80dvh] w-[94vw] max-w-lg overflow-y-auto rounded-xl p-4 sm:p-5">
         <DialogTitle className="pr-6">{title}</DialogTitle>
         <DialogDescription>{en ? "Only the text shown below and your question go to the model when you send. This reply uses no tools or memory and isn’t saved in history." : "После отправки модель получит только ваш вопрос и показанный ниже текст. Ответ не использует инструменты или память и не сохраняется в истории."}</DialogDescription>
         <div className="flex flex-wrap gap-2">
@@ -85,9 +90,9 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
             <button type="button" aria-label={(en ? "Remove " : "Убрать ") + s.name} className={button} disabled={reading} onClick={() => change(sources.filter((_, n) => n !== i))}><X size={14}/></button>
           </div>
         </li>)}</ul>}
-        <DialogClose asChild><button type="button" className={button+" justify-center"} onClick={onBackToMessage}>{en ? "Back to message" : "Вернуться к сообщению"}</button></DialogClose>
+        <DialogClose asChild><button type="button" className={button+" justify-center"} onClick={() => { if (compact) returnToMessage.current = true; else onBackToMessage?.(); }}>{en ? "Back to message" : "Вернуться к сообщению"}</button></DialogClose>
       </DialogContent>
     </Dialog>
-    {sources.length > 0 && <span className="min-w-0 truncate text-muted-foreground" title={sources.map(s => s.name).join(", ")}>{en ? "This message only: " : "Только для этого сообщения: "}{sources.map(s => s.name).join(", ")}</span>}
+    {!compact && sources.length > 0 && <span className="min-w-0 truncate text-muted-foreground" title={sources.map(s => s.name).join(", ")}>{en ? "This message only: " : "Только для этого сообщения: "}{sources.map(s => s.name).join(", ")}</span>}
   </div>;
 }

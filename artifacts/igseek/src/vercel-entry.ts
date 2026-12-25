@@ -1,6 +1,6 @@
 // Bumped whenever the Vercel catch-all handler bundle contract changes.
 export const IGSEEK_HANDLER_BUILD_ID = "igseek-global-stability-v2";
-export { handleChatPost } from "./routes/api/chat";
+export { handleChatPost, handlePlaybookStepPost, handleAssistantReferencePost, handleAirRevisionPost } from "./routes/api/chat";
 export { handleMemoryRequest } from "./routes/api/memory";
 export { handleLibraryRequest } from "./routes/api/library";
 export { handleFlowRequest } from "./routes/api/flow";
@@ -9,6 +9,7 @@ export { handleTranscribePost } from "./routes/api/transcribe";
 export { handleGitHubAuth } from "./routes/api/auth-github";
 export { handleSubscriptionRequest } from "./routes/api/subscription";
 export { handleSyncRequest } from "./routes/api/sync";
+export { handleAssistantBrowserControl } from "./lib/assistant-browser-control";
 export { handleAssistantRequest } from "./lib/assistant-server";
 export { handleDeviceConnectorRequest } from "./lib/device-connector-server";
 export { startAssistantScheduler } from "./lib/assistant-server/background";
@@ -26,3 +27,5 @@ export { handleCreateDonation } from "./routes/api/create-donation";
 export { handleSkillsRequest, loadSkillsCatalog, getSkillById, listSkillsSummary, selectSkillsForText, buildSkillsPromptBlock, getProjectMapDigest, getProjectMapPointer } from "./lib/skills-service";
 
 export { searchWebImages, handlePhotoSearch } from "./lib/photo-search";
+
+export { handleBackgroundChat } from "./lib/background-chat-server";

@@ -35,10 +35,12 @@ export function Welcome({
   onPick,
   show = true,
   demo,
+  openWorkspace,
 }: {
   onPick: (s: string) => void;
   show?: boolean;
   demo?: () => void;
+  openWorkspace?: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -80,22 +82,32 @@ export function Welcome({
       run: () => onPick(t("Ask what I want to learn, then explain it with an everyday example and quiz me.")),
     },
   ];
+  const guestIntro = demo && <>
+    <Signal />
+    <h1>{t("IGseek AI: chat, code and voice")}</h1>
+    <p>{t("Ask a question in Chat, build and preview a web page in Engine, or speak with Wave.")}</p>
+    <div className="flex flex-wrap items-baseline justify-center gap-x-4">
+    <a className="seek-guest-open" href="/app" onClick={e => {
+      if (openWorkspace && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault(); openWorkspace();
+      }
+    }}>{t("Open IGseek")}<ArrowUpRight size={17} aria-hidden /></a>
+    <a href="/animation-demo.html" target="_blank" rel="noopener" title={lang === "ru" ? "Откроется в новой вкладке" : "Opens in a new tab"} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{lang === "ru" ? "Попробовать анимацию" : "Try the animation"}</a>
+    </div>
+  </>;
   if (show && demo && (lang === "ru" || lang === "en")) {
     const ru = lang === "ru";
     return (
       <section className="seek-welcome seek-intro">
-        <Signal />
-        <h1>{ru ? "От идеи до сайта в IGseek" : "From idea to website with IGseek"}</h1>
-        <p>{ru ? "Составьте план в чате, напишите текст и передайте задачу в Engine." : "Plan in chat, draft your copy and build in Engine."}</p>
+        {guestIntro}
         <StartExamples ru={ru} pick={onPick} demo={demo} />
         <small>{ru ? "Выберите пример и измените запрос. После входа вы сами решите, когда его отправить." : "Choose an example and edit the prompt. After signing in, you decide when to send it."}</small>
       </section>
     );
   }
   return (
-    <section className="seek-welcome">
-      <Signal />
-      <h1>{t("How can I help today?")}</h1>
+    <section className={demo ? "seek-welcome seek-intro" : "seek-welcome"}>
+      {guestIntro || <><Signal /><h1>{t("How can I help today?")}</h1></>}
       {show && (
         <>
           <div

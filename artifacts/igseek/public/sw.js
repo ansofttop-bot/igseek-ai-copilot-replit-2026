@@ -80,6 +80,14 @@ self.addEventListener('fetch', event => {
     || r.headers.has('range') || r.destination === 'video') return;
 
   if (r.mode === 'navigate') {
+    // This standalone public document must NEVER fall through to a cached account's SPA.
+    if (url.pathname === APP_ROOT + 'animation-demo.html') {
+      event.respondWith(fetch(r).catch(() => new Response(
+        'Animation demo is offline. Reconnect and reload. / Нет сети. Подключитесь и обновите страницу с анимацией.',
+        { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } },
+      )));
+      return;
+    }
     event.respondWith(fetch(r).catch(async () =>
       (await caches.match(APP_ROOT + SHELL.entry, { cacheName: CACHE_NAME }).catch(() => undefined))
         || new Response('IGseek is offline. Reconnect and reload. / Нет сети. Подключитесь и обновите страницу.', {

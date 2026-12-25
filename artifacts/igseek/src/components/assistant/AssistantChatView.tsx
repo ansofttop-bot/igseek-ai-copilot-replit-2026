@@ -1,7 +1,13 @@
+import { AssistantWelcome } from "./AssistantWelcome";
 import { WebImageCard } from "@/components/workspace/WebImageCard";
 import { readWebImageFrame, type WebImagePayload } from "@/lib/web-image-payload";
 import { DeviceConnectorTool } from "@/components/device-connector/DeviceConnectorTool";
+import { AssistantBrowserPreview, type BrowserControlReply } from "./AssistantBrowserPreview";
+import { AssistantMarkdown } from "@/components/workspace/AssistantMarkdown";
+import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
 import { AssistantTaskRunner } from "./AssistantTaskRunner";
+import { AssistantBrief } from "./AssistantBrief";
+import { addBriefToDraft } from "@/lib/assistant-brief";
 import { transcriptKey, type AssistantThread } from "@/lib/assistant-threads";
 import { AssistantThreadPicker } from "./AssistantThreadPicker";
 import { useAssistantThreads } from "./useAssistantThreads";
@@ -12,6 +18,7 @@ import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
 import type { SourceDraft } from "@/lib/assistant-sources";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { chatWithGitHub } from "@/lib/github-agent";
+import { backgroundRunning, cancelBackgroundChat, forgetBackgroundJob, watchBackgroundRecovery, saveBackgroundLocalResult, type BackgroundState } from "@/lib/background-chat-client";
 import { getGitHubConnection } from "@/lib/plugins-store";
 import { githubLookup } from "@/lib/github-read";
 import { createPortal } from "react-dom";
@@ -21,6 +28,7 @@ import {
   Check,
   Code2,
   Copy,
+  Film,
   Globe,
   Mail,
   ArrowDown,
@@ -36,26 +44,37 @@ import { useT } from "@/lib/i18n";
 import { auth } from "@/lib/firebase";
 import { firebaseClient as supabase } from "@/lib/firebase-service";
 import { getStoredSubscriptionProof } from "@/lib/subscription-client";
+import { requestsCalendarAccess } from "@/lib/calendar-access-intent";
 import { getWorkspaceAccessToken } from "@/lib/google-workspace-auth";
 import { handleNotificationFrame } from "@/lib/notifications";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
 import { readTextDelta } from "@/lib/sse-decoder";
-import { assistantContext, readAssistantStream } from "@/lib/assistant-stream";
+import { assistantContext, buildAssistantAnchoredContext, canAnchorAssistantTurn, readAssistantStream } from "@/lib/assistant-stream";
+import { AssistantReferenceAction, AssistantReferencePanel } from "./AssistantReference";
+import { plainReferenceText, REFERENCE_MAX_TURN } from "@/lib/assistant-reference";
 import { apiErrorMessage, readApiError } from "@/lib/api-response";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
-import { ToolProgress } from "@/components/workspace/ToolProgress";
+import { AssistantToolReceipt } from "./AssistantToolReceipt";
+import "@/styles/assistant-composer.css";
 import { Composer } from "@/components/workspace/WorkspaceShell";
 import { type FoxActivityState } from "./AssistantFoxMascot";
+import { foxToolFrame } from "./assistant-avatar-state";
 import { AssistantPanel, type AssistantPanelTab } from "./AssistantPanel";
 import {
   AssistantWorkspaceCard,
   type WorkspaceActionCardData,
   type WorkspaceServiceKind,
 } from "./AssistantWorkspaceCard";
+import { AssistantSlideStudio } from "./AssistantSlideStudio";
 import type { EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
 type AssistantChatMessage = {
   id: string;
+  backgroundStatus?:BackgroundState;
+  backgroundDeadline?:string;
+  backgroundSaveFailed?:boolean;
+  backgroundLocalSaved?:boolean;
+  browserPreview?:BrowserPreview;
   role: "user" | "assistant";
   content: string;
   activities?: ToolActivity[];
@@ -75,7 +94,7 @@ function detectWorkspaceSignInIntents(text: string): WorkspaceServiceKind[] {
   if (/(почт[ауыеой]|письм[аоеу]|входящ|разобр\w*\s+почт|отсортир\w*\s+(почт|письм)|gmail|inbox|e-?mail)/i.test(text)) {
     kinds.push("gmail");
   }
-  if (/(календар|постав\w*\s+дат|назнач\w*\s+встреч|запланир\w*\s+(встреч|событ)|расписани|google\s+calendar|\bcalendar\b)/i.test(text)) {
+  if (requestsCalendarAccess(text)) {
     kinds.push("calendar");
   }
   if (/(google\s+tasks|спис\w*\s+(дел|задач)|в\s+задач[аи]|добав\w*\s+задач|созда\w*\s+задач|отмет\w*\s+задач)/i.test(text)) {
@@ -87,23 +106,6 @@ function detectWorkspaceSignInIntents(text: string): WorkspaceServiceKind[] {
   return kinds;
 }
 
-function mapToolToFoxState(tool?: string): FoxActivityState {
-  if (!tool) return "thinking";
-  if (tool === "spawn_subagent") return "subagent";
-  if (tool === "debian_terminal") return "terminal";
-  if (tool === "debian_files" || tool === "create_artifact" || tool === "search_and_read_library") return "files";
-  if (tool === "debian_browser") return "browser";
-  if (tool === "web_search" || tool === "find_web_image") return "search";
-  if (
-    tool === "manage_gmail" ||
-    tool === "manage_calendar_event" ||
-    tool === "manage_google_task" ||
-    tool === "send_push_notification"
-  ) {
-    return "workspace";
-  }
-  return "thinking";
-}
 
 const PRO_EFFORT_PRESETS: Array<{ id: EffortLevel; label: string }> = [
   { id: "low", label: "Low" },
@@ -183,15 +185,24 @@ function AssistantThreadView({
       return parsed.filter((m): m is AssistantChatMessage =>
         !!m && typeof m.id === "string" && typeof m.content === "string" &&
         (m.role === "assistant" || m.role === "user"),
-      ).map(m => m.pending ? { ...m, pending: false, stopped: true, activities: settleActivities(m.activities, true) } : m);
+      ).map(m => m.pending ? { ...m, pending: false, stopped: !m.backgroundStatus, activities: settleActivities(m.activities, !m.backgroundStatus) } : m);
     } catch {
       return [];
     }
   });
+  // Never send browser frames to the model, localStorage or remote history.
+  const [browserPreviews, setBrowserPreviews] = useState<{ id: string; frame: BrowserPreview }[]>([]);
   const [sources, setSources] = useState<SourceDraft[]>([]);
+  // One explicit reference, held only by this account/thread-keyed view.
+  // Keep the text snapshot so a concurrent history update cannot change it.
+  const [reference,setReference]=useState<{id:string;content:string}|null>(null);
+  const referenceAvailable=reference===null||(
+    messages.filter(m=>m.id===reference.id).length===1&&messages.some(m=>m.id===reference.id&&m.content===reference.content&&canAnchorAssistantTurn(m)));
+  const [referenceReplyId,setReferenceReplyId]=useState<string|null>(null);
   const [input, setInput] = useState(() => {
     try { return localStorage.getItem(localKey + ":draft") || ""; } catch { return ""; }
   });
+  const invalidReferencePrompt=Boolean(reference&&input.trim()&&(!plainReferenceText(input.trim())||input.trim().length>REFERENCE_MAX_TURN));
   const [transcriptNotSaved, setTranscriptNotSaved] = useState(false);
   const [draftNotSaved, setDraftNotSaved] = useState(false);
   useEffect(() => {
@@ -202,10 +213,26 @@ function AssistantThreadView({
     } catch { setDraftNotSaved(true); }
   }, [input, localKey]);
   const [streaming, setStreaming] = useState(false);
+  const backgroundPending=messages.find(m=>backgroundRunning(m.backgroundStatus,m.backgroundDeadline));
+  useEffect(()=>{
+    if(!backgroundPending?.backgroundDeadline)return;
+    const timer=setTimeout(()=>setMessages(prev=>prev.map(m=>m.id===backgroundPending.id&&m.backgroundStatus==="running"?{...m,backgroundStatus:"failed",pending:false,error:isEn?"Background generation timed out.":"Не удалось завершить фоновую генерацию за отведённое время."}:m)),Math.max(100,Date.parse(backgroundPending.backgroundDeadline)-Date.now()+100));
+    return ()=>clearTimeout(timer);
+  },[backgroundPending?.id,backgroundPending?.backgroundDeadline,isEn]);
+  const [manualActive, setManualActive] = useState(false);
+  const manualActiveRef = useRef(false);
   const [foxState, setFoxState] = useState<FoxActivityState>("idle");
+  // Hold a real terminal receipt briefly, then return to rest. A later
+  // request/unmount cancels the previous hold; it cannot clear a newer result.
+  useEffect(() => {
+    if (foxState !== "success" && foxState !== "error") return;
+    const timeout = window.setTimeout(() => setFoxState(current => current === foxState ? "idle" : current),
+      foxState === "success" ? 2200 : 3000);
+    return () => window.clearTimeout(timeout);
+  }, [foxState]);
   const [foxDetail, setFoxDetail] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const active = useRef<{ id: string; controller: AbortController } | null>(null);
+  const active = useRef<{ id: string; controller: AbortController; background?: boolean } | null>(null);
   useLayoutEffect(() => () => {
     const request = active.current;
     active.current = null;
@@ -223,10 +250,28 @@ function AssistantThreadView({
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => watchAssistantHistory<AssistantChatMessage>(uid, threadId, merge => setMessages(merge)), [uid, threadId]);
+  useEffect(()=>{
+    if(!uid||isGuest)return;
+    return watchBackgroundRecovery(uid,threadId,result=>{
+      setMessages(prev=>{
+        const current=prev.find(m=>m.id===result.meta.id);
+        if(current&&current.backgroundStatus&&current.backgroundStatus!=="running"&&result.status==="running")return prev;
+        if(current?.backgroundSaveFailed&&!result.localOnly&&result.status!=="complete")return prev;
+        const recovered:AssistantChatMessage={...current,id:result.meta.id,role:"assistant",createdAt:result.meta.createdAt,
+          content:result.content||current?.content||"",artifacts:result.artifacts??current?.artifacts,
+          webImages:result.webImages??current?.webImages,browserPreview:result.browserPreview??current?.browserPreview,
+          backgroundStatus:result.status,backgroundDeadline:result.deadline,pending:false,stopped:result.status==="cancelled",
+          backgroundSaveFailed:Boolean(result.localOnly),backgroundLocalSaved:Boolean(result.localOnly),
+          error:undefined,
+        };
+        return [...prev.filter(m=>m.id!==recovered.id),recovered].sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
+      });
+    },id=>active.current?.id===id);
+  },[uid,threadId,isGuest]);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(localKey, JSON.stringify(messages.filter(m => !m.sourceTurn)));
+      window.localStorage.setItem(localKey, JSON.stringify(messages.filter(m => !m.sourceTurn).map(({browserPreview,...m})=>m)));
       setTranscriptNotSaved(false);
     } catch { setTranscriptNotSaved(true); }
   }, [messages, localKey]);
@@ -241,31 +286,61 @@ function AssistantThreadView({
     }
     const feed = feedRef.current;
     if (followLatest.current && feed) feed.scrollTop = feed.scrollHeight;
-  }, [messages, streaming]);
+  }, [messages, streaming, browserPreviews]);
 
   const stopStreaming = useCallback(() => {
     const request = active.current;
-    if (!request) return;
+    if (!request) {
+      if(uid&&backgroundPending)void cancelBackgroundChat(uid,backgroundPending.id).then(ok=>{
+        if(ok)setMessages(prev=>prev.map(m=>m.id===backgroundPending.id?{...m,backgroundStatus:"cancelled",pending:false,stopped:true}:m));
+      });
+      return;
+    }
+    if(uid&&request.background)void cancelBackgroundChat(uid,request.id);
     active.current = null;
     request.controller.abort();
     setMessages(prev => prev.map(m => m.id === request.id
-      ? { ...m, pending: false, stopped: true, activities: settleActivities(m.activities, true) } : m));
+      ? { ...m, pending: false, stopped: true, backgroundStatus:request.background?"cancelled":m.backgroundStatus, activities: settleActivities(m.activities, true) } : m));
     setStreaming(false);
     setFoxState("idle");
     setFoxDetail("");
-  }, []);
+  }, [uid,backgroundPending?.id]);
 
+  const browserControl = useCallback(async (values: Record<string,unknown>, keepalive = false): Promise<BrowserControlReply> => {
+    if (!uid || isGuest) return {ok:false,code:"browser_auth_required"};
+    let token = "";
+    try {
+      if(auth.currentUser?.uid === uid) token = await auth.currentUser.getIdToken();
+      if(!token) {
+        const {data} = await supabase.auth.getSession();
+        if(data?.session?.user?.id===uid) token=data.session.access_token||"";
+      }
+    } catch {}
+    if(!token) return {ok:false,code:"browser_auth_required"};
+    const r=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({...values,threadId}),keepalive});
+    const body=await r.json().catch(()=>({}));
+    if(!r.ok||body.ok!==true) return {ok:false,code:body.code};
+    const preview=readBrowserPreview(JSON.stringify(body.preview));
+    return {ok:true,preview,controlId:body.controlId,frameId:body.frameId};
+  },[uid,isGuest,threadId]);
+  const manualChanged = useCallback((active:boolean) => {
+    manualActiveRef.current=active;
+    setManualActive(active);
+    if(active) stopStreaming();
+  },[stopStreaming]);
   const [githubRequest, setGithubRequest] = useState("");
   useEffect(() => setGithubRequest(""), [uid]);
   const sendMessage = useCallback(
     async (overridePrompt?: string, retryId?: string) => {
       const text = (overridePrompt ?? input).trim();
-      if (!text || streaming || active.current) return;
+      if (!text || streaming || backgroundPending || active.current || manualActiveRef.current) return;
+      if(reference && (!referenceAvailable || retryId || sources.length || invalidReferencePrompt)) return;
+      if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
       const sourceTurn = evidence.length > 0;
-      if (!sourceTurn && !getGitHubConnection() && githubLookup(text)) {
+      if (!reference && !sourceTurn && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         setGithubRequest(text);
         setInput("");
@@ -279,27 +354,60 @@ function AssistantThreadView({
       const userMsg: AssistantChatMessage = previousUser || {
         id: crypto.randomUUID(), role: "user", content: text, ...(sourceTurn ? {sourceTurn, sourceNames: evidence.map(d => d.name)} : {}), createdAt: new Date(started).toISOString(),
       };
+      const turns=retryId ? messages.slice(0,-1) : [...messages,userMsg];
+      const anchored=reference ? buildAssistantAnchoredContext(turns,[reference.id]) : undefined;
+      const referencePin=anchored?.assistantContextPin;
+      if(reference&&!referencePin)return;
+      // Build the model context first, then use the existing per-turn
+      // ephemeral flag. Neither half of a reference turn becomes ordinary
+      // persisted history, a pin candidate, or an implicit connector retry.
+      const ephemeralTurn=sourceTurn||Boolean(referencePin);
+      const visibleUserMsg=referencePin?{...userMsg,sourceTurn:true}:userMsg;
       const assistantId = previousReply?.id ?? crypto.randomUUID();
+      if (retryId) {
+        if(uid)forgetBackgroundJob(uid,{id:retryId});
+        setBrowserPreviews(prev => prev.filter(row => row.id !== retryId));
+      }
       const placeholder: AssistantChatMessage = {
-        id: assistantId, role: "assistant", content: "", ...(sourceTurn ? {sourceTurn} : {}), activities: [], pending: true,
+        id: assistantId, role: "assistant", content: "", ...(ephemeralTurn ? {sourceTurn:true} : {}), activities: [], pending: true,
         createdAt: previousReply?.createdAt ?? new Date(started + 1).toISOString(),
       };
-      const historyPayload = assistantContext(retryId ? messages.slice(0, -1) : [...messages, userMsg]);
+      const historyPayload = anchored?.messages ?? assistantContext(turns);
       const controller = new AbortController();
       active.current = { id: assistantId, controller };
-      setMessages(prev => retryId ? prev.map(m => m.id === retryId ? placeholder : m) : [...prev, userMsg, placeholder]);
+      setMessages(prev => retryId ? prev.map(m => m.id === retryId ? placeholder : m) : [...prev, visibleUserMsg, placeholder]);
       if (sourceTurn) setSources([]);
-      if (!sourceTurn && !retryId) { history.onPrompt(text); void saveAssistantTurn(uid, threadId, userMsg); }
+      if (!ephemeralTurn && !retryId) { history.onPrompt(text); void saveAssistantTurn(uid, threadId, userMsg); }
       if (!overridePrompt) setInput("");
       setStreaming(true);
       setFoxState("thinking");
       setFoxDetail("");
 
       let fullText = "";
+      let durableBackground=false,saveFailed=false;
+      let latestPreview:BrowserPreview|undefined;
 
       try {
         let token = "";
-        if (sourceTurn) {
+        if(referencePin) {
+          // A reference is account- and thread-scoped. Prefer Firebase exactly
+          // as ordinary Assistant requests do, but reject an identity change.
+          const current=auth.currentUser;
+          const expected=isGuest?null:uid;
+          const changed=()=>new Error(isEn?"The account changed. Select the reference again.":"Аккаунт изменился. Выберите опору заново.");
+          if(current) {
+            if(current.uid!==expected)throw changed();
+            token=await current.getIdToken();
+            if(auth.currentUser?.uid!==expected)throw changed();
+          } else {
+            const {data}=await supabase.auth.getSession();
+            const session=data?.session;
+            if((session?.user?.id??null)!==expected||(auth.currentUser&&auth.currentUser.uid!==expected))throw changed();
+            token=session?.access_token||"";
+          }
+          if(expected&&!token)throw new Error(isEn?"Could not confirm your session. Sign in again.":"Не удалось подтвердить сессию. Войдите снова.");
+          controller.signal.throwIfAborted();
+        } else if (sourceTurn) {
           // Recheck identity after async parsing/selection and token refresh;
           // never submit a document from one account under another session.
           const {data} = await supabase.auth.getSession();
@@ -321,7 +429,7 @@ function AssistantThreadView({
         }
         controller.signal.throwIfAborted();
         const subProof = getStoredSubscriptionProof(uid || "guest");
-        const googleToken = sourceTurn ? null : getWorkspaceAccessToken();
+        const googleToken = sourceTurn||referencePin ? null : getWorkspaceAccessToken();
 
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const now = new Date();
@@ -334,7 +442,15 @@ function AssistantThreadView({
             ...(subProof ? { "x-igseek-sub-proof": subProof } : {}),
             ...(googleToken ? { "x-google-access-token": googleToken } : {}),
           },
-          body: JSON.stringify({
+          body: JSON.stringify(referencePin ? {
+            messages: historyPayload,
+            assistantContextPin:referencePin,
+            model:model==="chat"||model==="f1"?model:"instinct",
+            ...(isUltra&&ultraModel?{ultraModel}:{}),
+            reasoningEffort:isPro?effort:"low",
+            agent:"universal",
+            workspace:"assistant",
+          } : {
             messages: sourceTurn ? [{ role:"user", content:text }] : historyPayload,
             ...(sourceTurn ? { assistantSources: evidence } : {}),
             model: model === "chat" || model === "f1" ? model : "instinct",
@@ -342,6 +458,7 @@ function AssistantThreadView({
             reasoningEffort: isPro ? effort : "low",
             agent: "universal",
             workspace: "assistant",
+            ...(!sourceTurn ? {browserThreadId: threadId} : {}),
             gmailConnected: Boolean(googleToken),
             clientTimezone: tz,
             clientTzOffsetMinutes: now.getTimezoneOffset(),
@@ -350,10 +467,29 @@ function AssistantThreadView({
           }),
           signal: controller.signal,
         };
-        const res = sourceTurn ? await fetch("/api/chat", init) : await chatWithGitHub(init, {workspace:"assistant"});
+        const backgroundEligible=!referencePin&&!sourceTurn&&!retryId&&!isGuest&&uid&&token&&
+          !/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(text);
+        // The dedicated path cannot fall back to normal tool/connector/background
+        // routing, even if a browser is still talking to an older server.
+        if(referencePin) {
+          controller.signal.throwIfAborted();
+          setReference(null);
+          setReferenceReplyId(assistantId);
+        }
+        const res = referencePin ? await fetch("/api/assistant-reference",init) : sourceTurn ? await fetch("/api/chat", init) : await chatWithGitHub(init, {workspace:"assistant",
+          ...(backgroundEligible&&uid?{backgroundJob:{owner:uid,id:assistantId,chatId:threadId,createdAt:placeholder.createdAt,position:Date.parse(placeholder.createdAt),onDispatch:()=>{if(active.current?.controller===controller)active.current.background=true;},onRejected:()=>{if(active.current?.controller===controller)active.current.background=false;}}}:{})});
+        durableBackground=!ephemeralTurn&&res.headers.get("x-igseek-background")==="1";
+        if(!ephemeralTurn&&res.headers.get("x-igseek-background-unavailable")==="1")setFoxDetail(isEn?"Background storage unavailable; keep the app open.":"Фоновое сохранение недоступно; оставь приложение открытым.");
+        if(active.current?.controller===controller&&durableBackground){
+          active.current.background=true;
+          setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,backgroundStatus:"running",backgroundDeadline:new Date(Date.now()+240000).toISOString()}:m));
+        }
 
         controller.signal.throwIfAborted();
-        if (!res.ok) throw new Error(apiErrorMessage(await readApiError(res), t));
+        if (!res.ok) throw new Error(referencePin&&res.status===404
+          ? (isEn?"Reply reference is unavailable. Select it again later or send an ordinary request.":"Опора ответа недоступна. Выберите её заново позже или отправьте обычный запрос.")
+          : apiErrorMessage(await readApiError(res), t));
+        let previewStatus: BrowserPreview["status"] | undefined;
         let artifacts: Artifact[] = [];
         let activities: ToolActivity[] = [];
         let workspaceCards: WorkspaceActionCardData[] = [];
@@ -362,15 +498,18 @@ function AssistantThreadView({
         const pushWorkspaceCard = (card: WorkspaceActionCardData) => {
           if (workspaceCards.some((c) => c.id === card.id)) return;
           workspaceCards = [...workspaceCards, card];
-          setFoxState("workspace");
+          // A proposal card is not evidence that an external action is running.
           setMessages((prev) =>
             prev.map((m) => (m.id === assistantId ? { ...m, workspaceCards } : m)),
           );
         };
 
         await readAssistantStream(res, controller.signal, isEn, ({ event, data }) => {
-          if (sourceTurn && event !== "delta") return;
-          if (event === "delta") {
+          if (ephemeralTurn && event !== "delta") return;
+          if (event === "background_save_failed") {
+            saveFailed=true;
+            setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,backgroundSaveFailed:true}:m));
+          } else if (event === "delta") {
             const chunk = readTextDelta(data);
             if (chunk) {
               fullText += chunk;
@@ -381,15 +520,23 @@ function AssistantThreadView({
               );
             }
           } else if (event === "tool_activity") {
-            activities = applyActivityFrame(activities, data);
-            const activeItem = activities.find((item) => item.state === "running");
-            if (activeItem) {
-              setFoxState(mapToolToFoxState(activeItem.tool));
-              setFoxDetail(activeItem.detail || "");
-            }
+            const updated = applyActivityFrame(activities, data);
+            if (updated === activities) return;
+            activities = updated;
+            // Keep a tool pose only while a validated receipt is running.
+            const next = foxToolFrame(activities);
+            setFoxState(next.state);
+            setFoxDetail(next.detail);
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, activities } : m)),
             );
+          } else if (event === "browser_preview") {
+            if (active.current?.controller !== controller) return;
+            const frame = readBrowserPreview(data);
+            if (!frame) return;
+            previewStatus = frame.status;
+            latestPreview=frame;
+            setBrowserPreviews(prev => [...prev.filter(row => row.id !== assistantId).slice(-3), { id: assistantId, frame }]);
           } else if (event === "web_image") {
             const card = readWebImageFrame(data);
             if (card && webImages.length < 8 && !webImages.some(item => item.id === card.id)) {
@@ -453,7 +600,7 @@ function AssistantThreadView({
         });
         controller.signal.throwIfAborted();
 
-        if (!sourceTurn) {
+        if (!ephemeralTurn) {
           for (const kind of detectWorkspaceSignInIntents(text)) {
             if (kind === "github" ? getGitHubConnection() : getWorkspaceAccessToken()) continue;
             if (!workspaceCards.some((c) => c.kind === kind)) {
@@ -471,12 +618,21 @@ function AssistantThreadView({
         }
 
         if (active.current?.controller !== controller) return;
-        if (!fullText.trim() && !workspaceCards.length && !webImages.length && !artifacts.length) {
+        if (!fullText.trim() && !workspaceCards.length && !webImages.length && !artifacts.length && !previewStatus) {
           throw new Error(isEn ? "The Assistant returned no reply." : "Ассистент не вернул ответ.");
         }
-        const reply = fullText.trim() || (isEn ? "Review the card below." : "Проверьте карточку ниже.");
+        const browserSummary = {
+          ready: isEn ? "Browser page updated." : "Страница браузера обновлена.",
+          unavailable: isEn ? "Browser unavailable." : "Браузер недоступен.",
+          error: isEn ? "Browser action failed." : "Не удалось выполнить действие в браузере.",
+          closed: isEn ? "Browser session closed." : "Сеанс браузера закрыт.",
+        };
+        const reply = fullText.trim() || (previewStatus ? browserSummary[previewStatus]
+          : isEn ? "Review the card below." : "Проверьте карточку ниже.");
         activities = settleActivities(activities, false) ?? activities;
-        if (!sourceTurn) void saveAssistantTurn(uid, threadId, { ...placeholder, content: reply });
+        const savedLocally=Boolean(saveFailed&&uid&&saveBackgroundLocalResult({owner:uid,id:assistantId,chatId:threadId,createdAt:placeholder.createdAt,position:Date.parse(placeholder.createdAt)},
+          {content:reply,artifacts,web_images:webImages,background_preview:latestPreview?{...latestPreview,url:latestPreview.origin}:undefined},"complete"));
+        if (!ephemeralTurn&&!durableBackground) void saveAssistantTurn(uid, threadId, { ...placeholder, content: reply });
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -484,6 +640,8 @@ function AssistantThreadView({
                   ...m,
                   content: reply,
                   pending: false,
+                  backgroundStatus:durableBackground?"complete":m.backgroundStatus,
+                  backgroundSaveFailed:saveFailed,backgroundLocalSaved:savedLocally,
                   activities,
                   workspaceCards: workspaceCards.length ? workspaceCards : undefined,
                 }
@@ -492,9 +650,6 @@ function AssistantThreadView({
         );
         setFoxState("success");
         setFoxDetail("");
-        setTimeout(() => {
-          setFoxState((cur) => (cur === "success" ? "idle" : cur));
-        }, 2200);
       } catch (err: unknown) {
         if (active.current?.controller !== controller) return;
         const aborted = controller.signal.aborted;
@@ -502,16 +657,11 @@ function AssistantThreadView({
           : err instanceof Error ? err.message : (isEn ? "Assistant error" : "Ошибка ассистента");
         // A partial answer is visible locally but is never synced as a finished reply.
         setMessages(prev => prev.map(m => m.id === assistantId ? {
-          ...m, content: fullText, pending: false, stopped: aborted,
-          error: aborted ? undefined : message, activities: settleActivities(m.activities, aborted),
+          ...m, content: fullText, pending: false, stopped: aborted && !durableBackground,
+          error: aborted || durableBackground ? undefined : message, activities: settleActivities(m.activities, aborted),
         } : m));
         setFoxState(aborted ? "idle" : "error");
         setFoxDetail("");
-        if (!aborted) {
-          setTimeout(() => {
-            setFoxState((cur) => (cur === "error" ? "idle" : cur));
-          }, 3000);
-        }
       } finally {
         if (active.current?.controller === controller) {
           active.current = null;
@@ -519,7 +669,7 @@ function AssistantThreadView({
         }
       }
     },
-    [input, sources, streaming, messages, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t],
+    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -533,10 +683,10 @@ function AssistantThreadView({
   const voice = useVoiceInput({ value: input, onChange: setInput, locale: lang, t });
 
   const retryLastUserMessage = useCallback(() => {
-    if (streaming) return;
+    if (streaming||backgroundPending||reference) return;
     const reply = messages.at(-1), user = messages.at(-2);
     if (reply?.role === "assistant" && user?.role === "user") void sendMessage(user.content, reply.id);
-  }, [messages, streaming, sendMessage]);
+  }, [messages, streaming, backgroundPending, reference, sendMessage]);
 
   const activeEffort = isPro ? effort : "low";
   const modelDisplayName =
@@ -594,7 +744,17 @@ function AssistantThreadView({
             answer={messages.slice().reverse().find(m => m.role === "assistant" && !m.pending && !m.stopped && !m.error && !!m.content.trim())?.content || ""} />
           <AssistantTaskRunner uid={uid} isGuest={isGuest} onRequireAuth={requireAuthFromMenu} en={isEn}
             model={model} ultraModel={isUltra ? ultraModel : undefined} effort={activeEffort} />
-          <AssistantSources uid={uid} en={isEn} disabled={streaming} sources={sources} change={setSources}
+          {!isGuest && uid && <AssistantBrief key={JSON.stringify([uid,threadId])} uid={uid} thread={threadId} en={isEn}
+            canInsert={block=>!streaming && !backgroundPending && !manualActive && !voice.isRecording && !voice.isTranscribing && addBriefToDraft(input,block)!==null}
+            onInsert={block=>{
+              if(active.current || backgroundPending || manualActiveRef.current || voice.isRecording || voice.isTranscribing) return false;
+              const next=addBriefToDraft(input,block);
+              if(next===null) return false;
+              setInput(next); leaveForConversation();
+              requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
+              return true;
+            }} />}
+          <AssistantSources uid={uid} en={isEn} disabled={streaming||Boolean(reference)} sources={sources} change={setSources}
             onBackToMessage={leaveForConversation} />
           {!isPro && <button type="button" className={menuButton} onClick={() => { onCloseFoxMenu(); onOpenPro(); }}>
             <ArrowUpRight aria-hidden="true" size={16} />{isEn ? "Plans & key" : "Тариф и ключ"}
@@ -630,18 +790,10 @@ function AssistantThreadView({
           }}
         >
         {messages.length === 0 ? (
-          // Presentation only. Never include the greeting in history, titles or requests.
-          <div className="ig-assistant-welcome" data-assistant-welcome="">
-            <span className="sr-only">{isEn ? "Assistant: " : "Ассистент: "}</span>
-            <p>{isEn
-              ? "Hi! I’m the IGseek assistant. I can explain a topic, draft a message, or summarize a file you attach."
-              : "Привет! Я ассистент IGseek. Помогу разобраться в теме, написать сообщение или кратко пересказать документ."}</p>
-            <p>{isEn
-              ? <>Tap the fox for <strong>Plans</strong>, your chats and Assistant tools.</>
-              : <>Нажмите на лису, чтобы открыть <strong>планы</strong>, диалоги и инструменты ассистента.</>}</p>
-          </div>
+          <AssistantWelcome lang={lang} />
         ) : (
           messages.map((m, idx) => {
+            const preview = m.role === "assistant" ? browserPreviews.find(row => row.id === m.id)?.frame || m.browserPreview : undefined;
             const isLast = idx === messages.length - 1;
             const isMsgStreaming = streaming && m.pending === true && m.id === active.current?.id;
             return (
@@ -650,25 +802,34 @@ function AssistantThreadView({
                 className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
               >
                 {m.role === "assistant" && (
-                  <ToolProgress
+                  <AssistantToolReceipt
                     items={m.activities}
-                    waiting={isMsgStreaming && !m.content && !m.webImages?.length && !m.artifacts?.length}
+                    waiting={isMsgStreaming && !preview && !m.content && !m.webImages?.length && !m.artifacts?.length}
                     reasoning={false}
                     streaming={isMsgStreaming}
                     stopped={m.stopped}
                   />
                 )}
+                {backgroundRunning(m.backgroundStatus,m.backgroundDeadline)&&<div className="my-2 flex items-center gap-2 text-sm text-muted-foreground"><span className="animate-pulse">●</span>{isEn?"Running in the background. You can close the app.":"Работает в фоне. Можно закрыть приложение."}<button className="underline" onClick={stopStreaming}>{isEn?"Stop":"Остановить"}</button></div>}
+                {m.backgroundSaveFailed&&<div role="status" className="my-2 text-sm text-amber-600">{isEn?(m.backgroundLocalSaved?"Cloud save unconfirmed. Saved on this device.":"Cloud save unconfirmed. Keep or copy the visible reply."):(m.backgroundLocalSaved?"Облачное сохранение не подтверждено. Ответ сохранён на этом устройстве.":"Облачное сохранение не подтверждено. Ответ виден только сейчас.")}</div>}
+                {preview && <AssistantBrowserPreview frame={preview} en={isEn} control={!isGuest && messages.filter(x=>browserPreviews.some(p=>p.id===x.id)||x.browserPreview).at(-1)?.id===m.id ? browserControl : undefined} onManualChange={manualChanged} />}
                 {(m.content || m.role === "user") && (
                   <div
-                    className={`max-w-[88%] rounded-xl px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
+                    data-deck-source={m.role === "assistant" ? "" : undefined}
+                    className={`max-w-[88%] min-w-0 rounded-xl px-4 py-3 text-[14px] leading-relaxed break-words [overflow-wrap:anywhere] ${
                       m.role === "user"
-                        ? "bg-[var(--brand)] text-white"
+                        ? "bg-[var(--brand)] text-white whitespace-pre-wrap"
                         : "border border-border bg-surface text-foreground"
                     }`}
                   >
-                    {m.content}
+                    {m.role === "assistant" ? <AssistantMarkdown content={m.content} streaming={isMsgStreaming} /> : m.content}
                   </div>
                 )}
+                {canAnchorAssistantTurn(m)&&<AssistantReferenceAction en={isEn} selected={reference?.id===m.id&&reference.content===m.content}
+                  replace={Boolean(reference)&&reference?.id!==m.id}
+                  disabled={streaming||Boolean(backgroundPending)||Boolean(sources.length)||manualActive||Boolean(githubRequest)}
+                  onSelect={()=>{if(active.current||manualActiveRef.current||sources.length||githubRequest)return;setReference(prev=>prev?.id===m.id&&prev.content===m.content?null:{id:m.id,content:m.content});}} />}
+                {m.role === "assistant" && m.id===referenceReplyId&&<p className="mt-1 text-[11px] text-muted-foreground">{isEn?"Text-only request with a reference · not saved":"Текстовый запрос с опорой · без сохранения"}</p>}
                 {m.role === "assistant" && m.webImages?.length ? (
                   <div className="mt-2 w-full min-w-0 max-w-[88%] space-y-2">
                     {m.webImages.map(card => <WebImageCard key={card.id} payload={card} t={t} />)}
@@ -679,6 +840,7 @@ function AssistantThreadView({
                     {m.artifacts.map(a => <ArtifactCard key={a.id} artifact={a} t={t} />)}
                   </div>
                 ) : null}
+                {m.role === "assistant" && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id} en={isEn} />}
                 {m.sourceNames?.length ? <p className="mt-1 max-w-[88%] break-all text-xs text-muted-foreground">{isEn ? "Sources: " : "Источники: "}{m.sourceNames.join(", ")}</p> : null}
                 {m.error && <p role="alert" className="mt-1 text-sm text-destructive">{m.error}</p>}
                 {m.role === "assistant" && !isMsgStreaming && (m.content || m.error || m.stopped) && (
@@ -695,10 +857,12 @@ function AssistantThreadView({
                       )}
                       {copiedId === m.id ? (isEn ? "Copied" : "Скопировано") : (isEn ? "Copy" : "Копировать")}
                     </button>}
-                    {isLast && !m.sourceTurn && !sources.length && messages[idx - 1]?.role === "user" && (
+                    {isLast && !reference && m.id!==referenceReplyId && !m.sourceTurn && !sources.length && messages[idx - 1]?.role === "user" && (
                       <button
                         type="button"
                         onClick={retryLastUserMessage}
+                        title={isEn?"Ordinary retry without a reply reference":"Обычный повтор без опоры ответа"}
+                        aria-description={isEn?"Ordinary retry without a reply reference":"Обычный повтор без опоры ответа"}
                         className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
                       >
                         <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -752,10 +916,16 @@ function AssistantThreadView({
         )}
       </div>
 
-      {/* Exact Same Chat Composer as Main Chat */}
+      {/* Reuse the chat input contract with Assistant-only tools and material. */}
       <div className="seek-foot px-0 pb-2">
         {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
+        {manualActive&&<p role="status" className="px-3 py-1 text-xs text-muted-foreground">{isEn?"Return browser control to AI before sending a new message.":"Верни управление браузером ИИ, чтобы отправить новое сообщение."}</p>}
+        {reference&&<AssistantReferencePanel reference={reference} en={isEn} busy={streaming||Boolean(backgroundPending)}
+          stale={!referenceAvailable} conflict={Boolean(sources.length)} invalidPrompt={invalidReferencePrompt} onClear={()=>setReference(null)} />}
         <Composer
+          assistant={{ attachment: <AssistantSources key={JSON.stringify([uid, threadId])} compact uid={uid} en={isEn}
+            onBackToMessage={() => inputRef.current?.focus({ preventScroll: true })}
+            disabled={streaming || Boolean(backgroundPending) || Boolean(reference)} sources={sources} change={setSources} /> }}
           value={input}
           change={setInput}
           field={inputRef}
@@ -763,15 +933,17 @@ function AssistantThreadView({
           mic={voice.toggle}
           recording={voice.isRecording}
           transcribing={voice.isTranscribing}
-          busy={streaming}
+          busy={streaming||Boolean(backgroundPending)}
+          disabled={manualActive || voice.isRecording || voice.isTranscribing || Boolean(reference&&(!referenceAvailable||sources.length||invalidReferencePrompt))}
           stop={stopStreaming}
           model={modelDisplayName}
           choose={() => onOpenModel?.()}
           plugins={[
-            { icon: Globe, label: "GitHub", run: () => isGuest || !uid ? onRequireAuth() : setGithubRequest("GitHub") },
+            { icon: Globe, label: "GitHub", disabled:Boolean(reference), run: () => isGuest || !uid ? onRequireAuth() : setGithubRequest("GitHub") },
             {
               icon: Terminal,
               label: isEn ? "Debian Terminal" : "Терминал Debian",
+              disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Run in Debian terminal: " : "Выполни в терминале Debian: "));
                 inputRef.current?.focus();
@@ -780,14 +952,25 @@ function AssistantThreadView({
             {
               icon: Globe,
               label: isEn ? "Agent Browser" : "Браузер агента",
+              disabled:Boolean(reference),
               run: () => {
-                setInput((prev) => (prev.trim() ? prev : isEn ? "Open in browser and summarize: " : "Открой в браузере и разбери: "));
+                setInput((prev) => (prev.trim() ? prev : isEn ? "Open in the browser, show a screenshot and summarize: " : "Открой в браузере, покажи снимок и кратко опиши: "));
+                inputRef.current?.focus();
+              },
+            },
+            {
+              icon: Film,
+              label: isEn ? "Vector animation" : "Векторная анимация",
+              disabled:Boolean(reference),
+              run: () => {
+                setInput((prev) => (prev.trim() ? prev : isEn ? "Create an interactive vector animation: " : "Создай интерактивную векторную анимацию: "));
                 inputRef.current?.focus();
               },
             },
             {
               icon: Users,
               label: isEn ? "Spawn Subagent" : "Запустить субагента",
+              disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Spawn subagents to handle: " : "Запусти субагентов для задачи: "));
                 inputRef.current?.focus();
@@ -796,6 +979,7 @@ function AssistantThreadView({
             {
               icon: Mail,
               label: isEn ? "Gmail / Calendar" : "Почта / Календарь",
+              disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Check my Gmail and Calendar for today" : "Проверь мою почту Gmail и календарь на сегодня"));
                 inputRef.current?.focus();

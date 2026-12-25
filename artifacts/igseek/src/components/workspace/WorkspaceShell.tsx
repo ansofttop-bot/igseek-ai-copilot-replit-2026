@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import {
@@ -39,6 +39,7 @@ import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT, useLang, localeFor } from "@/lib/i18n";
 import { bindLiquidGlassRim } from "@/lib/liquid-glass-rim";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
+import { OfflineIndicator } from "@/components/PWAInstallButton";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
 import logo from "@/assets/igseek-logo.png";
@@ -305,6 +306,8 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
 export { Welcome } from "./Welcome";
 
 type ComposerProps = {
+  /** Opt-in action slot for the Assistant page; other workspaces keep their original composer. */
+  assistant?: { attachment: ReactNode };
   value: string;
   change: (text: string) => void;
   field: RefObject<HTMLTextAreaElement | null>;
@@ -326,6 +329,7 @@ type ComposerProps = {
   research?: boolean;
 };
 export function Composer({
+  assistant,
   value,
   change,
   field,
@@ -349,7 +353,19 @@ export function Composer({
   const [menu, setMenu] = useState<"attach" | "plugins" | null>(null);
   const [focus, setFocus] = useState(false);
   const root = useRef<HTMLFormElement>(null);
-  useEffect(() => root.current ? bindLiquidGlassRim(root.current) : undefined, []);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const pickerId = useId();
+  const assistantMode = Boolean(assistant);
+  const focusPickerOnOpen = useRef(false);
+  const focusChoice = () => picker.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  useEffect(() => {
+    if (assistantMode && menu && focusPickerOnOpen.current) {
+      focusPickerOnOpen.current = false;
+      focusChoice();
+    }
+  }, [assistantMode, menu]);
+  useEffect(() => !assistantMode && root.current ? bindLiquidGlassRim(root.current) : undefined, [assistantMode]);
   const [deep, setDeep] = useState(() => {
     try {
       return research && localStorage.getItem("igseek:deep_research_enabled") === "1";
@@ -384,7 +400,13 @@ export function Composer({
       if (!root.current?.contains(e.target as Node)) setMenu(null);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
+      if (e.key === "Escape") {
+        if (assistantMode && root.current?.contains(document.activeElement)) {
+          e.preventDefault();
+          if (document.activeElement !== field.current) trigger.current?.focus({ preventScroll: true });
+        }
+        setMenu(null);
+      }
     };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", escape);
@@ -392,12 +414,13 @@ export function Composer({
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
     };
-  }, [menu]);
+  }, [menu, assistantMode, field]);
   const openPlugins = () => {
     field.current?.focus();
     setMenu("plugins");
   };
   const run = (action: () => void) => {
+    if (assistant && picker.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
     setMenu(null);
     if (menu === "plugins" && typed) change(value.slice(1));
     action();
@@ -443,6 +466,7 @@ export function Composer({
   );
   return (
     <>
+      <OfflineIndicator inline />
       {chips}
       <form
         ref={root}
@@ -451,7 +475,8 @@ export function Composer({
             e.preventDefault();
         }}
         className="seek-compose"
-        data-expanded={expanded}
+        data-assistant-composer={assistant ? "" : undefined}
+        data-expanded={!!assistant || expanded}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -459,11 +484,26 @@ export function Composer({
       >
         {menu && (
           <div
+            ref={picker}
+            id={assistant ? pickerId : undefined}
+            onBlur={assistant ? event => {
+              if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setMenu(null);
+            } : undefined}
+            onKeyDown={assistant ? event => {
+              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+              const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              if (!buttons.length || at < 0) return;
+              const key = event.key;
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+              event.preventDefault();
+              const i = key === "Home" ? 0 : key === "End" ? buttons.length - 1 : (at + (key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
+              buttons[i].focus();
+            } : undefined}
             className={"seek-picker seek-" + menu}
             role="group"
-            aria-label={t(menu === "attach" ? "Attachments" : "Plugins")}
+            aria-label={t(menu === "attach" ? "Attachments" : assistant ? "Tools" : "Plugins")}
           >
-            {menu === "plugins" && <h2>{t("Plugins")}</h2>}
+            {menu === "plugins" && <h2>{t(assistant ? "Tools" : "Plugins")}</h2>}
             {(menu === "attach" ? options : plugins).map(
               ({ icon: Icon, label, run: action, selected, disabled }, i) => (
                 <div className="seek-option" key={label}>
@@ -512,6 +552,11 @@ export function Composer({
             setMenu(s === "@" ? "plugins" : null);
           }}
           onKeyDown={(e) => {
+            if (assistant && menu && e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              focusChoice();
+              return;
+            }
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
@@ -526,14 +571,20 @@ export function Composer({
         />
         <button
           type="button"
+          ref={trigger}
           className="seek-plus"
           aria-label={t(attach ? "Attachments" : "Tools")}
           aria-expanded={!!menu}
-          onClick={() => setMenu(menu ? null : attach ? "attach" : "plugins")}
+          aria-controls={assistant && menu ? pickerId : undefined}
+          onClick={() => {
+            if (assistant) focusPickerOnOpen.current = !menu;
+            setMenu(menu ? null : attach ? "attach" : "plugins");
+          }}
         >
           <Plus />
         </button>
-        {expanded && (
+        {assistant?.attachment}
+        {(assistant || expanded) && (
           <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
             <strong>{model}</strong>
             <ChevronDown size={14} />
@@ -552,13 +603,14 @@ export function Composer({
         <button
           type="button"
           className="seek-mic"
-          aria-label={t(recording ? "Stop recording" : "Voice input")}
+          aria-label={t(assistant && transcribing ? "Transcribing…" : recording ? "Stop recording" : "Voice input")}
           onClick={mic}
           disabled={transcribing}
           aria-pressed={!!recording}
         >
           {transcribing ? <Loader2 className="animate-spin" /> : recording ? <MicOff /> : <Mic />}
         </button>
+        {assistant && <span className="ig-compose-voice-status" role="status">{recording ? t("Listening to you...") : transcribing ? t("Transcribing…") : ""}</span>}
         {busy ? (
           <button type="button" className="seek-send" aria-label={t("Stop")} onClick={stop}>
             <Square size={14} fill="currentColor" />

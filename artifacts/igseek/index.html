@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="stylesheet" href="/src/styles/launch.css" />
-    <title>IGseek — AI chat, code and voice in one workspace</title>
+    <title>IGseek AI: chat, code and voice</title>
     <meta name="description" content="Try a sample chat before signing in. Choose an AI agent, write code with Engine or talk with Wave in IGseek." />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#09090b" />
@@ -43,10 +43,24 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="IGseek" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta property="og:title" content="IGseek — AI chat, code and voice in one workspace" />
+    <meta property="og:title" content="IGseek AI: chat, code and voice" />
     <meta property="og:description" content="Explore IGseek with a sample chat. Switch agents, preview code in Engine and discover voice conversations with Wave." />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <link data-igseek-home rel="canonical" href="https://igseekai.vercel.app/" />
+    <meta data-igseek-home property="og:url" content="https://igseekai.vercel.app/" />
+    <meta property="og:image" content="https://igseekai.vercel.app/pwa-512x512.png" />
+    <meta property="og:image:alt" content="IGseek’s red fox on a dark background" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:image" content="https://igseekai.vercel.app/pwa-512x512.png" />
+    <noscript><style>
+      #ig-launch{display:none!important}html,body,#root{height:auto!important;min-height:100%;overflow:auto!important}
+      .ig-guest-basic{box-sizing:border-box;max-width:38rem;margin:clamp(2rem,14vh,8rem) auto;padding:1.5rem;font:1rem/1.6 system-ui,sans-serif;color:#fafafa;background:#09090b}
+      .ig-guest-basic img{width:4rem;height:4rem;border-radius:1rem}.ig-guest-basic h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;margin:.75rem 0}
+      .ig-guest-basic a{display:inline-flex;align-items:center;min-height:44px;background:#fafafa;color:#141416;border-radius:2rem;padding:0 1.25rem;font-weight:650;text-decoration:none}
+      .ig-guest-basic p{margin:1rem 0}.ig-guest-basic small{display:block;color:#ceced2;margin-top:.85rem}
+    </style></noscript>
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -221,7 +235,16 @@
     </script>
   </head>
   <body class="bg-background text-foreground antialiased selection:bg-brand selection:text-white">
-    <div id="root"></div>
+    <div id="root"><noscript>
+      <main class="ig-guest-basic">
+        <img src="/pwa-192x192.png" width="64" height="64" alt="" />
+        <h1>IGseek AI: chat, code and voice</h1>
+        <p>Ask a question in Chat, build and preview a web page in Engine, or speak with Wave.</p>
+        <a href="/app">Open IGseek</a>
+        <a href="/animation-demo.html">Try the animation</a>
+        <small>Turn on JavaScript to use the workspace.</small>
+      </main>
+    </noscript></div>
     <div id="ig-launch" aria-hidden="true" dir="ltr">
       <div class="ig-launch-symbol">
         <svg viewBox="0 0 520 156" fill="none" stroke="currentColor" stroke-linecap="round">

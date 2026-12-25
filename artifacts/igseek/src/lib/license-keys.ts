@@ -126,6 +126,8 @@ const DAYS_TO_DURATION_CODE: Record<number, string> = Object.fromEntries(
  * Pre-registered Pro key hashes mapped to their exact duration in days.
  */
 export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-23: single 15-day Pro customer compensation.
+  ["8a76e67c1fe439b38c24ce98cdfcf03985c83c6854663523ec70c52ca8a7caa1", 15],
   // 2026-12-21: one-time Pro keys.
   ["dd21e18955a63fb4a75010b951d467c0814b29bb528deb3c1b03cda0f61c0fa6", 30],
   ["88e8e19b3be2b63cf320de4119ec775476b8599e94fd99c0e42129192f507133", 30],

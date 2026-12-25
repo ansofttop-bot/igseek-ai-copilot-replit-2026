@@ -478,6 +478,10 @@ export function getModelExecutionProfile(
     tier,
     reasoningEffort: effort,
     ...base,
+    // AIR fast path: low effort must not incur a mandatory second model
+    // request. Higher effective reasoning retains the bounded prepass.
+    useVerificationPass: base.useVerificationPass &&
+      (effort === "medium" || effort === "high" || effort === "xhigh"),
     maxTokens:
       explicitReasoning || effort === "high" || effort === "xhigh"
         ? Math.max(base.maxTokens, tier === "free" ? 4200 : 6144)
@@ -489,11 +493,118 @@ export function getModelExecutionProfile(
   };
 }
 
+type BudgetMessage = { role?: string; content?: unknown; tool_calls?: unknown; tool_call_id?: unknown; reasoning_content?: unknown };
+
+// A bounded supplement for *this request's* small, deterministic calculations.
+// Never reintroduce old browsing, account, file, terminal, or other action data.
+const REPLAYABLE_CALCULATIONS = new Set(["convert_units", "optimize_schedule"]);
+const MAX_EXTRA_BYTES = 16_384;
+const utf8 = new TextEncoder();
+const extraBytes = (s: string) => s.length > MAX_EXTRA_BYTES ? MAX_EXTRA_BYTES + 1 : utf8.encode(s).byteLength;
+const MAX_EXTRA_ROUNDS = 8;
+const MAX_EXTRA_CALLS_PER_ROUND = 16;
+
+/** Return the extra size when a whole compact calculation batch correlates, or -1. */
+function calculationGroupSize<T extends BudgetMessage>(rows: T[], from: number, end: number, keptIds: ReadonlySet<unknown>): number {
+  const assistant = rows[from];
+  const calls = assistant?.tool_calls;
+  if (assistant?.role !== "assistant" || !Array.isArray(calls) || !calls.length ||
+      calls.length > MAX_EXTRA_CALLS_PER_ROUND || end - from !== calls.length + 1) return -1;
+  let size = 0;
+  // Include all unconstrained text fields before admitting a previously omitted group.
+  for (const field of [assistant.content, assistant.reasoning_content]) {
+    if (field != null && typeof field !== "string") return -1;
+    // A previous model preamble/reasoning can repeat unrelated file or account data.
+    // It is not a pure numeric receipt; do not extend the window for such a batch.
+    if (typeof field === "string" && field.length > 0) return -1;
+  }
+  const ids = new Set<string>();
+  for (const call of calls) {
+    if (call?.type !== "function" || typeof call.id !== "string" || !call.id || call.id.length > 256 ||
+        ids.has(call.id) || keptIds.has(call.id) || !REPLAYABLE_CALCULATIONS.has(call.function?.name) ||
+        typeof call.function?.arguments !== "string") return -1;
+    ids.add(call.id);
+    size += 80 + extraBytes(call.id) + call.function.name.length + extraBytes(call.function.arguments);
+    if (size > MAX_EXTRA_BYTES) return -1;
+  }
+  for (let i = from + 1; i < end; i++) {
+    const row = rows[i];
+    if (row.role !== "tool" || typeof row.tool_call_id !== "string" || !ids.delete(row.tool_call_id) ||
+        typeof row.content !== "string") return -1;
+    size += 32 + extraBytes(row.content) + extraBytes(row.tool_call_id);
+    if (size > MAX_EXTRA_BYTES) return -1;
+  }
+  if (ids.size) return -1;
+  // Account for escaped quotes/control characters and exact protocol overhead, not just
+  // raw string lengths. Only known internal protocol records may be reintroduced.
+  if (Object.keys(assistant).some(k => !["role","content","tool_calls","reasoning_content"].includes(k)) ||
+      calls.some(call => Object.keys(call).some(k => !["id","type","function"].includes(k)) ||
+        Object.keys(call.function).some(k => !["name","arguments"].includes(k))) ||
+      rows.slice(from + 1, end).some(row => Object.keys(row).some(k => !["role","content","tool_call_id"].includes(k)))) return -1;
+  return extraBytes(JSON.stringify(rows.slice(from, end)));
+}
+
+const ATTACHMENT_MARKER = /<!--\/?IGFILE|!\[[^\]\n]{0,256}\]\(data:|data:[a-z][a-z0-9.+-]*\/|data:;base64,/i;
+const MAX_ACTIVE_BYTES = 65_536;
+function safePlainText(text: unknown): text is string {
+  return typeof text === "string" && text.length <= MAX_ACTIVE_BYTES &&
+    (text.length <= 16_384 || utf8.encode(text).byteLength <= MAX_ACTIVE_BYTES) &&
+    !ATTACHMENT_MARKER.test(text);
+}
+
+function boundedAnchor<T extends BudgetMessage>(user: T): T {
+  const text = user.content;
+  if (typeof text !== "string") return { ...user, content: "[Attachment omitted from tool follow-up.]" };
+  const marker = text.search(ATTACHMENT_MARKER);
+  // Only prefix preceding a known attachment marker can safely be reintroduced.
+  // Never send binary/embedded file data or a suffix of an unclosed attachment.
+  const source = marker < 0 ? text : text.slice(0, marker);
+  const excerpt = source.length > 4_096 ? source.slice(0, 2048) + " […] " + source.slice(-2048) : source;
+  return { ...user, content: excerpt + (marker >= 0 ? " [Attachment omitted from tool follow-up.]" : "") };
+}
+
+/** Keep the original turn's user role and text, not an instruction synthesized from a tool. */
+export function selectToolContextWindow<T extends BudgetMessage>(rows: T[], count: number): { kept: T[]; activeUser?: T } {
+  let start = Math.max(0, rows.length - count);
+  // Existing window may start inside a multi-call batch; keep its call and receipts together.
+  while (start > 0 && rows[start]?.role === "tool") start--;
+  let user = rows.length - 1;
+  while (user >= 0 && rows[user]?.role !== "user") user--;
+  if (user < 0 || !rows.slice(user + 1).some(m => m.role === "tool"))
+    return { kept: rows.slice(start) };
+  // No expansion of historical user/assistant turns. Select additional complete groups only
+  // from the active turn, newest first. Stop at an untrusted, incomplete or oversized batch.
+  const keptIds = new Set(rows.slice(Math.max(start, user + 1)).filter(m => m.role === "tool").map(m => m.tool_call_id));
+  const originalStart = start;
+  let extra = 0;
+  for (let rounds = 0; start > user + 1 && rounds < MAX_EXTRA_ROUNDS; rounds++) {
+    let caller = start - 1;
+    if (rows[caller]?.role !== "tool") break;
+    while (caller > user && rows[caller]?.role === "tool") caller--;
+    const cost = calculationGroupSize(rows, caller, start, keptIds);
+    if (cost < 0 || extra + cost > MAX_EXTRA_BYTES) break;
+    for (let i = caller + 1; i < start; i++) keptIds.add(rows[i].tool_call_id);
+    start = caller;
+    extra += cost;
+  }
+  const kept = rows.slice(start);
+  const source = rows[user];
+  const exact = safePlainText(source.content);
+  if (!exact && originalStart <= user) {
+    // Attachment/oversized current turn already included by the pre-existing window:
+    // keep the original per-profile shaping instead of resending it untruncated.
+    return { kept };
+  }
+  const activeUser = exact ? source : boundedAnchor(source);
+  if (start > user) kept.unshift(activeUser);
+  return { kept, activeUser };
+}
+
 /**
  * Applies the model & tier's conversation history budget while preserving all
  * project system messages verbatim without altering any system instructions.
  */
-export function applyModelContextBudget<T extends { role?: string; content?: unknown; tool_calls?: unknown }>(
+export function applyModelContextBudget<T extends BudgetMessage>(
   messages: T[],
   profile: ModelExecutionProfile,
   options?: { preserveRecentChars?: number },
@@ -505,12 +616,7 @@ export function applyModelContextBudget<T extends { role?: string; content?: unk
     if (m?.role === "system") systemMsgs.push(m);
     else convoMsgs.push(m);
   }
-  let startIdx = Math.max(0, convoMsgs.length - profile.maxHistoryMessages);
-  // Never orphan a role:"tool" message without its preceding assistant tool_calls message
-  while (startIdx > 0 && convoMsgs[startIdx]?.role === "tool") {
-    startIdx -= 1;
-  }
-  const kept = convoMsgs.slice(startIdx);
+  const { kept, activeUser } = selectToolContextWindow(convoMsgs, profile.maxHistoryMessages);
   const limit = profile.maxHistoryMsgChars;
   const recentFloor = options?.preserveRecentChars ?? 0;
   const shaped = kept.map((m, idx) => {
@@ -526,6 +632,7 @@ export function applyModelContextBudget<T extends { role?: string; content?: unk
     if (
       effectiveLimit == null ||
       isLast ||
+      m === activeUser ||
       isToolOrCall ||
       typeof m.content !== "string" ||
       m.content.length <= effectiveLimit

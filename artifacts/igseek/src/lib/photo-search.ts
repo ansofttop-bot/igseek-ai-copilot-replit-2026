@@ -1,4 +1,4 @@
-import { photoMatches, photoQuery, safePhotoUrl } from "./photo-relevance.ts";
+import { exactPhotoArticle, photoMatches, photoQuery, safePhotoUrl, wikiPhotoScope, boundedPhotoLookupQuery } from "./photo-relevance.ts";
 import { safeFetchPublicUrl } from "./ssrf-guard.ts";
 
 type Photo = { title: string; url: string; thumbnail: string; source: string };
@@ -101,7 +101,8 @@ async function articleImage(term: string): Promise<Photo[]> {
     originalimage?: { source: string };
   };
   const url = data.originalimage?.source || data.thumbnail?.source;
-  if (!data.title || data.type !== "standard" || !safePhotoUrl(url))
+  if (!data.title || data.type !== "standard" || !safePhotoUrl(url) ||
+      !photoMatches(term, data.title))
     return [];
   return [
     {
@@ -171,7 +172,8 @@ async function bingImages(term: string): Promise<Photo[]> {
       const imgUrl = obj.murl;
       const thumbUrl = obj.turl;
       if (!safePhotoUrl(imgUrl)) continue;
-      const title = String(obj.t || term).replace(/<[^>]*>/g, "").trim() || term;
+      const title = typeof obj.t === "string" ? obj.t.replace(/<[^>]*>/g, "").trim() : "";
+      if (!title || !photoMatches(term, title)) continue;
       photos.push({
         title: title.slice(0, 150),
         url: imgUrl,
@@ -218,7 +220,7 @@ async function duck(term: string): Promise<Photo[]> {
       ?.replace(/<[^>]*>/g, "")
       .replace(/&amp;/g, "&")
       .trim();
-    if (!title || !safePhotoUrl(item.image)) continue;
+    if (!title || !photoMatches(term, title) || !safePhotoUrl(item.image)) continue;
     photos.push({
       title: title.slice(0, 150),
       url: item.image,
@@ -260,15 +262,15 @@ async function available(url: string, signal: AbortSignal) {
 }
 
 export async function searchWebImages(query: string): Promise<Photo[]> {
-  const term = photoQuery(query.slice(0, 160));
+  const scoped = wikiPhotoScope(boundedPhotoLookupQuery(query));
+  const term = photoQuery(scoped.subject);
   if (!term) return [];
   const seen = new Set<string>();
   let answered = false;
 
-  async function check(groups: Photo[][]) {
+  async function check(groups: Photo[][], signal = AbortSignal.timeout(6500)) {
     // Interleave providers so a stale first index cannot hide another provider's hits.
     // Keep at most six probes in flight, with one shared time budget per stage.
-    const signal = AbortSignal.timeout(6500);
     const unique: Photo[] = [];
     const scheduled = new Set<string>();
     const longest = Math.max(0, ...groups.map(group => group.length));
@@ -304,7 +306,7 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
     wiki(term, true),
   ]);
   const article = await articleImage(languageTerm).catch(() => []);
-  if (article.length) {
+  if (article.length && (!scoped.wikiOnly || exactPhotoArticle(languageTerm, article[0].title))) {
     const exact = await check([article]);
     if (exact.length) return exact;
     seen.delete(article[0].url);
@@ -316,9 +318,40 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
     answered = true;
     return [source.value];
   });
+  if (scoped.wikiOnly) {
+    // When the direct article URL missed (e.g. Russian grammatical case),
+    // pageimages search can return a film/replica/namesake alongside the
+    // requested entity. Prefer the actual article, irrespective of search rank.
+    const index = sources[0];
+    const canonical = index.status === "fulfilled"
+      ? index.value.filter(p => exactPhotoArticle(languageTerm, p.title))
+      : [];
+    if (canonical.length) {
+      const signal = AbortSignal.timeout(6500);
+      const confirmed = await check([canonical], signal);
+      if (confirmed.length) return confirmed;
+      // The exact article has stale media. Keep a corroborating Commons file
+      // when explicitly labeled with that same subject, but don't replace the
+      // article with a namesake or replica just to fill the card.
+      const commons = sources[1];
+      if (commons.status === "fulfilled") {
+        const alternative = await check([commons.value.filter(p => exactPhotoArticle(languageTerm, p.title))], signal);
+        if (alternative.length) return alternative;
+      }
+      throw new Error("Requested Wikipedia article image unavailable");
+    }
+    // A redirect with a descriptive title may still be useful when the index
+    // has no exact article (e.g. common names); retain that fallback.
+    if (article.length) candidates.push(article);
+  }
   const found = await check(candidates);
   if (found.length) return found;
 
+  if (scoped.wikiOnly) {
+    if (!answered || seen.size || article.length)
+      throw new Error("Requested Wikimedia photo source unavailable");
+    return [];
+  }
   // Fallback to Bing Images + Openverse + DuckDuckGo in parallel so multi-word and Russian queries work reliably.
   const alternatives = await Promise.allSettled([
     bingImages(term),
@@ -340,7 +373,8 @@ export async function searchWebImages(query: string): Promise<Photo[]> {
 
 export async function handlePhotoSearch(request: Request) {
   const params = new URL(request.url).searchParams;
-  const query = params.get("q")?.trim().slice(0, 160);
+  const rawQuery = params.get("q")?.trim();
+  const query = rawQuery ? boundedPhotoLookupQuery(rawQuery) : "";
   if (!query)
     return Response.json(
       { error: "Missing query parameter q" },

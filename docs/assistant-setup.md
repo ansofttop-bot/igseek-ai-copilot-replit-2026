@@ -129,3 +129,153 @@ In **Assistant → Conversation**, choose **Run task**, set a measurable goal an
 The planner receives the goal and only the filenames/formats; the service's bounded executor reads the selected excerpts in memory to perform steps. Supported steps are text statistics, numeric CSV/TSV summaries, literal line matches, and exact normalized line comparisons. A final report is offered only after a validated plan runs and the result is checked. Stop or close the dialog to cancel. A failed, incomplete, or unsupported task does not produce a verified report. These runs are not background jobs; they do not send messages, operate other accounts, browse the web, run commands, or persist input/output in chat history.
 
 To test after the production build: `node --test artifacts/igseek/tests/workspace-task-dispatch.mjs`, and `python artifacts/igseek/tests/browser/assistant_task.py --real-dispatch --chromium /path/to/chromium`. The latter runs through the built UI and shipped API with only the planner model stubbed.
+
+## Chromium on Vercel Hobby (no separate server)
+
+Use the existing Hobby project, not a Pro trial, paid project or third-party
+browser service. Confirm the plan and the remaining **Sandbox** allowance in
+the Vercel dashboard. [Vercel's Sandbox pricing](https://vercel.com/docs/sandbox/pricing)
+explains the Hobby hard limit: additional creations pause instead of billing
+overages. Functions and existing model-provider usage have their own quotas;
+this does not make model requests free. If you change plans, **disable this
+backend before upgrading**; the SDK is not a billing-plan checker.
+
+1. Enable Sandbox on that same project if it is not already enabled. In
+   **Settings → Environment Variables** add `IGSEEK_BROWSER_BACKEND=vercel-sandbox`
+   for **Production only**. Leave `IGSEEK_BROWSER_ENABLED` off on the Function.
+   Node 24 and Fluid compute are required; a cold first navigation downloads
+   the pinned browser inside the VM. The API maximum is 300 seconds (matching its existing handler config); each
+   managed browser action has a shorter deadline.
+2. Deploy this entire workspace using its configured `pnpm run vercel-build`.
+   [Project OIDC](https://vercel.com/docs/sandbox/concepts/authentication)
+   authenticates the deployed Function automatically. Do not copy tokens into
+   chat or into the VM. You do not need a VCR image, paid account, public debugger
+   port, snapshot, external Chromium endpoint, database, or second server for
+   this backend. The Chromium binary is not in the Function bundle.
+3. In a signed-in Assistant chat ask: **«Открой https://example.com в браузере
+   Debian и покажи заголовок и снимок страницы»**. Verify the Chromium preview,
+   then ask it to close. Confirm the short-lived Sandbox session under this
+   project in the dashboard. Seeing a text result alone is not a browser test.
+4. To disable, remove the backend flag and redeploy. An already allocated VM
+   has a fifteen-minute hard lifetime; explicit close deletes it sooner. Failed
+   setup, quota exhaustion and auth errors do not fall back to another provider.
+
+**What runs where:** the server authenticates and isolates the user's chat.
+An open action creates a nonpersistent, 1-vCPU [Vercel-managed Node 24 Linux
+VM](https://vercel.com/docs/sandbox/concepts/images). The VM fetches two
+version-pinned npm tarballs over HTTPS and verifies both SHA-512 digests before
+extracting anything. It starts real headless Chromium as a non-root user with the
+OS browser sandbox enabled, and runs an offline JS click preflight. Use **public HTTPS**
+URLs in this mode: hostname-based firewall rules do not allow plaintext HTTP-only sites.
+There is no CDP port open to the internet. This Vercel image is **Ubuntu-based**, not Debian;
+“Debian browser” is the chat tool name. On a persistent Debian API you can use
+the local backend below instead.
+
+## Real Chromium browser (persistent Assistant API)
+
+The browser runs on the server, not on the user's phone. Use a persistent Debian worker
+with a **non-root** API account, Node 24 (as in this repo's Replit config), pnpm 10 and a writable private temporary
+directory. Install the matching frontend and API revisions. A static frontend deploy,
+a Vercel function **without the managed backend above**, or the text-only web reader is not a live Chromium session.
+
+1. Provision the worker as an administrator. On Debian with the standard security
+   repositories enabled:
+   ```sh
+   apt-get update
+   apt-get install -y --no-install-recommends chromium chromium-sandbox ca-certificates fonts-liberation
+   ```
+   Keep Chromium's security updates enabled. The browser is not downloaded by pnpm.
+   If your persistent Replit environment provisions system packages differently,
+   add Chromium to its persistent system image and use its actual executable path.
+2. As the **service account**, from the repository root, install the locked workspace
+   dependencies and build. Keep the production node_modules for both workspaces;
+   copying just the API bundle will omit the Playwright driver.
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm --filter @workspace/api-server run build
+   pnpm --filter @workspace/igseek run build
+   ```
+3. Before enabling the feature, isolate the worker. Use a dedicated VM or sandboxed
+   container for **one trusted tenant**; do not expose this opt-in service as a shared
+   public browser. Do not mount host files, admin sockets or credential directories.
+   Deny private, link-local, metadata and infrastructure destinations at the network
+   boundary, including IPv6; browser egress should reach only the public web. Keep
+   TLS validation enabled. Restrict resources (memory, CPU, process count and temp
+   storage) and run with the Chromium sandbox enforced. If your platform won't
+   support it, leave the feature off; do not use privileged mode or `--no-sandbox`.
+4. Run this local preflight **in the worker** with the same user and confinement as
+   production. It starts sandboxed Chromium and checks a JavaScript click offline.
+   It does not validate the network, the model provider, or an authenticated chat.
+   ```sh
+   IGSEEK_BROWSER_ENABLED=1 IGSEEK_CHROMIUM_PATH=/usr/bin/chromium \
+     pnpm --filter @workspace/api-server run browser:check
+   ```
+5. On success, set those two variables on the persistent **API service** and restart
+   with the project's usual settings. Its production entry point is
+   `node --enable-source-maps artifacts/api-server/dist/index.mjs` (PORT 8080 in
+   this repo's Replit service config). Route the site's `/api` to that service.
+   Use a single replica for browser traffic: sessions live in that process,
+   expire when idle and do not survive a restart. The default autoscale config
+   does not guarantee session continuity. Leave `IGSEEK_BROWSER_ENABLED=0` on
+   serverless or unisolated hosts. No remote CDP endpoint is needed or supported.
+6. In a signed-in Assistant conversation ask it to open `https://example.com/`
+   **using the Debian browser**, read the heading, and show a screenshot. Verify
+   the result identifies Chromium and the page, then ask it to close the browser.
+   A text-only result, unset provider or unavailable-browser response is not a
+   successful end-to-end check. To roll back, turn the flag off and restart the API.
+
+To run the opt-in browser dispatcher regression in that worker (from the repository
+root with development tools installed):
+
+```sh
+IGSEEK_BROWSER_ENABLED=1 IGSEEK_BROWSER_TEST_NATIVE=1 \
+  pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/assistant-browser-live.test.mjs
+```
+
+By default the native test supplies its own harmless pages. Add
+`IGSEEK_BROWSER_TEST_INTERNET=1` to separately verify unmocked HTTPS navigation
+to example.com through the production browser and its network policy.
+
+## Two offline tools in Assistant chat
+
+- **Units:** ask “Переведи 72 км/ч в м/с”. The conversion tool computes 20 m/s,
+  keeps the exact fraction and rounds only the displayed decimal. It handles
+  length, mass, time, speed, frequency and absolute temperature.
+- **Small schedules:** ask “Есть работы A (тип X, длительность 2, срок 2, вес 3)
+  и B (тип Y, длительность 3, срок 5, вес 1). Смена типа занимает 1.
+  Найди порядок с минимальным штрафом за опоздание.” The tool checks all
+  feasible orders for up to eight jobs on one machine; in this example A, B
+  finishes at times 2, 6 with total penalty 1. It can also check an order you
+  suggest against the optimum. No calendar entries are created.
+
+The calculations themselves need neither Chromium nor network access. The chat
+still needs its normal model service to interpret the request and call the tool.
+
+### Manual browser control
+
+After a real Chromium action, the latest browser preview offers **Take control**.
+This sends direct authenticated commands to that same browser session (no model
+request): tap/click the screenshot, scroll with a wheel, swipe or arrows, enter
+non-sensitive text in a selected field, use common keyboard keys, navigate,
+reload and refresh the picture. The worker locks assistant actions while the
+user controls it; **Return control to AI** unlocks the existing page and refreshes
+its DOM handles. Browser sessions are isolated by verified account and thread.
+A five-minute manual-control lease expires during inactivity, and Vercel Sandbox
+sessions have a fifteen-minute hard lifetime. Manual text and screenshot bytes are never sent to the language model.
+Regular signed-in chat uses its own stable, account-bound conversation ID and
+can reopen or capture the same page across turns. Explicit single URL, preview,
+reload, scroll and close commands bypass the model. If a preview is requested
+after expiry and the user previously supplied a URL, the server may reopen
+that original address and clearly reports the loss of prior page state. Secret input fields remain
+blocked. Images update following actions, not through an always-on video stream.
+
+### Interactive vector animation
+
+Ask for a vector animation in normal Chat, Assistant, or Engine, or select the
+Vector animation command from the composer. The model calls
+`create_vector_animation` with a bounded JSON scene: layers, SVG shape geometry,
+keyframes with normalized timestamps, optional units/time ranges, metrics and
+selectable visual variants. The shared chat card renders only validated SVG
+primitives; no generated HTML, JavaScript, CSS, URL-loading or iframe runs.
+Play/pause, scrub, reset and speed controls work locally in the browser without
+extra model requests. Download a vector SVG frame or the complete scene JSON.

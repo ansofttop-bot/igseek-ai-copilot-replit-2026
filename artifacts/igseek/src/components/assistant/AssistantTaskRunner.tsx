@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Download, FileText, Play, Square, X } from 'lucide-react';
+import { FileText, Play, Square, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { firebaseClient } from '@/lib/firebase-service';
 import { getStoredSubscriptionProof } from '@/lib/subscription-client';
@@ -8,14 +8,22 @@ import { useT } from '@/lib/i18n';
 import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type SourceDraft } from '@/lib/assistant-sources';
 import { initialTaskProgress, readAssistantTask, type TaskArtifact } from '@/lib/assistant-task-stream';
 import type { EffortLevel } from '@/components/apk/ApkModelAgentSheet';
+import { AssistantTaskLedger } from './AssistantTaskLedger';
+
+import { AssistantTaskCheckpoint } from './AssistantTaskCheckpoint';
+import type { TaskCheckpoint } from '@/lib/assistant-task-checkpoint';
 
 const GOAL_LIMIT = 2000;
 const action = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50';
 const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--brand)] px-4 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50';
-type Result = { state: 'done'; artifact: TaskArtifact } | { state: 'failed'; error: string } | { state: 'cancelled' };
-export function AssistantTaskRunner({ uid, isGuest, onRequireAuth, en, model, ultraModel, effort }: {
+type Result = { state: 'done'; artifact: TaskArtifact } | { state: 'failed'; error: string } | { state: 'cancelled' } | {state:'restored'; artifact?: TaskArtifact};
+type RunnerProps = {
   uid: string | null; isGuest: boolean; onRequireAuth: () => void; en: boolean; model: string; ultraModel?: string; effort: EffortLevel;
-}) {
+};
+export function AssistantTaskRunner(props: RunnerProps) {
+  return <OwnerTaskRunner key={JSON.stringify([props.uid, props.isGuest])} {...props} />;
+}
+function OwnerTaskRunner({ uid, isGuest, onRequireAuth, en, model, ultraModel, effort }: RunnerProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [goal, setGoal] = useState('');
@@ -41,7 +49,17 @@ export function AssistantTaskRunner({ uid, isGuest, onRequireAuth, en, model, ul
     'Составь сводку по CSV с продажами, посчитай строки и найди строки со словом «продление». Сохрани результаты в отчёте.';
   const sample = en ? 'account,amount,status\nAcme,120,renewal\nBeacon,90,new\nCedar,160,renewal' :
     'клиент,сумма,статус\nАльфа,120,продление\nВега,90,новый\nСфера,160,продление';
-  const statusText = result?.state === 'done' ? (en ? 'Report verified' : 'Отчёт проверен') :
+  const shownArtifact = result?.state === 'done' || result?.state === 'restored' ? result.artifact : undefined;
+  const snapshot = (): TaskCheckpoint => ({ goal, sources, lastRun:runGoal ? {goal:runGoal, plan:progress.plan, artifact:shownArtifact} : null });
+  const restore = (work:TaskCheckpoint) => {
+    if (runOwner.current || readOwner.current) return false;
+    setFileError(''); setGoal(work.goal); setSources(work.sources); setRunGoal(work.lastRun?.goal ?? '');
+    setProgress({phase:'connecting',plan:work.lastRun?.plan});
+    setResult(work.lastRun ? {state:'restored',artifact:work.lastRun.artifact} : null);
+    return true;
+  };
+  const statusText = result?.state === 'restored' ? (shownArtifact ? (en ? 'Saved report from the previous run' : 'Сохранённый отчёт прошлого запуска') :
+    (en ? 'Last known progress. No run is active here.' : 'Последнее известное состояние. Задача здесь не запущена.')) : result?.state === 'done' ? (en ? 'Report verified' : 'Отчёт проверен') :
     result?.state === 'cancelled' ? (en ? 'Stopped. No report was received.' : 'Задача остановлена. Отчёт не получен.') :
     result?.state === 'failed' ? (en ? 'Task not completed' : 'Задача не завершена') : !busy ? '' :
     ({ connecting: en ? 'Connecting…' : 'Подключение…', planning: en ? 'Planning…' : 'Составление плана…',
@@ -114,7 +132,7 @@ export function AssistantTaskRunner({ uid, isGuest, onRequireAuth, en, model, ul
     <DialogTrigger asChild><button type="button" className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-muted/70" title={label}>
       <Play aria-hidden="true" className="size-3.5 text-[var(--brand)]" />{label}
     </button></DialogTrigger>
-    <DialogContent className="flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-3 rounded-xl p-4 sm:p-5" style={{ overflow: 'hidden' }}>
+    <DialogContent className="ig-task-run-dialog flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-3 rounded-xl p-4 sm:p-5" style={{ overflow: 'hidden' }}>
       <DialogHeader className="shrink-0 pr-6 text-left">
         <DialogTitle>{label}</DialogTitle>
         <DialogDescription>{en ? 'Give the agent a goal and select files. It can count lines, summarize CSV/TSV tables, find exact text, or compare lines across files, then verify and return a Markdown report. No external actions.' :
@@ -151,28 +169,16 @@ export function AssistantTaskRunner({ uid, isGuest, onRequireAuth, en, model, ul
           </li>)}</ul>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <p className="max-w-[18rem] text-xs text-muted-foreground">{en ? 'Closing this window stops a run. Download the report before leaving this chat or refreshing.' : 'Закрытие окна останавливает задачу. Скачайте отчёт перед выходом из диалога или обновлением страницы.'}</p>
+          <p className="max-w-[18rem] text-xs text-muted-foreground">{en ? 'Closing this window stops a run. Save a local copy or download the report before refreshing.' : 'Закрытие окна останавливает задачу. Перед обновлением страницы сохраните локальную копию или скачайте отчёт.'}</p>
           {busy ? <button type="button" className={action} onClick={e => { e.preventDefault(); stop(); }}><Square aria-hidden="true" size={14} />{en ? 'Stop task' : 'Остановить'}</button> :
             <button type="submit" disabled={reading || !goal.trim() || !sources.length} className={primary}><Play aria-hidden="true" size={14} />{result ? (en ? 'Run again' : 'Запустить снова') : label}</button>}
         </div>
       </form>
-      {statusText && <section ref={progressRegion} aria-label={en ? 'Task progress' : 'Ход выполнения задачи'} className="grid min-w-0 gap-2 rounded-lg border border-border bg-muted/40 p-3">
-        <p role="status" className="text-sm font-semibold">{statusText}</p>
-        {runGoal !== goal.trim() && <p className="break-words text-xs text-muted-foreground">{en ? "Goal for this run: " : "Цель этого запуска: "}{runGoal}</p>}
-        {progress.plan && <><p className="break-words text-sm">{progress.plan.title}</p>
-          <ol className="grid gap-1">{progress.plan.steps.map((step, index) => {
-            const status = step.state === 'done' ? (en ? 'Done' : 'Готово') : step.state === 'failed' ? (en ? 'Failed' : 'Ошибка') :
-              step.state === 'running' ? (busy ? (en ? 'Running' : 'Выполняется') : (en ? 'Interrupted' : 'Прервано')) : (busy ? (en ? 'Queued' : 'В очереди') : (en ? 'Not run' : 'Не выполнено'));
-            return <li key={step.id} className="flex items-start gap-2 text-sm"><span className="inline-flex min-w-4 text-xs text-muted-foreground">{index + 1}.</span><span className="min-w-0 flex-1 break-words">{step.label}</span><span className="shrink-0 rounded px-1.5 text-xs text-muted-foreground">{status}</span></li>;
-          })}</ol></>}
-        {result?.state === 'failed' && <p role="alert" className="break-words text-sm text-destructive">{result.error}</p>}
-        {result?.state === 'done' && <div className="grid gap-3 border-t border-border pt-3">
-          <p className="flex items-center gap-2 break-all text-sm font-medium"><Check aria-hidden="true" size={16} />{result.artifact.filename}</p>
-          <details className="min-w-0"><summary className="cursor-pointer text-sm">{en ? 'Preview report' : 'Просмотреть отчёт'}</summary>
-            <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-all rounded bg-background p-2 text-xs">{result.artifact.content}</pre></details>
-          <button type="button" className={action} onClick={() => download(result.artifact)}><Download aria-hidden="true" size={16} />{en ? 'Download report' : 'Скачать отчёт'}</button>
-        </div>}
-      </section>}
+      {open && uid && !isGuest && <AssistantTaskCheckpoint uid={uid} en={en} canSave={!reading && (!!goal.trim() || !!sources.length || !!runGoal)}
+        allowRestore={!busy && !reading} hasCurrent={!!goal.trim() || !!sources.length || !!runGoal} snapshot={snapshot} restore={restore}/>}
+      <AssistantTaskLedger regionRef={progressRegion} status={statusText} en={en} busy={busy} outcome={result?.state}
+        error={result?.state === 'failed' ? result.error : undefined} pastGoal={runGoal !== goal.trim() ? runGoal : undefined}
+        plan={progress.plan} artifact={shownArtifact} download={download}/>
       </div>
     </DialogContent>
   </Dialog>;

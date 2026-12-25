@@ -1,4 +1,7 @@
 {
+  "engines": {
+    "node": "24.x"
+  },
   "name": "@workspace/igseek",
   "version": "0.0.0",
   "private": true,
@@ -99,7 +102,11 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@babel/parser": "7.29.9",
+    "@vercel/functions": "4.0.5",
+    "@vercel/sandbox": "5.4.1",
     "pg": "^8.23.1",
+    "playwright-core": "1.66.1",
     "web-push": "^4.0.0"
   }
 }

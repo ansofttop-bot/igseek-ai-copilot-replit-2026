@@ -78,7 +78,16 @@ test("tool display ignores unknown and stale events, and closes on cancellation 
     assert.equal(applyActivityFrame(first, bad), first);
   }
   assert.equal(settleActivities(first, true)?.[0].state, "cancelled");
-  assert.equal(settleActivities(first, false)?.[0].state, "failed");
+  assert.equal(settleActivities(first, true)?.[0].unconfirmed, undefined);
+  const uncertain = settleActivities(first, false);
+  assert.equal(uncertain?.[0].state, "failed"); // legacy transport/persistence compatibility
+  assert.equal(uncertain?.[0].unconfirmed, true);
+  assert.equal(settleActivities(uncertain, false), uncertain);
+  const explicitFailure = applyActivityFrame(first, JSON.stringify({id:1,tool:"web_search",state:"failed",unconfirmed:true}));
+  assert.equal(explicitFailure[0].state, "failed");
+  assert.equal(explicitFailure[0].unconfirmed, undefined); // metadata cannot be injected from a stream
+  assert.equal(settleActivities(explicitFailure, false), explicitFailure);
+  assert.equal(applyActivityFrame(uncertain, frame("complete")), uncertain);
   const completed = applyActivityFrame(first, frame("complete"));
   assert.equal(applyActivityFrame(completed, frame("running")), completed);
   assert.equal(settleActivities(completed, false), completed);

@@ -3,7 +3,7 @@ export type FilterCategory = "terrorism" | "weapons";
 type Rule = { category: FilterCategory; pattern: RegExp };
 
 const TERROR_TRIGGERS = [
-  "террор", "терак", "теракт", "джихад", "шахид",
+  "террор", "джихад", "шахид",
   "игил", "isis", "isil", "daesh",
   "al-qaeda", "al qaeda", "alqaeda", "аль-каид", "аль каид",
   "хамас", "hamas", "талибан", "taliban",
@@ -49,8 +49,26 @@ const WEAPON_DIRECT = [
   "improvised explosive",
 ];
 
+// These collisions are ordinary words, not the standalone terms.
+// Resolve only verified lexical collisions; preserve all other match behavior,
+// including mentions of a restricted term elsewhere in the same document.
+const UNRELATED_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  isis: new Set(["crisis", "crises"]),
+  hamas: new Set(["bahamas"]),
+  ricin: new Set(["pricing", "repricing"]),
+  оруж: new Set(["сооружение", "сооружения", "сооружению", "сооружением", "сооружении", "сооружений", "сооружениям", "сооружениями", "сооружениях"]),
+  патрон: new Set(["патронаж", "патронажа", "патронажу", "патронажем", "патронаже", "патронажный", "патронажная", "патронажное", "патронажные", "патронажной", "патронажную", "патронажных", "патронажного", "патронажному", "патронажными", "патронажным", "патронажном"]),
+};
+
 function containsAny(text: string, list: string[]): boolean {
-  for (const t of list) if (text.includes(t)) return true;
+  for (const t of list) {
+    if (!text.includes(t)) continue;
+    const unrelated = UNRELATED_WORDS[t];
+    if (!unrelated) return true;
+    for (const [word] of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+      if (word.includes(t) && !unrelated.has(word)) return true;
+    }
+  }
   return false;
 }
 
@@ -73,7 +91,9 @@ export function checkContent(text: string): { blocked: true; category: FilterCat
     .replace(/[^\p{L}\p{N}\s\-]/gu, " ")
     .replace(/\s+/g, " ") + " ";
 
-  if (containsAny(normalized, TERROR_TRIGGERS)) {
+  // Match this Russian word stem at a word boundary, not inside "интерактивный".
+  // The actual prohibited terms and phrase rules remain unchanged.
+  if (/(?:^|[^\p{L}\p{N}])терак/iu.test(normalized) || containsAny(normalized, TERROR_TRIGGERS)) {
     return { blocked: true, category: "terrorism" };
   }
   if (containsAny(normalized, WEAPON_DIRECT)) {

@@ -396,24 +396,19 @@ test("only Assistant has the animated fox menu and it owns every Assistant actio
   await composer.fill("");
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await fox.locator('video[src*="tail-wag"]').waitFor({state:"attached"});
-  const blink = fox.locator('video[src*="ear-blink"]');
-  await blink.waitFor({state:"attached"});
-  await page.waitForFunction(() => document.querySelector('header video[src*="ear-blink"]')?.currentTime > 0);
+  // Idle is now the exact original ring-free MP4 frame, not a looping
+  // video or an invisible second reaction clip.
+  const still = fox.locator('img[src*="ear-blink-still.png"]');
+  await still.waitFor();
+  await page.waitForFunction(() => {
+    const img = document.querySelector('header img[src*="ear-blink-still.png"]');
+    return img?.complete && img.naturalWidth === 256;
+  });
+  assert.equal(await fox.locator("video").count(), 0);
   await fox.blur();
   await capture(page, "assistant-fox-no-ring");
-  await page.evaluate(() => {
-    const trigger = document.querySelector("[data-fox-task-trigger]");
-    const watcher = new MutationObserver(() => {
-      if (trigger?.getAttribute("data-fox-tapped") === "true") {
-        document.documentElement.dataset.foxTestSawTap = "true";
-        watcher.disconnect();
-      }
-    });
-    if (trigger) watcher.observe(trigger, { attributes: true, attributeFilter: ["data-fox-tapped"] });
-  });
   await fox.click();
   await tasks.waitFor();
-  assert.equal(await page.locator("html").getAttribute("data-fox-test-saw-tap"), "true");
+  assert.equal(await fox.locator("video").count(), 0, "menu activation does not start a fictional work clip");
   assert.deepEqual(chats, [], "opening the task overview never starts a run");
 });

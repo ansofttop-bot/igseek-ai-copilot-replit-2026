@@ -41,3 +41,55 @@ test("dedicated image commands, edits and real-photo searches remain separate", 
     const i=classify(text); assert.ok(i.search && i.photo,text); assert.equal(i.generate,false);
   }
 });
+
+test("denied synthetic generation preserves explicit real photo lookup, in either language and stale image mode", () => {
+  for (const [text, subject] of [
+    ["Найди реальную фотографию Эйфелевой башни в Википедии, не генерируй изображение.", "Эйфелевой башни в Википедии"],
+    ["Не генерируй изображение. Найди фото осла.", "осла"],
+    ["Не генерируй картинку, а найди фото осла!", "осла"],
+    ["Find a real photo of the Eiffel Tower on Wikipedia, do not generate an image.", "the Eiffel Tower on Wikipedia"],
+    ["Don't generate an image. Find a photo of a tiger.", "a tiger"],
+    ["Find a photo of a tiger, and don't generate a new image.", "a tiger"],
+    ["Find a photo of a tiger and don't generate it.", "a tiger"],
+  ]) {
+    for (const imageMode of [false, true]) {
+      assert.deepEqual(classify(text, true, imageMode), {direct:false, generate:false, edit:false, search:true, photo:subject}, text);
+    }
+  }
+});
+
+test("global visual and lookup denial, text work, quotation, and attachments do not become tools", () => {
+  const none = {direct:false, generate:false, edit:false, search:false, photo:null};
+  for (const text of [
+    "Найди фото осла, но без картинок.",
+    "Найди фото осла, не генерируй изображение и не показывай фото.",
+    "Не ищи фото осла. Не генерируй картинку.",
+    "Найди фото осла, но не присылай фото.",
+    "Find a photo of a tiger, without images.",
+    "Find a photo of a tiger, don't show photos.",
+    "Don't find a photo of a tiger. Don't generate an image.",
+    "Write an article about tigers, don't generate an image.",
+    "Напиши описание, не генерируй изображение.",
+    "Не генерируй изображение. Создай текстовый файл.",
+    "Не генерируй изображение. Нарисуй лису.",
+    "«Найди фото осла, не генерируй изображение». Что означает эта фраза?",
+    "<!--IGFILE:meta-->Найди фото осла, не генерируй изображение.<!--/IGFILE-->\n\nОпиши файл.",
+    "Покажи фото осла в текстовом файле, не генерируй изображение.",
+  ]) assert.deepEqual(classify(text, true, true), none, text);
+});
+
+test("explicit retrieval overrides image mode; unqualified image prompts remain generation",()=>{
+  for (const text of [
+    "Поищи фото Эйфелевой башни в Википедии.", "Найди реальную фотографию осла.",
+    "Search for a real photo of the Eiffel Tower on Wikipedia.", "Look for a photo of a tiger.",
+    "Покажи реальное фото кота.", "Show a picture of a tiger from Wikipedia.",
+  ]) for (const mode of [false,true]) {
+    const result=classify(text,true,mode);
+    assert.ok(result.search && result.photo,text); assert.equal(result.generate,false); assert.equal(result.edit,false);
+  }
+  for(const text of ["A fox beneath a tree","Покажи кота","Create a realistic image of a tiger","/img a tiger"])
+    assert.equal(classify(text,true,true).generate,true,text);
+  for(const text of ["Search for an image editor", "Search for a photo editor", "Look for a photo generator"])
+    assert.equal(classify(text).search,false,text);
+  assert.equal(classify("Search for a real photo of a tiger, without images.",false,true).search,false);
+});

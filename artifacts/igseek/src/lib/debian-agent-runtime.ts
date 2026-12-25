@@ -1,11 +1,10 @@
 import { exec } from "node:child_process";
-import crypto from "node:crypto";
+import { runChromiumBrowser, type ChromiumRequest } from "./chromium-workspace-browser";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { isSafePublicHttpUrl } from "./deepseek-models";
 
 const execAsync = promisify(exec);
 
@@ -13,7 +12,6 @@ const DEBIAN_ROOT = path.resolve("/tmp/igseek_debian/home");
 const DEBIAN_SHELL = fsSync.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
 const MAX_OUTPUT_CHARS = 16_000;
 const MAX_FILE_READ_CHARS = 24_000;
-const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024; // 50 MB per downloaded file
 const DEFAULT_CMD_TIMEOUT_MS = 20_000;
 const MAX_CMD_TIMEOUT_MS = 45_000;
 
@@ -153,7 +151,16 @@ export async function runDebianTerminal(params: {
   command: string;
   cwd?: string;
   timeoutMs?: number;
-}): Promise<DebianTerminalResult> {
+}): Promise<DebianTerminalResult | { ok: false; code: "terminal_unavailable"; error: string }> {
+  // A working directory, filtered environment and command denylist do not isolate
+  // an OS process. Never execute model-generated commands on a shared server.
+  // Local execution is opt-in for trusted, single-user offline development only.
+  const env = process.env;
+  if (env.IGSEEK_LOCAL_TERMINAL !== "1" ||
+      !["development", "test"].includes(env.NODE_ENV ?? "") ||
+      env.VERCEL || env.VERCEL_ENV || env.AWS_LAMBDA_FUNCTION_NAME || env.K_SERVICE || env.REPL_ID) {
+    return { ok: false, code: "terminal_unavailable", error: "An isolated terminal is not available in this deployment." };
+  }
   const command = String(params.command || "").trim();
   if (!command) {
     throw new Error("Missing shell command.");
@@ -441,455 +448,13 @@ export async function runDebianFileManager(params: {
 // 3. REAL AGENT WEB BROWSER (Cookies, Navigation, Links, Forms, Extraction, Downloads)
 // ---------------------------------------------------------------------------
 
-interface BrowserLink {
-  index: number;
-  text: string;
-  href: string;
-}
-
-interface BrowserForm {
-  index: number;
-  action: string;
-  method: string;
-  fields: Array<{ name: string; type: string; value?: string }>;
-}
-
-interface BrowserSession {
-  currentUrl: string;
-  title: string;
-  status: number;
-  contentType: string;
-  rawHtml: string;
-  text: string;
-  links: BrowserLink[];
-  forms: BrowserForm[];
-  history: string[];
-  cookies: Map<string, Map<string, string>>; // host -> cookieName -> value
-  updatedAt: number;
-}
-
-function getBrowserSessions(): Map<string, BrowserSession> {
-  const g = globalThis as typeof globalThis & { __igseekBrowserSessions?: Map<string, BrowserSession> };
-  if (!g.__igseekBrowserSessions) {
-    g.__igseekBrowserSessions = new Map();
+export type { DebianBrowserAction } from "./chromium-workspace-browser";
+export async function runDebianBrowser(params: ChromiumRequest) {
+  if (process.env.VERCEL === "1" && process.env.IGSEEK_BROWSER_BACKEND === "vercel-sandbox") {
+    const { runVercelSandboxBrowser } = await import("./vercel-sandbox-browser");
+    return runVercelSandboxBrowser(params, ensureDebianWorkspace);
   }
-  return g.__igseekBrowserSessions;
-}
-
-function getOrCreateSession(scope: string): BrowserSession {
-  const store = getBrowserSessions();
-  const existing = store.get(scope);
-  if (existing) return existing;
-  // Evict oldest session if map grows large
-  if (store.size > 60) {
-    const oldestKey = [...store.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt)[0]?.[0];
-    if (oldestKey) store.delete(oldestKey);
-  }
-  const fresh: BrowserSession = {
-    currentUrl: "",
-    title: "",
-    status: 0,
-    contentType: "",
-    rawHtml: "",
-    text: "",
-    links: [],
-    forms: [],
-    history: [],
-    cookies: new Map(),
-    updatedAt: Date.now(),
-  };
-  store.set(scope, fresh);
-  return fresh;
-}
-
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_, num) => {
-      const code = Number(num);
-      return Number.isFinite(code) ? String.fromCharCode(code) : "";
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCharCode(code) : "";
-    });
-}
-
-function parseHtmlPage(html: string, baseUrl: string): {
-  title: string;
-  description: string;
-  text: string;
-  links: BrowserLink[];
-  forms: BrowserForm[];
-} {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? decodeHtmlEntities(titleMatch[1]).replace(/\s+/g, " ").trim() : "";
-
-  const descMatch = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i)
-    || html.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["'][^>]*>/i);
-  const description = descMatch ? decodeHtmlEntities(descMatch[1]).replace(/\s+/g, " ").trim() : "";
-
-  const links: BrowserLink[] = [];
-  const seenHrefs = new Set<string>();
-  const linkRe = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  let lm: RegExpExecArray | null;
-  while ((lm = linkRe.exec(html)) !== null && links.length < 60) {
-    try {
-      const resolved = new URL(decodeHtmlEntities(lm[1].trim()), baseUrl).toString();
-      if (!/^https?:\/\//i.test(resolved) || seenHrefs.has(resolved)) continue;
-      seenHrefs.add(resolved);
-      const label = decodeHtmlEntities(lm[2].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-      if (!label) continue;
-      links.push({ index: links.length + 1, text: label.slice(0, 120), href: resolved });
-    } catch {}
-  }
-
-  const forms: BrowserForm[] = [];
-  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
-  let fm: RegExpExecArray | null;
-  while ((fm = formRe.exec(html)) !== null && forms.length < 15) {
-    const attrs = fm[1] || "";
-    const inner = fm[2] || "";
-    const actionMatch = attrs.match(/action=["']([^"']*)["']/i);
-    const methodMatch = attrs.match(/method=["']([^"']*)["']/i);
-    let actionUrl = baseUrl;
-    try {
-      actionUrl = new URL(decodeHtmlEntities(actionMatch?.[1] || ""), baseUrl).toString();
-    } catch {}
-    const method = (methodMatch?.[1] || "GET").toUpperCase();
-    const fields: Array<{ name: string; type: string; value?: string }> = [];
-    const inputRe = /<(?:input|textarea|select)\b([^>]*)>/gi;
-    let im: RegExpExecArray | null;
-    while ((im = inputRe.exec(inner)) !== null && fields.length < 25) {
-      const iAttrs = im[1] || "";
-      const nameMatch = iAttrs.match(/name=["']([^"']+)["']/i);
-      if (!nameMatch) continue;
-      const typeMatch = iAttrs.match(/type=["']([^"']+)["']/i);
-      const valMatch = iAttrs.match(/value=["']([^"']*)["']/i);
-      fields.push({
-        name: nameMatch[1],
-        type: (typeMatch?.[1] || "text").toLowerCase(),
-        ...(valMatch ? { value: decodeHtmlEntities(valMatch[1]).slice(0, 120) } : {}),
-      });
-    }
-    forms.push({ index: forms.length + 1, action: actionUrl, method, fields });
-  }
-
-  const cleanText = decodeHtmlEntities(
-    html
-      .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
-      .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, " ")
-      .replace(/<svg\b[\s\S]*?<\/svg>/gi, " ")
-      .replace(/<\/(p|div|li|tr|h[1-6]|section|article|br)>/gi, "\n")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<[^>]+>/g, " "),
-  )
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-
-  return { title, description, text: cleanText, links, forms };
-}
-
-function storeResponseCookies(session: BrowserSession, url: string, headers: Headers): void {
-  let host = "";
-  try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    return;
-  }
-  const getSetCookie = (headers as any).getSetCookie;
-  const rawList: string[] =
-    typeof getSetCookie === "function"
-      ? getSetCookie.call(headers)
-      : headers.get("set-cookie")
-        ? [headers.get("set-cookie") as string]
-        : [];
-  if (!rawList.length) return;
-  let jar = session.cookies.get(host);
-  if (!jar) {
-    jar = new Map();
-    session.cookies.set(host, jar);
-  }
-  for (const cookieStr of rawList) {
-    const firstPart = cookieStr.split(";")[0]?.trim() || "";
-    const eqIdx = firstPart.indexOf("=");
-    if (eqIdx > 0) {
-      const name = firstPart.slice(0, eqIdx).trim();
-      const val = firstPart.slice(eqIdx + 1).trim();
-      if (name) jar.set(name, val);
-    }
-  }
-}
-
-function buildCookieHeader(session: BrowserSession, url: string): string | undefined {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    const jar = session.cookies.get(host);
-    if (!jar || jar.size === 0) return undefined;
-    return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
-  } catch {
-    return undefined;
-  }
-}
-
-async function fetchBrowserUrl(
-  session: BrowserSession,
-  targetUrl: string,
-  options?: { method?: string; body?: string; contentType?: string },
-): Promise<{
-  ok: boolean;
-  url: string;
-  status: number;
-  contentType: string;
-  title: string;
-  description?: string;
-  text: string;
-  linksCount: number;
-  links: BrowserLink[];
-  forms: BrowserForm[];
-}> {
-  const normalizedUrl = /^https?:\/\//i.test(targetUrl) ? targetUrl : `https://${targetUrl}`;
-  if (!isSafePublicHttpUrl(normalizedUrl)) {
-    throw new Error("Blocked unsafe or private network URL.");
-  }
-
-  const headers: Record<string, string> = {
-    "user-agent":
-      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 IGseekAgent/2.0",
-    accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
-    "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
-  };
-  const cookieHeader = buildCookieHeader(session, normalizedUrl);
-  if (cookieHeader) headers.cookie = cookieHeader;
-  if (options?.contentType) headers["content-type"] = options.contentType;
-
-  const res = await fetch(normalizedUrl, {
-    method: options?.method || "GET",
-    headers,
-    ...(options?.body ? { body: options.body } : {}),
-    redirect: "follow",
-    signal: AbortSignal.timeout(15_000),
-  });
-
-  const finalUrl = res.url || normalizedUrl;
-  if (!isSafePublicHttpUrl(finalUrl)) {
-    throw new Error("Redirect landed on an unsafe or private URL.");
-  }
-  storeResponseCookies(session, finalUrl, res.headers);
-
-  const contentType = (res.headers.get("content-type") || "text/plain").toLowerCase();
-  const rawBody = await res.text();
-
-  let title = "";
-  let description = "";
-  let text = "";
-  let links: BrowserLink[] = [];
-  let forms: BrowserForm[] = [];
-
-  if (contentType.includes("html")) {
-    const parsed = parseHtmlPage(rawBody, finalUrl);
-    title = parsed.title;
-    description = parsed.description;
-    text = parsed.text;
-    links = parsed.links;
-    forms = parsed.forms;
-  } else {
-    text = rawBody.trim();
-  }
-
-  if (session.currentUrl && session.currentUrl !== finalUrl) {
-    session.history.push(session.currentUrl);
-    if (session.history.length > 25) session.history.shift();
-  }
-  session.currentUrl = finalUrl;
-  session.title = title;
-  session.status = res.status;
-  session.contentType = contentType;
-  session.rawHtml = rawBody.slice(0, 120_000);
-  session.text = text;
-  session.links = links;
-  session.forms = forms;
-  session.updatedAt = Date.now();
-
-  return {
-    ok: res.ok,
-    url: finalUrl,
-    status: res.status,
-    contentType,
-    title,
-    ...(description ? { description } : {}),
-    text: truncateText(text, 12_000),
-    linksCount: links.length,
-    links: links.slice(0, 25),
-    forms: forms.slice(0, 8),
-  };
-}
-
-export type DebianBrowserAction =
-  | "open"
-  | "click"
-  | "submit_form"
-  | "extract"
-  | "download"
-  | "back"
-  | "status";
-
-export async function runDebianBrowser(params: {
-  scope?: string | null;
-  action: DebianBrowserAction;
-  url?: string;
-  linkIndex?: number;
-  linkText?: string;
-  formIndex?: number;
-  fields?: Record<string, string>;
-  pattern?: string;
-  filename?: string;
-}): Promise<Record<string, unknown>> {
-  const safeScope = sanitizeScope(params.scope);
-  const session = getOrCreateSession(safeScope);
-  const action = params.action || "open";
-
-  if (action === "status") {
-    return {
-      ok: true,
-      action,
-      currentUrl: session.currentUrl || null,
-      title: session.title || null,
-      status: session.status,
-      historyLength: session.history.length,
-      linksCount: session.links.length,
-      formsCount: session.forms.length,
-      cookieDomains: [...session.cookies.keys()],
-    };
-  }
-
-  if (action === "open") {
-    if (!params.url) throw new Error("Missing URL to open.");
-    return await fetchBrowserUrl(session, params.url);
-  }
-
-  if (action === "back") {
-    const prev = session.history.pop();
-    if (!prev) throw new Error("Browser history is empty.");
-    return await fetchBrowserUrl(session, prev);
-  }
-
-  if (action === "click") {
-    let targetHref = "";
-    if (typeof params.linkIndex === "number" && params.linkIndex >= 1) {
-      targetHref = session.links.find((l) => l.index === params.linkIndex)?.href || "";
-    } else if (params.linkText) {
-      const needle = params.linkText.toLowerCase();
-      targetHref = session.links.find((l) => l.text.toLowerCase().includes(needle))?.href || "";
-    } else if (params.url) {
-      targetHref = params.url;
-    }
-    if (!targetHref) {
-      throw new Error("Could not find matching link on the current page.");
-    }
-    return await fetchBrowserUrl(session, targetHref);
-  }
-
-  if (action === "submit_form") {
-    const form =
-      session.forms.find((f) => f.index === (params.formIndex || 1)) || session.forms[0];
-    const targetUrl = params.url || form?.action;
-    if (!targetUrl) throw new Error("No form found on the current page and no target URL provided.");
-    const method = (form?.method || "POST").toUpperCase();
-    const formParams = new URLSearchParams();
-    if (form) {
-      for (const f of form.fields) {
-        if (f.value !== undefined) formParams.set(f.name, f.value);
-      }
-    }
-    for (const [k, v] of Object.entries(params.fields || {})) {
-      formParams.set(k, String(v));
-    }
-    if (method === "GET") {
-      const u = new URL(targetUrl);
-      for (const [k, v] of formParams.entries()) u.searchParams.set(k, v);
-      return await fetchBrowserUrl(session, u.toString(), { method: "GET" });
-    }
-    return await fetchBrowserUrl(session, targetUrl, {
-      method: "POST",
-      body: formParams.toString(),
-      contentType: "application/x-www-form-urlencoded",
-    });
-  }
-
-  if (action === "extract") {
-    if (!session.currentUrl) throw new Error("No page is currently open in the browser.");
-    const pattern = String(params.pattern || "").trim();
-    if (!pattern) {
-      return {
-        ok: true,
-        action,
-        url: session.currentUrl,
-        title: session.title,
-        text: truncateText(session.text, 14_000),
-        links: session.links.slice(0, 40),
-      };
-    }
-    const lines = session.text.split("\n");
-    const re = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    const matched = lines.filter((line) => re.test(line)).slice(0, 40);
-    return {
-      ok: true,
-      action,
-      url: session.currentUrl,
-      pattern,
-      matchCount: matched.length,
-      matches: matched,
-    };
-  }
-
-  if (action === "download") {
-    const targetUrl = params.url || session.currentUrl;
-    if (!targetUrl) throw new Error("Missing URL to download.");
-    const normalizedUrl = /^https?:\/\//i.test(targetUrl) ? targetUrl : `https://${targetUrl}`;
-    if (!isSafePublicHttpUrl(normalizedUrl)) {
-      throw new Error("Blocked unsafe or private download URL.");
-    }
-    const { downloadsDir, workspaceDir } = await ensureDebianWorkspace(safeScope);
-    const res = await fetch(normalizedUrl, {
-      headers: {
-        "user-agent":
-          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 IGseekAgent/2.0",
-        ...(buildCookieHeader(session, normalizedUrl)
-          ? { cookie: buildCookieHeader(session, normalizedUrl) as string }
-          : {}),
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`Download failed with HTTP ${res.status}`);
-    const arrayBuf = await res.arrayBuffer();
-    if (arrayBuf.byteLength > MAX_DOWNLOAD_BYTES) {
-      throw new Error(`File exceeds ${MAX_DOWNLOAD_BYTES / (1024 * 1024)} MB download limit.`);
-    }
-    const urlPathName = path.basename(new URL(res.url || normalizedUrl).pathname || "") || `download_${crypto.randomBytes(3).toString("hex")}`;
-    const safeName = (params.filename || urlPathName).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "download.bin";
-    const outPath = path.join(downloadsDir, safeName);
-    await fs.writeFile(outPath, Buffer.from(arrayBuf));
-    return {
-      ok: true,
-      action,
-      url: res.url || normalizedUrl,
-      savedPath: `/workspace/${path.relative(workspaceDir, outPath)}`,
-      bytes: arrayBuf.byteLength,
-      contentType: res.headers.get("content-type") || "application/octet-stream",
-    };
-  }
-
-  throw new Error(`Unsupported browser action: ${String(action)}`);
+  return runChromiumBrowser(params, ensureDebianWorkspace);
 }
 
 /**
@@ -897,10 +462,9 @@ export async function runDebianBrowser(params: {
  */
 export function formatActivityDetail(tool: "debian_terminal" | "debian_files" | "debian_browser", args: Record<string, unknown>): string {
   try {
-    if (tool === "debian_terminal") {
-      const cmd = String(args.command || "").trim().split(/\s+/).slice(0, 3).join(" ");
-      return cmd.slice(0, 36);
-    }
+    // The UI already localizes the stable tool name. Command arguments may be
+    // sensitive; never copy them into live progress events or saved activity.
+    if (tool === "debian_terminal") return "";
     if (tool === "debian_files") {
       const act = String(args.action || "list").trim();
       const p = String(args.path || "/workspace").trim();

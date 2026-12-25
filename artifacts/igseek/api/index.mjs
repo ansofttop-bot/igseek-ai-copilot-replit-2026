@@ -1,5 +1,6 @@
 // Built from the current TS sources by the vercel-build hook before function tracing.
 import * as handlers from '../server/_handlers.mjs';
+import { waitUntil } from '@vercel/functions';
 import {
   handleVideoRequest as handleVideoRequestLive,
   handleChatWithVideoOrTextPost as handleChatWithVideoOrTextPostLive,
@@ -214,6 +215,9 @@ async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
 
 const routes = {
   '/api/chat': handlers.handleChatPost,
+  '/api/playbook-step': handlers.handlePlaybookStepPost,
+  '/api/air-revision': handlers.handleAirRevisionPost,
+  '/api/assistant-reference': handlers.handleAssistantReferencePost,
   '/api/memory': handlers.handleMemoryRequest,
   '/api/library': handlers.handleLibraryRequest,
   '/api/flow': handlers.handleFlowRequest,
@@ -222,6 +226,7 @@ const routes = {
   '/api/subscription': handlers.handleSubscriptionRequest,
   '/api/sync': handlers.handleSyncRequest,
   '/api/device-connector': handlers.handleDeviceConnectorRequest,
+  '/api/browser-control': handlers.handleAssistantBrowserControl,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
         '/api/assistant': handlers.handleAssistantRequest,
@@ -275,6 +280,10 @@ async function dispatch(request) {
       return await handlers.handleSubscriptionRequest(buildForwarded());
     }
 
+    if (path === '/api/background-chat') {
+      return await handlers.handleBackgroundChat(buildForwarded(), dispatch, waitUntil);
+    }
+
     if (path === '/api/chat' && request.method.toUpperCase() === 'POST') {
       const pristine = request.clone();
       let parsedBody = null;
@@ -283,7 +292,7 @@ async function dispatch(request) {
         const raw = await request.text();
         parsedBody = JSON.parse(raw);
 
-        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined;
+        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined;
         const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
         if (videoReq) {
           return handleChatWithVideoOrTextPostLive(pristine);
