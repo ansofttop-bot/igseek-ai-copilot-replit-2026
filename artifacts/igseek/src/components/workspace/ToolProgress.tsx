@@ -17,6 +17,10 @@ const names = {
   share_workspace_file: ["Attaching file", "Прикрепление файла", "Adjuntando archivo", "Ajout du fichier", "إرفاق الملف"],
   share_workspace_zip: ["Attaching ZIP", "Прикрепление ZIP", "Adjuntando ZIP", "Ajout du ZIP", "إرفاق ZIP"],
   create_vector_animation: ["Animating vectors", "Создание векторной анимации", "Animación vectorial", "Animation vectorielle", "رسوم متجهة"],
+  create_learning_quiz: ["Preparing quiz", "Подготовка теста", "Preparando prueba", "Création du quiz", "إعداد الاختبار"],
+  edit_document: ["Editing document", "Редактирование работы", "Edición del documento", "Révision du document", "تحرير المستند"],
+  audit_document: ["Reviewing document", "Аудит документа", "Revisión del documento", "Audit du document", "مراجعة المستند"],
+  create_microtool: ["Building mini-tool", "Создание микроинструмента", "Creando herramienta", "Création de l’outil", "إنشاء أداة"],
   create_artifact: [
     "File creation",
     "Создание файла",

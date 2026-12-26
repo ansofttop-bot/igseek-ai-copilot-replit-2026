@@ -2,6 +2,10 @@
 // mail, attachment contents or access tokens into a progress event.
 export const toolNames = [
   "create_artifact",
+  "create_learning_quiz",
+  "edit_document",
+  "audit_document",
+  "create_microtool",
   "create_vector_animation",
   "share_workspace_zip",
   "share_workspace_file",

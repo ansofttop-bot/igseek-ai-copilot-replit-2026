@@ -1,0 +1,50 @@
+/* One compact micro-tool inside existing chat/assistant artifact flow. */
+.ig-micro {
+  --micro-panel: var(--ig-ui-panel, #fff);
+  --micro-fill: var(--ig-ui-sunken, #f7f7f8);
+  --micro-edge: var(--ig-ui-border, #ddd);
+  --micro-ink: var(--ig-ui-text, #181818);
+  --micro-muted: var(--ig-ui-muted, #63636b);
+  width: 100%; min-width: 0; max-width: 46rem; margin-block: .6rem;
+  padding: clamp(12px,3vw,18px); border: 1px solid var(--micro-edge); border-radius: 14px;
+  color: var(--micro-ink); background: var(--micro-panel); line-height: 1.4; font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+.ig-micro *, .ig-micro *::before { box-sizing: border-box; }
+.ig-micro-header {display:flex;align-items:center;gap:12px;margin-bottom:10px;}
+.ig-micro-glyph {width:40px;height:40px;flex:none;border-radius:11px;background:var(--micro-fill);display:grid;place-items:center;}
+.ig-micro-header>div {min-width:0;}
+.ig-micro :is(h3,h4) {font-size:1.05rem;font-weight:650;margin:0;}
+.ig-micro small,.ig-micro-description,.ig-micro-local-note,.ig-micro-stats {font-size:.8125rem;color:var(--micro-muted);}
+.ig-micro-description,.ig-micro-local-note {margin:8px 0;}
+.ig-micro-fields,.ig-micro-results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:12px 0;}
+.ig-micro label {display:flex;flex-direction:column;gap:5px;font-size:.875rem;min-width:0}
+.ig-micro input:not([type=checkbox]),.ig-micro textarea {
+  display:block;width:100%;min-width:0;min-height:44px;background:var(--micro-fill);color:var(--micro-ink);
+  font:inherit;font-size:1rem;border:1px solid var(--micro-edge);border-radius:8px;padding:8px 10px;
+}
+.ig-micro .ig-micro-checkbox {flex-direction:row-reverse;justify-content:flex-end;align-items:center;min-height:44px;}
+.ig-micro input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--ig-ui-accent, currentColor);}
+.ig-micro-result {padding:12px;border-radius:10px;background:var(--micro-fill);border:1px solid var(--micro-edge);min-width:0;}
+.ig-micro-result>span {display:block;font-size:.8rem;color:var(--micro-muted);}
+.ig-micro-result strong {display:block;margin-top:5px;font-size:clamp(1.25rem,4vw,1.65rem);font-weight:620;letter-spacing:-.02em;overflow-wrap:anywhere;line-height:1.2}
+.ig-micro-result strong small {font-size:.85rem;font-weight:500;letter-spacing:normal}
+.ig-micro-actions {display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;}
+.ig-micro button {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border-radius:8px;padding:7px 10px;background:var(--micro-fill);color:var(--micro-ink);border:1px solid var(--micro-edge);font-size:.875rem;text-align:center;max-width:100%;overflow-wrap:anywhere}
+.ig-micro button svg {flex:none}
+.ig-micro button:disabled {opacity:.45;cursor:not-allowed;}
+.ig-micro button.ig-micro-primary {background:var(--ig-ui-text, #181818);color:var(--ig-ui-inverse,#fff);border-color:transparent;}
+.ig-micro button.ig-micro-reset {background:transparent;border-color:transparent;color:var(--micro-muted);padding-inline:0;}
+.ig-micro :is(button,input,textarea):focus-visible {outline:2px solid var(--ig-ui-focus,Highlight);outline-offset:2px;}
+.ig-micro-form,.ig-micro-footer {border-top:1px solid var(--micro-edge);padding-top:12px;margin-top:12px}
+.ig-micro-stats {display:block;margin-top:10px;font-size:.75rem}
+.ig-micro-notice,.ig-micro-embed p {font-size:.8125rem;margin-block:8px}
+.ig-micro-embed label {margin-bottom:6px;}
+.ig-micro-embed textarea {font:.8rem/1.45 monospace;resize:vertical;}
+@media (hover:hover) {.ig-micro button:enabled:not(.ig-micro-primary):hover {background:var(--ig-ui-hover,var(--micro-fill));}}
+@media (prefers-reduced-motion:no-preference) {.ig-micro button {transition:background-color var(--ig-motion-fast,120ms) ease-out;}}
+@media (prefers-reduced-motion:reduce) {.ig-micro,.ig-micro * {animation:none!important;transition:none!important;}}
+.ig-micro-mail {margin-top:12px;padding:8px 0;}
+.ig-micro-mail summary {font-size:.875rem;cursor:pointer;padding:7px 0;}
+.ig-micro-mail .ig-micro-checkbox {margin-top:8px;}
+.ig-micro-mail-link {display:block;margin:10px 0;overflow-wrap:anywhere;color:var(--ig-ui-link,LinkText);text-decoration:underline;}

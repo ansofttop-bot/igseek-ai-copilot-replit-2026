@@ -1,3 +1,11 @@
+import { LearningQuizCard } from "./LearningQuizCard";
+import { DocumentEditorCard } from "./DocumentEditorCard";
+import { DocumentAuditCard } from "./DocumentAuditCard";
+import { MicroToolCard } from "./MicroToolCard";
+import { LEARNING_QUIZ_LANGUAGE } from "@/lib/learning-quiz";
+import { DOCUMENT_EDITOR_LANGUAGE } from "@/lib/document-editor";
+import { DOCUMENT_AUDIT_LANGUAGE } from "@/lib/document-audit";
+import { MICRO_TOOL_LANGUAGE } from "@/lib/micro-tool";
 import { legacyFilename, saveChatFile } from "@/lib/save-chat-file";
 import { WorkspaceFileCard } from "./WorkspaceFileCard";
 import { motion } from "motion/react";
@@ -18,6 +26,10 @@ export function ArtifactCard({ artifact, t, archiveOwner }: {
   artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null;
 }) {
   const ru = useLang() === "ru";
+  if(!artifact.kind && artifact.language===LEARNING_QUIZ_LANGUAGE)return <LearningQuizCard content={artifact.content} ru={ru}/>;
+  if(!artifact.kind && artifact.language===DOCUMENT_EDITOR_LANGUAGE)return <DocumentEditorCard content={artifact.content} ru={ru}/>;
+  if(!artifact.kind && artifact.language===DOCUMENT_AUDIT_LANGUAGE)return <DocumentAuditCard content={artifact.content} ru={ru}/>;
+  if(!artifact.kind && artifact.language===MICRO_TOOL_LANGUAGE)return <MicroToolCard content={artifact.content} ru={ru}/>;
   if (artifact.kind === "schedule_scenario" && artifact.language === SCHEDULE_SCENARIO_LANGUAGE) return <ScheduleScenarioCard content={artifact.content} ru={ru} />;
   if (!artifact.kind && artifact.language === VECTOR_ANIMATION_LANGUAGE) return <VectorAnimationCard title={artifact.title} content={artifact.content} ru={ru} />;
   if (artifact.kind === "workspace_file") return <WorkspaceFileCard artifact={artifact} owner={archiveOwner} ru={ru} />;

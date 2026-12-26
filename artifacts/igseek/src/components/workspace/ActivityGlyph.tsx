@@ -39,6 +39,10 @@ const glyphs = {
     </>
   ),
   create_vector_animation: (<><rect x="3" y="5" width="20" height="16" rx="3"/><path d="m11 9 6 4-6 4z" /><path className="ig-film" d="M3 19h20"/></>),
+  create_learning_quiz: (<><rect x="4" y="4" width="18" height="18" rx="3"/><path className="ig-write" d="m7 10 2 2 4-5m1 4h5M7 17h12"/></>),
+  edit_document: (<><path d="M5 22V4h10l5 5v13zM15 4v6h5"/><path className="ig-write" d="m9 17 7-7m-2 0 2 2"/></>),
+  audit_document: (<><path d="M4 20V4h14v8M7 8h8M7 12h5"/><circle cx="17" cy="17" r="5"/><path d="m21 21 3 3"/></>),
+  create_microtool: (<><rect x="5" y="3" width="16" height="20" rx="3"/><path d="M8 7h10M9 12h2m4 0h2m-8 5h2m4 0h2"/></>),
   create_artifact: (
     <>
       <path d="M5 22V4h10l5 5v13zM15 4v6h5" />

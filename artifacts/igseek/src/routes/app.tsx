@@ -1,3 +1,4 @@
+import { isInteractiveFeatureLanguage } from "@/lib/interactive-feature-intent";
 import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-file-client";
 import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
@@ -2818,6 +2819,9 @@ function Index() {
                   if (!art) continue; // ZIP is accepted only from its dedicated validated event.
                   currentAssistantMsg.artifacts = [...(currentAssistantMsg.artifacts ?? []), art];
                   updateLiveUi();
+                  // Native inline artifacts already belong to this conversation.
+                  // Avoid duplicating documents and private evidence in the shared Library.
+                  if (isInteractiveFeatureLanguage(art.language)) continue;
                   // Persist immediately so chat artifacts are available in Library even
                   // if the user navigates away before the background sync finishes.
                   const extMapForLibrary: Record<string, string> = {

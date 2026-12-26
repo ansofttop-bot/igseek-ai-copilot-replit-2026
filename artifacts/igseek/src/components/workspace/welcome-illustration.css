@@ -1,0 +1,57 @@
+/* Isolated from the page, fox, shortcut rail and current card motion.
+   One em is the existing 1.7rem icon footprint, including at 200% zoom. */
+.ig-welcome-emoji > .ig-welcome-illustration {
+  display: block;
+  width: 1em;
+  height: 1em;
+  --idea-base: #8099c7;
+  --idea-color: var(--idea-base);
+  --idea-tone: color-mix(in srgb, var(--idea-color) 85%, #263348);
+  --idea-highlight: color-mix(in srgb, var(--idea-color) 45%, #fff);
+  --idea-deep: color-mix(in srgb, var(--idea-color) 35%, #122133);
+  --idea-rim: color-mix(in srgb, var(--idea-color) 45%, #203040);
+  --idea-glass: color-mix(in srgb, var(--idea-color) 58%, #fff);
+  --idea-paper: color-mix(in srgb, var(--idea-color) 13%, #fff);
+  --idea-bright: #fff;
+  --idea-detail: color-mix(in srgb, var(--idea-color) 35%, #35495e);
+  --idea-ink: #122133;
+  --idea-warm: #ffc77e;
+  --idea-cool: #81c6cc;
+}
+.ig-welcome-illustration[data-topic="code"] { --idea-base: #3cb8b4; }
+.ig-welcome-illustration[data-topic="learn"] { --idea-base: #e4a449; }
+.ig-welcome-illustration[data-topic="write"] { --idea-base: #729dcc; }
+.ig-welcome-illustration[data-topic="plan"] { --idea-base: #65af90; }
+.ig-welcome-illustration[data-topic="research"] { --idea-base: #958ad3; }
+.ig-welcome-illustration[data-topic="create"] { --idea-base: #c18fc8; }
+.ig-welcome-illustration[data-topic="data"] { --idea-base: #4a9fbf; }
+.ig-welcome-illustration[data-topic="general"] { --idea-base: #d48e79; }
+:root.dark .ig-welcome-emoji > .ig-welcome-illustration {
+  --idea-tone: color-mix(in srgb, var(--idea-color) 82%, #38445c);
+  --idea-rim: color-mix(in srgb, var(--idea-color) 65%, #232d40);
+  --idea-glass: color-mix(in srgb, var(--idea-color) 55%, #cbdced);
+  --idea-paper: color-mix(in srgb, var(--idea-color) 16%, #f2f6ff);
+  --idea-deep: color-mix(in srgb, var(--idea-color) 28%, #152234);
+  --idea-ink: #000;
+}
+/* A selected user palette tints the material without collapsing eight useful
+   topic colors into one or losing contrast on very light/dark custom accents. */
+:root[data-accent]:not([data-accent="default"]) .ig-welcome-emoji > .ig-welcome-illustration {
+  --idea-color: color-mix(in srgb, var(--idea-base) 78%, var(--ig-ui-accent, var(--brand, #8099c7)));
+}
+@media (forced-colors: active) {
+  :root .ig-welcome-emoji > .ig-welcome-illustration {
+    forced-color-adjust: none;
+    --idea-rim: CanvasText;
+    --idea-tone: Canvas;
+    --idea-highlight: Canvas;
+    --idea-deep: CanvasText;
+    --idea-glass: Canvas;
+    --idea-paper: Canvas;
+    --idea-bright: Highlight;
+    --idea-detail: CanvasText;
+    --idea-ink: CanvasText;
+    --idea-warm: Highlight;
+    --idea-cool: CanvasText;
+  }
+}

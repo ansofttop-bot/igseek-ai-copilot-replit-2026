@@ -32,9 +32,10 @@ function truncate(s: string, max = 120_000) {
 }
 
 async function parsePdf(file: File): Promise<string> {
-  const pdfjs: any = await import("pdfjs-dist");
-  // @ts-ignore
-  const workerUrl = (await import("pdfjs-dist/build/pdf.worker.mjs?url")).default;
+  // The legacy distribution polyfills new TypedArray APIs used by PDF.js
+  // (including toHex) inside the browser and worker on older mobile engines.
+  const pdfjs: any = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const workerUrl = (await import("pdfjs-dist/legacy/build/pdf.worker.mjs?url")).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const buf = await file.arrayBuffer();
   const doc = await pdfjs.getDocument({ data: buf }).promise;

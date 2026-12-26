@@ -3,6 +3,7 @@ import { AssistantInlineTool } from "./AssistantInlineTool";
 import { BookOpen, FileText, Paperclip, X } from "lucide-react";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogClose } from "@/components/ui/dialog";
 import { firebaseClient } from "@/lib/firebase-service";
+import { FEATURE_TOTAL_IMAGE_BYTES, featureImageBytes } from "@/lib/feature-source";
 import { LOCAL_FORMATS, readSourceFile, SOURCE_LIMIT, sourceExcerpt, type SourceDraft } from "@/lib/assistant-sources";
 
 type Props = { uid: string | null; en: boolean; disabled: boolean; sources: SourceDraft[]; change: (next: SourceDraft[]) => void; onBackToMessage?: () => void; compact?: boolean; inline?: boolean; onClose?: () => void };
@@ -23,6 +24,9 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
     if(disabled)return;
     if (sources.some(s => s.name === item.name)) { setError(en ? "A source with this name is already attached." : "Источник с таким именем уже добавлен."); return; }
     if (sources.length >= SOURCE_LIMIT) return;
+    if (item.dataUrl && sources.reduce((sum,s)=>sum+(s.dataUrl?featureImageBytes(s.dataUrl)||0:0),featureImageBytes(item.dataUrl)||0)>FEATURE_TOTAL_IMAGE_BYTES) {
+      setError(en?"The photos exceed the combined size limit. Remove one photo.":"Фото превышают общий лимит размера. Уберите одно фото.");return;
+    }
     change([...sources, item]);
     setError(""); setItems(null);
   };
@@ -58,7 +62,7 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
   };
   const title = en ? "Attach sources" : "Прикрепить источники";
   const triggerName = sources.length ? (en ? `Sources (${sources.length})` : `Источники (${sources.length})`) : title;
-  const description=en ? "Only the text shown below and your question go to the model when you send. This reply uses no tools or memory and isn’t saved in history." : "После отправки модель получит только ваш вопрос и показанный ниже текст. Ответ не использует инструменты или память и не сохраняется в истории.";
+  const description=en ? "Only the sources shown below and your question go to the model when you send. This reply uses no tools or memory and isn’t saved in history." : "После отправки модель получит только ваш вопрос и показанные ниже источники. Ответ не использует инструменты или память и не сохраняется в истории.";
   const closeInline=()=>{cancel();setReading(false);setItems(null);setError("");onClose?.();};
   const body=<>
     <div className="flex flex-wrap gap-2">
@@ -68,7 +72,7 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
           <button type="button" disabled={disabled || reading || sources.length >= SOURCE_LIMIT} className={button} onClick={() => input.current?.click()}><FileText size={14}/>{en ? "Local file" : "Локальный файл"}</button>
           <button type="button" disabled={disabled || reading || sources.length >= SOURCE_LIMIT} className={button} onClick={() => void library()}><BookOpen size={14}/>{en ? "My Library" : "Моя библиотека"}</button>
         </div>
-        <p className="text-xs text-muted-foreground">{en ? "Up to 3 sources. Local: TXT, Markdown, CSV, TSV, JSON or RTF, up to 512 KB each. Preview includes the first 12,000 characters." : "До 3 источников. Локально: TXT, Markdown, CSV, TSV, JSON или RTF, до 512 КБ каждый. В просмотр входят первые 12 000 символов."}</p>
+        <p className="text-xs text-muted-foreground">{en ? "Up to 3 sources. PDF up to 8 MB, text/captions up to 512 KB, JPEG/PNG/WebP photos up to 12 MB each (quiz only). Text preview includes the first 12,000 characters." : "До 3 источников. PDF до 8 МБ, текст/субтитры до 512 КБ, фото JPEG/PNG/WebP до 12 МБ каждый (для тестов). В просмотр входят первые 12 000 символов текста."}</p>
         {reading && <p role="status">{en ? "Reading…" : "Чтение…"}</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {items && <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg bg-muted p-2">
@@ -78,8 +82,8 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
         </div>}
         {sources.length > 0 && <ul className="min-w-0 space-y-2">{sources.map((s, i) => <li key={s.name} className="min-w-0 rounded-lg border border-border p-2">
           <div className="flex items-start gap-2">
-            <details className="min-w-0 flex-1"><summary className="cursor-pointer break-all text-sm font-medium">{s.name} <span className="text-xs text-muted-foreground">{s.text.length.toLocaleString()} {en ? "chars" : "симв."}{s.clipped && (en ? " · excerpt" : " · фрагмент")}</span></summary>
-              <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-all text-xs">{s.text}</pre>
+            <details className="min-w-0 flex-1"><summary className="cursor-pointer break-all text-sm font-medium">{s.name} <span className="text-xs text-muted-foreground">{s.dataUrl?(en?"Photo · quiz":"Фото · тест"):<>{s.text.length.toLocaleString()} {en ? "chars" : "симв."}{s.clipped && (en ? " · excerpt" : " · фрагмент")}</>}</span></summary>
+              {s.dataUrl?<img alt={s.name} src={s.dataUrl} className="mt-2 max-h-52 max-w-full object-contain rounded-md"/>:<pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-all text-xs">{s.text}</pre>}
             </details>
             <button type="button" aria-label={(en ? "Remove " : "Убрать ") + s.name} className={button} disabled={reading} onClick={() => change(sources.filter((_, n) => n !== i))}><X size={14}/></button>
           </div>

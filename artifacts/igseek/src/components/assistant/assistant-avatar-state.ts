@@ -8,6 +8,7 @@ export function foxToolFrame(receipts: readonly ToolActivity[]): {state: FoxActi
   if (!running) return {state: "thinking", detail: ""};
   const known: Partial<Record<ToolActivity["tool"], FoxActivityState>> = {
     spawn_subagent: "subagent", debian_terminal: "terminal", debian_browser: "browser",
+    create_learning_quiz: "files", edit_document: "files", audit_document: "files", create_microtool: "files",
     debian_files: "files", create_artifact: "files", share_workspace_file: "files",
     share_workspace_zip: "files", create_vector_animation: "files", search_and_read_library: "files",
     web_search: "search", find_web_image: "search", manage_gmail: "workspace",

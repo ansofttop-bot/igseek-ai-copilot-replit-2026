@@ -23,6 +23,8 @@ import { AssistantSources } from "./AssistantSources";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
 import type { SourceDraft } from "@/lib/assistant-sources";
+import { interactiveFeatureIntent } from "@/lib/interactive-feature-intent";
+import { buildFeatureSource } from "@/lib/feature-source";
 import { GitHubLookup } from "@/components/plugins/GitHubLookup";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { backgroundRunning, cancelBackgroundChat, forgetBackgroundJob, watchBackgroundRecovery, saveBackgroundLocalResult, type BackgroundState } from "@/lib/background-chat-client";
@@ -401,14 +403,17 @@ function AssistantThreadView({
       if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
+      const featureIntent = reference ? null : interactiveFeatureIntent(text);
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
+      const photos = retryId ? [] : sources.flatMap(({name,dataUrl}) => dataUrl ? [{name,dataUrl,type:"image/jpeg"}] : []);
+      if(photos.length&&featureIntent!=="quiz")return;
       const sourceTurn = evidence.length > 0;
       // Only a fresh, explicit natural-language action, with no reference or files,
       // opts into the isolated selected-model native tool route. No background replay.
-      const requestedAction=!retryId&&!reference&&!sourceTurn?assistantActionIntent(text):null;
+      const requestedAction=!retryId&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
       const actionOwner=requestedAction?auth.currentUser:null;
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
-      if (!requestedAction && !reference && !sourceTurn && !getGitHubConnection() && githubLookup(text)) {
+      if (!requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         setGithubRequest(text);
         setInput("");
@@ -429,8 +434,9 @@ function AssistantThreadView({
       // Build the model context first, then use the existing per-turn
       // ephemeral flag. Neither half of a reference turn becomes ordinary
       // persisted history, a pin candidate, or an implicit connector retry.
-      const ephemeralTurn=sourceTurn||Boolean(referencePin)||Boolean(requestedAction);
-      const visibleUserMsg=referencePin||requestedAction?{...userMsg,sourceTurn:true,...(requestedAction?{actionTurn:true as const}:{})}:userMsg;
+      const featureEvidence=featureIntent==="quiz"?buildFeatureSource(text):null;
+      const ephemeralTurn=sourceTurn||Boolean(referencePin)||Boolean(requestedAction)||featureIntent==="editor"||featureIntent==="audit"||Boolean(featureEvidence&&(featureEvidence.sources.length||featureEvidence.videoLinks.length||featureEvidence.captionLinks.length));
+      const visibleUserMsg=ephemeralTurn?{...userMsg,sourceTurn:true,...(requestedAction?{actionTurn:true as const}:{})}:userMsg;
       const assistantId = previousReply?.id ?? crypto.randomUUID();
       if (retryId) {
         if(uid)forgetBackgroundJob(uid,{id:retryId});
@@ -501,7 +507,7 @@ function AssistantThreadView({
         }
         controller.signal.throwIfAborted();
         const subProof = getStoredSubscriptionProof(uid || "guest");
-        const googleToken = sourceTurn||referencePin||requestedAction ? null : getWorkspaceAccessToken();
+        const googleToken = sourceTurn||referencePin||requestedAction||featureIntent ? null : getWorkspaceAccessToken();
 
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const now = new Date();
@@ -529,14 +535,15 @@ function AssistantThreadView({
             agent:"universal",
             workspace:"assistant",
           } : {
-            messages: sourceTurn ? [{ role:"user", content:text }] : historyPayload,
+            messages: sourceTurn||featureIntent ? [{ role:"user", content:text }] : historyPayload,
             ...(sourceTurn ? { assistantSources: evidence } : {}),
+            ...(photos.length ? { userAttachments: photos } : {}),
             model: model === "chat" || model === "f1" ? model : "instinct",
             ...(isUltra && ultraModel ? { ultraModel } : {}),
             reasoningEffort: isPro ? effort : "low",
             agent: "universal",
             workspace: "assistant",
-            ...(!sourceTurn ? {browserThreadId: threadId} : {}),
+            ...(!sourceTurn&&!featureIntent ? {browserThreadId: threadId} : {}),
             gmailConnected: Boolean(googleToken),
             clientTimezone: tz,
             clientTzOffsetMinutes: now.getTimezoneOffset(),
@@ -545,7 +552,7 @@ function AssistantThreadView({
           }),
           signal: controller.signal,
         };
-        const backgroundEligible=!requestedAction&&!referencePin&&!sourceTurn&&!retryId&&!isGuest&&uid&&token&&
+        const backgroundEligible=!requestedAction&&!referencePin&&!sourceTurn&&!featureIntent&&!retryId&&!isGuest&&uid&&token&&
           !/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(text);
         // The dedicated path cannot fall back to normal tool/connector/background
         // routing, even if a browser is still talking to an older server.
@@ -554,7 +561,7 @@ function AssistantThreadView({
           setReference(null);
           setReferenceReplyId(assistantId);
         }
-        const res = referencePin ? await fetch("/api/assistant-reference",init) : sourceTurn||requestedAction ? await fetch("/api/chat", init) : await chatWithGitHub(init, {workspace:"assistant",
+        const res = referencePin ? await fetch("/api/assistant-reference",init) : sourceTurn||requestedAction||featureIntent ? await fetch("/api/chat", init) : await chatWithGitHub(init, {workspace:"assistant",
           ...(backgroundEligible&&uid?{backgroundJob:{owner:uid,id:assistantId,chatId:threadId,createdAt:placeholder.createdAt,position:Date.parse(placeholder.createdAt),onDispatch:()=>{if(active.current?.controller===controller)active.current.background=true;},onRejected:()=>{if(active.current?.controller===controller)active.current.background=false;}}}:{})});
         durableBackground=!ephemeralTurn&&res.headers.get("x-igseek-background")==="1";
         if(!ephemeralTurn&&res.headers.get("x-igseek-background-unavailable")==="1")setFoxDetail(isEn?"Background storage unavailable; keep the app open.":"Фоновое сохранение недоступно; оставь приложение открытым.");
@@ -592,6 +599,30 @@ function AssistantThreadView({
               const parsed=readAssistantActionFrame(data,text);
               if(!parsed||parsed.action!==requestedAction||proposedAction||active.current?.controller!==controller)invalidAction=true;
               else proposedAction=parsed;
+            }
+            return;
+          }
+          if(featureIntent && event!=="delta") {
+            // Only a matching, validated feature artifact may enter this isolated
+            // turn. Hold the card until the stream completes successfully.
+            if(event==="artifact" && !artifacts.length && active.current?.controller===controller) {
+              const artifact=readArtifactFrame(data);
+              const expected={quiz:"igseek_quiz",editor:"igseek_document",audit:"igseek_audit",microtool:"igseek_microtool"}[featureIntent];
+              if(artifact?.language===expected)artifacts=[artifact];
+            }else if(event==="tool_activity" && active.current?.controller===controller){
+              try{
+                const {id,tool,state}=JSON.parse(data);
+                const expected={quiz:"create_learning_quiz",editor:"edit_document",audit:"audit_document",microtool:"create_microtool"}[featureIntent];
+                if(tool===expected&&(state!=="complete"||artifacts.length)){
+                  const updated=applyActivityFrame(activities,JSON.stringify({id,tool,state}));
+                  if(updated!==activities){
+                    activities=updated;
+                    const next=foxToolFrame(activities);
+                    setFoxState(next.state);setFoxDetail(next.detail);
+                    setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,activities}:m));
+                  }
+                }
+              }catch{/* no activity from malformed or unrelated frames */}
             }
             return;
           }
@@ -699,7 +730,7 @@ function AssistantThreadView({
           fullText=isEn?"The tool is ready below. Review it before continuing. This tool session isn't saved in your chat history.":"Инструмент готов ниже. Проверьте данные перед продолжением. Сеанс инструмента не сохраняется в истории диалога.";
         }
 
-        if (!ephemeralTurn) {
+        if (!ephemeralTurn && !featureIntent) {
           for (const kind of detectWorkspaceSignInIntents(text)) {
             if (kind === "github" ? getGitHubConnection() : getWorkspaceAccessToken()) continue;
             if (!workspaceCards.some((c) => c.kind === kind)) {
@@ -743,6 +774,7 @@ function AssistantThreadView({
                   backgroundSaveFailed:saveFailed,backgroundLocalSaved:savedLocally,
                   activities,
                   workspaceCards: workspaceCards.length ? workspaceCards : undefined,
+                  ...(featureIntent ? {artifacts:artifacts.length?artifacts:undefined} : {}),
                 }
               : m,
           ),
@@ -1099,6 +1131,7 @@ function AssistantThreadView({
         {manualActive&&<p role="status" className="px-3 py-1 text-xs text-muted-foreground">{isEn?"Return browser control to AI before sending a new message.":"Верни управление браузером ИИ, чтобы отправить новое сообщение."}</p>}
         {reference&&<AssistantReferencePanel reference={reference} en={isEn} busy={streaming||Boolean(backgroundPending)}
           stale={!referenceAvailable} conflict={Boolean(sources.length)} invalidPrompt={invalidReferencePrompt} onClear={()=>setReference(null)} />}
+        {sources.some(s=>s.dataUrl)&&interactiveFeatureIntent(input)!=="quiz"&&<p role="status" className="px-3 py-1 text-xs text-muted-foreground">{isEn?"Photos are used for quizzes. Ask to create a quiz from the photo.":"Фото используются для тестов. Попросите создать тест по фото."}</p>}
         <Composer
           assistant={{ attachment: <AssistantSources key={JSON.stringify([uid, threadId])} compact uid={uid} en={isEn}
             onBackToMessage={() => inputRef.current?.focus({ preventScroll: true })}
@@ -1111,7 +1144,7 @@ function AssistantThreadView({
           recording={voice.isRecording}
           transcribing={voice.isTranscribing}
           busy={streaming||Boolean(backgroundPending)}
-          disabled={Boolean(currentAction)||manualActive || voice.isRecording || voice.isTranscribing || Boolean(reference&&(!referenceAvailable||sources.length||invalidReferencePrompt))}
+          disabled={Boolean(currentAction)||manualActive || voice.isRecording || voice.isTranscribing || (sources.some(s=>s.dataUrl)&&interactiveFeatureIntent(input)!=="quiz") || Boolean(reference&&(!referenceAvailable||sources.length||invalidReferencePrompt))}
           stop={stopStreaming}
           model={modelDisplayName}
           choose={() => onOpenModel?.()}

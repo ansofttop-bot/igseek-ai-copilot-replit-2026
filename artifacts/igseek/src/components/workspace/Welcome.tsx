@@ -3,6 +3,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare, ChevronRight } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
 import { selectWelcomeSuggestions } from "@/lib/welcome-suggestions";
+import { WelcomeSuggestionIcon } from "./WelcomeSuggestionIcon";
 import { welcomeGreeting } from "@/lib/welcome-greeting";
 import logo from "@/assets/igseek-logo.png";
 import { LANDING_COPY } from "@/components/landing/product-copy";
@@ -271,7 +272,9 @@ function SuggestionStack({ titles = emptyTitles, historyReady, ownerId, onPick }
           freeze();
           onPick(card.prompt);
         }} aria-label={card.title + ". " + card.detail}>
-          <span key={card.id} className="ig-welcome-emoji" aria-hidden="true">{card.emoji}</span>
+          <span key={card.id} className="ig-welcome-emoji" aria-hidden="true">
+            <WelcomeSuggestionIcon id={card.id} topic={card.topic} />
+          </span>
           <span className="ig-welcome-copy" aria-live="polite">
             <strong key={card.id + ":title"}>{card.title}</strong>
             <small key={card.id + ":detail"}>{card.detail}</small>

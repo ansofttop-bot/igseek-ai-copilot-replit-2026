@@ -1,0 +1,24 @@
+.ig-document{min-width:0;max-width:100%;margin:12px 0;padding:14px;border:1px solid var(--ig-ui-border,var(--border));border-radius:var(--ig-ui-radius-lg,12px);background:var(--ig-ui-panel,var(--surface));color:var(--ig-ui-text,var(--foreground));font-size:.875rem;line-height:1.55;overflow-wrap:anywhere}
+.ig-document :is(h3,h4,p,pre,blockquote){margin:0}
+.ig-document .ig-doc-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
+.ig-document .ig-doc-head>svg{flex:none}
+.ig-document :is(h3,h4,strong){font-weight:650}
+.ig-document .ig-doc-muted{color:var(--ig-ui-secondary,var(--muted-foreground));font-size:.8125rem;margin-block:8px}
+.ig-document .ig-doc-details{border-top:1px solid var(--ig-ui-border,var(--border));padding:10px 0}
+.ig-document summary{cursor:pointer;font-weight:600;min-height:36px;padding:5px 0}
+.ig-document summary span{color:var(--ig-ui-muted,var(--muted-foreground));font-weight:400;margin-inline-start:5px}
+.ig-document .ig-doc-finding,.ig-document .ig-doc-chapter{border-left:2px solid var(--ig-ui-border-strong,var(--border));padding-inline-start:12px;display:grid;gap:6px;margin-block:10px;overflow-wrap:anywhere;white-space:pre-wrap}
+.ig-document blockquote{border:none;background:var(--ig-ui-sunken,var(--muted));padding:8px;border-radius:6px;font-size:.8125rem;white-space:pre-wrap}
+.ig-document .ig-doc-source{max-height:300px;overflow:auto;white-space:pre-wrap;font:inherit;font-size:.8125rem;padding:8px}
+.ig-document .ig-doc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-block:10px}
+.ig-document label{display:grid;gap:4px;min-width:0;font-size:.8125rem}
+.ig-document :is(input:not([type=checkbox]),textarea,select){min-height:44px;width:100%;max-width:100%;box-sizing:border-box;border:1px solid var(--ig-ui-border-strong,var(--border));border-radius:8px;padding:8px;background:var(--ig-ui-bg,var(--background));color:inherit;font-size:1rem}
+.ig-document textarea{resize:vertical;min-height:74px}
+.ig-document .ig-doc-check{display:flex;gap:9px;align-items:flex-start;padding-block:10px}
+.ig-document .ig-doc-check input{width:20px;height:20px;flex-shrink:0;margin-top:3px;accent-color:var(--brand)}
+.ig-document .ig-doc-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ig-document button{border:1px solid var(--ig-ui-border-strong,var(--border));min-height:44px;padding:8px 12px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:550;white-space:normal;max-width:100%;background:var(--ig-ui-sunken,var(--muted));color:inherit;text-align:center}
+.ig-document button:disabled,.ig-document :is(select,input):disabled{opacity:.6;cursor:not-allowed}
+.ig-document :is(button,input,textarea,select,summary):focus-visible{outline:2px solid var(--ig-ui-focus,var(--brand));outline-offset:2px}
+.ig-document .ig-doc-error{color:var(--destructive);font-size:.8125rem;margin-block:8px}
+.ig-document .ig-doc-missing ul{list-style:disc;padding-inline-start:22px}
