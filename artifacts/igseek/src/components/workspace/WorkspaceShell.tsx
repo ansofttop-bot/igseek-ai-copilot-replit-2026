@@ -109,6 +109,7 @@ export function Header({
   back,
   menu,
   holdMenu,
+  hideNavigation = false,
   wave,
   chooseModel,
   actions,
@@ -119,6 +120,7 @@ export function Header({
   back?: () => void;
   menu?: () => void;
   holdMenu?: () => void;
+  hideNavigation?: boolean;
   wave?: () => void;
   chooseModel?: () => void;
   actions?: Action[];
@@ -131,7 +133,7 @@ export function Header({
   useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <header className="seek-head">
-      <button
+      {hideNavigation ? <span aria-hidden="true" /> : <button
         className="seek-round"
         data-workspace-menu={!back && menu ? "" : undefined}
         aria-label={t(back ? "Back" : "Menu")}
@@ -161,7 +163,7 @@ export function Header({
             <path d="M3 8h18M3 16h12" />
           </svg>
         )}
-      </button>
+      </button>}
       {identity ?? (title ? (
         <h1>{title}</h1>
       ) : chooseModel ? (

@@ -16,7 +16,7 @@ before(async () => {
 after(async () => { await browser?.close(); await server?.close(); });
 
 for (const mobile of [false, true]) {
-  test(mobile ? "360px Russian guest opens demo without losing draft" : "direct English guest link with reduced motion", async t => {
+  test(mobile ? "360px Russian guest opens demo from simplified welcome" : "direct English guest link with reduced motion", async t => {
     const ctx = await browser.newContext({ locale: mobile ? "ru-RU" : "en-US", isMobile: mobile, hasTouch: mobile, serviceWorkers: "block",
       viewport: mobile ? { width: 360, height: 800 } : { width: 1280, height: 800 }, reducedMotion: mobile ? "no-preference" : "reduce" });
     t.after(() => ctx.close());
@@ -35,11 +35,11 @@ for (const mobile of [false, true]) {
     });
     let page = await ctx.newPage();
     page.on("pageerror", e => errors.push(e.message));
-    const name = mobile ? "Попробовать анимацию" : "Try the animation", draft = "unsent guest draft";
+    const name = mobile ? "Попробовать анимацию" : "Try the animation";
     if (mobile) {
       landing = page;
       await page.goto(origin);
-      await page.locator("form textarea").fill(draft);
+      assert.equal(await page.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(),0);
       const popup = ctx.waitForEvent("page");
       await page.getByRole("link", { name, exact: true }).tap();
       page = await popup;
@@ -91,7 +91,7 @@ for (const mobile of [false, true]) {
     if (mobile) {
       assert.equal(await page.getByRole("link", { name: "На главную" }).getAttribute("href"), "/");
       await page.close();
-      assert.equal(await landing.locator("form textarea").inputValue(), draft);
+      assert.equal(await landing.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(),0);
       await landing.getByRole("button", { name: "Демо чата", exact: true }).tap();
       await landing.locator(".hero-preview__body").waitFor();
     }

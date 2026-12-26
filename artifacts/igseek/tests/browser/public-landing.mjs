@@ -99,10 +99,11 @@ test("mobile Russian guest sees updated tools and can open the workspace", async
   const link = page.getByRole("link", { name: "Открыть IGseek", exact: true });
   const rect = await link.boundingBox();
   assert.ok(rect && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= 361 && rect.y + rect.height <= 800);
-  await page.locator("form textarea").fill("unsent guest launch draft");
-  await link.tap();
+  assert.equal(await page.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(), 0);
+  const sample = await page.locator(".seek-start article strong").innerText();
+  await page.getByRole("button", {name:"Вставить запрос", exact:true}).tap();
   await page.waitForURL(u => u.pathname === "/app");
-  assert.equal(await page.evaluate(()=>sessionStorage.getItem("igseek:welcome-draft")),"unsent guest launch draft");
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem("igseek:welcome-draft")),sample);
   await page.waitForFunction(() => document.querySelector('meta[name=robots]')?.content === "noindex");
   assert.equal(await page.locator('link[rel="canonical"]').count(), 0);
   assert.equal(await page.locator("[data-igseek-public-features]").count(), 0);
@@ -172,16 +173,20 @@ for (const [lang, width, scale, heading] of [
     assert.ok(await page.locator("#root").evaluate(el=>el.scrollWidth <= document.documentElement.clientWidth+1));
     await overview.locator("dd").last().scrollIntoViewIfNeeded();
     assert.ok(await overview.locator("dd").last().isVisible());
+    assert.equal(await page.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(),0);
     if(lang==="ru"||lang==="en"){
       const guestDemo = page.getByRole("button",{name:lang==="ru"?"Демо чата":"Chat demo",exact:true});
       const draft = page.locator("form textarea");
-      await draft.fill("unsent public fixture");
       await guestDemo.click();
       await page.locator(".hero-preview__body").waitFor();
+      await draft.fill("unsent public fixture");
       assert.equal(await page.locator("[data-igseek-public-features]").count(),0);
       assert.equal(await draft.inputValue(),"unsent public fixture");
       await page.getByRole("button",{name:lang==="ru"?"Закрыть":"Close",exact:true}).click();
       await overview.waitFor();
+      assert.equal(await page.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(),0);
+      await guestDemo.click();
+      await page.locator(".hero-preview__body").waitFor();
       assert.equal(await draft.inputValue(),"unsent public fixture");
     }
     assert.deepEqual(requests,[]);

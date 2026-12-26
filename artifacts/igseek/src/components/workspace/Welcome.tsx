@@ -124,7 +124,7 @@ export function Welcome({
       <section className="seek-welcome seek-intro">
         {guestIntro}
         <StartExamples ru={ru} pick={onPick} demo={demo} />
-        <small>{ru ? "Выберите пример и измените запрос. После входа вы сами решите, когда его отправить." : "Choose an example and edit the prompt. After signing in, you decide when to send it."}</small>
+        <small>{ru ? "Выберите пример, чтобы перенести запрос в чат. Вы сами решите, когда его отправить." : "Choose an example to open it in chat. You decide when to send it."}</small>
         <LandingProductOverview lang={lang} />
       </section>
     );

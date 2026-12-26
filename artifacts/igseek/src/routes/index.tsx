@@ -252,12 +252,12 @@ function Landing() {
     });
     return () => sub.subscription.unsubscribe();
   }, [navigate]);
-  const login = (target?: "wave" | "engine") => {
+  const login = (target?: "wave" | "engine", prompt = draft) => {
     try {
-      saveWelcomeDraft(draft);
+      saveWelcomeDraft(prompt);
     } catch {
-      if (draft.trim()) {
-        toast.error(lang === "ru" ? "Не удалось сохранить текст. Скопируйте его и очистите поле перед входом." : "Storage unavailable. Copy your draft and clear the field before signing in.");
+      if (prompt.trim()) {
+        toast.error(lang === "ru" ? "Не удалось сохранить запрос. Попробуйте ещё раз или откройте IGseek без примера." : "Could not save your prompt. Try again or open IGseek without the example.");
         return;
       }
     }
@@ -319,7 +319,7 @@ function Landing() {
           </>
         ) : (
           <>
-            <Header menu={() => setMenu(true)} wave={() => login("wave")}>
+            <Header hideNavigation={page === "home"} menu={page === "home" ? undefined : () => setMenu(true)} wave={() => login("wave")}>
               <button className="seek-login" onClick={signIn}>
                 {t("Sign in")}
               </button>
@@ -340,15 +340,12 @@ function Landing() {
                   <Welcome
                     demo={example}
                     openWorkspace={signIn}
-                    onPick={(prompt) => {
-                      setDraft((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
-                      field.current?.focus();
-                    }}
+                    onPick={(prompt) => login(undefined, draft.trim() ? draft + "\n" + prompt : prompt)}
                   />
                 )}
               </div>
             </div>
-            <div className="seek-input-area">
+            {page === "demo" && <div className="seek-input-area">
               <Composer
                 field={field}
                 value={draft}
@@ -378,7 +375,7 @@ function Landing() {
                   { icon: Brain, label: t("Deep Reasoning"), run: signIn },
                 ]}
               />
-            </div>
+            </div>}
           </>
         )}
       </main>

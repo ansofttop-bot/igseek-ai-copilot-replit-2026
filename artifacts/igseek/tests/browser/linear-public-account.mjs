@@ -66,6 +66,8 @@ for(const width of [360,390,768,1440]) for(const theme of ["light","dark"]) test
 });
 test("guest About links, topics and navigation",async t=>{
   const {p,errors}=await setup(t,390,"dark"); await p.goto(origin);
+  await p.getByRole("button", {name:"Chat demo",exact:true}).click();
+  await p.locator(".hero-preview__body").waitFor();
   await p.locator("form textarea").fill("draft kept locally");
   const model=p.locator(".seek-model"); if(await model.isVisible())await model.click(); else {
     await p.getByRole("button",{name:"Menu",exact:true}).first().click();
@@ -80,6 +82,9 @@ test("guest About links, topics and navigation",async t=>{
   assert.ok(await credit.getByRole("link",{name:/Goop.so.*Jordy/}).isVisible());
   assert.equal(await credit.getByRole("link",{name:"CC BY 4.0"}).getAttribute("href"),"https://creativecommons.org/licenses/by/4.0/");
   await p.getByRole("button",{name:"Back",exact:true}).first().click();
+  assert.equal(await p.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(),0);
+  await p.getByRole("button", {name:"Chat demo",exact:true}).click();
+  await p.locator(".hero-preview__body").waitFor();
   assert.equal(await p.locator("form textarea").inputValue(),"draft kept locally");
   assert.deepEqual(errors,[]);
 });
