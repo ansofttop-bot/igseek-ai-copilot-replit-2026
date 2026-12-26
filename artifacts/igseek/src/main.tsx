@@ -22,6 +22,7 @@ import './styles/motion-assistant.css';
 import './styles/motion-chat.css';
 import './styles/motion-tools.css';
 import './styles/motion-settings.css';
+import './styles/legacy-chat-dialogue.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();

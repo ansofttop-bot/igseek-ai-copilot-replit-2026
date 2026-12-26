@@ -120,19 +120,6 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
     background: Highlight; color: HighlightText;
   }
 }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose, .seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose[data-expanded] {
-  border-radius: 12px; border: 1px solid var(--ig-ui-border-strong); background: var(--ig-ui-panel);
-  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; min-height: 54px; padding: 4px;
-}
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose[data-expanded="true"] { padding: 6px; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose:focus-within { border-color: var(--ig-ui-secondary); }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose textarea { font-size: 1rem; line-height: 1.48; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose > :is(.seek-plus, .seek-mic, button:not(.seek-send)) {
-  box-shadow: none; border-radius: 8px; background: transparent; color: var(--ig-ui-secondary);
-}
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose > button { min-height: 44px; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose > .seek-send { background: var(--ig-ui-accent); color: var(--ig-ui-on-accent); border-radius: 8px; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose .seek-model { margin-inline-start: 2px; font-size: 0.8125rem; }
 .seek-shell[data-page="chat"] .seek-engine-copy { min-height: 44px; font-size: 0.75rem; border-radius: 7px; background: transparent; }
 .seek-shell[data-page="chat"] .seek-feed { gap: clamp(18px, 3vw, 30px); padding-block: clamp(18px, 3.5vh, 32px) 14px; }
 .seek-shell[data-page="chat"] .seek-bubble {
@@ -208,8 +195,7 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 }
 @media (hover:hover) {
   .ig-chat-rail button:not(:disabled):hover,.seek-shell[data-page="chat"] :is(.seek-suggestion,.seek-chips button,.seek-buttons button):enabled:hover,
-  .seek-shell[data-page="chat"] .seek-head :is(.seek-round,.seek-model-trigger,.seek-actions button):enabled:hover,
-  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose > button:not(.seek-send):enabled:hover { background-color: var(--ig-ui-hover); }
+  .seek-shell[data-page="chat"] .seek-head :is(.seek-round,.seek-model-trigger,.seek-actions button):enabled:hover { background-color: var(--ig-ui-hover); }
 }
 :is(.ig-chat-rail,.seek-shell[data-page="chat"],.seek-menu,.seek-drawer) button:focus-visible { outline: 2px solid var(--ig-ui-focus); outline-offset: -2px; }
 @media (max-width: 639px) {
@@ -221,7 +207,7 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 }
 @media (forced-colors:active) {
   :is(.ig-chat-rail,.seek-shell[data-page="chat"],.seek-menu,.seek-drawer) button:focus-visible { outline-color: Highlight; }
-  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) form.seek-compose,.seek-drawer { border-color: CanvasText; }
+  .seek-drawer { border-color: CanvasText; }
   .ig-chat-rail button[aria-current] { outline: 1px solid Highlight; }
 }
 
@@ -261,9 +247,10 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 .seek-shell[data-page="chat"] .seek-chips[data-compact="true"] > button:not(.ig-chat-more-tools) { min-width:min(100%,4.5rem); flex:1 1 auto; }
 .seek-shell[data-page="chat"] .seek-chips[data-compact="true"] > button > span { overflow:visible; text-overflow:clip; white-space:normal; overflow-wrap:anywhere; }
 
-/* Only the empty chat receives the original three signature elements.
-   In particular the ordinary conversation and Assistant composers stay Goop. */
-.seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose {
+/* Chat uses one composer and one signature material before and after the
+   first message. Keep Assistant and other workspaces out of this scope.
+   [data-expanded] preserves the exact specificity of the previous welcome style. */
+.seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
   margin-inline: max(0px,calc(clamp(16px,5vw,24px) - var(--seek-gutter)));
   --seek-bg: #fff;
   --seek-panel: #f0f0f2;
@@ -280,7 +267,7 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   border-color: transparent;
   box-shadow: none;
 }
-.dark .seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose {
+.dark .seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
   --seek-bg: #09090b;
   --seek-panel: #232323;
   --seek-secondary: #1d1d1d;
@@ -288,32 +275,32 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   --seek-muted: #a4a4ab;
   --composer-clear: rgb(255 255 255 / 3.5%);
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose:focus-within {
+.seek-shell[data-page="chat"] form.seek-compose[data-expanded]:focus-within {
   border-color: transparent;
   box-shadow: none;
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose > :is(.seek-plus,.seek-mic[aria-pressed="false"]):enabled {
+.seek-shell[data-page="chat"] form.seek-compose[data-expanded] > :is(.seek-plus,.seek-mic[aria-pressed="false"]):enabled {
   background: var(--seek-secondary);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose {
+  .seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
     background-color: var(--composer-clear);
     -webkit-backdrop-filter: blur(3px) saturate(120%);
     backdrop-filter: var(--seek-glass-refraction,blur(1.75px)) blur(1.25px) saturate(120%);
   }
 }
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
-  .seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose {
+  .seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
     background: var(--composer-solid);
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
 @media (forced-colors:active) {
-  .seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose,
-  .seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose:focus-within {
+  .seek-shell[data-page="chat"] form.seek-compose[data-expanded],
+  .seek-shell[data-page="chat"] form.seek-compose[data-expanded]:focus-within {
     background: Canvas; border-color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none;
   }
-  .seek-shell[data-page="chat"][data-new-chat="true"] form.seek-compose:focus-within {
+  .seek-shell[data-page="chat"] form.seek-compose[data-expanded]:focus-within {
     outline: 2px solid Highlight; outline-offset: 1px;
   }
 }

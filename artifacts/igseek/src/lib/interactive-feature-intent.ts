@@ -1,8 +1,18 @@
 export type InteractiveFeature = 'quiz' | 'editor' | 'audit' | 'microtool';
+/** Explicit pasted quiz material is evidence, not another command. The source
+ * marker is narrow so ordinary "test on topic: ..." remains a topic request. */
+export function splitExplicitQuizMaterial(value:string):{prompt:string;material:string|null} {
+  const questionWords=/(?:тест|викторин|блиц|вопрос)\p{L}*|\b(?:quiz|practice test|adaptive test)\b/iu;
+  const match=value.match(/(?:^|\n)\s*(?:текст|материал|конспект|источник|source text|material|notes)\s*:\s*([\s\S]*)$/iu);
+  if(match?.index!==undefined&&questionWords.test(value.slice(0,match.index)))return {prompt:value.slice(0,match.index).trim(),material:match[1].trim()};
+  const inline=value.match(/((?:по (?:этому |данному |следующему )?тексту|из (?:этого |данного |следующего )?текста|на основе (?:этого |данного |следующего )?текста|from (?:this |the following |the )?text))\s*:\s*([\s\S]*)$/iu);
+  if(inline?.index!==undefined&&questionWords.test(value.slice(0,inline.index)))return {prompt:(value.slice(0,inline.index)+inline[1]).trim(),material:inline[2].trim()};
+  return {prompt:value,material:null};
+}
 /** The prompt, not any uploaded document or older message, decides the action. */
 export function interactiveFeatureIntent(value:string): InteractiveFeature|null {
   if(typeof value !== 'string'||!value.trim()) return null;
-  const head = value.trim().split(/(?:\n|<!--IGFILE:|\[📎|\[file:)/iu,1)[0].slice(0,600);
+  const head = splitExplicitQuizMaterial(value).prompt.trim().split(/(?:\n|<!--IGFILE:|\[📎|\[file:)/iu,1)[0].slice(0,600);
   if (/^["'«“`]|^(?:не\s|не надо|не нужно|do not\b|don't\b|what is\b|как работает|что такое|расскажи о|объясни что такое)/iu.test(head))return null;
   const q=head.toLowerCase().replace(/\s+/gu,' ').trim();
   const command = /^(?:(?:пожалуйста[, ]+|можешь(?: ли ты)?\s+|можете\s+|давай\s+|мне\s+|я хочу\s+|please[, ]+|can you\s+|could you\s+|i (?:want|need)(?: you to| to)\s+))*(?:созда|сдела|состав|собер|подготов|сгенер|проверь|оцени|проанализируй|разбер|оформи|отредактируй|исправь|проведи|запусти|начни|дай|устро|спроси|потренируй|нуж|хочу|create\b|make\b|build\b|generate\b|prepare\b|edit\b|format\b|review\b|audit\b|analy[sz]e\b|check\b|test me\b|quiz me\b|start\b|run\b|i (?:want|need)\b|need\b|give me\b)/iu;

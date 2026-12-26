@@ -53,3 +53,9 @@ test("actual timestamped captions, no HTML/metadata, one public HTTPS caption li
   }
   const fake=await resolveFeatureVideoSources(input,undefined,async()=>new Response("some web metadata",{headers:{"content-type":"text/plain"}}));assert.ok(fake.error);
 });
+
+test("explicit pasted quiz text is exact evidence, ordinary topic is not",()=>{
+ const excerpt="Клетка содержит ядро. Код образца: API-23.";
+ for(const question of ["Создай тест по этому тексту:\n"+excerpt,"Сделай тест\nМатериал: "+excerpt,"Make a quiz from this text: "+excerpt]){const result=buildFeatureSource(question);assert.equal(result.error,undefined);assert.equal(result.sources.length,1);assert.equal(result.sources[0].text,excerpt);assert.ok(!result.question.includes(excerpt));}
+ assert.equal(buildFeatureSource("Создай тест по теме: ядро клетки").sources.length,0);assert.ok(buildFeatureSource("Создай тест по этому тексту:").error);
+});

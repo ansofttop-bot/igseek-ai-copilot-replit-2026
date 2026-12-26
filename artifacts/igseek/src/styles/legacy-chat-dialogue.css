@@ -1,0 +1,134 @@
+/*
+ * Ordinary conversation appearance from C26 (e292912).
+ * Restore the transcript, not the UI tree: current message actions, artifacts,
+ * Markdown renderer, stream arrivals, accessibility and navigation remain.
+ * Welcome, Assistant, composer controls, header controls and portals are excluded.
+ */
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
+  --ig-dialogue-canvas: #fff;
+  --ig-dialogue-ink: #101011;
+  --ig-dialogue-heading: #09090b;
+  --ig-dialogue-muted: #66666b;
+  --ig-dialogue-bubble: #eeeef0;
+  --ig-dialogue-hover: #e4e4e7;
+  --ig-dialogue-link: #09090b;
+  --ig-dialogue-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  background-color: var(--ig-dialogue-canvas);
+}
+
+html.apk-shell.light .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
+  --ig-dialogue-canvas: #f8f8fa;
+  --ig-dialogue-hover: #e1e1e5;
+}
+
+.dark .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
+  --ig-dialogue-canvas: #09090b;
+  --ig-dialogue-ink: #f7f7f8;
+  --ig-dialogue-heading: #f7f7f8;
+  --ig-dialogue-muted: #a4a4ab;
+  --ig-dialogue-bubble: #272727;
+  --ig-dialogue-hover: #303030;
+  --ig-dialogue-link: color-mix(in srgb, var(--brand, #e52430) 72%, white);
+}
+
+:root[data-accent]:not([data-accent="default"]) .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
+  --ig-dialogue-bubble: color-mix(in srgb, var(--brand) 20%, var(--ig-dialogue-canvas));
+  --ig-dialogue-link: color-mix(in srgb, var(--brand) 60%, var(--ig-dialogue-ink));
+}
+
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) > .seek-scroll {
+  background-color: var(--ig-dialogue-canvas);
+}
+
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-chat:has(.seek-feed) {
+  /* Old 5vw gutter and 760px reading column within the present sidebar layout.
+     Relative units still respect zoom and user text-size preferences. */
+  width: min(calc(100% - clamp(16px, 5vw, 24px) * 2), 760px);
+  max-width: 760px;
+}
+
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed {
+  color: var(--ig-dialogue-ink);
+  font: 400 1.0625rem/1.45 var(--ig-dialogue-font);
+  letter-spacing: -.012em;
+  gap: 22px;
+  padding-block: 5px 10px;
+}
+
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-bubble {
+  background: var(--ig-dialogue-bubble);
+  border: 0;
+  border-radius: 18px;
+  padding: 10px 15px;
+  color: var(--ig-dialogue-ink);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-bubble button {
+  color: var(--ig-dialogue-link);
+  font-family: var(--ig-dialogue-font);
+  font-size: 1rem;
+}
+
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-answer .prose,
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-answer .prose p {
+  color: var(--ig-dialogue-ink) !important;
+  font-size: 1.0625rem !important;
+  line-height: 1.58 !important;
+  letter-spacing: -.015em;
+  font-family: var(--ig-dialogue-font);
+}
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-answer .prose :is(h1,h2,h3,h4,h5,h6,strong,b) {
+  color: var(--ig-dialogue-heading);
+  letter-spacing: inherit;
+}
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .prose a {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed :is(.seek-reply-options,.seek-buttons) {
+  color: var(--ig-dialogue-muted);
+}
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-reply-options {
+  margin: 8px 0 0;
+  margin-inline-start: -10px;
+}
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-buttons button {
+  min-width: 0;
+  min-height: auto;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-family: var(--ig-dialogue-font);
+}
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-buttons button svg {
+  width: 18px;
+  height: 18px;
+}
+/* Compact desktop hover actions as before, while touch retains the current
+   larger targets and long-press action menu. */
+@media (hover:hover) and (pointer:fine) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-user-options button {
+    min-width: 0;
+    min-height: auto;
+    border-radius: 6px;
+  }
+}
+@media (hover:hover) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-buttons button:enabled:hover {
+    background-color: var(--ig-dialogue-hover);
+  }
+}
+@media (forced-colors:active) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-bubble {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* Confirmation actions use the paired foreground of the current neutral/custom
+ * brand. A literal white label disappeared on the default dark white button. */
+.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed button.bg-brand.text-white {
+  color: var(--primary-foreground, var(--ig-ui-on-accent));
+}

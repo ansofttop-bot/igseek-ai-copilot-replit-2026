@@ -3,6 +3,7 @@
  * history, or provider calls: only explicitly supplied material for this turn.
  */
 import { looksCorruptedBinaryString, sanitizeTextForApi } from "./word-parser.ts";
+import { splitExplicitQuizMaterial } from "./interactive-feature-intent.ts";
 
 export const FEATURE_SOURCE_CHARS = 12_000;
 export const FEATURE_SOURCE_LIMIT = 3;
@@ -153,6 +154,13 @@ export function buildFeatureSource(rawLatestUserTurn:string, userAttachments:rea
   }
   if([...requiredPhotos].some(name=>!result.images.some(img=>img.name===name)))unreadable();
 
+  const pasted=splitExplicitQuizMaterial(question);
+  if(pasted.material!==null){
+    const excerpt=featureDocumentText(pasted.material);
+    if(excerpt)addText(ru?"Текст от пользователя":"User-provided text",excerpt);
+    else unreadable();
+    question=pasted.prompt;
+  }
   // Pasted transcript must be explicitly labelled; an arbitrary topical
   // paragraph or a video URL/description is not a transcript.
   const transcript=question.match(/(?:^|\n)\s*(?:transcript|captions|subtitles|расшифровка|транскрипт|субтитры)\s*:\s*([\s\S]+)$/iu);
