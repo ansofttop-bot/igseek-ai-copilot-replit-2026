@@ -13,3 +13,15 @@ test('Space forwards only application query parameters, rejecting duplicate mean
   assert.equal(res.status,400,await res.clone().text());
  }
 });
+
+test('marketplace query parameters survive dispatch and enforce authentication',async()=>{
+ const id='12345678-1234-4234-9234-123456789abc';
+ for(const q of ['library=1','copy='+id,'cases='+id]) {
+  const res=await GET(new Request('https://fixture.invalid/api/space?'+q));
+  assert.equal(res.status,401,await res.clone().text());
+ }
+ for(const q of ['library=1&library=1','copy='+id+'&copy='+id,'similarity=1','cases='+id+'&cases='+id]) {
+  const res=await GET(new Request('https://fixture.invalid/api/space?'+q));
+  assert.equal(res.status,400,await res.clone().text());
+ }
+});

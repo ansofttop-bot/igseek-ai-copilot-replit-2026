@@ -252,7 +252,7 @@ async function dispatch(request) {
     // Space operations. Retain duplicates for the handler to reject.
     const spaceRoute = path === '/api/space';
     if (spaceRoute) {
-      const allowed = new Set(['id','kind','cursor','limit','mine','review','health']);
+      const allowed = new Set(['id','kind','cursor','limit','mine','review','health','library','copy','similarity','cases']);
       for (const key of [...url.searchParams.keys()]) {
         if (!allowed.has(key)) url.searchParams.delete(key);
       }
