@@ -79,6 +79,8 @@ const glyphs = {
       </g>
     </>
   ),
+  deep_research: (<><circle cx="10" cy="10" r="6"/><path className="ig-write" d="m14 14 7 7M7 10h6m-3-3v6"/></>),
+  analyze_data: (<><path d="M4 3v18h18"/><path className="ig-write" d="m7 16 4-5 4 2 6-7"/><circle cx="11" cy="11" r="1"/><circle cx="15" cy="13" r="1"/></>),
   convert_units: (<><path d="M4 8h17m-4-4 4 4-4 4M22 18H5m4-4-4 4 4 4" /></>),
   optimize_schedule: (<><path d="M4 3v19h19" /><path d="M7 7h5m-2 5h8m-3 5h7" strokeWidth="2.6" /></>),
   manage_calendar_event: (

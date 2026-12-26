@@ -17,7 +17,7 @@ function fixture(t, responder) {
   t.after(()=>{ for(const k of keys) { if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k]; } });
   let calls=0;
   t.mock.method(globalThis,"fetch",async (url,init)=>{
-    if(String(url).startsWith("https://html.duckduckgo.com/")) return new Response("<html>No results</html>");
+    if(["api.duckduckgo.com","html.duckduckgo.com","www.bing.com","news.google.com","en.wikipedia.org","ru.wikipedia.org"].includes(new URL(String(url)).hostname)) return new Response(null,{status:503});
     assert.equal(String(url),provider+"/chat/completions");
     calls++;
     const body=JSON.parse(init.body);

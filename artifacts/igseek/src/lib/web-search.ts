@@ -62,13 +62,13 @@ function isRelevantHit(title: string, snippet: string, url: string, keywords: st
 }
 
 
-async function searchDuckDuckGoInstant(query: string, research=false): Promise<WebSearchHit[]> {
+async function searchDuckDuckGoInstant(query: string, research=false, signal?: AbortSignal): Promise<WebSearchHit[]> {
   try {
     const res = await fetch(
       `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
       {
         headers: { "user-agent": "Mozilla/5.0 (compatible; IGseekSearch/1.0)" },
-        signal: AbortSignal.timeout(3000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : AbortSignal.timeout(3000),
       },
     );
     if (!res.ok) return [];
@@ -96,7 +96,7 @@ async function searchDuckDuckGoInstant(query: string, research=false): Promise<W
   }
 }
 
-async function searchDuckDuckGoHtml(query: string, research=false): Promise<WebSearchHit[]> {
+async function searchDuckDuckGoHtml(query: string, research=false, signal?: AbortSignal): Promise<WebSearchHit[]> {
   try {
     const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
       headers: {
@@ -105,7 +105,7 @@ async function searchDuckDuckGoHtml(query: string, research=false): Promise<WebS
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
       },
-      signal: AbortSignal.timeout(4500),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(4500)]) : AbortSignal.timeout(4500),
     });
     if (!res.ok) return [];
     const html = await res.text();
@@ -141,7 +141,7 @@ async function searchDuckDuckGoHtml(query: string, research=false): Promise<WebS
   }
 }
 
-async function searchBingRss(query: string, research=false): Promise<WebSearchHit[]> {
+async function searchBingRss(query: string, research=false, signal?: AbortSignal): Promise<WebSearchHit[]> {
   const isCyr = /[а-яА-ЯёЁ]/.test(query);
   const keywords = extractQueryKeywords(query);
   const relaxed = research ? "" : keywords.slice(0, 4).join(" ");
@@ -156,6 +156,7 @@ async function searchBingRss(query: string, research=false): Promise<WebSearchHi
       ];
 
   for (const qs of attempts) {
+    if (signal?.aborted) break;
     try {
       const res = await fetch(`https://www.bing.com/search?${qs}`, {
         headers: {
@@ -163,7 +164,7 @@ async function searchBingRss(query: string, research=false): Promise<WebSearchHi
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
           "accept-language": isCyr ? "ru-RU,ru;q=0.9,en;q=0.7" : "en-US,en;q=0.9",
         },
-        signal: AbortSignal.timeout(4500),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(4500)]) : AbortSignal.timeout(4500),
       });
       if (!res.ok) continue;
       const xml = await res.text();
@@ -187,14 +188,14 @@ async function searchBingRss(query: string, research=false): Promise<WebSearchHi
   return [];
 }
 
-async function searchGoogleNewsRss(query: string, research=false): Promise<WebSearchHit[]> {
+async function searchGoogleNewsRss(query: string, research=false, signal?: AbortSignal): Promise<WebSearchHit[]> {
   const isCyr = /[а-яА-ЯёЁ]/.test(query);
   const keywords = extractQueryKeywords(query);
   const locale = isCyr ? "hl=ru&gl=RU&ceid=RU:ru" : "hl=en-US&gl=US&ceid=US:en";
   try {
     const res = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&${locale}`, {
       headers: { "user-agent": "Mozilla/5.0 (compatible; IGseekSearch/1.0)" },
-      signal: AbortSignal.timeout(4000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(4000)]) : AbortSignal.timeout(4000),
     });
     if (!res.ok) return [];
     const xml = await res.text();
@@ -221,7 +222,7 @@ async function searchGoogleNewsRss(query: string, research=false): Promise<WebSe
   }
 }
 
-async function searchWikipedia(query: string, research=false): Promise<WebSearchHit[]> {
+async function searchWikipedia(query: string, research=false, signal?: AbortSignal): Promise<WebSearchHit[]> {
   const isCyr = /[а-яА-ЯёЁ]/.test(query);
   const keywords = extractQueryKeywords(query);
   const relaxed = keywords.slice(0, 3).join(" ") || query;
@@ -229,11 +230,12 @@ async function searchWikipedia(query: string, research=false): Promise<WebSearch
 
   for (const host of hosts) {
     for (const term of research ? [query] : [query, relaxed]) {
+      if (signal?.aborted) return [];
       if (!term) continue;
       try {
         const res = await fetch(
           `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(term)}&format=json&srlimit=3`,
-          { signal: AbortSignal.timeout(3500) },
+          { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(3500)]) : AbortSignal.timeout(3500) },
         );
         if (!res.ok) continue;
         const json = (await res.json()) as any;
@@ -297,9 +299,9 @@ async function fetchPageExcerpt(url: string): Promise<string> {
   }
 }
 
-export async function searchWebRich(query: string, limit = 6, profile: "normal"|"research" = "normal"): Promise<WebSearchRichResult> {
+export async function searchWebRich(query: string, limit = 6, profile: "normal"|"research" = "normal", signal?: AbortSignal): Promise<WebSearchRichResult> {
   const cleanQ = query.trim();
-  if (!cleanQ) return { hits: [] };
+  if (!cleanQ || signal?.aborted) return { hits: [] };
   const research = profile === "research";
   const parsed = research ? parseResearchQuery(cleanQ) : undefined;
   if(parsed && (parsed.invalidSite || !parsed.text)) return {hits:[],discardedCount:0};
@@ -307,12 +309,14 @@ export async function searchWebRich(query: string, limit = 6, profile: "normal"|
   if(!focusedQ) return {hits:[],...(research?{discardedCount:0}:{})};
 
   const [ddgIaRes, ddgRes, bingRes, gnewsRes, wikiRes] = await Promise.allSettled([
-    searchDuckDuckGoInstant(focusedQ,research),
-    searchDuckDuckGoHtml(focusedQ,research),
-    searchBingRss(focusedQ,research),
-    searchGoogleNewsRss(focusedQ,research),
-    searchWikipedia(focusedQ,research),
+    searchDuckDuckGoInstant(focusedQ,research,signal),
+    searchDuckDuckGoHtml(focusedQ,research,signal),
+    searchBingRss(focusedQ,research,signal),
+    searchGoogleNewsRss(focusedQ,research,signal),
+    searchWikipedia(focusedQ,research,signal),
   ]);
+
+  if (signal?.aborted) return { hits: [] };
 
   const combined: WebSearchHit[] = [
     ...(ddgIaRes.status === "fulfilled" ? ddgIaRes.value : []),

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { requestedSkillId } from "./skill-request";
+import { requestedChatSkillId } from "./skill-request";
 
 export interface SkillEntry {
   id: string;
@@ -82,7 +82,7 @@ export function getSkillById(id: string): SkillEntry | null {
 
 /** Only server-owned catalog content is appended; arbitrary user text is never promoted. */
 export function buildExplicitSkillContext(text: string): string {
-  const id = requestedSkillId(text);
+  const id = requestedChatSkillId(text);
   const entry = id ? getSkillById(id) : null;
   if (!entry) return "";
   const body = entry.content.replace(/^---[\s\S]*?---\s*/, "").replace(/<!--[\s\S]*?-->/g, "").trim();

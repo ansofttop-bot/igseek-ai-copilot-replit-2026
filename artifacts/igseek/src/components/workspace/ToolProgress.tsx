@@ -50,6 +50,8 @@ const names = {
     "Recherche de photos",
     "البحث عن صور",
   ],
+  deep_research: ["Deep Research", "Глубокое исследование", "Investigación profunda", "Recherche approfondie", "بحث معمق"],
+  analyze_data: ["Data analysis", "Анализ данных", "Análisis de datos", "Analyse des données", "تحليل البيانات"],
   convert_units: ["Unit conversion", "Перевод единиц", "Conversión de unidades", "Conversion des unités", "تحويل الوحدات"],
   optimize_schedule: ["Schedule optimization", "Расчёт расписания", "Optimización del horario", "Optimisation du planning", "تحسين الجدول الزمني"],
   manage_calendar_event: [

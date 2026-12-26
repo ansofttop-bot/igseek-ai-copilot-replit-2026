@@ -1,3 +1,4 @@
+import { compoundToolIntent } from "@/lib/compound-tool-turn";
 import { readActiveChatSession, writeActiveChatSession } from "@/lib/active-chat-session";
 import { isInteractiveFeatureLanguage } from "@/lib/interactive-feature-intent";
 import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-file-client";
@@ -2846,8 +2847,9 @@ function Index() {
       const lastPrompt=payloadMessages.filter(m=>m.role==="user").at(-1)?.content||"";
       // Binary generation and local workspace-file transfer have their own
       // foreground handlers. Never lose a large binary on a background write.
-      const deepResearch=researchEnabled();
-      const canBackground=Boolean(!explicitCast&&!deepResearch&&chatId&&user&&!isGuest&&!user.id.startsWith("local_")&&accessToken&&!regenMeta&&
+      const compoundTurn=Boolean(compoundToolIntent(lastPrompt));
+      const deepResearch=researchEnabled()&&!compoundTurn;
+      const canBackground=Boolean(!compoundTurn&&!explicitCast&&!deepResearch&&chatId&&user&&!isGuest&&!user.id.startsWith("local_")&&accessToken&&!regenMeta&&
         !sentAttachments.length&&!/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(lastPrompt));
       const runStreamAttempt = async () => {
         if(canBackground&&preSavePromise)await preSavePromise;

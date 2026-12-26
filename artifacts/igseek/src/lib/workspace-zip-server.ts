@@ -22,14 +22,14 @@ const ZIP_MESSAGES: Record<ZipFailure,string> = {
   invalid_zip: "This file is not a supported ZIP archive. Create a standard, single-volume ZIP in the terminal.",
 };
 
-async function readFileBounded(ownerId: string, input: unknown): Promise<{ filename: string; bytes: Buffer }> {
+async function readFileBounded(ownerId: string, input: unknown, scope?: string): Promise<{ filename: string; bytes: Buffer }> {
   if (typeof input !== "string" || input.length > 512 || /[\\:\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(input)) throw new ZipError("unavailable");
   const relative = input.startsWith("/workspace/") ? input.slice(11) : input;
   const segments = relative.split("/");
   if (segments.length > 20 || segments.some(s => !s || s === "." || s === "..")) throw new ZipError("unavailable");
   const filename = segments.at(-1);
   if (!isWorkspaceZipName(filename)) throw new ZipError("unavailable");
-  const { workspaceDir } = debianWorkspacePaths(chatWorkspaceOwnerScope(ownerId));
+  const { workspaceDir } = debianWorkspacePaths(scope ?? chatWorkspaceOwnerScope(ownerId));
   const target = path.join(workspaceDir, relative);
   // A workspace or any component may not be a symlink. Verify the opened
   // descriptor too, so checking then opening across a rename cannot export
@@ -58,13 +58,13 @@ async function readFileBounded(ownerId: string, input: unknown): Promise<{ filen
 
 export async function publishWorkspaceZip(
   ownerId: string | null | undefined, args: unknown,
-  send: (event: string, data: string) => void, signal: AbortSignal,
+  send: (event: string, data: string) => void, signal: AbortSignal, scope?: string,
 ): Promise<{ ok: boolean; message?: string; error?: string }> {
-  if (!ownerId || signal.aborted) return { ok: false, error: "ZIP download requires an active signed-in Chat turn." };
+  if (!ownerId || signal.aborted || (scope && !/^export_[0-9a-f-]{36}$/.test(scope))) return { ok: false, error: "ZIP download requires an active signed-in Chat turn." };
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).length !== 1 || !Object.hasOwn(args, "path")) return { ok: false, error: ZIP_MESSAGES.unavailable };
   try {
-    const { filename, bytes } = await readFileBounded(ownerId, (args as { path: unknown }).path);
+    const { filename, bytes } = await readFileBounded(ownerId, (args as { path: unknown }).path, scope);
     if (signal.aborted) return { ok: false, error: "This chat turn was interrupted." };
     // Only the originating authenticated response carries the bytes. This
     // envelope is not a tool result, message body, Library file, URL, or log.

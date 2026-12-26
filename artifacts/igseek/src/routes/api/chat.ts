@@ -1,3 +1,8 @@
+import { compoundToolIntent, CompoundReceipts } from "../../lib/compound-tool-turn";
+import { ANALYZE_DATA_TOOL, runAnalyzeData } from "../../lib/analyze-data";
+import { receiptHits, type ResearchHit } from "../../lib/research-notebook";
+import { MICRO_TOOL_PROMPT, parseMicroTool, calculateMicroTool, initialMicroValues } from "../../lib/micro-tool";
+import { buildExplicitSkillContext } from "../../lib/skills-service";
 import { CAST_LANGUAGE, isCastText, CAST_LIMITS } from "../../lib/cast-contract";
 import { castIntent, createCastProposal } from "../../lib/cast-intent";
 import { serveCastTurn } from "../../lib/cast-server";
@@ -26,7 +31,7 @@ import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../..
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { createToolReporter, isToolName } from "../../lib/tool-activity";
-import { requestedSkillId } from "../../lib/skill-request";
+import { requestedChatSkillId } from "../../lib/skill-request";
 import { validateAssistantReview } from "../../lib/assistant-card-guard";
 import { cleanAssistantMarkdown } from "../../lib/assistant-markdown";
 import { searchWebImages } from "../../lib/photo-search";
@@ -59,7 +64,6 @@ import {
 import { reserveImageSlot, refundImageSlot, completeImageSlot } from "../../lib/image-quota-store";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
-import { receiptHits } from "../../lib/research-notebook";
 import { searchWebLive, searchWebRich } from "../../lib/web-search";
 import {
   extractLibraryText,
@@ -213,6 +217,23 @@ type ToolCall = {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+};
+
+const DEEP_RESEARCH_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "deep_research",
+    description: "Gather distinct verified public web evidence across 2–3 research subtopics. Supply concise search queries with independent source names and specific dimensions; the main response must synthesize the returned evidence, identify gaps and cite real sources. This is not a browser visit.",
+    parameters: { type:"object",properties:{queries:{type:"array",items:{type:"string"},minItems:2,maxItems:3}},required:["queries"] }
+  }
+};
+const COMPOUND_MICROTOOL_TOOL = {
+  type:"function" as const,
+  function:{
+    name:"create_microtool",
+    description:"Create and evaluate one real interactive calculator using already verified inputs (unknown inputs must be null). " + MICRO_TOOL_PROMPT,
+    parameters:{type:"object",properties:{calculator:{type:"object",description:"The complete calculator object following the schema in the tool description, not a string."}},required:["calculator"]}
+  }
 };
 
 const ARTIFACT_TOOL = {
@@ -518,7 +539,7 @@ const DEBIAN_TERMINAL_TOOL = {
     parameters: {
       type: "object",
       properties: {
-        command: { type: "string", description: "Bash command to execute in Debian Linux." },
+        command: { type: "string", description: "Bash command in an isolated offline Linux workspace; actual OS and execution status appear in the receipt. Extra packages and network access are not guaranteed." },
         cwd: { type: "string", description: "Optional relative subdirectory inside /workspace." },
         timeout_ms: { type: "number", description: "Optional timeout in ms (1000..25000)." },
       },
@@ -531,7 +552,7 @@ const SHARE_WORKSPACE_FILE_TOOL = {
   type: "function" as const,
   function: {
     name: "share_workspace_file",
-    description: "Deliver one real UTF-8 output file created in this signed-in Chat turn as a download card. Supports TXT, CSV, TSV, Markdown, JSON, JSONL, YAML and LOG up to 20 MiB. First create the file with the offered workspace terminal or file writer using a relative path (e.g. money.txt). Do not send file contents, Base64 or fabricated links. Receives only a success/failure receipt.",
+    description: "Deliver one real UTF-8 output file created in this signed-in Chat or Assistant turn as a download card. Supports TXT, CSV, TSV, Markdown, JSON, JSONL, YAML and LOG up to 20 MiB. First create the file with the offered workspace terminal or file writer using a relative path (e.g. money.txt). Do not send file contents, Base64 or fabricated links. Receives only a success/failure receipt.",
     parameters: { type:"object",properties:{path:{type:"string",description:"Relative path to the completed output file, e.g. money.txt"}},required:["path"],additionalProperties:false },
   },
 };
@@ -540,7 +561,7 @@ const SHARE_WORKSPACE_ZIP_TOOL = {
   type: "function" as const,
   function: {
     name: "share_workspace_zip",
-    description: "Attach a genuine ZIP already created inside the signed-in user's ordinary Chat terminal workspace. The bytes are delivered directly to a download card, never returned as text to the model. Maximum 1 MiB. Does not create, unpack or run any archive.",
+    description: "Attach a genuine ZIP already created inside the signed-in user's Chat or Assistant terminal workspace. The bytes are delivered directly to a download card, never returned as text to the model. Maximum 1 MiB. Does not create, unpack or run any archive.",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "Existing .zip path relative to /workspace, e.g. output/project.zip, or /workspace/output/project.zip." } },
@@ -612,8 +633,8 @@ const SPAWN_SUBAGENT_TOOL = {
 
 type WebResult = { title: string; url: string; snippet: string };
 
-async function webSearch(query: string): Promise<{ results: WebResult[]; groundedSummary?: string }> {
-  const rich = await searchWebRich(query, 6);
+async function webSearch(query: string, signal?:AbortSignal): Promise<{ results: WebResult[]; groundedSummary?: string }> {
+  const rich = await searchWebRich(query, 6, "normal", signal);
   return {
     results: rich.hits.map((h) => ({
       title: h.title,
@@ -1158,23 +1179,24 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const rawUserTurn = [...cleanMessages].reverse().find(m => m.role === "user")?.content ?? "";
         const lastUserMessage = stripImageDataUrls(rawUserTurn);
         const visualPrompt = currentVisualRequest(rawUserTurn);
-        const castRequest = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode &&
+        const compoundIntent = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode ? compoundToolIntent(visualPrompt) : null;
+        const castRequest = !compoundIntent && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode &&
           !parsed.councilMode && !parsed.userAttachments?.length && !parsed.webSearch &&
           isCastText(rawUserTurn, CAST_LIMITS.topic) && !isChinaSensitive(lastUserMessage) ? castIntent(visualPrompt) : null;
-        const interactiveRequest = castRequest!=="explicit" && !isEngineRequest && !taskTurn && !research && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode && !isChinaSensitive(lastUserMessage) ? interactiveFeatureIntent(visualPrompt) : null;
+        const interactiveRequest = !compoundIntent && castRequest!=="explicit" && !isEngineRequest && !taskTurn && !research && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode && !isChinaSensitive(lastUserMessage) ? interactiveFeatureIntent(visualPrompt) : null;
         const precedingUser = cleanMessages.filter(m=>m.role==="user").at(-2);
         const previousVectorPrompt = precedingUser ? currentVisualRequest(precedingUser.content) : "";
         const vectorFollowup = !isolatedTurn && !parsed.enhancePrompt && isVectorSceneEdit(visualPrompt,previousVectorPrompt);
-        const vectorRequested = castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
+        const vectorRequested = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
 
         const hasEditableImageContext =
           Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) ||
           Boolean(parsed.userAttachments?.some(a => a.dataUrl?.startsWith("data:image/"))) ||
           cleanMessages.some(m => m.role === "user" && m.content.includes("](data:image/"));
         const visualIntent = chatVisualIntent(visualPrompt, parsed.imageMode, hasEditableImageContext);
-        const directBrowser = castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
+        const directBrowser = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
           ? directBrowserCommand(visualPrompt, cleanMessages, isAssistantRequest) : undefined;
-        const canUseVisual = castRequest!=="explicit" && !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
+        const canUseVisual = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
         const directPhoto = canUseVisual ? visualIntent.photo : null;
         const directImage = canUseVisual && visualIntent.direct;
         if (!keyvault24Key && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
@@ -1320,6 +1342,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 stopKeepAlive();
               }
             };
+            const compound = compoundIntent ? new CompoundReceipts(compoundIntent) : null;
+            // Keep normal turn latency unchanged. Compound work gets a separate
+            // bounded task deadline; client cancellation still aborts everything,
+            // but deadline expiry permits a final partial receipt report.
+            const operationSignal = compound ? AbortSignal.any([streamAbort.signal, AbortSignal.timeout(220_000)]) : streamAbort.signal;
             let downloadOutcome: DownloadOutcome | null = null;
             // Keep proposed prose out of the stream while terminal work is unverified.
             // Tool activity and live cards continue to stream.
@@ -1343,7 +1370,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               // Providers can emit prose before a tool call (or even without
               // making one). For an explicit workspace download never stream
               // that unverified claim or allow it into saved chat history.
-              if ((downloadOutcome || deferTerminalText || deferDelegationText) && (event === "delta" || event === "reasoning")) return;
+              if ((compound || downloadOutcome || deferTerminalText || deferDelegationText) && (event === "delta" || event === "reasoning")) return;
               emitFrame(event, data);
             };
             const safeClose = () => {
@@ -1404,7 +1431,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             }
             const wantsImageGen = canUseVisual && visualIntent.generate;
             const wantsImageEdit = canUseVisual && visualIntent.edit;
-            const wantsWebImage = canUseVisual && visualIntent.search;
+            const wantsWebImage = compoundIntent?.has("find_web_image") || canUseVisual && visualIntent.search;
             const wantsGmail =
               /(письм|почт|gmail|email|e-mail|имэйл|имейл|входящ|рассылк|непрочитанн|отправ.{0,30}(@|маме|папе|босс|коллег|друг|клиент|почт|письм|открытк|файл|отч[её]т)|напиши.{0,24}(письм|на почт|@)|проверь.{0,14}почт|покажи.{0,14}письм|send.{0,18}(mail|email)|inbox|check.{0,12}mail)/i.test(
                 intentProbeText,
@@ -1441,10 +1468,10 @@ export async function handleChatPost(request: Request): Promise<Response> {
             };
             const previousUser = cleanMessages.filter(message => message.role === "user").at(-2);
             const explicitTerminalContinuation = /^(?:(?:пожалуйста,?\s*)?(?:используй(?:те)?|сделай\s+через)\s+(?:(?:свой|собственный|встроенный)\s+)?терминал|(?:please\s+)?use\s+(?:(?:your|the)\s+)?terminal)[.!?\s]*$/iu.test(lastUserMessage.trim());
-            const wantsWorkspaceZip = !research && parsed.workspace === "chat" && (asksForZip(lastUserMessage) ||
+            const wantsWorkspaceZip = !research && !isEngineRequest && (compoundIntent?.has("share_workspace_zip") || asksForZip(lastUserMessage) ||
               (explicitTerminalContinuation && Boolean(previousUser && asksForZip(stripImageDataUrls(previousUser.content)))));
             const wantsWebSearch =
-              effectiveWebSearch ||
+              compoundIntent?.has("web_search") || effectiveWebSearch ||
               /(найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
                 // The retrieval verb already belongs to the photo tool. A later
                 // independent request for a web search can still match.
@@ -1467,9 +1494,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(файлов\w*\s+(менеджер|систем)|workspace|воркспейс|создай\s+(папк|директори|каталог)|список\s+файлов|покажи\s+файлы|прочитай\s+файл|удали\s+файл|переименуй\s+файл|перемести\s+файл|file\s+manager|list\s+files|read\s+file|write\s+file|create\s+folder|mkdir\b)/i.test(
                 intentProbeText,
               );
-            const wantsWorkspaceFile = !research && parsed.workspace === "chat" && !wantsWorkspaceZip && wantsDebianFiles &&
-              (asksForDocumentOutput(visualPrompt) || (explicitTerminalContinuation && Boolean(previousUser && asksForDocumentOutput(currentVisualRequest(previousUser.content)))));
-            const wantsDebianBrowser = Boolean(directBrowser) ||
+            const wantsWorkspaceFile = !research && !isEngineRequest && (compoundIntent?.has("share_workspace_file") || (!wantsWorkspaceZip && wantsDebianFiles &&
+              (asksForDocumentOutput(visualPrompt) || (explicitTerminalContinuation && Boolean(previousUser && asksForDocumentOutput(currentVisualRequest(previousUser.content)))))));
+            const wantsDebianBrowser = compoundIntent?.has("debian_browser") || Boolean(directBrowser) ||
               browserIntent(lastUserMessage, cleanMessages, isAssistantRequest) ||
               (isShortFollowup && browserIntent(intentProbeText, cleanMessages, isAssistantRequest));
             const wantsTabTransition =
@@ -1478,11 +1505,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
 
-            const needsLibraryPrefetch = isEngineRequest || wantsLibrary || hasFileTranslatorContext;
+            const needsLibraryPrefetch = !compound && (isEngineRequest || wantsLibrary || hasFileTranslatorContext);
 
             // Ordinary text turns do not need auth, subscription, library or memory
             // queries on the critical path before the model can start generating.
-            const fastTextOnlyRequest = !research &&
+            const fastTextOnlyRequest = !compound && !research &&
               !isEngineRequest &&
               !effectiveReasoning &&
               !wantsWebSearch &&
@@ -1590,7 +1617,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const ru = /[а-яё]/i.test(lastUserMessage) || !/[a-z]/i.test(lastUserMessage.replace(/https?:\/\/.*|www\..*/i,""));
               const run = async (args: Record<string,unknown>) => {
                 const finish = startTool("debian_browser", browserActionName(args.action));
-                const receipt = await executeAssistantBrowser(browserScope, args, {signal:streamAbort.signal,workspaceScope:authed?.id,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
+                const receipt = await executeAssistantBrowser(browserScope, args, {signal:operationSignal,workspaceScope:authed?.id,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
                 finish(receipt.ok === true);
                 return receipt;
               };
@@ -1620,7 +1647,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               ServerLibraryItem[],
               { tier: "pro" | "free"; isPro: boolean; expiresAt: string | null },
             ] = await Promise.all([
-              !isolatedTurn && authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
+              !compound && !isolatedTurn && authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
                 ? Promise.race([
                     loadRelevantMemories(authed.client, authed.id, lastUserMessage || "", 8, authed.token).catch(() => []),
                     new Promise<MemoryRow[]>((resolve) => setTimeout(() => resolve([]), 1500)),
@@ -1711,7 +1738,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 await executeWorkspaceTask({
                   goal:parsed.messages[0].content.trim(),
                   input:parsed.assistantTask,
-                  signal:streamAbort.signal,
+                  signal:operationSignal,
                   send:(event, value) => send(event, JSON.stringify(value)),
                   plan:(messages, signal) => callKeyVault24DeepSeek(
                     keyvault24Key, keyvault24BaseUrl, messages, null, parsed.model, false, 0,
@@ -1733,7 +1760,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const upstream = await callKeyVault24DeepSeek(
                   keyvault24Key, keyvault24BaseUrl, [sourcePolicy,...presentationContext,...sourceData],
                   null, parsed.model, false, 0, activeUltraModel || undefined, false, false,
-                  {signal:streamAbort.signal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
+                  {signal:operationSignal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
                 );
                 const answer = await readSourceAnswer(upstream);
                 streamAbort.signal.throwIfAborted();
@@ -1841,7 +1868,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   tier: effectiveTierTag,
                   referenceImages: isProUser ? refImages : [],
                   mode: isProUser && refImages.length > 0 ? "edit" : "generate",
-                  signal: streamAbort.signal,
+                  signal: operationSignal,
                   forcePollinations: useFallbackModel,
                 });
 
@@ -2001,14 +2028,15 @@ ${memoryRowsForPrompt
   .join("\n")}`)
               : "";
 
-            const chatArchiveOwner = wantsWorkspaceZip ? authed?.id : undefined;
-            const fileHandoff = wantsWorkspaceFile && authed?.id ? beginFileHandoff(authed.id) : undefined;
+            const verifiedWorkspaceOwner=authed?.signInProvider==="anonymous"?undefined:authed?.id;
+            const chatArchiveOwner = wantsWorkspaceZip ? verifiedWorkspaceOwner : undefined;
+            const fileHandoff = (wantsWorkspaceFile || (compound && wantsWorkspaceZip)) && verifiedWorkspaceOwner ? beginFileHandoff(verifiedWorkspaceOwner) : undefined;
             // Documents are generated in a new private scope for this turn,
             // ZIP retains its account scope; ordinary workspaces stay unchanged.
-            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : undefined);
+            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : verifiedWorkspaceOwner);
             // The thread id is only a namespace, never proof of ownership.
             let ephemeralBrowserUsed = false;
-            const browserTask = browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true) && !vectorRequested;
+            const browserTask = !compound && browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true) && !vectorRequested;
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
               wantsCalendar &&
@@ -2024,7 +2052,7 @@ ${memoryRowsForPrompt
               /(субагент|подагент|делегируй|распредели.{0,16}задач|subagent|sub-agent|delegate|parallel agent)/i.test(
                 intentProbeText,
               );
-            const activeTools = research ? [] : vectorRequested ? [VECTOR_ANIMATION_TOOL, ...(wantsWebSearch && !isEngineRequest ? [WEB_SEARCH_TOOL] : [])] : isEngineRequest
+            const activeTools: HfTool[] = research ? [] : vectorRequested ? [VECTOR_ANIMATION_TOOL, ...(wantsWebSearch && !isEngineRequest ? [WEB_SEARCH_TOOL] : [])] : isEngineRequest
               ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, ...(browserScope ? [DEBIAN_BROWSER_TOOL] : []), SPAWN_SUBAGENT_TOOL]
               : supportsTools
                 ? [
@@ -2040,20 +2068,29 @@ ${memoryRowsForPrompt
                     ...(isAssistantRequest || wantsCalendarTool ? [CALENDAR_TOOL] : []),
                     ...(isAssistantRequest || wantsTasksTool ? [TASKS_TOOL] : []),
                     ...(isAssistantRequest || wantsGmail ? [GMAIL_TOOL] : []),
-                    ...(isAssistantRequest || wantsNotification ? [PUSH_NOTIFICATION_TOOL] : []),
+                    ...(!compound && (isAssistantRequest || wantsNotification) ? [PUSH_NOTIFICATION_TOOL] : []),
                     ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
                     ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
                     ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
                     ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
                     ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
-                    ...(isAssistantRequest || wantsDebianTerminal ? [DEBIAN_TERMINAL_TOOL] : []),
-                    ...(isAssistantRequest || wantsDebianFiles || wantsDebianBrowser ? [DEBIAN_FILES_TOOL] : []),
+                    ...(compoundIntent?.has("deep_research") ? [DEEP_RESEARCH_TOOL] : []),
+                    ...(compoundIntent?.has("create_microtool") ? [COMPOUND_MICROTOOL_TOOL] : []),
+                    ...(compoundIntent?.has("analyze_data") ? [ANALYZE_DATA_TOOL] : []),
+                    ...(chatToolScope && (isAssistantRequest || wantsDebianTerminal || compoundIntent?.has("debian_terminal")) ? [DEBIAN_TERMINAL_TOOL] : []),
+                    ...(chatToolScope && (isAssistantRequest || wantsDebianFiles || wantsDebianBrowser || compoundIntent?.has("debian_files")) ? [DEBIAN_FILES_TOOL] : []),
                     ...(browserScope && (isAssistantRequest || wantsDebianBrowser) ? [DEBIAN_BROWSER_TOOL] : []),
                     ...(isAssistantRequest ? [OPTIMIZE_SCHEDULE_TOOL, CONVERT_UNITS_TOOL] : []),
                     ...(wantsSubagent ? [SPAWN_SUBAGENT_TOOL] : []),
                   ]
                 : [];
 
+            if(compound) {
+              // No implicit unrelated Gmail/Calendar/account operations on a
+              // compound research turn; only explicitly named capabilities.
+              for(let i=activeTools.length-1;i>=0;i--)
+                if(!compound.requested.has(activeTools[i].function.name as any))activeTools.splice(i,1);
+            }
             const libraryCatalogBlock =
               libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
                 ? sanitizeTextForApi(`\n\nUSER LIBRARY CATALOG (files, documents, reports, plan artifacts & images currently available in the shared Library — use search_and_read_library or translate_file_with_deepseek to read full content):\n${libraryItems
@@ -2111,6 +2148,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             // examples in attachments or a terminal mentioned in an earlier turn.
             const asksTerminalAction = explicitTerminalContinuation || isTerminalActionRequest(visualPrompt);
             const finishToolReply = (prose: string) => {
+              if(compound) {
+                const ru=/[а-яё]/i.test(lastUserMessage);
+                const status = compound.complete() && Boolean(prose.trim()) && !operationSignal.aborted && !incompleteToolFollowup
+                  ? (ru ? "Все запрошенные типы инструментов имеют подтверждённые действия. Это не гарантирует, что все запрошенные файлы, источники и подзадачи готовы. Доставка Push на устройство не проверена." : "All requested tool types have confirmed actions; this does not guarantee every requested file, source or subtask was completed. OS push delivery is unverified.")
+                  : (ru ? "Работа выполнена частично; непроверенные результаты не считаются готовыми." : "The task is partial; unverified results are not considered complete.");
+                const answer=[prose.trim(),(!prose.trim() ? compound.partialEvidence(ru) : ""),status,compound.summary(ru)].filter(Boolean).join("\n\n");
+                emitFrame("delta",JSON.stringify(answer));return answer;
+              }
               if (!downloadOutcome && !deferTerminalText && !deferDelegationText) return prose;
               const ru = /[а-яё]/i.test(lastUserMessage);
               const download = downloadOutcome ? describeDownloadOutcome(downloadOutcome, ru) : "";
@@ -2163,12 +2208,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 ? `\nStyle preference: ${sanitizeTextForApi(parsed.aiStyle).slice(0, 240)}`
                 : "";
             // Always connect the model to the project's full system prompt.
-            const finishSkill = requestedSkillId(lastUserMessage) ? startTool("skill") : undefined;
+            const finishSkill = requestedChatSkillId(lastUserMessage) ? startTool("skill") : undefined;
             const customSkillText = parsed.customSkillPrompt?.trim()
               ? `\n\nUser Custom Skills (follow where compatible with higher-priority rules):\n${parsed.customSkillPrompt.trim().slice(0, 5800)}`
               : "";
             const skillContext = (chatSkillContext(lastUserMessage) || "") + customSkillText;
-            finishSkill?.(Boolean(skillContext));
+            const actualSkill=Boolean(buildExplicitSkillContext(lastUserMessage));
+            finishSkill?.(actualSkill);
+            if(compound && requestedChatSkillId(lastUserMessage))compound.record("skill",actualSkill);
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
@@ -2238,7 +2285,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   ],
                   maxTokens: isUltraUser ? 520 : 420,
                   temperature: 0.2,
-                  signal: streamAbort.signal,
+                  signal: operationSignal,
                 }).catch(() => null),
                 callOpenRouterDeepSeekText({
                   tier: "pro",
@@ -2255,7 +2302,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   ],
                   maxTokens: isUltraUser ? 520 : 420,
                   temperature: 0.55,
-                  signal: streamAbort.signal,
+                  signal: operationSignal,
                 }).catch(() => null),
               ];
               if (isUltraUser) {
@@ -2275,7 +2322,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     ],
                     maxTokens: 520,
                     temperature: 0.3,
-                    signal: streamAbort.signal,
+                    signal: operationSignal,
                   }).catch(() => null),
                 );
               }
@@ -2657,7 +2704,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 Boolean(att.stripImages),
                 false,
                 {
-                  signal: streamAbort.signal,
+                  signal: operationSignal,
                   headerTimeoutMs: activeUltraModel && att.modelOverride === activeUltraModel ? 10_000 : 24_000,
                   fastTextOnly: fastTextOnlyRequest,
                   tier: effectiveTierTag,
@@ -2705,7 +2752,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               ];
               let lastErr: unknown = null;
               for (const att of attempts) {
-                if (streamClosed || streamAbort.signal.aborted) break;
+                if (streamClosed || operationSignal.aborted) break;
                 try {
                   let upstream = await fetchKeyVault24WithHedge(att);
                   if (upstream.status === 400 || upstream.status === 422) {
@@ -2721,7 +2768,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       Boolean(att.stripImages),
                       true,
                       {
-                        signal: streamAbort.signal,
+                        signal: operationSignal,
                         headerTimeoutMs: activeUltraModel && att.modelOverride === activeUltraModel ? 12_000 : 20_000,
                         fastTextOnly: fastTextOnlyRequest,
                         tier: effectiveTierTag,
@@ -2752,7 +2799,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         Boolean(att.stripImages),
                         true,
                         {
-                          signal: streamAbort.signal,
+                          signal: operationSignal,
                           headerTimeoutMs: 16_000,
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
@@ -2785,7 +2832,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         Boolean(att.stripImages),
                         true,
                         {
-                          signal: streamAbort.signal,
+                          signal: operationSignal,
                           headerTimeoutMs: 16_000,
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
@@ -2805,7 +2852,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     // Never substitute internal reasoning for the final answer. Try a fast JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:streamAbort.signal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
@@ -2882,6 +2929,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 return { finishReason: "stop", toolCalls: [], assistantText: "", reasoningText: "" };
               }
 
+              operationSignal.throwIfAborted();
               const result = await runKeyVault24DeepSeek(messages, tools, forwardText);
               if (result.outcome) return result.outcome;
               throw result.error instanceof Error
@@ -2977,12 +3025,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               }
               // Deterministic web search: do not depend on the model deciding to call the tool.
               // Results are fetched server-side and handed to the model as grounded context.
-              if (wantsWebSearch && !isEngineRequest && lastUserMessage.trim()) {
+              if (wantsWebSearch && !compound && !isEngineRequest && lastUserMessage.trim()) {
                 const finishPrefetch = startTool("web_search");
                 try {
                   const query = lastUserMessage.replace(/\s+/g, " ").trim().slice(0, 200);
                   send("web_search", JSON.stringify({ query }));
-                  const { results, groundedSummary } = await webSearch(query);
+                  const { results, groundedSummary } = await webSearch(query,operationSignal);
                   finishPrefetch(results.length > 0 || Boolean(groundedSummary));
                   if (results.length > 0 || groundedSummary) {
                     conversationMessages.push({
@@ -3004,12 +3052,13 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               if(browserTask && browserScope) conversationMessages.push({role:"system",content:"For this browser request you have a real Chromium session. Use debian_browser now, before reporting any browser action. Do not say that you opened, clicked, scrolled, captured or read a page unless the tool receipt confirms it. Return control requests to the user. If a browser action fails, report precisely what failed. Use observed numbered controls and screenshots."});
               // Prefetch may add the photo fallback or remove a completed web
               // search. Authorize exactly the catalog actually sent to this round.
+              if(compound)conversationMessages.push({role:"system",content:compound.guidance()+" Separate search queries by source/topic, use actual receipts for browser verification and numerical inputs, create source files and attach each requested file. Do not send a completion notification before other stages are attempted. If some stages fail, describe the useful evidence and partial work anyway."});
               const activeToolNames = new Set(activeTools.map((tool) => tool.function.name));
               deferTerminalText = asksTerminalAction || (wantsDebianTerminal && activeToolNames.has("debian_terminal"));
               // Do not hold normal Assistant, Engine, or plain chat streaming. Only buffer
               // a specifically requested, available delegation until its receipts arrive.
-              deferDelegationText = activeToolNames.has("spawn_subagent") && isExplicitDelegation(visualPrompt);
-              let currentOutcome = await runStream(conversationMessages, activeTools, !browserTask);
+              deferDelegationText = activeToolNames.has("spawn_subagent") && (Boolean(compoundIntent?.has("spawn_subagent")) || isExplicitDelegation(visualPrompt));
+              let currentOutcome = await runStream(conversationMessages, activeTools, !browserTask && !compound);
               finalAssistantText = (browserTask || deferTerminalText || deferDelegationText) && currentOutcome.toolCalls.length ? "" : currentOutcome.assistantText;
               const browserReceipts: {action:string;result:Record<string,unknown>}[] = [];
 
@@ -3032,6 +3081,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 "search_and_read_memory",
                 "create_artifact",
                 "create_vector_animation",
+                "deep_research",
+                "create_microtool",
+                "analyze_data",
                 "share_workspace_zip",
                 "share_workspace_file",
                 "send_push_notification",
@@ -3048,7 +3100,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               const answeredPlainTurn = isAssistantRequest && fastTextOnlyRequest &&
                 ["none", "minimal", "low"].includes(parsed.reasoningEffort) &&
                 !parsed.assistantTask && !parsed.customSkillPrompt && !parsed.installedPlugins?.length &&
-                !requestedSkillId(lastUserMessage) && !deferDelegationText && !deferTerminalText &&
+                !requestedChatSkillId(lastUserMessage) && !deferDelegationText && !deferTerminalText &&
                 !browserTask && !requestedPhoto && !downloadOutcome &&
                 currentOutcome.finishReason === "stop" && Boolean(currentOutcome.assistantText.trim()) &&
                 isStandaloneExplanation(lastUserMessage);
@@ -3083,7 +3135,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       maxTokens: vectorRequested ? 8192 : 3500,
                       temperature: 0.1,
                       timeoutMs: vectorRequested ? 60_000 : 25_000,
-                      signal: streamAbort.signal,
+                      signal: operationSignal,
                     }).catch(() => null);
                     const jsonText = raw ? raw.match(/\{[\s\S]*\}/)?.[0] : null;
                     const decision = jsonText ? (JSON.parse(jsonText) as { tool?: string; arguments?: Record<string, unknown> }) : null;
@@ -3117,15 +3169,20 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               let vectorCreatedInTurn = false;
               let zipAttached = false;
               let fileAttached = false;
-              const wantsMultipleArtifacts = /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
+              const attachedPaths = new Set<string>();
+              let deepResearchCalls=0, microtoolCalls=0;
+              let webSearchCalls=0;
+              const wantsMultipleArtifacts = Boolean(compound) || /(несколько\s+файлов|файлы|архив|multiple\s+files|all\s+files)/i.test(lastUserMessage);
               const failedToolCounts = new Map<string, number>();
               let offered = activeToolNames;
               // Some compatible endpoints use "stop" even for a complete function call
               // preceded by text. Never execute truncated, filtered or interrupted calls.
-              const maxToolRounds = activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
-              while (currentOutcome.toolCalls.length > 0 && toolRound < maxToolRounds &&
+              const seenCompoundToolIds = new Set<string>();
+              const maxToolRounds = compound ? 12 : activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
+              while (!operationSignal.aborted && currentOutcome.toolCalls.length > 0 && toolRound < maxToolRounds &&
                 (!currentOutcome.finishReason || ["stop", "tool_calls", "function_call"].includes(currentOutcome.finishReason))) {
                 toolRound += 1;
+                if(compound && (currentOutcome.toolCalls.length>15 || new Set(currentOutcome.toolCalls.map(t=>t.id)).size!==currentOutcome.toolCalls.length)){incompleteToolFollowup=true;break;}
                 const followupMessages: ChatMessage[] = [
                   ...conversationMessages,
                   {
@@ -3141,9 +3198,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   if (tc.function.name === "share_workspace_file") {
                     let result: Awaited<ReturnType<typeof publishWorkspaceFile>>;
                     try {
-                      result = fileAttached
-                        ? {ok:false,error:"This turn already attached a file."}
-                        : await publishWorkspaceFile(fileHandoff,parseToolArgsSafe(tc.function.arguments),send,streamAbort.signal);
+                      const args=parseToolArgsSafe(tc.function.arguments);
+                      const path=typeof args.path==="string"?args.path:"";
+                      result = (compound ? attachedPaths.size>=4 || attachedPaths.has(path) : fileAttached)
+                        ? {ok:false,error:"Already attached this file or reached the attachment limit."}
+                        : await publishWorkspaceFile(fileHandoff,args,send,streamAbort.signal);
+                      if(result.ok)attachedPaths.add(path);
                     } catch { result={ok:false,error:"Could not attach the requested file."}; }
                     if (result.ok) {fileAttached=true; artifactCreatedInTurn=true;}
                     followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
@@ -3152,10 +3212,41 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     try {
                       result = zipAttached
                         ? { ok: false, error: "This turn already attached a ZIP." }
-                        : await publishWorkspaceZip(chatArchiveOwner, parseToolArgsSafe(tc.function.arguments), send, streamAbort.signal);
+                        : await publishWorkspaceZip(chatArchiveOwner, parseToolArgsSafe(tc.function.arguments), send, streamAbort.signal, fileHandoff?.scope);
                     } catch { result = { ok: false, error: "Choose an existing .zip path in the Chat terminal workspace." }; }
                     if (result.ok) { zipAttached = true; artifactCreatedInTurn = true; }
                     followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
+                  } else if (tc.function.name === "deep_research") {
+                    let result:unknown;
+                    const args=parseObjectToolArgs(tc.function.arguments);
+                    const queries=Array.isArray(args.queries)?[...new Set(args.queries.filter((q:unknown):q is string=>typeof q==="string"&&q.trim().length>=6&&q.trim().length<=160).map((q:string)=>q.trim()))].slice(0,3):[];
+                    if(++deepResearchCalls>2||queries.length<2)result={ok:false,error:"Supply 2–3 distinct, concise search queries."};
+                    else {
+                      const rounds=await Promise.all(queries.map(async query=>{
+                        try{
+                          const evidence=await searchWebRich(query,6,"research",operationSignal);
+                          return {query,hits:receiptHits(evidence.hits),status:"searched",discardedCount:evidence.discardedCount};
+                        }catch{return {query,hits:[] as ResearchHit[],status:"unavailable"};}
+                      }));
+                      const sources=[...new Map(rounds.flatMap(r=>r.hits.map(h=>[h.url,h] as const))).values()];
+                      const completed=rounds.filter(r=>r.hits.length>0).length;
+                      result={ok:completed>=2&&sources.length>=2,rounds,sources,
+                        message:"Source gathering only; compare evidence in the final report, identify any unanswered research questions."};
+                    }
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
+                  } else if (tc.function.name === "create_microtool") {
+                    const tool=parseMicroTool(parseObjectToolArgs(tc.function.arguments).calculator);
+                    if(++microtoolCalls>4||!tool||tool.kind!=="calculator"){
+                      followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"No validated calculator. Use the complete calculator schema."})});
+                    }else{
+                      const outputs=calculateMicroTool(tool,initialMicroValues(tool));
+                      const artifact=makeInteractiveArtifact("microtool",tool,tc.id,[],/[а-яё]/i.test(lastUserMessage));
+                      if(artifact)send("artifact",JSON.stringify(artifact));
+                      followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:Boolean(artifact)&&outputs.every(v=>v.ok),artifactDisplayed:Boolean(artifact),outputs:tool.outputs.map((out,i)=>({label:out.label,unit:out.unit,result:outputs[i]})),message:"Use these values only if input figures are supported by evidence; missing initial values are not calculated."})});
+                    }
+                  } else if(tc.function.name==="analyze_data"){
+                    const result=runAnalyzeData(parseObjectToolArgs(tc.function.arguments));
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
                   } else if (tc.function.name === "create_vector_animation") {
                     if(vectorCreatedInTurn) {
                       followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"The interactive animation has already been displayed."})});
@@ -3249,7 +3340,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         tier: isProUser ? "pro" : "free",
                         referenceImages: isProUser ? attachedReferenceImages : [],
                         mode: "generate",
-                        signal: streamAbort.signal,
+                        signal: operationSignal,
                         forcePollinations: useFallbackModel,
                       });
                       const dataUrl = generated.dataUrl;
@@ -3340,7 +3431,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         tier: isProUser ? "pro" : "free",
                         referenceImages: isProUser ? sourceImages : [],
                         mode: isProUser && sourceImages.length > 0 ? "edit" : "generate",
-                        signal: streamAbort.signal,
+                        signal: operationSignal,
                         forcePollinations: useFallbackModel,
                       });
                       const editedDataUrl = edited.dataUrl;
@@ -3394,6 +3485,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         delay_seconds?: number;
                         scheduled_at?: string;
                       };
+                      if(compound && (compound.uncalled(["send_push_notification"]).length || notificationDispatchedInTool)) throw new Error("Wait until every other requested stage has been attempted, and notify just once.");
                       const title = String(parsedArgs.title || "IGseek Notification").trim().slice(0, 80);
                       const body = String(parsedArgs.body || "").trim().slice(0, 240);
                       if (!body) throw new Error("missing notification body");
@@ -3446,14 +3538,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string };
                       const query = String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
-                      if (!query) throw new Error("missing query");
+                      if (!query || ++webSearchCalls>(compound?12:6)) throw new Error("Missing query or search limit reached");
                       send("web_search", JSON.stringify({ query }));
-                      const { results, groundedSummary } = await webSearch(query);
+                      const { results, groundedSummary } = await webSearch(query,operationSignal);
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
                         content: JSON.stringify({
-                          ok: true,
+                          ok: results.length > 0,
                           query,
                           ...(groundedSummary ? { groundedSummary } : {}),
                           results,
@@ -3476,7 +3568,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const sourceScope = requestedPhoto ? wikiPhotoScope(requestedPhoto) : null;
                       const scopedPhoto = sourceScope?.wikiOnly ?? false;
                       const query = boundedPhotoLookupQuery(candidate, sourceScope?.commonsOnly ? "commons" : scopedPhoto);
-                      if (displayedPhoto || photoQueries.size >= 2 || photoQueries.has(query.toLowerCase())) {
+                      if ((!compound && displayedPhoto) || photoQueries.size >= (compound?5:2) || photoQueries.has(query.toLowerCase())) {
                         throw new Error(displayedPhoto ? "Photo already displayed" : "Choose another search term");
                       }
                       photoQueries.add(query.toLowerCase());
@@ -3497,7 +3589,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         }
                       }
                       photoUnavailable = false;
-                      displayedPhoto = imgResults.length > 0;
+                      displayedPhoto ||= imgResults.length > 0;
                       const webImagePayload = {
                         id: tc.id,
                         query,
@@ -3512,6 +3604,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           ok: imgResults.length > 0,
                           query,
                           count: imgResults.length,
+                          ...(compound?{images:imgResults.map(({url,title,source})=>({url,title,source}))}:{}),
                           message: imgResults.length ? `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены карточкой.` : "Не найдено достаточно релевантных фотографий. Не выдумывай изображения.",
                         }),
                       });
@@ -3913,6 +4006,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         library_filename?: string;
                       };
                       const action = parsedArgs.action || "save";
+                      if(compound && (action!=="save" || parsedArgs.library_id || parsedArgs.library_filename || parsedArgs.attachment_filename)) throw new Error("This compound request permits saving findings only, not reading, deleting, or attaching unrelated memory.");
+                      if(compound && !parsedArgs.content?.trim())throw new Error("Provide completed findings and verified sources to save.");
                       if (action === "list") {
                         const all = await listAllMemories(authed.client, authed.id, authed.token);
                         followupMessages.push({
@@ -4018,7 +4113,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           }
                         }
 
-                        if (!attachmentToSave && libraryItems.length > 0 && /(library|библиотек|отч[её]т|report|файл)/i.test(lastUserMessage)) {
+                        if (!compound && !attachmentToSave && libraryItems.length > 0 && /(library|библиотек|отч[её]т|report|файл)/i.test(lastUserMessage)) {
                           const libMatch = findLibraryFiles(libraryItems, { query: lastUserMessage })[0];
                           if (libMatch) {
                             const textContent = (await extractLibraryTextAsync(libMatch)).slice(0, 24_000);
@@ -4197,12 +4292,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         cwd?: string;
                         timeout_ms?: number;
                       };
-                      const scope = chatToolScope || authed?.id || "guest_workspace";
+                      const scope = chatToolScope;
+                      if(!scope)throw new Error("Sign in to use an isolated workspace.");
                       const result = await runDebianTerminal({
                         scope,
                         command: String(parsedArgs.command || ""),
                         cwd: typeof parsedArgs.cwd === "string" ? parsedArgs.cwd : undefined,
                         timeoutMs: typeof parsedArgs.timeout_ms === "number" ? parsedArgs.timeout_ms : undefined,
+                        signal:operationSignal,
                       });
                       followupMessages.push({
                         role: "tool",
@@ -4228,7 +4325,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         start_line?: number;
                         end_line?: number;
                       };
-                      const scope = chatToolScope || authed?.id || "guest_workspace";
+                      const scope = chatToolScope;
+                      if(!scope)throw new Error("Sign in to use an isolated workspace.");
                       const result = await runDebianFileManager({
                         scope,
                         action: (parsedArgs.action || "list") as DebianFileAction,
@@ -4261,7 +4359,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         use_debian?: boolean;
                         use_web_search?: boolean;
                       };
-                      const scope = authed?.id || "guest_workspace";
+                      const scope = chatToolScope;
+                      if(!scope)throw new Error("Sign in to delegate a workspace task.");
                       const result = await runSubagentTask({
                         role: String(parsedArgs.role || "Specialist Subagent"),
                         task: String(parsedArgs.task || ""),
@@ -4274,7 +4373,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         workspace: parsed.workspace,
                         uiModel: parsed.model,
                         modelOverride: activeUltraModel || undefined,
-                        signal: streamAbort.signal,
+                        signal: operationSignal,
                       });
                       // This manifest comes from the child dispatcher, not the child model.
                       if (deferDelegationText && result.tool_receipts) {
@@ -4305,7 +4404,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   } else if (tc.function.name === "debian_browser") {
                     if (browserScope && !persistentBrowser) ephemeralBrowserUsed = true;
                     const result = await executeAssistantBrowser(browserScope, parseObjectToolArgs(tc.function.arguments), {
-                      signal: streamAbort.signal,
+                      signal: operationSignal,
                       workspaceScope: chatToolScope ?? authed?.id,
                       onPreview: (frame) => send("browser_preview", JSON.stringify(frame)),
                     });
@@ -4333,21 +4432,28 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   }
 
                 };
-                for (const tc of currentOutcome.toolCalls) {
+                const executeAndRecord = async (tc:ToolCall) => {
                   if (streamClosed || streamAbort.signal.aborted) {
                     safeClose();
                     return;
                   }
                   const name = tc.function.name;
                   if (!isToolName(name) || !offered.has(name)) {
+                    if(compound && isToolName(name) && compound.requested.has(name as any))compound.record(name,false);
                     if (name === "debian_terminal") { terminal.failed++; deferTerminalText = true; }
                     followupMessages.push({
                       role: "tool",
                       tool_call_id: tc.id,
                       content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
                     });
-                    continue;
+                    return;
                   }
+                  if(compound && (seenCompoundToolIds.has(tc.id)||operationSignal.aborted)){
+                    compound.record(name,false);
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"Duplicate or expired tool request; action not run."})});
+                    return;
+                  }
+                  if(compound)seenCompoundToolIds.add(tc.id);
                   let activityDetail: string | undefined;
                   if (name === "spawn_subagent") {
                     try {
@@ -4365,7 +4471,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   let ok = false;
                   try {
                     await executeTool(tc);
-                    const result = followupMessages.at(-1);
+                    const result = followupMessages.findLast(item => item.role==="tool"&&item.tool_call_id===tc.id);
                     if (result?.role === "tool" && result.tool_call_id === tc.id) {
                       const receipt = JSON.parse(result.content);
                       ok = receipt.ok === true && (name !== "debian_terminal" || receipt.exitCode === 0);
@@ -4380,7 +4486,19 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       }
                     }
                     if (!ok) failedToolCounts.set(name, (failedToolCounts.get(name) ?? 0) + 1);
+                  } catch(err) {
+                    if(streamAbort.signal.aborted)throw err;
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"Tool failed; continue any independent stages."})});
+                    failedToolCounts.set(name,(failedToolCounts.get(name)??0)+1);
                   } finally {
+                    if(compound){
+                      const result=followupMessages.findLast(r=>r.role==="tool"&&r.tool_call_id===tc.id);
+                      let receipt:unknown;try{receipt=result?.role==="tool"?JSON.parse(result.content):undefined;}catch{}
+                      if(ok&&["share_workspace_file","share_workspace_zip"].includes(name)&&receipt&&typeof receipt==="object"){
+                        receipt={...receipt,filename:String(parseObjectToolArgs(tc.function.arguments).path??"").split("/").at(-1)};
+                      }
+                      compound.record(name,ok,receipt);
+                    }
                     if (deferDelegationText && name === "spawn_subagent") {
                       if (ok) delegation.complete++;
                       else delegation.incomplete++;
@@ -4391,6 +4509,22 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     finish(ok);
                   }
+                };
+                // Independent web-only specialists can run simultaneously. Never
+                // parallelize browser/terminal/file writes in the shared scope.
+                for(let i=0;i<currentOutcome.toolCalls.length && !operationSignal.aborted;){
+                  const tc=currentOutcome.toolCalls[i];
+                  const independent=(call:ToolCall)=>compound&&call.function.name==="spawn_subagent"&&offered.has("spawn_subagent")&&parseObjectToolArgs(call.function.arguments).use_debian!==true;
+                  if(independent(tc)&&i+1<currentOutcome.toolCalls.length&&independent(currentOutcome.toolCalls[i+1])&&tc.id!==currentOutcome.toolCalls[i+1].id){
+                    await Promise.all([executeAndRecord(tc),executeAndRecord(currentOutcome.toolCalls[i+1])]);i+=2;
+                  }else{await executeAndRecord(tc);i++;}
+                }
+                if(streamClosed||streamAbort.signal.aborted){safeClose();return;}
+                // Compatible providers require exactly the declared call ordering.
+                if(compound) {
+                  const toolReplies=followupMessages.slice(conversationMessages.length+1).filter(m=>m.role==="tool") as Extract<ChatMessage,{role:"tool"}>[];
+                  const ordered=currentOutcome.toolCalls.map(tc=>toolReplies.find(r=>r.tool_call_id===tc.id)??{role:"tool" as const,tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"Tool not executed within task budget."})});
+                  followupMessages.splice(conversationMessages.length+1,followupMessages.length-conversationMessages.length-1,...ordered);
                 }
 
                 conversationMessages = followupMessages;
@@ -4398,9 +4532,13 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   const baseNextTools = toolRound < maxToolRounds ? activeTools : [];
                   const nextTools = baseNextTools.filter((t) => {
                     const name = t.function.name;
-                    if (name === "find_web_image" && (displayedPhoto || photoQueries.size >= 2)) return false;
+                    if (name === "find_web_image" && ((!compound&&displayedPhoto) || photoQueries.size >= (compound?5:2))) return false;
+                    if (name === "deep_research" && deepResearchCalls>=2) return false;
+                    if (name === "create_microtool" && microtoolCalls>=4) return false;
+                    if (name === "web_search" && compound && webSearchCalls>=12) return false;
+                    if (name === "send_push_notification" && compound && (notificationDispatchedInTool || compound.uncalled(["send_push_notification"]).length)) return false;
                     if (name === "share_workspace_zip" && zipAttached) return false;
-                    if (name === "share_workspace_file" && fileAttached) return false;
+                    if (name === "share_workspace_file" && (compound?attachedPaths.size>=4:fileAttached)) return false;
                     if (lastGeneratedImageState && lastGeneratedImageState.sameTurn && (name === "generate_image" || name === "edit_image")) {
                       return false;
                     }
@@ -4408,15 +4546,29 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     if (artifactCreatedInTurn && !wantsMultipleArtifacts && name === "create_artifact") {
                       return false;
                     }
-                    const maxFailures = name.startsWith("debian_") || name.startsWith("share_workspace_") ? 3 : name==="create_vector_animation" ? 2 : 1;
+                    const maxFailures = name.startsWith("debian_") || name.startsWith("share_workspace_") ? 3 : (name==="create_vector_animation"||compound&&["spawn_subagent","find_web_image","deep_research","create_microtool","analyze_data","web_search"].includes(name)) ? 2 : 1;
                     if ((failedToolCounts.get(name) ?? 0) >= maxFailures) {
                       return false;
                     }
                     return true;
                   });
                   offered = new Set(nextTools.map((tool) => tool.function.name));
-                  currentOutcome = await runStream(conversationMessages, nextTools, !browserTask);
-                  if (browserTask || deferTerminalText || deferDelegationText) {
+                  if(compound)conversationMessages.push({role:"system",content:compound.guidance()});
+                  currentOutcome = await runStream(conversationMessages, nextTools, !browserTask && !compound);
+                  // The model occasionally stops after the first success. Give it one
+                  // bounded additional planning round for still-unattempted available actions.
+                  if(compound && toolRound<maxToolRounds-1 && !currentOutcome.toolCalls.length && currentOutcome.finishReason==="stop"){
+                    const remaining=nextTools.filter(t=>compound.uncalled().includes(t.function.name as any));
+                    if(remaining.length){
+                      const partial=currentOutcome.assistantText;
+                      const retryMessages:ChatMessage[]=[...conversationMessages,{role:"system",content:"Do not conclude yet. The user expressly requested these unattempted tools: "+remaining.map(t=>t.function.name).join(", ")+". If possible, call the available required actions now. Otherwise explain what cannot be done; do not repeat earlier successful actions."}];
+                      const continued=await runStream(retryMessages,nextTools,false);
+                      if(continued.toolCalls.length||continued.assistantText.trim())currentOutcome=continued;
+                      else currentOutcome={...currentOutcome,assistantText:partial};
+                      if(continued.toolCalls.length)conversationMessages=retryMessages;
+                    }
+                  }
+                  if (compound || browserTask || deferTerminalText || deferDelegationText) {
                     finalAssistantText = currentOutcome.toolCalls.length ? "" : currentOutcome.assistantText;
                   } else if (currentOutcome.assistantText) {
                     finalAssistantText = currentOutcome.assistantText;
@@ -4430,13 +4582,13 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   let recoveredFollowup = false;
                   // A header timeout has already consumed the response budget. Never
                   // spend a third request trying to summarize a completed tool call.
-                  if (!isKeyVault24HeaderTimeout(secondErr) && !finalAssistantText && !lastTranslatedFileText && !lastGeneratedImageDataUrl) {
+                  if (!operationSignal.aborted && !isKeyVault24HeaderTimeout(secondErr) && !finalAssistantText && !lastTranslatedFileText && !lastGeneratedImageDataUrl) {
                     try {
                       const recoveryMessages = trimMessagesForRetry(
                         toPlainRecoveryMessages(conversationMessages) as ChatMessage[],
                         12_000,
                       );
-                      const recoveryOutcome = await runStream(recoveryMessages, [], !browserTask);
+                      const recoveryOutcome = await runStream(recoveryMessages, [], !browserTask && !compound);
                       finalAssistantText = recoveryOutcome.assistantText;
                       recoveredFollowup = recoveryOutcome.finishReason === "stop" && Boolean(finalAssistantText.trim());
                     } catch (recoverErr) {
@@ -4463,7 +4615,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   }
                   // Assistant stops reading at the partial marker. Deliver the verified
                   // fallback first, without making this turn look complete to any client.
-                  if (!recoveredFollowup) send("stream_warning", JSON.stringify("partial"));
+                  if (!recoveredFollowup && !compound) send("stream_warning", JSON.stringify("partial"));
                   break;
                 }
               }
@@ -4511,7 +4663,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       tier: isProUser ? "pro" : "free",
                       referenceImages: isProUser ? sourceImages : [],
                       mode: isProUser && sourceImages.length > 0 && wantsImageEdit ? "edit" : "generate",
-                      signal: streamAbort.signal,
+                      signal: operationSignal,
                     });
                     lastGeneratedImageDataUrl = generated.dataUrl;
                     const imageObj: GeneratedImage = {
@@ -4546,7 +4698,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 }
               }
 
-              if (!notificationDispatchedInTool && wantsNotification && lastUserMessage) {
+              if (!compound && !notificationDispatchedInTool && wantsNotification && lastUserMessage) {
                 const rawMsg = lastUserMessage.trim();
                 let parsedDelaySec: number | undefined;
                 const numDelayMatch = rawMsg.match(
@@ -4625,10 +4777,15 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 else if(!finalAssistantText.trim()) finalAssistantText=browserReceiptText(lastReceipt!.action,lastReceipt!.result,ru);
                 if(finalAssistantText) send("delta",JSON.stringify(finalAssistantText));
               }
+              if(compound && compoundIntent?.has("send_push_notification") && !notificationDispatchedInTool){
+                const finish=startTool("send_push_notification");
+                send("notification_event",JSON.stringify({id:"notif_compound_"+Date.now(),title:"IGseek",body:/[а-яё]/i.test(lastUserMessage)?"Отчёт по выполненным действиям доступен в чате. Проверьте результаты и оставшиеся этапы.":"The action report is available in chat. Check results and any remaining stages.",source:"general",createdAt:new Date().toISOString()}));
+                compound.record("send_push_notification",true);finish(true);
+              }
               finalAssistantText = finishToolReply(finalAssistantText);
               send("done", "1");
               safeClose();
-              if (authed && lastUserMessage && !memoryMutatedInTool && !incompleteToolFollowup) {
+              if (authed && !compound && lastUserMessage && !memoryMutatedInTool && !incompleteToolFollowup) {
                 void analyzeAndUpdateMemory(
                   authed.client,
                   authed.id,
@@ -4644,7 +4801,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 return;
               }
               console.error("stream error", err);
-              if (!deliveredImageThisTurn && !finalAssistantText && !downloadOutcome?.attached && !terminal.failed && !terminal.passed && !terminal.nestedNotCalled && !delegation.incomplete) {
+              if (!compound && !deliveredImageThisTurn && !finalAssistantText && !downloadOutcome?.attached && !terminal.failed && !terminal.passed && !terminal.nestedNotCalled && !delegation.incomplete) {
                 // Never issue a second paid request after the 30-second response budget.
                 const errDetail = sanitizeErrorForUser(
                   err instanceof Error ? err.message : "",

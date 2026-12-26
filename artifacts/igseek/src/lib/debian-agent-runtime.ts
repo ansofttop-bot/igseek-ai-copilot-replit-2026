@@ -144,6 +144,10 @@ export interface DebianTerminalResult {
   durationMs: number;
   os: string;
   shell: string;
+  workspaceSync?: boolean;
+  filesWritten?: Array<{path:string;bytes:number}>;
+  workspaceNotice?: string;
+  notDeleted?: string[];
 }
 
 export async function runDebianTerminal(params: {
@@ -151,24 +155,28 @@ export async function runDebianTerminal(params: {
   command: string;
   cwd?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<DebianTerminalResult | { ok: false; code: "terminal_unavailable"; error: string }> {
-  // A working directory, filtered environment and command denylist do not isolate
-  // an OS process. Never execute model-generated commands on a shared server.
-  // Local execution is opt-in for trusted, single-user offline development only.
   const env = process.env;
+  const command = String(params.command || "").trim();
+  if (!command) throw new Error("Missing shell command.");
+  for (const forbidden of FORBIDDEN_CMD_PATTERNS) {
+    if (forbidden.test(command)) throw new Error("Command blocked by workspace safety policy.");
+  }
+  // An isolated offline VM is already configured for this service's
+  // managed sandbox backend. Never share the network-enabled browser VM.
+  if (env.VERCEL === "1" && (env.IGSEEK_TERMINAL_BACKEND === "vercel-sandbox" ||
+      (!env.IGSEEK_TERMINAL_BACKEND && env.IGSEEK_BROWSER_BACKEND === "vercel-sandbox"))) {
+    const { isPrivateTerminalScope, runVercelSandboxTerminal } = await import("./vercel-sandbox-terminal");
+    if (!isPrivateTerminalScope(params.scope)) return {ok:false,code:"terminal_unavailable",error:"A verified private workspace is required."};
+    return runVercelSandboxTerminal({...params,command},await ensureDebianWorkspace(params.scope));
+  }
+  // Local execution remains an opt-in for trusted, single-user offline
+  // development. A filtered env and working directory are not a sandbox.
   if (env.IGSEEK_LOCAL_TERMINAL !== "1" ||
       !["development", "test"].includes(env.NODE_ENV ?? "") ||
       env.VERCEL || env.VERCEL_ENV || env.AWS_LAMBDA_FUNCTION_NAME || env.K_SERVICE || env.REPL_ID) {
-    return { ok: false, code: "terminal_unavailable", error: "An isolated terminal is not available in this deployment." };
-  }
-  const command = String(params.command || "").trim();
-  if (!command) {
-    throw new Error("Missing shell command.");
-  }
-  for (const forbidden of FORBIDDEN_CMD_PATTERNS) {
-    if (forbidden.test(command)) {
-      throw new Error("Command blocked by workspace safety policy.");
-    }
+    return {ok:false,code:"terminal_unavailable",error:"An isolated terminal is not available in this deployment."};
   }
 
   const { homeDir, workspaceDir } = await ensureDebianWorkspace(params.scope);

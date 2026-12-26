@@ -56,6 +56,15 @@
       "source": "inspired by remotion-dev/skills (MIT)",
       "license": "MIT",
       "keywords": ["видео", "ролик", "трейлер", "анимац", "моушн", "motion", "video", "trailer", "reel", "remotion", "canvas", "ffmpeg", "титр", "сцен", "раскадровк"]
+    },
+    {
+      "id": "data-analysis",
+      "title": "Data Analysis",
+      "category": "research",
+      "source": "IGseek core skill (MIT)",
+      "license": "MIT",
+      "keywords": ["анализ данных", "статистическая обработка", "корреляци", "темп роста", "data analysis", "statistical analysis", "correlation", "growth rate"]
+
     }
   ]
 }

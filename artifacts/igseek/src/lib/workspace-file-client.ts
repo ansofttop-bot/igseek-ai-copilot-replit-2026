@@ -19,10 +19,10 @@ export function workspaceFileBlob(artifact:Artifact,owner?:string|null):Blob|und
 // complete Blob. The client discards interrupted, reordered, oversized or mixed transfers.
 export function createWorkspaceFileReceiver(owner?:string|null) {
   let slot:{id:string;name:string;size:number;received:number;parts:Uint8Array<ArrayBuffer>[]} | null=null;
-  let completed=false;
+  let completed=0;
   return (raw:string):Artifact|null => {
     try {
-      if(!owner || owner!==activeOwner || completed || raw.length>4*Math.ceil(FILE_CHUNK_BYTES/3)+1024) { slot=null;return null; }
+      if(!owner || owner!==activeOwner || completed>=4 || raw.length>4*Math.ceil(FILE_CHUNK_BYTES/3)+1024) { slot=null;return null; }
       const d=JSON.parse(raw);
       if(!d || typeof d.id!=="string" || !uuid.test(d.id)) throw Error();
       if(d.op==="start" && !slot && !files.has(d.id) && isDocumentName(d.filename) &&
@@ -48,7 +48,7 @@ export function createWorkspaceFileReceiver(owner?:string|null) {
       }
       files.set(slot.id,{owner,filename:slot.name,blob});
       const artifact:Artifact={id:slot.id,title:slot.name,kind:"workspace_file",language:"text",byteLength:blob.size,content:""};
-      slot=null;completed=true;return artifact;
+      slot=null;completed++;return artifact;
     } catch { slot=null;return null; }
   };
 }

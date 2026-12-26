@@ -1,3 +1,8 @@
+import { compoundToolIntent } from "@/lib/compound-tool-turn";
+import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
+import { ZIP_FRAME_EVENT } from "@/lib/workspace-zip";
+import { createWorkspaceFileReceiver } from "@/lib/workspace-file-client";
+import { readWorkspaceZipFrame } from "@/lib/workspace-zip-client";
 import { useAssistantFeedMotion } from "./useAssistantFeedMotion";
 import { dismissChatKeyboard } from "@/lib/chat-composer-motion";
 import { useAssistantDisplayName } from "./use-assistant-display-name";
@@ -420,15 +425,16 @@ function AssistantThreadView({
       if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
-      const explicitCast = !reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
-      const featureIntent = reference||explicitCast ? null : interactiveFeatureIntent(text);
+      const compoundTurn = !reference&&!sources.length&&Boolean(compoundToolIntent(text));
+      const explicitCast = !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
+      const featureIntent = compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
       const photos = retryId ? [] : sources.flatMap(({name,dataUrl}) => dataUrl ? [{name,dataUrl,type:"image/jpeg"}] : []);
       if(photos.length&&featureIntent!=="quiz")return;
       const sourceTurn = evidence.length > 0;
       // Only a fresh, explicit natural-language action, with no reference or files,
       // opts into the isolated selected-model native tool route. No background replay.
-      const requestedAction=!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
+      const requestedAction=!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
       const actionOwner=requestedAction?auth.currentUser:null;
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
       if (!explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
@@ -589,7 +595,7 @@ function AssistantThreadView({
           }),
           signal: controller.signal,
         };
-        const backgroundEligible=!explicitCast&&!requestedAction&&!referencePin&&!sourceTurn&&!featureIntent&&!retryId&&!isGuest&&uid&&token&&
+        const backgroundEligible=!compoundTurn&&!explicitCast&&!requestedAction&&!referencePin&&!sourceTurn&&!featureIntent&&!retryId&&!isGuest&&uid&&token&&
           !/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(text);
         // The dedicated path cannot fall back to normal tool/connector/background
         // routing, even if a browser is still talking to an older server.
@@ -613,6 +619,7 @@ function AssistantThreadView({
           : apiErrorMessage(await readApiError(res), t));
         let previewStatus: BrowserPreview["status"] | undefined;
         let artifacts: Artifact[] = [];
+        const receiveWorkspaceFile=createWorkspaceFileReceiver(castContext.ownerId);
         let activities: ToolActivity[] = [];
         let workspaceCards: WorkspaceActionCardData[] = [];
         let webImages: WebImagePayload[] = [];
@@ -701,6 +708,12 @@ function AssistantThreadView({
               webImages = [...webImages, card];
               setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, webImages } : m));
             }
+          } else if (event === WORKSPACE_FILE_EVENT || event === ZIP_FRAME_EVENT) {
+            if (active.current?.controller!==controller || !uid || auth.currentUser?.uid!==uid || auth.currentUser.isAnonymous || isGuest) return;
+            const artifact=event===WORKSPACE_FILE_EVENT ? receiveWorkspaceFile(data) : readWorkspaceZipFrame(data,uid);
+            if(!artifact || artifacts.some(a=>a.id===artifact.id) || artifacts.length>=16)return;
+            artifacts=[...artifacts,artifact];
+            setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,artifacts}:m));
           } else if (event === "artifact") {
             const artifact = readArtifactFrame(data);
             if (!artifact || artifacts.some(a => a.id === artifact.id) || artifacts.length >= 16) return;
@@ -1074,7 +1087,7 @@ function AssistantThreadView({
                 ) : null}
                 {m.role === "assistant" && m.artifacts?.length ? (
                   <div className="mt-2 w-full min-w-0 space-y-2">
-                    {m.artifacts.map(a => <ArtifactCard key={a.id} artifact={a} t={t} castContext={castContext} />)}
+                    {m.artifacts.map(a => <ArtifactCard key={a.id} artifact={a} t={t} archiveOwner={castContext.ownerId} castContext={castContext} />)}
                   </div>
                 ) : null}
                 {m.role === "assistant" && !m.actionTurn && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id} en={isEn} />}
