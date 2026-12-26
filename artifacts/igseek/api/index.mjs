@@ -247,6 +247,13 @@ async function dispatch(request) {
       url.pathname = `/api/${rewrittenPath.replace(/^\/+/, '')}`;
     }
     const path = url.pathname.replace(/\/+$/, '');
+    // Vercel's root catch-all function also appends its route capture to
+    // the query. Space validates application query keys strictly, so remove
+    // only the matching framework capture (not arbitrary user parameters).
+    const routeCapture = url.searchParams.getAll('path');
+    const spaceCapture = path === '/api/space' && routeCapture.length === 1 &&
+      ['space', 'api/space', '/api/space', 'index', '/space'].includes(routeCapture[0]);
+    if (spaceCapture) url.searchParams.delete('path');
 
     if (path === '/api/health' || path === '/healthz') {
       return Response.json({ ok: true });
@@ -259,7 +266,7 @@ async function dispatch(request) {
     if (path === '/api/photo-search' && request.method === 'GET') return handlers.handlePhotoSearch(request);
 
     const buildForwarded = () =>
-      rewrittenPath
+      rewrittenPath || spaceCapture
         ? new Request(url, {
             method: request.method,
             headers: request.headers,
