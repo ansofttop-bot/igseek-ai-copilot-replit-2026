@@ -112,7 +112,8 @@ class ChromeTest {
                 assertEquals("28", evaluate("document.querySelectorAll('.ig-ux-waveform span').length"))
                 assertEquals("true", evaluate("document.querySelector('.ig-wave-primary').getBoundingClientRect().right <= innerWidth + 1"))
                 val light = mode == "light"
-                val expected = if (light) "rgb(9, 9, 11)" else "rgb(229, 36, 48)"
+                // The current Linear neutral accent is --ig-ui-text, not the retired red/ink palette.
+                val expected = if (light) "rgb(24, 24, 24)" else "rgb(247, 247, 248)"
                 assertEquals("\"$expected\"", evaluate("getComputedStyle(document.querySelector('.ig-wave-primary')).backgroundColor"))
                 scenario.onActivity { activity ->
                     val color = Color.parseColor(if (light) "#F8F8FA" else "#09090B")
