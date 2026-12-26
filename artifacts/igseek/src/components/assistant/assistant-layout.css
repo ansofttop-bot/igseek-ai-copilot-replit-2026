@@ -8,8 +8,10 @@
 }
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before {
   content:""; position:absolute; z-index:-1; pointer-events:none;
-  inset:-20px 0 -18px;
-  background:linear-gradient(to bottom,var(--ig-ui-bg,var(--seek-bg)) 10%,color-mix(in srgb,var(--ig-ui-bg,var(--seek-bg)) 83%,transparent) 65%,var(--ig-ui-bg,var(--seek-bg)) 96%);
+  inset:-20px 0 -16px;
+  background:linear-gradient(to bottom,var(--ig-ui-bg,var(--seek-bg)) 0%,color-mix(in srgb,var(--ig-ui-bg,var(--seek-bg)) 73%,transparent) 45%,color-mix(in srgb,var(--ig-ui-bg,var(--seek-bg)) 86%,transparent) 78%,transparent);
+  -webkit-backdrop-filter:blur(7px); backdrop-filter:blur(7px);
+  -webkit-mask-image:linear-gradient(#000 0%,#000 82%,transparent); mask-image:linear-gradient(#000 0%,#000 82%,transparent);
 }
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
   margin-block-start:5px; align-self:start; pointer-events:auto;
@@ -24,7 +26,7 @@
 .seek-shell[data-page="assistant"] .ig-assistant-header-identity .ig-fox-video-orb {overflow:visible;}
 .seek-shell[data-page="assistant"] .ig-assistant-header-identity .ig-fox-stage {gap:0; padding:0;}
 /* Once the conversation has messages, its feed reaches behind the avatar.
-   The measured header + mode-control heights are converted into initial
+   The measured header height is converted into initial
    scroll padding. Nothing is hidden at the top or behind the composer. */
 .seek-shell[data-page="assistant"]:has(.ig-assistant-pane[data-assistant-mode=conversation]:not([hidden]) [data-fox-float-feed]) > [data-scroll-container] {
   overflow:visible;
@@ -36,30 +38,6 @@
 .seek-shell[data-page="assistant"] [data-fox-float-host] {
   margin-block-start:calc(-1 * var(--ig-fox-overlap,0px));
 }
-.seek-shell[data-page="assistant"]:has(.ig-assistant-pane[data-assistant-mode=conversation]:not([hidden]) [data-fox-float-feed]) .ig-a-modes {
-  position:relative; z-index:15; background:var(--ig-ui-bg,var(--seek-bg));
-  box-shadow:16px 0 var(--ig-ui-bg,var(--seek-bg)),-16px 0 var(--ig-ui-bg,var(--seek-bg));
-}
-.seek-shell[data-page="assistant"] .ig-a-modes {
-  box-sizing: border-box; display: flex; flex: none; flex-wrap: wrap;
-  inline-size: min(calc(100% - 32px), 45rem); max-inline-size: 100%; gap: 8px;
-  margin: 0 auto; padding: 0; border: 0; border-block-end: 1px solid var(--ig-ui-border,var(--seek-edge));
-  border-radius: 0; background: transparent;
-}
-.ig-a-modes button {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
-  gap: .42rem; min-inline-size: 44px; max-inline-size: 100%; min-block-size: 44px;
-  padding: .3em .65em; color: var(--ig-ui-muted,var(--seek-muted)); background: transparent;
-  cursor: pointer; border: 0; border-radius: 6px 6px 0 0;
-  font: 520 .875rem/1.35 var(--seek-font); overflow-wrap: anywhere;
-}
-.ig-a-modes svg { inline-size: 16px; block-size: 16px; flex: none; }
-.ig-a-modes button[aria-pressed=true] { color: var(--ig-ui-text,var(--seek-ink)); font-weight: 650; }
-.ig-a-modes button[aria-pressed=true]::after {
-  content: ""; position: absolute; inset-inline: .5rem; inset-block-end: -1px; border-block-end: 2px solid currentColor;
-}
-@media (hover:hover) { .ig-a-modes button:hover { background: var(--ig-ui-hover,var(--seek-secondary)); } }
-.seek-shell[data-page="assistant"] .ig-a-modes button:focus-visible,
 .ig-a-welcome summary:focus-visible,
 .ig-a-feed:focus-visible { outline: 2px solid var(--ig-ui-focus,var(--seek-link)); outline-offset: -2px; }
 .ig-a-feed { scrollbar-width: thin; scroll-padding-block: 12px; }
@@ -116,8 +94,8 @@
 }
 .ig-fox-menu .ig-fox-menu-tools > button:hover,.ig-fox-menu .ig-fox-menu-tools > div > button:hover {background:var(--ig-ui-hover,var(--seek-secondary));}
 .ig-fox-menu .ig-fox-menu-effort {padding-block:.45rem; border-block-start:1px solid var(--ig-ui-border,var(--seek-edge));}
-.ig-fox-menu .ig-fox-menu-modes { gap:3px; padding:3px; border-radius:8px; background:var(--ig-ui-sunken,var(--seek-secondary)); }
-.ig-fox-menu .ig-fox-menu-modes button { border:1px solid transparent; border-radius:6px; background:transparent; min-height:44px; }
+.ig-fox-menu .ig-fox-menu-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; padding:3px; border-radius:8px; background:var(--ig-ui-sunken,var(--seek-secondary)); }
+.ig-fox-menu .ig-fox-menu-modes button { border:1px solid transparent; border-radius:6px; background:transparent; min-height:44px; min-width:0; justify-content:center; white-space:normal; overflow-wrap:anywhere; }
 .ig-fox-menu .ig-fox-menu-modes button[aria-pressed=true] {
   border-color:var(--ig-ui-border,var(--seek-edge)); color:var(--ig-ui-text,var(--seek-ink)); background:var(--ig-ui-panel,var(--seek-bg)); }
 .ig-fox-menu .ig-fox-menu-tasks {padding-block-start:.8rem;}
@@ -147,7 +125,7 @@
 }
 :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:44px;}
 @media (forced-colors:active) {
-  .ig-a-modes button[aria-pressed=true] {border:1px solid ButtonText;}
+  .ig-fox-menu-modes button[aria-pressed=true] {border:1px solid ButtonText;}
   .ig-a-mark {background:CanvasText;}
 }
 

@@ -275,15 +275,14 @@ function AssistantThreadView({
     const host = floatHostRef.current;
     const shell = host?.closest<HTMLElement>('.seek-shell[data-page="assistant"]');
     const header = shell?.querySelector<HTMLElement>(':scope > .seek-head');
-    const modes = shell?.querySelector<HTMLElement>('.ig-a-modes');
-    if (!host || !header || !modes || !hasTurns) return;
+    if (!host || !header || !hasTurns) return;
     const measure = () => {
-      const px = Math.max(0, header.getBoundingClientRect().height + modes.getBoundingClientRect().height);
+      const px = Math.max(0, header.getBoundingClientRect().height);
       host.style.setProperty("--ig-fox-overlap", Math.ceil(px) + "px");
     };
     measure();
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
-    observer?.observe(header); observer?.observe(modes);
+    observer?.observe(header);
     window.addEventListener("resize", measure);
     return () => { observer?.disconnect(); window.removeEventListener("resize", measure); host.style.removeProperty("--ig-fox-overlap"); };
   }, [hasTurns]);

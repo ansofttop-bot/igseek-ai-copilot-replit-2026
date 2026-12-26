@@ -4,10 +4,10 @@
   inline-size:100%; block-size:100%; display:block; pointer-events:none;
   transform-origin:50% 58%;
 }
-[data-ig-fox-surface][data-fox-theme] .ig-fox-motion { mix-blend-mode:normal; }
-[data-ig-fox-surface] .ig-fox-float-still[data-alpha=true] { mix-blend-mode:normal; }
-[data-ig-fox-surface][data-fox-theme=dark] .ig-fox-float:has(:is(.ig-fox-float-still[data-alpha=false],.ig-fox-avatar-clip)) {mix-blend-mode:screen;}
-[data-ig-fox-surface][data-fox-theme=light] .ig-fox-float:has(:is(.ig-fox-float-still[data-alpha=false],.ig-fox-avatar-clip)) {mix-blend-mode:multiply;}
+/* The source silhouette and original clips are painted with the same RGB,
+   with genuine alpha rather than blending a red matte into the background. */
+[data-ig-fox-surface][data-fox-theme] :is(.ig-fox-motion,.ig-fox-float) {mix-blend-mode:normal;}
+[data-ig-fox-surface][data-fox-theme] .ig-fox-float .ig-fox-video {mix-blend-mode:normal;}
 [data-ig-fox-surface] .ig-fox-caption {
   min-block-size:3rem; max-inline-size:100%; justify-content:flex-start;
   pointer-events:none;

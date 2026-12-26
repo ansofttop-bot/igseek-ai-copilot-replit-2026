@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { avatarPose, useAvatarMotion } from "./assistant-avatar-motion";
 import { tailClip } from "../../lib/assistant-fox-tail";
 import { earsClip } from "../../lib/assistant-fox-ears";
@@ -42,6 +42,7 @@ const langIndex: Record<string, number> = { en: 0, ru: 1, es: 2, fr: 3, ar: 4 };
 export interface FoxThemeVisuals {
   isDark: boolean;
   videoFilter: string;
+  portraitColor: string;
 }
 
 function parseCssColorToRgb(raw: string): [number, number, number] | null {
@@ -117,7 +118,7 @@ function computeRelativeLuminance([r, g, b]: [number, number, number]): number {
  */
 export function detectFoxThemeVisuals(): FoxThemeVisuals {
   if (typeof document === "undefined") {
-    return { isDark: true, videoFilter: "none" };
+    return { isDark: true, videoFilter: "none", portraitColor: "#f7f7f8" };
   }
   const root = document.documentElement;
   const styles = window.getComputedStyle(root);
@@ -144,25 +145,42 @@ export function detectFoxThemeVisuals(): FoxThemeVisuals {
     styles.getPropertyValue("--primary").trim();
   const accentId = root.dataset.accent || "default";
   const brandRgb = parseCssColorToRgb(brandRaw);
+  // Match the visible workspace palette, not the legacy red logo token.
+  // Very low-contrast custom accents are moved only as far toward the visible
+  // foreground as needed, so the fox never disappears on its background.
+  const background = bgRgb ?? (isDark ? [26,26,27] : [255,255,255]) as [number,number,number];
+  const foreground = parseCssColorToRgb(styles.getPropertyValue("--ig-ui-text")) ??
+    (isDark ? [247,247,248] : [24,24,24]) as [number,number,number];
+  const preferred = accentId === "default" ? foreground : brandRgb ?? foreground;
+  const contrast = (rgb: [number,number,number]) => {
+    const a=computeRelativeLuminance(rgb), b=computeRelativeLuminance(background);
+    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  };
+  let rgb = preferred;
+  for(let amount=0;contrast(rgb)<3&&amount<1;) {
+    amount=Math.min(1,amount+.05);
+    rgb=preferred.map((channel,i)=>Math.round(channel+(foreground[i]-channel)*amount)) as [number,number,number];
+  }
+  const portraitColor = "#" + rgb.map(c=>c.toString(16).padStart(2,"0")).join("");
 
   if (!brandRgb) {
-    return { isDark, videoFilter: "none" };
+    return { isDark, videoFilter: "none", portraitColor };
   }
 
   const [h, s, l] = rgbToHsl(brandRgb[0], brandRgb[1], brandRgb[2]);
   if (accentId === "default" && isDark) {
-    return { isDark, videoFilter: "none" };
+    return { isDark, videoFilter: "none", portraitColor };
   }
 
   if (s < 0.12 || accentId === "black" || (accentId === "default" && !isDark)) {
     if (isDark) {
       return {
-        isDark,
+        isDark, portraitColor,
         videoFilter: "grayscale(1) brightness(1.85) contrast(1.15)",
       };
     }
     return {
-      isDark,
+      isDark, portraitColor,
       videoFilter: "grayscale(1) contrast(3.2) brightness(1.06)",
     };
   }
@@ -173,14 +191,14 @@ export function detectFoxThemeVisuals(): FoxThemeVisuals {
   if (isDark) {
     const briFactor = Math.max(0.88, Math.min(1.28, 0.78 + l * 0.58));
     return {
-      isDark,
+      isDark, portraitColor,
       videoFilter: `hue-rotate(${hueShift}deg) saturate(${satFactor.toFixed(2)}) brightness(${briFactor.toFixed(2)})`,
     };
   }
 
   const lightSat = Math.max(0.75, Math.min(1.6, satFactor * 1.05));
   return {
-    isDark,
+    isDark, portraitColor,
     videoFilter: `hue-rotate(${hueShift}deg) saturate(${lightSat.toFixed(2)})`,
   };
 }
@@ -201,6 +219,11 @@ const AssistantFoxPortrait = memo(function AssistantFoxPortrait({
   theme: FoxThemeVisuals; gesture: FoxGesture; sequence: number;
   pose: ReturnType<typeof avatarPose>;
 }) {
+  const filterId = "ig-fox-tint-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const values = (parseCssColorToRgb(theme.portraitColor) ?? [247,247,248]).map(c => (c/255).toFixed(5));
+  const colorRows = values.map(value => "0 0 0 0 " + value).join(" ");
+  const alphaFilter = `url(#${filterId}-alpha)`;
+  const matteFilter = `url(#${filterId}-matte)`;
   const still = theme.isDark ? "/fox/assistant-floating-dark.png" : "/fox/assistant-floating-light.png";
   const underlyingStill = theme.isDark ? "/fox/fox-ear-blink-still.png" : "/fox/fox-light-ear-blink-still.png";
   const [unusableStill, setUnusableStill] = useState<ReadonlySet<string>>(() => new Set());
@@ -208,13 +231,23 @@ const AssistantFoxPortrait = memo(function AssistantFoxPortrait({
   const poster = !unusableStill.has(still) ? still : !unusableStill.has(underlyingStill) ? underlyingStill : "/fox/fox-logo.png";
   const clip = gesture === "tail" ? tailClip(theme.isDark) : gesture === "ears" ? earsClip(theme.isDark) : null;
   const portrait = (painted: boolean) => <img src={poster} className="ig-fox-video ig-fox-float-still" data-alpha={poster === still ? "true" : "false"}
-    style={{filter:theme.videoFilter, visibility:painted ? "hidden" : "visible"}}
+    style={{filter:poster === underlyingStill ? matteFilter : alphaFilter, visibility:painted ? "hidden" : "visible"}}
     alt="" aria-hidden="true" onError={poster !== "/fox/fox-logo.png" ? () => setUnusableStill(prev => new Set(prev).add(poster)) : undefined} />;
 
   return <span className="ig-fox-motion" data-ig-avatar="" aria-hidden="true" key={sequence}
     data-avatar-state={pose} data-fox-gesture={gesture}>
+    <svg aria-hidden="true" focusable="false" style={{position:"absolute",width:0,height:0,overflow:"hidden"}}>
+      <defs>
+        <filter id={filterId+"-alpha"} colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values={colorRows+" 0 0 0 1 0"} />
+        </filter>
+        <filter id={filterId+"-matte"} colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values={colorRows+" 1.24 -.62 -.62 0 0"} />
+        </filter>
+      </defs>
+    </svg>
     {clip && !unusableClips.has(clip.src) ?
-      <OriginalFoxClip key={clip.src} src={clip.src} poster={underlyingStill} filter={theme.videoFilter}
+      <OriginalFoxClip key={clip.src} src={clip.src} poster={underlyingStill} filter={matteFilter}
         onFailure={() => setUnusableClips(prev => new Set(prev).add(clip.src))}
         portrait={portrait} /> : portrait(false)}
   </span>;
@@ -285,7 +318,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     const syncTheme = () => {
       const next = detectFoxThemeVisuals();
       setThemeVisuals((prev) =>
-        prev.isDark === next.isDark && prev.videoFilter === next.videoFilter ? prev : next,
+        prev.isDark === next.isDark && prev.videoFilter === next.videoFilter && prev.portraitColor === next.portraitColor ? prev : next,
       );
     };
     syncTheme();
@@ -334,6 +367,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       data-fox-state={state}
       data-ig-fox-surface=""
       data-fox-theme={themeVisuals.isDark ? "dark" : "light"}
+      data-fox-color={themeVisuals.portraitColor}
       data-motion={motion ? "on" : "off"}
     >
       {onOpenTasks ? (
