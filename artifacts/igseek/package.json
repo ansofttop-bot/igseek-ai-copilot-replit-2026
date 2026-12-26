@@ -57,6 +57,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/three": "0.186.0",
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "6.3.1",
     "@workspace/api-client-react": "workspace:*",

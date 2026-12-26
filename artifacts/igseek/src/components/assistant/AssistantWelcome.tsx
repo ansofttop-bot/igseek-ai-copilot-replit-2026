@@ -1,4 +1,5 @@
 import { ChevronRight, PanelsTopLeft } from "lucide-react";
+import { DEFAULT_ASSISTANT_NAME } from "../../lib/assistant-display-name";
 
 const words = {
   en: {
@@ -34,12 +35,12 @@ const words = {
 } as const;
 
 // Presentation only. This is not a turn, an instruction, or an actionable chip.
-export function AssistantWelcome({ lang }: { lang: string }) {
+export function AssistantWelcome({ lang, displayName = DEFAULT_ASSISTANT_NAME }: { lang: string; displayName?: string }) {
   const language = lang.toLowerCase().split("-")[0];
   const copy = words[language as keyof typeof words] ?? words.en;
   return <section className="ig-a-welcome" data-assistant-welcome="" dir={language === "ar" ? "rtl" : undefined}>
     <p className="ig-a-kicker"><span aria-hidden="true" className="ig-a-mark" />
-      <bdi>IGseek</bdi><span aria-hidden="true">/</span><span className="ig-a-kicker-label">{copy.assistant}</span></p>
+      <bdi>IGseek</bdi><span aria-hidden="true">/</span><span className="ig-a-kicker-label"><span className="sr-only">{copy.assistant}: </span><bdi>{displayName}</bdi></span></p>
     <h2>{copy.title}</h2>
     <p className="ig-a-lead">{copy.lead}</p>
     <details className="ig-a-examples"><summary><ChevronRight size={14} aria-hidden="true" />{copy.examples}</summary><p>{copy.examplesText}</p></details>

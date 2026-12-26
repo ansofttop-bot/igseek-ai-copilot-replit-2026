@@ -1,3 +1,4 @@
+import { useAssistantDisplayName } from "./use-assistant-display-name";
 import { AssistantWelcome } from "./AssistantWelcome";
 import { WebImageCard } from "@/components/workspace/WebImageCard";
 import { readWebImageFrame, type WebImagePayload } from "@/lib/web-image-payload";
@@ -186,6 +187,7 @@ function AssistantThreadView({
   const threadId = history.activeId;
   const localKey = transcriptKey(uid, threadId);
   const isEn = lang === "en";
+  const assistantDisplayName = useAssistantDisplayName(isGuest ? null : uid);
   const t = useT();
   const [workspaceTab, setWorkspaceTab] = useState<AssistantPanelTab | null>(null);
   const workspaceTrigger = useRef<HTMLButtonElement | null>(null);
@@ -991,7 +993,7 @@ function AssistantThreadView({
           }}
         >
         {messages.length === 0 ? (
-          <AssistantWelcome lang={lang} />
+          <AssistantWelcome lang={lang} displayName={assistantDisplayName} />
         ) : (
           messages.map((m, idx) => {
             const preview = m.role === "assistant" ? browserPreviews.find(row => row.id === m.id)?.frame || m.browserPreview : undefined;
@@ -1133,7 +1135,7 @@ function AssistantThreadView({
           stale={!referenceAvailable} conflict={Boolean(sources.length)} invalidPrompt={invalidReferencePrompt} onClear={()=>setReference(null)} />}
         {sources.some(s=>s.dataUrl)&&interactiveFeatureIntent(input)!=="quiz"&&<p role="status" className="px-3 py-1 text-xs text-muted-foreground">{isEn?"Photos are used for quizzes. Ask to create a quiz from the photo.":"Фото используются для тестов. Попросите создать тест по фото."}</p>}
         <Composer
-          assistant={{ attachment: <AssistantSources key={JSON.stringify([uid, threadId])} compact uid={uid} en={isEn}
+          assistant={{ displayName: assistantDisplayName, attachment: <AssistantSources key={JSON.stringify([uid, threadId])} compact uid={uid} en={isEn}
             onBackToMessage={() => inputRef.current?.focus({ preventScroll: true })}
             disabled={streaming || Boolean(backgroundPending) || Boolean(reference)||Boolean(currentAction)} sources={sources} change={setSources} /> }}
           value={input}

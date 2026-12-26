@@ -8,9 +8,9 @@ import path from "node:path";
 const root=fileURLToPath(new URL("../../",import.meta.url));
 let browser,server,origin;
 before(async()=>{
-  server=await preview({root,configFile:root+"vite.config.ts",logLevel:"error",build:{outDir:path.join(root,"dist/public")},preview:{host:"127.0.0.1",port:0}});
+  server=await preview({root,configFile:root+"vite.config.ts",logLevel:"error",build:{outDir:process.env.IGSEEK_TEST_OUT_DIR || path.join(root,"dist/public")},preview:{host:"127.0.0.1",port:0}});
   origin="http://127.0.0.1:"+server.httpServer.address().port;
-  browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM,args:["--disable-gpu","--disable-dev-shm-usage"]});
+  browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--disable-dev-shm-usage"]});
 });
 after(async()=>{await browser?.close();await server?.close();});
 const transcript=[
@@ -43,19 +43,19 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   });
   const page=await ctx.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));page.setDefaultTimeout(10000);
   await page.goto(origin+"/app?tab=assistant",{waitUntil:"domcontentloaded"});
-  const stage=page.locator("[data-ig-fox-surface]"),fox=stage.locator(".ig-fox-trigger"),float=stage.locator(".ig-fox-float");
+  const stage=page.locator("[data-ig-fox-surface]"),fox=stage.locator(".ig-fox-trigger"),portrait=stage.locator(".ig-kitsun-portrait");
   const feed=page.locator(".ig-a-feed"),form=page.locator(".ig-assistant-view form.seek-compose");
   await feed.waitFor();await page.waitForFunction(()=>!document.getElementById("ig-launch"),null,{timeout:10000});await page.locator("[data-assistant-turn]").first().waitFor();
   await page.waitForFunction(()=>document.querySelector("[data-fox-float-host]")?.style.getPropertyValue("--ig-fox-overlap")?.endsWith("px"));
   await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.motion==="on");
   assert.ok((await fox.boundingBox()).width>=85);
   assert.equal(await page.locator(".ig-assistant-header-identity").evaluate(e=>getComputedStyle(e).top),"-8px");
-  assert.equal(await stage.locator(".ig-fox-name").innerText(),"IGseek");
+  assert.equal(await stage.locator(".ig-fox-name").innerText(),"Kitsun");
   assert.equal(await page.locator(".ig-a-modes").count(),0);
   assert.equal(await stage.getAttribute("data-fox-color"),accent==="default"?(theme==="dark"?"#f7f7f8":"#181818"):(accent==="blue"?"#3b82f6":"#059669"));
-  assert.match(await stage.locator(".ig-fox-float-still").evaluate(e=>getComputedStyle(e).filter),/url\(.+ig-fox-tint-/);
-  assert.ok(await stage.locator(".ig-fox-float-still").evaluate(im=>im.complete&&im.naturalWidth===256));
-  assert.ok(await float.evaluate(e=>e.getAnimations().some(a=>a.animationName==="ig-fox-float-idle")));
+  await stage.locator('[data-kitsun-renderer="webgl"] canvas').waitFor();
+  assert.equal(await portrait.getAttribute("data-kitsun-state"),"idle");
+  assert.equal(await stage.locator('video').count(),0);
   const geometry=await page.evaluate(()=>{
     const rect=e=>e.getBoundingClientRect();
     const h=rect(document.querySelector(".seek-head")),f=rect(document.querySelector(".ig-a-feed"));
@@ -119,7 +119,7 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
     await form.locator("textarea").fill("Дай короткое резюме.");
     await form.locator("button[type=submit]").click();
     await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.foxState==="thinking");
-    assert.ok(await float.evaluate(e=>e.getAnimations().some(a=>a.animationName==="ig-fox-float-thinking")));
+    assert.equal(await portrait.getAttribute("data-kitsun-state"),"thinking");
     if(out)await page.screenshot({path:path.join(out,"assistant-waiting-360-dark.png")});
     await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.foxState==="thinking");
     for(let i=0;i<30&&!held;i++)await new Promise(r=>setTimeout(r,50));
@@ -142,3 +142,25 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   assert.deepEqual(errors,[]);
  });
 }
+
+test("ordinary chat keeps the IGseek brand and never requests the Kitsun portrait or its renderer",async t=>{
+  const ctx=await browser.newContext({viewport:{width:360,height:800},serviceWorkers:"block"});t.after(()=>ctx.close());
+  await ctx.addInitScript(()=>{
+    localStorage.setItem("igseek:local_user",JSON.stringify({uid:"local_chat_fixture",email:"chat@example.invalid",displayName:"Демо",token:"fixture"}));
+    localStorage.setItem("igseek:has_logged_in","1");localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:lang","ru");
+  });
+  const requests=[];
+  await ctx.route("**/*",route=>{
+    const url=new URL(route.request().url());if(url.origin!==origin)return route.abort();
+    requests.push(url.pathname);
+    if(url.pathname.startsWith("/api/"))return route.fulfill({json:{ok:true,items:[],messages:[],data:{}}});
+    return route.continue();
+  });
+  const page=await ctx.newPage();
+  await page.goto(origin+"/app?tab=chat",{waitUntil:"domcontentloaded"});
+  await page.locator('.seek-shell:not([data-page="assistant"]) form textarea').waitFor();
+  await page.waitForFunction(()=>!document.getElementById("ig-launch"));
+  assert.equal(await page.locator("[data-kitsun-avatar],.ig-kitsun-portrait").count(),0);
+  assert.equal(await page.locator('form textarea').first().getAttribute("placeholder"),"Спросить IGseek");
+  assert.deepEqual(requests.filter(p=>/^\/(?:kitsun\/|assets\/KitsunAvatar-)/.test(p)),[]);
+});

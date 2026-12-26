@@ -1,4 +1,4 @@
-export const DEFAULT_ASSISTANT_NAME = "IGseek";
+export const DEFAULT_ASSISTANT_NAME = "Kitsun";
 export const ASSISTANT_NAME_MAX = 32;
 
 export function assistantNameKey(ownerId: string | null) {

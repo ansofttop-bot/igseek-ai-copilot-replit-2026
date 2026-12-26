@@ -1,13 +1,10 @@
-/* A free-standing, original IGseek fox. The pose moves on a separate layer
-   from the finite original tail/ear clips and the celebratory roll. */
-[data-ig-fox-surface] .ig-fox-float {
-  inline-size:100%; block-size:100%; display:block; pointer-events:none;
-  transform-origin:50% 58%;
+/* Keep the Assistant header, hit target and status independent from the 3D scene.
+   All pose/gesture animation happens on the rig, never on this hit target. */
+[data-ig-fox-surface] .ig-kitsun-portrait,
+[data-ig-fox-surface] .ig-kitsun-poster {
+  display:block; inline-size:100%; block-size:100%; pointer-events:none; user-select:none;
 }
-/* The source silhouette and original clips are painted with the same RGB,
-   with genuine alpha rather than blending a red matte into the background. */
-[data-ig-fox-surface][data-fox-theme] :is(.ig-fox-motion,.ig-fox-float) {mix-blend-mode:normal;}
-[data-ig-fox-surface][data-fox-theme] .ig-fox-float .ig-fox-video {mix-blend-mode:normal;}
+[data-ig-fox-surface] .ig-kitsun-poster {object-fit:contain;}
 [data-ig-fox-surface] .ig-fox-caption {
   min-block-size:3rem; max-inline-size:100%; justify-content:flex-start;
   pointer-events:none;
@@ -54,57 +51,6 @@
 .ig-fox-rename-actions button[type=submit] {background:var(--ig-ui-accent);color:var(--ig-ui-on-accent);}
 .ig-fox-rename-actions button:disabled {opacity:.45;cursor:not-allowed;}
 [data-ig-fox-surface] .ig-fox-caption-pill .ig-fox-status {font-size:.73rem;line-height:1.25;min-height:0;height:auto;color:var(--ig-ui-muted,var(--seek-muted,#999));}
-@media (prefers-reduced-motion:no-preference) {
-  [data-ig-fox-surface][data-motion=on][data-fox-state=idle] .ig-fox-float {animation:ig-fox-float-idle 5.2s ease-in-out infinite;}
-  [data-ig-fox-surface][data-motion=on][data-fox-state=thinking] .ig-fox-float {animation:ig-fox-float-thinking 2.8s cubic-bezier(.42,0,.4,1) infinite;}
-  [data-ig-fox-surface][data-motion=on][data-fox-state=listening] .ig-fox-float {animation:ig-fox-float-listening 3.4s ease-in-out infinite;}
-  [data-ig-fox-surface][data-motion=on] .ig-fox-float[data-float-pose=working] {animation:ig-fox-float-working 3.2s ease-in-out infinite;}
-  [data-ig-fox-surface][data-motion=on][data-fox-state=speaking] .ig-fox-float {animation:ig-fox-float-writing 2.1s ease-in-out infinite;}
-  [data-ig-fox-surface][data-motion=on] [data-ig-avatar][data-fox-gesture=peek] {animation:ig-fox-peek 1.5s cubic-bezier(.39,.02,.22,.99) 1;}
-  [data-ig-fox-surface][data-motion=on] [data-ig-avatar][data-fox-gesture=stretch] {animation:ig-fox-stretch 2.05s ease-in-out 1;}
-  [data-ig-fox-surface][data-motion=on] .ig-fox-trigger:active .ig-fox-float {scale:.96;}
-  @keyframes ig-fox-float-idle {
-    0%,100% {transform:translateY(0) rotate(0deg);}
-    50% {transform:translateY(-3.2%) rotate(-1.4deg);}
-  }
-  @keyframes ig-fox-float-thinking {
-    0%,100% {transform:perspective(280px) translateY(0) rotateY(0deg) rotate(0deg) scale(1);}
-    30% {transform:perspective(280px) translateY(-4%) rotateY(11deg) rotate(-4deg) scale(.99,1.035);}
-    64% {transform:perspective(280px) translateY(-1.4%) rotateY(-7deg) rotate(2deg) scale(1.015,.995);}
-  }
-  @keyframes ig-fox-float-listening {
-    0%,100% {transform:rotate(-2deg) translateY(0);}
-    45% {transform:translateY(-3.5%) rotate(-8deg) scale(1.035);}
-  }
-  @keyframes ig-fox-float-working {
-    0%,100% {transform:perspective(240px) rotateY(0) translateY(0);}
-    25% {transform:perspective(240px) rotateY(-15deg) rotate(-3deg) translate(-2%,-2%);}
-    58% {transform:perspective(240px) rotateY(14deg) rotate(3deg) translate(2%,-3%);}
-    78% {transform:perspective(240px) rotateY(1deg) rotate(-1deg) translateY(-1%);}
-  }
-  @keyframes ig-fox-float-writing {
-    0%,100% {transform:translateY(0) rotate(0deg);}
-    30% {transform:translateY(-2.2%) rotate(-2.5deg) scale(1,1.018);}
-    58% {transform:translateY(.6%) rotate(1.5deg);}
-    82% {transform:translateY(-1.4%) rotate(-1deg);}
-  }
-  @keyframes ig-fox-peek {
-    0%,100% {transform:none;}
-    35% {transform:perspective(230px) rotateY(17deg) rotate(-6deg) translateX(-3%);}
-    64% {transform:perspective(230px) rotateY(-12deg) rotate(4deg) translateX(2%);}
-  }
-  @keyframes ig-fox-stretch {
-    0%,100% {transform:none;}
-    24% {transform:translateY(2%) scale(1.035,.96);}
-    52% {transform:translateY(-3%) scale(.98,1.055) rotate(-2deg);}
-    77% {transform:translateY(-.8%) scale(1.012,.994);}
-  }
-}
-[data-ig-fox-surface][data-motion=off] .ig-fox-float {animation:none;transition:none;transform:none;}
-@media (prefers-reduced-motion:reduce) {
-  [data-ig-fox-surface] :is(.ig-fox-float,[data-ig-avatar]) {animation:none;transition:none;transform:none;}
-  [data-ig-fox-surface] :is(.ig-fox-video,.ig-fox-trigger,.ig-fox-caption-pill) {transition:none;}
-}
 @media (prefers-reduced-transparency:reduce),(forced-colors:active) {
   [data-ig-fox-surface] .ig-fox-caption-pill {background:var(--ig-ui-panel,Canvas);-webkit-backdrop-filter:none;backdrop-filter:none;}
 }

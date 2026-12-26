@@ -1,12 +1,8 @@
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, lazy, memo, Suspense, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { AssistantDisplayName } from "./AssistantDisplayName";
-import { avatarPose, useAvatarMotion } from "./assistant-avatar-motion";
-import { tailClip } from "../../lib/assistant-fox-tail";
-import { earsClip } from "../../lib/assistant-fox-ears";
-import { useFoxChoreography, type FoxGesture } from "../../lib/assistant-fox-choreography";
-import "./assistant-avatar-motion.css";
-import "../../styles/assistant-fox-ambient.css";
-import "../../styles/assistant-fox-roll.css";
+import { useAvatarMotion } from "./assistant-avatar-motion";
+import { DEFAULT_ASSISTANT_NAME } from "../../lib/assistant-display-name";
+import type { KitsunState } from "./kitsun/types";
 import "../../styles/assistant-fox-floating.css";
 
 export type FoxActivityState =
@@ -212,89 +208,19 @@ const OPEN_TASKS: Record<string, string> = {
   ar: "فتح قائمة المساعد",
 };
 
-// Keep the interactive button + accessible status stable as decorative poses change.
-// A poster pixel is always available, even when playback is denied or fails.
-const AssistantFoxPortrait = memo(function AssistantFoxPortrait({
-  theme, gesture, sequence, pose,
-}: {
-  theme: FoxThemeVisuals; gesture: FoxGesture; sequence: number;
-  pose: ReturnType<typeof avatarPose>;
-}) {
-  const filterId = "ig-fox-tint-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const values = (parseCssColorToRgb(theme.portraitColor) ?? [247,247,248]).map(c => (c/255).toFixed(5));
-  const colorRows = values.map(value => "0 0 0 0 " + value).join(" ");
-  const alphaFilter = `url(#${filterId}-alpha)`;
-  const matteFilter = `url(#${filterId}-matte)`;
-  const still = theme.isDark ? "/fox/assistant-floating-dark.png" : "/fox/assistant-floating-light.png";
-  const underlyingStill = theme.isDark ? "/fox/fox-ear-blink-still.png" : "/fox/fox-light-ear-blink-still.png";
-  const [unusableStill, setUnusableStill] = useState<ReadonlySet<string>>(() => new Set());
-  const [unusableClips, setUnusableClips] = useState<ReadonlySet<string>>(() => new Set());
-  const poster = !unusableStill.has(still) ? still : !unusableStill.has(underlyingStill) ? underlyingStill : "/fox/fox-logo.png";
-  const clip = gesture === "tail" ? tailClip(theme.isDark) : gesture === "ears" ? earsClip(theme.isDark) : null;
-  const portrait = (painted: boolean) => <img src={poster} className="ig-fox-video ig-fox-float-still" data-alpha={poster === still ? "true" : "false"}
-    style={{filter:poster === underlyingStill ? matteFilter : alphaFilter, visibility:painted ? "hidden" : "visible"}}
-    alt="" aria-hidden="true" onError={poster !== "/fox/fox-logo.png" ? () => setUnusableStill(prev => new Set(prev).add(poster)) : undefined} />;
+// Keep Three and the sculpture outside the ordinary chat's dependency path.
+const KitsunAvatar = lazy(() => import("./kitsun/KitsunAvatar"));
+const KITSUN_STATE: Record<FoxActivityState, KitsunState> = {
+  idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking",
+  terminal: "working", files: "working", browser: "working", workspace: "working", subagent: "working",
+  search: "search", success: "success", error: "error",
+};
 
-  return <span className="ig-fox-motion" data-ig-avatar="" aria-hidden="true" key={sequence}
-    data-avatar-state={pose} data-fox-gesture={gesture}>
-    <svg aria-hidden="true" focusable="false" style={{position:"absolute",width:0,height:0,overflow:"hidden"}}>
-      <defs>
-        <filter id={filterId+"-alpha"} colorInterpolationFilters="sRGB">
-          <feColorMatrix type="matrix" values={colorRows+" 0 0 0 1 0"} />
-        </filter>
-        <filter id={filterId+"-matte"} colorInterpolationFilters="sRGB">
-          <feColorMatrix type="matrix" values={colorRows+" 1.24 -.62 -.62 0 0"} />
-        </filter>
-      </defs>
-    </svg>
-    {clip && !unusableClips.has(clip.src) ?
-      <OriginalFoxClip key={clip.src} src={clip.src} poster={underlyingStill} filter={matteFilter}
-        onFailure={() => setUnusableClips(prev => new Set(prev).add(clip.src))}
-        portrait={portrait} /> : portrait(false)}
-  </span>;
-});
-
-/** A single finite performance. Do not remove the still before the first
- * frame actually plays; on a failed or finished clip keep the still visible. */
-function OriginalFoxClip({src, poster, filter, portrait, onFailure}: {
-  src: string; poster: string; filter: string;
-  portrait: (painted: boolean) => ReactNode; onFailure: () => void;
-}) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [painted, setPainted] = useState(false);
-  useLayoutEffect(() => {
-    const video = ref.current;
-    if (!video) return;
-    let mounted = true;
-    let frame: number | undefined;
-    if (video.requestVideoFrameCallback) {
-      const shown = () => {
-        if (!mounted || video.ended) return;
-        // A decoded poster/paused frame does not guarantee playback.
-        if (!video.paused) setPainted(true);
-        else frame = video.requestVideoFrameCallback(shown);
-      };
-      frame = video.requestVideoFrameCallback(shown);
-    }
-    if (document.visibilityState === "visible")
-      void video.play().catch(() => { /* preserve the original still */ });
-    return () => {
-      mounted = false;
-      if (frame !== undefined) video.cancelVideoFrameCallback?.(frame);
-      video.pause();
-    };
-  }, []);
-  return <>
-    {portrait(painted)}
-    <video ref={ref} src={src} poster={poster} className="ig-fox-video ig-fox-avatar-clip"
-      style={{filter, opacity:painted ? 1 : 0}}
-      muted playsInline preload="auto" aria-hidden="true" tabIndex={-1}
-      onTimeUpdate={event => {
-        const video = event.currentTarget;
-        if (!video.requestVideoFrameCallback && !video.paused && video.currentTime > 0) setPainted(true);
-      }}
-      onEnded={() => setPainted(false)} onError={onFailure} />
-  </>;
+// A failed decorative chunk must never take down the name field, menu or chat.
+class PortraitBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, {failed:boolean}> {
+  state = {failed:false};
+  static getDerivedStateFromError() { return {failed:true}; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
 export const AssistantFoxMascot = memo(function AssistantFoxMascot({
@@ -315,7 +241,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   ownerId?: string | null;
 }) {
   const {ref, motion} = useAvatarMotion();
-  const {gesture, sequence} = useFoxChoreography(state, motion);
+  const [gesture, setGesture] = useState(0);
   const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
   useEffect(() => {
     const syncTheme = () => {
@@ -347,19 +273,24 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     };
   }, []);
 
-  const pose = avatarPose(state);
+  const theme = themeVisuals.isDark ? "dark" : "light";
+  const poster = <img className="ig-kitsun-poster" src={themeVisuals.isDark ? "/kitsun/kitsun-pearl.png" : "/kitsun/kitsun-sand.png"} alt="" draggable={false} />;
   const label = state === "idle" ? "" : detail || LABELS[state][langIndex[lang] ?? 0];
   const tasksLabel = OPEN_TASKS[lang] || OPEN_TASKS.en;
   function openTasks(event: MouseEvent<HTMLButtonElement>) {
     // Don't delay a menu action for an animation. Safari needs an explicit
     // return-focus target for pointer activation.
     event.currentTarget.focus({ preventScroll: true });
+    if (motion) setGesture(previous => previous + 1);
     onOpenTasks?.();
   }
   const avatar = <span className="ig-fox-orb-wrap ig-fox-video-orb">
-    <span className="ig-fox-float" data-float-pose={motion ? pose : "idle"} aria-hidden="true">
-      <AssistantFoxPortrait theme={themeVisuals} pose={motion ? pose : "idle"}
-        gesture={motion ? gesture : "still"} sequence={sequence} />
+    <span className="ig-kitsun-portrait" data-kitsun-state={KITSUN_STATE[state]} aria-hidden="true">
+      <PortraitBoundary fallback={poster}>
+        <Suspense fallback={poster}>
+          <KitsunAvatar state={KITSUN_STATE[state]} motion={motion} color={themeVisuals.portraitColor} theme={theme} gesture={gesture} />
+        </Suspense>
+      </PortraitBoundary>
     </span>
   </span>;
 
@@ -389,7 +320,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
 
       <div className="ig-fox-caption">
         <div className="ig-fox-caption-pill">
-          {ownerId === undefined ? <span className="ig-fox-name">IGseek</span> : <AssistantDisplayName key={ownerId ?? "guest"} ownerId={ownerId} lang={lang} />}
+          {ownerId === undefined ? <span className="ig-fox-name">{DEFAULT_ASSISTANT_NAME}</span> : <AssistantDisplayName key={ownerId ?? "guest"} ownerId={ownerId} lang={lang} />}
           <div className="sr-only">
             <span>Assistant</span>
             {isUltra ? (

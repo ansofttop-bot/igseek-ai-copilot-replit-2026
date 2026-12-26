@@ -4482,7 +4482,7 @@ function Index() {
                         onModeChange={next => setTab("assistant", next)}
                         prepareConversation={foxTasksOpen}
                         conversation={
-                          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">IGseek Assistant…</div>}>
+                          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-[var(--ig-fg-3)]">{t("Assistant")}…</div>}>
                             <AssistantChatView
                               devicePairCode={devicePairCode}
                               clearDevicePairCode={() => setDevicePairCode("")}

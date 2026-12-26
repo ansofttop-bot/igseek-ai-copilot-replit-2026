@@ -326,7 +326,7 @@ export { Welcome } from "./Welcome";
 
 type ComposerProps = {
   /** Opt-in action slot for the Assistant page; other workspaces keep their original composer. */
-  assistant?: { attachment: ReactNode };
+  assistant?: { attachment: ReactNode; displayName?: string };
   value: string;
   change: (text: string) => void;
   field: RefObject<HTMLTextAreaElement | null>;
@@ -381,6 +381,9 @@ export function Composer({
   const picker = useRef<HTMLDivElement>(null);
   const pickerId = useId();
   const assistantMode = Boolean(assistant);
+  const assistantName = assistant?.displayName;
+  const inputPlaceholder = busy ? t("Add") : assistantName
+    ? t("Ask IGseek").replace("IGseek", () => assistantName) : t("Ask IGseek");
   const focusPickerOnOpen = useRef(false);
   const focusChoice = () => picker.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   useEffect(() => {
@@ -588,7 +591,7 @@ export function Composer({
           ref={field}
           rows={1}
           aria-label={t("Message text")}
-          placeholder={t(busy ? "Add" : "Ask IGseek")}
+          placeholder={inputPlaceholder}
           value={value}
           onInput={sync}
           onFocus={() => {
