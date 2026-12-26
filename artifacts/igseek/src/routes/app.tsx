@@ -4382,7 +4382,7 @@ function Index() {
                   identity={
                     <div className="ig-assistant-header-identity">
                       <h1 className="sr-only">{t("Assistant")}</h1>
-                      <AssistantFoxMascot state={foxActivity.state} detail={foxActivity.detail} lang={lang}
+                      <AssistantFoxMascot state={foxActivity.state} detail={foxActivity.detail} lang={lang} ownerId={isGuest ? null : user.id}
                         isPro={subscriptionState.isPro} isUltra={Boolean(subscriptionState.isUltra)} onOpenTasks={openFoxTasks} />
                     </div>
                   }

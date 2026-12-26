@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { AssistantDisplayName } from "./AssistantDisplayName";
 import { avatarPose, useAvatarMotion } from "./assistant-avatar-motion";
 import { tailClip } from "../../lib/assistant-fox-tail";
 import { earsClip } from "../../lib/assistant-fox-ears";
@@ -303,6 +304,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   isPro = false,
   isUltra = false,
   onOpenTasks,
+  ownerId,
 }: {
   state?: FoxActivityState;
   detail?: string;
@@ -310,6 +312,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   isPro?: boolean;
   isUltra?: boolean;
   onOpenTasks?: () => void;
+  ownerId?: string | null;
 }) {
   const {ref, motion} = useAvatarMotion();
   const {gesture, sequence} = useFoxChoreography(state, motion);
@@ -386,7 +389,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
 
       <div className="ig-fox-caption">
         <div className="ig-fox-caption-pill">
-          <span className="ig-fox-name">IGseek</span>
+          {ownerId === undefined ? <span className="ig-fox-name">IGseek</span> : <AssistantDisplayName key={ownerId ?? "guest"} ownerId={ownerId} lang={lang} />}
           <div className="sr-only">
             <span>Assistant</span>
             {isUltra ? (

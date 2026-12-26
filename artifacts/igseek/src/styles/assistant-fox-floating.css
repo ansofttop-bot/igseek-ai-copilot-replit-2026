@@ -23,6 +23,36 @@
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
 }
 [data-ig-fox-surface] .ig-fox-caption-pill .ig-fox-name {font-size:.875rem; line-height:1.15; font-weight:650;}
+[data-ig-fox-surface] .ig-fox-caption-pill .ig-fox-name-edit {
+  position:relative; pointer-events:auto; background:transparent; border:0; cursor:pointer;
+  min-inline-size:44px; inline-size:100%; min-block-size:22px; height:auto; padding:0;
+  justify-content:center; border-radius:12px;
+}
+[data-ig-fox-surface] .ig-fox-name-edit bdi { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+[data-ig-fox-surface] .ig-fox-name-edit::before { content:""; position:absolute; inset:-10px -8px; }
+[data-ig-fox-surface] .ig-fox-name-edit:focus-visible {outline:2px solid var(--ig-ui-focus);outline-offset:3px;}
+@media (hover:hover) { [data-ig-fox-surface] .ig-fox-name-edit:hover {color:var(--ig-ui-muted);} }
+[role=dialog].ig-fox-rename-dialog {
+  box-sizing:border-box; width:min(calc(100% - 24px),24rem); max-height:calc(100dvh - 24px);
+  overflow:auto; gap:12px; padding:22px; border-radius:18px;
+  background:var(--ig-ui-panel,var(--seek-bg));border:1px solid var(--ig-ui-border-strong);
+  color:var(--ig-ui-text,var(--seek-ink)); z-index:100;
+}
+.ig-fox-rename-dialog h2 {padding-inline-end:24px;font-size:1.04rem;line-height:1.4;}
+.ig-fox-rename-form {display:flex;flex-direction:column;gap:8px;min-width:0;}
+.ig-fox-rename-label {display:flex;flex-direction:column;gap:7px;font-size:.875rem;}
+.ig-fox-rename-label input {
+  min-height:46px;min-width:0;width:100%;padding:10px 12px;border:1px solid var(--ig-ui-field-edge);
+  border-radius:10px;background:var(--ig-ui-sunken);color:var(--ig-ui-text);font-size:1rem;
+}
+.ig-fox-rename-form :is(button,input):focus-visible {outline:2px solid var(--ig-ui-focus);outline-offset:2px;}
+.ig-fox-rename-hint,.ig-fox-rename-error {font-size:.75rem;color:var(--ig-ui-muted);}
+.ig-fox-rename-error {color:var(--ig-ui-danger);}
+.ig-fox-rename-reset {align-self:flex-start;min-height:44px;color:var(--ig-ui-muted);font-size:.8rem;text-decoration:underline;text-underline-offset:3px;}
+.ig-fox-rename-actions {display:flex;gap:8px; flex-wrap:wrap;}
+.ig-fox-rename-actions button {flex:1 1 6rem;min-height:44px;border-radius:10px;padding:8px 12px;background:var(--ig-ui-sunken);color:var(--ig-ui-text);border:1px solid var(--ig-ui-border);font-size:.875rem;font-weight:600;}
+.ig-fox-rename-actions button[type=submit] {background:var(--ig-ui-accent);color:var(--ig-ui-on-accent);}
+.ig-fox-rename-actions button:disabled {opacity:.45;cursor:not-allowed;}
 [data-ig-fox-surface] .ig-fox-caption-pill .ig-fox-status {font-size:.73rem;line-height:1.25;min-height:0;height:auto;color:var(--ig-ui-muted,var(--seek-muted,#999));}
 @media (prefers-reduced-motion:no-preference) {
   [data-ig-fox-surface][data-motion=on][data-fox-state=idle] .ig-fox-float {animation:ig-fox-float-idle 5.2s ease-in-out infinite;}
