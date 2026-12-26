@@ -1,7 +1,8 @@
 import { StartExamples } from "./StartExamples";
-import { memo, useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare } from "lucide-react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare, ChevronRight } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
+import { selectWelcomeSuggestions } from "@/lib/welcome-suggestions";
 import logo from "@/assets/igseek-logo.png";
 import { LANDING_COPY } from "@/components/landing/product-copy";
 import { LandingProductOverview } from "@/components/landing/LandingProductOverview";
@@ -38,11 +39,17 @@ export function Welcome({
   show = true,
   demo,
   openWorkspace,
+  historyTitles = [],
+  historyReady = false,
+  ownerId,
 }: {
   onPick: (s: string) => void;
   show?: boolean;
   demo?: () => void;
   openWorkspace?: () => void;
+  historyTitles?: readonly string[];
+  historyReady?: boolean;
+  ownerId?: string;
 }) {
   const t = useT();
   const lang = useLang();
@@ -96,33 +103,6 @@ export function Welcome({
       run: () => onPick(t("Ask what I want to learn, then explain it with an everyday example and quiz me.")),
     },
   ];
-  const intentOrbit = <div className="seek-signal ig-intent-orbit">
-    <i aria-hidden="true" style={{ maskImage: "url(" + logo + ")" }} />
-    {show && <>
-      <svg className="ig-intent-track" viewBox="0 0 340 176" preserveAspectRatio="none" fill="none" aria-hidden="true">
-        <ellipse cx="170" cy="79" rx="137" ry="66" vectorEffect="non-scaling-stroke" />
-        <path d="M170 13v6M170 144v6M33 79h6M301 79h6" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <div className="ig-intent-nodes" role="group" aria-label={t("How can I help today?")}>
-        {prompts.map(({ title, icon: Icon }, index) => (
-          <button type="button" key={title} aria-label={title} title={title}
-            aria-pressed={active === index} aria-controls={railId}
-            onClick={() => selectSuggestion(index)}
-            onKeyDown={event => {
-              const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-              if (!delta && event.key !== "Home" && event.key !== "End") return;
-              event.preventDefault();
-              const next = event.key === "Home" ? 0 : event.key === "End" ? prompts.length - 1 : (index + delta * (lang === "ar" ? -1 : 1) + prompts.length) % prompts.length;
-              const node = event.currentTarget.parentElement?.children[next];
-              if (node instanceof HTMLButtonElement) node.focus({ preventScroll: true });
-              selectSuggestion(next);
-            }}>
-            <Icon aria-hidden="true" />
-          </button>
-        ))}
-      </div>
-    </>}
-  </div>;
   const guestIntro = demo && <>
     <Signal />
     <h1>{LANDING_COPY[lang].title}</h1>
@@ -147,9 +127,18 @@ export function Welcome({
       </section>
     );
   }
+  if (!demo) {
+    return (
+      <section className="seek-welcome">
+        <Signal />
+        <h1>{t("How can I help today?")}</h1>
+        {show && <SuggestionStack titles={historyTitles} historyReady={historyReady} ownerId={ownerId} onPick={onPick} />}
+      </section>
+    );
+  }
   return (
-    <section className={demo ? "seek-welcome seek-intro" : "seek-welcome"}>
-      {guestIntro || <>{intentOrbit}<h1>{t("How can I help today?")}</h1></>}
+    <section className="seek-welcome seek-intro">
+      {guestIntro}
       {show && (
         <>
           <div
@@ -164,8 +153,8 @@ export function Welcome({
               }
             }}
           >
-            {prompts.map(({ title, detail, icon: Icon, run }, index) => (
-              <button key={title} className="seek-suggestion" data-intent-active={!demo && active === index ? "true" : undefined} onFocus={() => { if (!demo) setActive(index); }} onClick={run}>
+            {prompts.map(({ title, detail, icon: Icon, run }) => (
+              <button key={title} className="seek-suggestion" onClick={run}>
                 <span className="seek-tile-icon">
                   <Icon />
                 </span>
@@ -177,7 +166,7 @@ export function Welcome({
               </button>
             ))}
           </div>
-          {demo && <div className="seek-pages">
+          <div className="seek-pages">
             {prompts.map(({ title }, i) => (
               <button
                 key={title}
@@ -196,10 +185,86 @@ export function Welcome({
                 }}
               />
             ))}
-          </div>}
+          </div>
         </>
       )}
-      {demo && <LandingProductOverview lang={lang} />}
+      <LandingProductOverview lang={lang} />
     </section>
+  );
+}
+
+const emptyTitles: readonly string[] = [];
+function SuggestionStack({ titles = emptyTitles, historyReady, ownerId, onPick }: {
+  titles?: readonly string[];
+  historyReady: boolean;
+  ownerId?: string;
+  onPick: (prompt: string) => void;
+}) {
+  const lang = useLang();
+  const nextLabel = ({ru:"Следующая подсказка",en:"Next suggestion",es:"Siguiente sugerencia",fr:"Suggestion suivante",ar:"الاقتراح التالي"})[lang];
+  const groupLabel = ({ru:"Идеи для нового чата",en:"New chat suggestions",es:"Ideas para un nuevo chat",fr:"Idées pour un nouveau chat",ar:"أفكار لمحادثة جديدة"})[lang];
+  const [seed] = useState(() => Math.random());
+  const storageKey = ownerId ? "igseek:welcome-last:" + ownerId : "";
+  const [previousFirst] = useState(() => {
+    try { return storageKey ? sessionStorage.getItem(storageKey) ?? undefined : undefined; }
+    catch { return undefined; }
+  });
+  const generated = useMemo(() => selectWelcomeSuggestions(titles, lang, seed, previousFirst), [titles,lang,seed,previousFirst]);
+  // Once the visitor interacts, do not shuffle under their finger even if
+  // cloud history finishes loading later in this visit.
+  const [frozen, setFrozen] = useState<{lang: typeof lang; rows: typeof generated}>();
+  const stack = frozen?.lang === lang ? frozen.rows : generated;
+  const [active, setActive] = useState(0);
+  const card = stack[active % stack.length];
+  const pointer = useRef<{x: number; y: number} | null>(null);
+  const didSwipe = useRef(false);
+  useEffect(() => {
+    try { if (storageKey) sessionStorage.setItem(storageKey, stack[0].id); } catch {}
+  }, [storageKey, stack]);
+  const freeze = () => setFrozen({lang,rows:stack});
+  const advance = (delta: number) => { freeze(); setActive(n => (n + delta + stack.length) % stack.length); };
+  return (
+    <div className="ig-welcome-deck" role="group" aria-label={groupLabel} data-history-ready={historyReady ? "true" : "false"}
+      onKeyDown={event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        advance((event.key === "ArrowRight" ? 1 : -1) * (lang === "ar" ? -1 : 1));
+      }}
+      onPointerDown={event => {
+        didSwipe.current = false;
+        freeze();
+        if (event.pointerType === "mouse" || (event.target as Element).closest(".ig-welcome-next")) return;
+        pointer.current = {x:event.clientX,y:event.clientY};
+      }}
+      onPointerCancel={() => { pointer.current = null; }}
+      onPointerUp={event => {
+        const down = pointer.current;
+        pointer.current = null;
+        if (!down) return;
+        const dx = event.clientX - down.x;
+        const dy = event.clientY - down.y;
+        if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          didSwipe.current = true;
+          advance((dx < 0 ? 1 : -1) * (lang === "ar" ? -1 : 1));
+        }
+      }}>
+      <div className="ig-welcome-underlay" aria-hidden="true" />
+      <div className="ig-welcome-card">
+        <button type="button" className="ig-welcome-pick" onClick={() => {
+          if (didSwipe.current) { didSwipe.current = false; return; }
+          freeze();
+          onPick(card.prompt);
+        }} aria-label={card.title + ". " + card.detail}>
+          <span className="ig-welcome-emoji" aria-hidden="true">{card.emoji}</span>
+          <span className="ig-welcome-copy" aria-live="polite">
+            <strong>{card.title}</strong>
+            <small>{card.detail}</small>
+          </span>
+        </button>
+        <button type="button" className="ig-welcome-next" aria-label={nextLabel} title={nextLabel} onClick={() => advance(1)}>
+          <ChevronRight size={17} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }

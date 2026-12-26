@@ -897,6 +897,12 @@ function Index() {
   };
 
   const [chats, setChats] = useState<ChatRow[]>([]);
+  const [chatHistoryOwner, setChatHistoryOwner] = useState<string>();
+  const [welcomeVisit, setWelcomeVisit] = useState(0);
+  const welcomeTitles = useMemo(() => {
+    if (!user?.id || chatHistoryOwner !== user.id) return [];
+    return chats.filter(c => !c.id.startsWith("engine-")).slice(0,40).map(c => c.title);
+  }, [chats, chatHistoryOwner, user?.id]);
   const [editChoice, setEditChoice] = useState<{owner:string; chat:string; id:string; draft:string; oldText:string; tail:string[]} | null>(null);
   const [forkBusy,setForkBusy] = useState(false);
   const [forkError,setForkError] = useState("");
@@ -1217,6 +1223,7 @@ function Index() {
       setAssistantIndex({ uid, threads: rows.filter(c => c.chat_type === "assistant")
         .map(c => ({ id: c.id, title: c.title, updatedAt: c.updated_at })) });
       const visible = rows.filter((c) => c.chat_type !== "assistant" && !deletedChatIdsRef.current.has(c.id));
+      setChatHistoryOwner(uid);
       setChats(visible);
       const cloudEngineIds = visible
         .filter((c) => c.chat_type === "engine" || c.id.startsWith("engine-"))
@@ -1729,6 +1736,7 @@ function Index() {
     const id = uid ?? user?.id;
     if (!id) return;
     if (id === GUEST_ID) {
+      setChatHistoryOwner(id);
       setChats(readGuestStore().chats);
       setChatsLoading(false);
       return;
@@ -1743,6 +1751,7 @@ function Index() {
     const rows = ((data ?? []) as Array<ChatRow & { chat_type?: string }>).filter(
       (c) => c.chat_type !== "assistant" && !deletedChatIdsRef.current.has(c.id),
     );
+    setChatHistoryOwner(id);
     setChats(rows);
     const cloudEngineIds = rows
       .filter((c) => c.chat_type === "engine" || c.id.startsWith("engine-"))
@@ -2263,6 +2272,7 @@ function Index() {
   };
 
   const newChat = () => {
+    setWelcomeVisit(n => n + 1);
     setMessages([]);
     setInput("");
     setAttachments([]);
@@ -4302,7 +4312,7 @@ function Index() {
                 ]
           }
       />
-      <main className="seek-shell" data-page={tab}>
+      <main className="seek-shell" data-page={tab} data-new-chat={tab === "chat" && messages.length === 0 ? "true" : undefined}>
         <WorkspaceShortcuts
           key={user.id}
           uid={user.id}
@@ -4413,7 +4423,10 @@ function Index() {
                   {tab === "chat" &&
                     (messages.length === 0 ? (
                       <Welcome
-                        key="welcome"
+                        key={`welcome:${user.id}:${welcomeVisit}`}
+                        ownerId={user.id}
+                        historyTitles={welcomeTitles}
+                        historyReady={chatHistoryOwner === user.id}
                         show={!apkRuntime || welcomeCards}
                         onPick={(prompt) => {
                           setInput((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
