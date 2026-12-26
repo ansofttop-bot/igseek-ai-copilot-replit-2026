@@ -21,11 +21,15 @@ import { VECTOR_ANIMATION_LANGUAGE } from "@/lib/vector-animation";
 import { useLang } from "@/lib/i18n";
 import { ScheduleScenarioCard } from "./ScheduleScenarioCard";
 import { SCHEDULE_SCENARIO_LANGUAGE } from "@/lib/schedule-scenario";
+import { CAST_LANGUAGE } from "@/lib/cast-contract";
+import { CastCard, type CastCardContext } from "./CastCard";
+export type { CastCardContext } from "./CastCard";
 
-export function ArtifactCard({ artifact, t, archiveOwner }: {
-  artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null;
+export function ArtifactCard({ artifact, t, archiveOwner, castContext }: {
+  artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null; castContext?: CastCardContext;
 }) {
   const ru = useLang() === "ru";
+  if (!artifact.kind && artifact.language === CAST_LANGUAGE) return <CastCard artifactId={artifact.id} content={artifact.content} ru={ru} context={castContext}/>;
   if(!artifact.kind && artifact.language===LEARNING_QUIZ_LANGUAGE)return <LearningQuizCard content={artifact.content} ru={ru}/>;
   if(!artifact.kind && artifact.language===DOCUMENT_EDITOR_LANGUAGE)return <DocumentEditorCard content={artifact.content} ru={ru}/>;
   if(!artifact.kind && artifact.language===DOCUMENT_AUDIT_LANGUAGE)return <DocumentAuditCard content={artifact.content} ru={ru}/>;

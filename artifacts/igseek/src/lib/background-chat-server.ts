@@ -98,7 +98,7 @@ function parseMeta(raw:unknown,owner:string,payload:unknown):JobMeta|null {
   if(typeof id!=="string"||!UUID.test(id)||typeof chatId!=="string"||chatId.length>128||
     !Number.isSafeInteger(position)||position<0||typeof createdAt!=="string"||
     !Number.isFinite(Date.parse(createdAt))||Math.abs(Date.now()-Date.parse(createdAt))>300_000||
-    p.assistantSources!==undefined||p.assistantTask!==undefined||p.assistantConversationAction!==undefined||p.enhancePrompt||
+    p.assistantSources!==undefined||p.assistantTask!==undefined||p.assistantConversationAction!==undefined||p.castTurn!==undefined||p.enhancePrompt||
     !(p.workspace===undefined||p.workspace==="chat"||p.workspace==="assistant"))return null;
   if(p.workspace==="assistant" ? !belongsToAssistant(owner,chatId)||p.browserThreadId!==chatId : !UUID.test(chatId)||p.browserChatId!==chatId)return null;
   if(!Array.isArray(p.messages)||!p.messages.some(m=>m&&m.role==="user"&&typeof m.content==="string"&&m.content.trim()))return null;

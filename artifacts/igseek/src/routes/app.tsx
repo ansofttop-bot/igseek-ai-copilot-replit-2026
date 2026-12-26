@@ -2,6 +2,11 @@ import { isInteractiveFeatureLanguage } from "@/lib/interactive-feature-intent";
 import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-file-client";
 import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
+import type { CastCardContext } from "@/components/workspace/CastCard";
+import { castIntent } from "@/lib/cast-intent";
+import { isCastText, CAST_LIMITS } from "@/lib/cast-contract";
+import type { SpacePublicationDraft } from "@/components/space/SpaceView";
+import { buildSpaceAppSnapshot, buildSpaceChatSnapshot, buildSpaceImageSnapshot } from "@/lib/space-source-draft";
 import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
 import { VECTOR_ANIMATION_LANGUAGE } from "@/lib/vector-animation";
 import { discardWorkspaceZipsExcept, readWorkspaceZipFrame } from "@/lib/workspace-zip-client";
@@ -144,6 +149,7 @@ const TeachbackStudio = lazy(() => import("@/components/workspace/TeachbackStudi
 const PlaybookStudio = lazy(() => import("@/components/workspace/PlaybookStudio"));
 const AssistantPanel = lazy(() => import("@/components/assistant/AssistantPanel"));
 const AssistantChatView = lazy(() => import("@/components/assistant/AssistantChatView").then((m) => ({ default: m.AssistantChatView })));
+const SpaceView = lazy(() => import("@/components/space/SpaceView").then((m) => ({ default: m.SpaceView })));
 import { isApkRuntime, markRuntimeReady } from "@/lib/app-runtime";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
 import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
@@ -332,6 +338,7 @@ export const Route = createFileRoute("/app")({
 
 const navPrimary: { id: TabId; icon: typeof MessageSquare; label: string }[] = [
   { id: "chat", icon: MessageSquare, label: "Chat" },
+  { id: "space", icon: Globe, label: "Space" },
   { id: "library", icon: Library, label: "Library" },
   { id: "saved", icon: Bookmark, label: "Saved" },
   { id: "engine", icon: Code2, label: "Engine" },
@@ -647,6 +654,9 @@ function Index() {
   const [skillsOpen, setSkillsOpen] = useState(false);
   useKeyboardViewport();
   const [user, setUser] = useState<User>(null);
+  const [spaceDraft, setSpaceDraft] = useState<{owner:string; draft:SpacePublicationDraft} | null>(null);
+  // A publication preview is ephemeral and scoped to the current account.
+  useEffect(() => { setSpaceDraft(prev => prev?.owner === user?.id ? prev : null); }, [user?.id]);
   const isGuest = user?.id === GUEST_ID;
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -2579,6 +2589,9 @@ function Index() {
               m.content.includes("Failed to get a response"))
           ),
       ));
+      const castPrompt = filteredHistory.findLast(m => m.role === "user")?.content || "";
+      const explicitCast = !sentAttachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
+        !researchEnabled() && isCastText(castPrompt, CAST_LIMITS.topic) && castIntent(castPrompt) === "explicit";
       let previousGeneratedImage: { dataUrl: string; messageIndex: number } | undefined;
       for (let i = filteredHistory.length - 1; i >= 0; i -= 1) {
         const imgs = filteredHistory[i].images;
@@ -2600,7 +2613,7 @@ function Index() {
           recentUserTextForPayload,
         );
       let chatLibraryPayload: ReturnType<typeof buildChatLibraryPayload> = [];
-      if (wantsFullLibraryPayload) {
+      if (!explicitCast && wantsFullLibraryPayload) {
         const localUnified = collectLocalUnifiedLibrary({ userId: user?.id, chats, projects });
         const seenLibKeys = new Set(localUnified.map((i) => `${i.name.toLowerCase()}::${i.source}`));
         const unifiedLibItems = [...localUnified];
@@ -2640,7 +2653,16 @@ function Index() {
           return "UTC";
         }
       })();
-      const requestPayload = JSON.stringify({
+      // An explicit Cast setup requires no older chat, personal memory,
+      // library, image, connector, or custom instruction data. Roles only
+      // receive the discussion the user later reviews inside the Cast card.
+      const requestPayload = JSON.stringify(explicitCast ? {
+        messages:[{role:"user",content:castPrompt}],
+        workspace:"chat", model, agent:"universal",
+        reasoningEffort:subscriptionState.isPro?effort:"low",
+        ...(subscriptionState.isUltra&&ultraModel?{ultraModel}:{}),
+        ...(deviceFp?{deviceFp}:{}),
+      } : {
         messages: payloadMessages,
         ...(chatId && user && !isGuest && !user.id.startsWith("local_") ? {browserChatId:chatId}:{}),
         reasoning: thinking && subscriptionState.isPro,
@@ -2697,7 +2719,7 @@ function Index() {
       // Binary generation and local workspace-file transfer have their own
       // foreground handlers. Never lose a large binary on a background write.
       const deepResearch=researchEnabled();
-      const canBackground=Boolean(!deepResearch&&chatId&&user&&!isGuest&&!user.id.startsWith("local_")&&accessToken&&!regenMeta&&
+      const canBackground=Boolean(!explicitCast&&!deepResearch&&chatId&&user&&!isGuest&&!user.id.startsWith("local_")&&accessToken&&!regenMeta&&
         !sentAttachments.length&&!/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(lastPrompt));
       const runStreamAttempt = async () => {
         if(canBackground&&preSavePromise)await preSavePromise;
@@ -2712,7 +2734,8 @@ function Index() {
           body: requestPayload,
           signal: controller.signal,
         };
-        const res=deepResearch ? await startDeepResearch(init,lastPrompt,lang==="ru",JSON.stringify([user?.id??null,chatId]))
+        const res=explicitCast ? await fetch("/api/chat",init)
+          : deepResearch ? await startDeepResearch(init,lastPrompt,lang==="ru",JSON.stringify([user?.id??null,chatId]))
           : await chatWithGitHub(init, {workspace:"chat",...(canBackground&&chatId&&user?{backgroundJob:{owner:user.id,id:assistantMsg.id,chatId,position:assistantPosition,createdAt:new Date().toISOString(),onDispatch:()=>{backgroundDispatched=true;const j=backgroundJobsRef.current.get(jobKey);if(j?.controller===controller){j.backgroundDispatched=true;j.backgroundOwner=user.id;}},onRejected:()=>{backgroundDispatched=false;const j=backgroundJobsRef.current.get(jobKey);if(j?.controller===controller)j.backgroundDispatched=false;}}}:{})});
         durableBackground=res.headers.get("x-igseek-background")==="1";
         if(durableBackground){
@@ -3307,7 +3330,9 @@ function Index() {
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
 
-    if (!attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
+    const setupCast = !attachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
+      !researchEnabled() && isCastText(trimmed, CAST_LIMITS.topic) && castIntent(trimmed) === "explicit";
+    if (!setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
       if (!user || isGuest) { setAuthOpen(true); return; }
       setGithubRequest(trimmed);
       setInput("");
@@ -3842,6 +3867,44 @@ function Index() {
     toast.success(t("Message text updated"));
   };
 
+  // Sharing and Cast require the same verified account which owns the source.
+  // Never reuse a cached token if Firebase has switched or signed out.
+  const verifiedOwner = user?.id && !isGuest && subscriptionFirebaseAuth.currentUser?.uid === user.id &&
+    !subscriptionFirebaseAuth.currentUser?.isAnonymous ? user.id : null;
+  const getSpaceToken = useCallback(async () => {
+    const current = subscriptionFirebaseAuth.currentUser;
+    if (!current || current.uid !== user?.id || current.isAnonymous || isGuest) return "";
+    try {
+      const token = await current.getIdToken();
+      return subscriptionFirebaseAuth.currentUser === current ? token : "";
+    } catch { return ""; }
+  }, [user?.id, isGuest]);
+  const requireSpaceAuth = useCallback(() => setAuthOpen(true), []);
+  const clearSpaceDraft = useCallback(() => setSpaceDraft(null), []);
+  const openSpaceDraft = useCallback((draft:SpacePublicationDraft) => {
+    const current = subscriptionFirebaseAuth.currentUser;
+    if (!verifiedOwner || !current || current.uid !== verifiedOwner || current.isAnonymous || editScope.current.owner !== verifiedOwner) {
+      requireSpaceAuth(); return;
+    }
+    setSpaceDraft({owner: verifiedOwner, draft});
+    setTab("space");
+  }, [verifiedOwner, requireSpaceAuth, setTab]);
+  const castContext: CastCardContext = useMemo(() => ({
+    getToken:getSpaceToken, ownerId:verifiedOwner, scopeId:activeChatId, onRequireAuth:requireSpaceAuth,
+    model, reasoningEffort:subscriptionState.isPro ? effort : "low",
+    freeBasic:!subscriptionState.isPro&&!subscriptionState.isUltra,
+    ...(subscriptionState.isUltra && ultraModel ? {ultraModel} : {}), workspace:"chat",
+  }), [getSpaceToken, verifiedOwner, activeChatId, requireSpaceAuth, model, effort, subscriptionState.isPro, subscriptionState.isUltra, ultraModel]);
+  const onPublishImage = useCallback(async (image:GeneratedImage) => {
+    if (!verifiedOwner) { requireSpaceAuth(); return; }
+    const sourceChat = activeChatId;
+    if (!sourceChat || chatHistoryOwner !== verifiedOwner || editScope.current.chat !== sourceChat) return;
+    const snapshot = await buildSpaceImageSnapshot(image.dataUrl);
+    if (editScope.current.owner !== verifiedOwner || editScope.current.chat !== sourceChat || editScope.current.tab !== "chat") return;
+    if (!snapshot) { toast.error(lang === "ru" ? "Не удалось подготовить изображение для Space" : "Image cannot be prepared for Space"); return; }
+    openSpaceDraft({title:lang === "ru" ? "Изображение IGseek" : "IGseek image", snapshot});
+  }, [verifiedOwner, requireSpaceAuth, activeChatId, chatHistoryOwner, lang, openSpaceDraft]);
+
   if (!hydrated || !authReady) {
     return (
       <TContext.Provider value={t}>
@@ -3850,6 +3913,25 @@ function Index() {
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             <span className="text-xs text-muted-foreground uppercase tracking-widest">IGseek</span>
           </div>
+        </div>
+      </TContext.Provider>
+    );
+  }
+
+  if (!user && tab === "space") {
+    return (
+      <TContext.Provider value={t}>
+        <div className="seek-root">
+          <main className="seek-shell" data-page="space">
+            <Header title="Space" back={() => setTab("chat")} />
+            <div className="seek-scroll"><div className="seek-secondary">
+              <Suspense fallback={<div role="status">Space…</div>}>
+                <SpaceView getToken={getSpaceToken} isGuest draft={null} onClearDraft={clearSpaceDraft}
+                  onRequestAuth={requireSpaceAuth} lang={lang} />
+              </Suspense>
+            </div></div>
+          </main>
+          <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={() => {void syncSessionNow();}} />}</AnimatePresence>
         </div>
       </TContext.Provider>
     );
@@ -4147,6 +4229,20 @@ function Index() {
       },
     },
     { icon: Download, label: t("Export chat") + " (.md)", run: exportChat },
+    { icon: Share2, label: lang === "ru" ? "Опубликовать в Space" : "Publish to Space", spacePublish: "chat" as const,
+      disabled: !activeChatId || !messages.length || isSending || isLocked,
+      run: () => {
+        if (!verifiedOwner) { requireSpaceAuth(); return; }
+        if (chatHistoryOwner !== verifiedOwner || !activeChatId || editScope.current.chat !== activeChatId ||
+          editScope.current.tab !== "chat" || isSending || isLocked) return;
+        const snapshot = buildSpaceChatSnapshot(messages,verifiedOwner);
+        if (!snapshot) {
+          toast.info(lang === "ru" ? "Нет подходящего текста или диалог слишком длинный для Space." : "No shareable text or the conversation exceeds Space limits.");
+          return;
+        }
+        openSpaceDraft({title:lang === "ru" ? "Диалог IGseek" : "IGseek conversation", snapshot});
+      },
+    },
     { icon: Bot, label: t("AI Model"), run: showModel },
   ];
 
@@ -4450,6 +4546,8 @@ function Index() {
                             arrivalTickets={chatArrivalTickets}
                             onRevision={!isSending && !isLocked && activeChatId && isRevisionMessage(m,"assistant") && isRevisionMessage(messages[idx-1],"user") ? openRevision:undefined}
                             archiveOwner={user?.id}
+                            castContext={castContext}
+                            onPublishImage={onPublishImage}
                             isStreamingLast={streamingMsgIds.has(m.id)}
                             isPro={subscriptionState.isPro}
                             onOpenSubscription={() => openProfileTab("subscription")}
@@ -4467,6 +4565,15 @@ function Index() {
                         <div ref={messagesEndRef} />
                       </div>
                     ))}
+                  {tab === "space" && (
+                    <TabWrap key="space">
+                      <Suspense fallback={<div role="status" className="p-3 text-muted-foreground">Space…</div>}>
+                        <SpaceView accountId={verifiedOwner} getToken={getSpaceToken} isGuest={!verifiedOwner}
+                          draft={verifiedOwner && spaceDraft?.owner === verifiedOwner ? spaceDraft.draft : null}
+                          onClearDraft={clearSpaceDraft} onRequestAuth={requireSpaceAuth} lang={lang} />
+                      </Suspense>
+                    </TabWrap>
+                  )}
                   {tab === "plugins" && (
                     <TabWrap key="plugins">
                       <PluginsView
@@ -4580,6 +4687,17 @@ function Index() {
                   {tab === "engine" && (
                     <TabWrap key="engine" className="h-full min-h-0 flex flex-col flex-1">
                       <EngineView
+                        key={user.id}
+                        onPublishApp={(html) => {
+                          if (editScope.current.tab !== "engine") return;
+                          if (!verifiedOwner) { requireSpaceAuth(); return; }
+                          const snapshot = buildSpaceAppSnapshot(html,verifiedOwner);
+                          if (!snapshot) {
+                            toast.error(lang === "ru" ? "Уберите личные данные, ключи и внешние ссылки из приложения или уменьшите его размер." : "Remove private details, keys and external links from the app, or reduce its size.");
+                            return;
+                          }
+                          openSpaceDraft({title:lang === "ru" ? "Приложение Engine" : "Engine app", snapshot});
+                        }}
                         incomingDraft={engineDraft}
                         clearIncomingDraft={setEngineDraft}
                         cloudUid={!isGuest && user && user.id !== GUEST_ID ? user.id : null}
@@ -5413,7 +5531,7 @@ const EngineMarkdown = memo(function EngineMarkdown({ content }: { content: stri
   return <AssistantMarkdown content={content} />;
 });
 
-function GeneratedImageCard({ image }: { image: GeneratedImage }) {
+function GeneratedImageCard({ image, onPublish }: { image: GeneratedImage; onPublish?: (image:GeneratedImage) => void }) {
   const t = useT();
   const ru=useLang()==="ru";
   if (!image?.dataUrl) return null;
@@ -5443,6 +5561,12 @@ function GeneratedImageCard({ image }: { image: GeneratedImage }) {
             </div>
           </div>
         </div>
+        {onPublish && <button type="button" data-space-publish="image"
+          aria-label={ru ? "Опубликовать изображение в Space" : "Publish image to Space"}
+          title={ru ? "Опубликовать изображение в Space" : "Publish image to Space"}
+          onClick={() => onPublish(image)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] text-muted-foreground hover:text-foreground">
+          <Share2 className="h-4 w-4" />
+        </button>}
         <button
           type="button"
           onClick={download}
@@ -6708,6 +6832,8 @@ const MessageBubble = memo(function MessageBubble({
   arrivalTickets,
   onRevision,
   archiveOwner,
+  castContext,
+  onPublishImage,
   isStreamingLast,
   isPro = false,
   onOpenSubscription,
@@ -6723,6 +6849,8 @@ const MessageBubble = memo(function MessageBubble({
   arrivalTickets: { current: Set<string> };
   onRevision?: (id:string,trigger:HTMLButtonElement)=>void;
   archiveOwner?: string | null;
+  castContext?: CastCardContext;
+  onPublishImage?: (image:GeneratedImage) => void;
   isStreamingLast: boolean;
   isPro?: boolean;
   onOpenSubscription?: () => void;
@@ -7518,7 +7646,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.artifacts?.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
                   {message.artifacts.map((a) => (
-                    <ArtifactCard key={a.id} artifact={a} archiveOwner={archiveOwner} t={t} />
+                    <ArtifactCard key={a.id} artifact={a} archiveOwner={archiveOwner} t={t} castContext={castContext} />
                   ))}
                 </div>
               ) : null}
@@ -7539,7 +7667,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.images?.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
                   {message.images.map((img) => (
-                    <GeneratedImageCard key={img.id} image={img} />
+                    <GeneratedImageCard key={img.id} image={img} onPublish={!isStreamingLast ? onPublishImage : undefined} />
                   ))}
                 </div>
               ) : null}
@@ -9262,6 +9390,7 @@ function EngineView({
   onNavigateToLibrary,
   onOpenLibraryPicker,
   onRequestConfirm,
+  onPublishApp,
 }: {
   incomingDraft: string;
   clearIncomingDraft: (value: string) => void;
@@ -9288,6 +9417,7 @@ function EngineView({
   onNavigateToLibrary?: () => void;
   onOpenLibraryPicker?: (handler: (item: UnifiedLibraryItem & { resolvedDataUrl?: string }) => void) => void;
   onRequestConfirm?: (cfg: ConfirmDialogConfig) => void;
+  onPublishApp?: (html:string) => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -9440,6 +9570,7 @@ function EngineView({
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
+  const [publishFilesScope, setPublishFilesScope] = useState<string|null>(null);
   const filesRef = useRef<Record<string, string>>(files);
   useEffect(() => {
     filesRef.current = files;
@@ -9511,6 +9642,7 @@ function EngineView({
     if (!activeChatId) {
       setHasStarted(false);
       setFiles(INITIAL_ENGINE_FILES);
+      setPublishFilesScope(null);
       setChatMessages(INITIAL_ENGINE_MESSAGES);
       setActiveFile("src/App.tsx");
       setIsGenerating(false);
@@ -9533,6 +9665,7 @@ function EngineView({
         localParsed = JSON.parse(raw);
         if (localParsed.files && typeof localParsed.files === "object") {
           setFiles(localParsed.files);
+          setPublishFilesScope(activeChatId);
         }
         if (localParsed.activeFile && typeof localParsed.activeFile === "string") {
           setActiveFile(localParsed.activeFile);
@@ -9556,6 +9689,7 @@ function EngineView({
         latestLocalTime = cloudTime || Date.now();
         if (cloudProj.files && Object.keys(cloudProj.files).length > 0) {
           setFiles(cloudProj.files);
+          setPublishFilesScope(activeChatId);
           if (cloudProj.activeFile && cloudProj.files[cloudProj.activeFile] !== undefined) {
             setActiveFile(cloudProj.activeFile);
           } else {
@@ -9601,6 +9735,34 @@ function EngineView({
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [chatMessages, engineTab, hasStarted, isGenerating]);
+
+  const canPublishEngine = Boolean(onPublishApp && activeChatId && publishFilesScope === activeChatId &&
+    hasStarted && !isGenerating && ["index.html","src/App.tsx","src/App.jsx","App.tsx"].some(path =>
+      typeof files[path] === "string" && files[path].trim() && files[path] !== INITIAL_ENGINE_FILES[path]));
+  const publishEnginePreview = async () => {
+    const id = activeChatId;
+    if (!id || !canPublishEngine || !onPublishApp) return;
+    try {
+      // Use exactly the existing preview builder on the current project's
+      // front-end sources only; never export the private project object,
+      // chat messages, env files, backend configs or other projects.
+      const sourceFiles = Object.fromEntries(Object.entries(files).filter(([path, value]) =>
+        typeof value === "string" && /^(?:index\.html|App\.[jt]sx|styles?\.css|src\/[\w/.-]+\.(?:[jt]sx?|css)|[\w-]+\.(?:css|js))$/i.test(path) &&
+        !/(?:^|\/)[\w.-]*(?:secret|credential|private|config|token|password)[\w.-]*(?:\/|\.|$)/i.test(path)));
+      const {buildEnginePreviewHtml}=await import("@/lib/engine-preview");
+      if (activeChatIdRef.current !== id || filesRef.current !== files) return;
+      const html=buildEnginePreviewHtml(sourceFiles);
+      // A filtered preview is not allowed to silently change the actual app.
+      // Refuse the copy if the real preview depends on excluded files.
+      if (html !== buildEnginePreviewHtml(files)) {
+        toast.error(lang === "ru" ? "Приложение использует файлы, не подходящие для публичного Space. Подготовьте отдельную версию." : "This app uses files not suitable for public Space. Prepare a separate copy.");
+        return;
+      }
+      onPublishApp(html);
+    } catch {
+      toast.error(lang === "ru" ? "Не удалось подготовить приложение для Space." : "Unable to prepare app for Space.");
+    }
+  };
 
   const downloadProjectZip = async () => {
     setIsZipping(true);
@@ -9985,6 +10147,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
 
       if (activeChatIdRef.current === currentChatId) {
         setFiles(nextFiles);
+        setPublishFilesScope(currentChatId);
         setChatMessages(nextChatMsgs);
       }
     } catch (err: any) {
@@ -10703,6 +10866,11 @@ Engine Studio automatically parses these blocks and writes files directly into t
                     </button>
                   </div>
 
+                  {onPublishApp && <button type="button" data-space-publish="app" disabled={!canPublishEngine}
+                    onClick={() => void publishEnginePreview()} aria-label={lang === "ru" ? "Опубликовать приложение в Space" : "Publish app to Space"}
+                    className="flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-200 dark:border-white/10 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed">
+                    <Share2 className="h-3.5 w-3.5" /><span>Space</span>
+                  </button>}
                   <button
                     onClick={() => setDeployModalOpen(true)}
                     className="flex items-center gap-1.5 rounded-xl ig-engine-primary bg-black dark:bg-[var(--brand)] text-white px-3 py-1.5 text-xs font-semibold hover:bg-zinc-800 dark:hover:brightness-110 transition-colors cursor-pointer"

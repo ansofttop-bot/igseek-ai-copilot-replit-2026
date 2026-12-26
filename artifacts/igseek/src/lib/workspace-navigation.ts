@@ -1,4 +1,4 @@
-const tabs = ["chat", "assistant", "plugins", "library", "saved", "engine", "wave", "local", "docs", "projects", "more"] as const;
+const tabs = ["chat", "assistant", "space", "plugins", "library", "saved", "engine", "wave", "local", "docs", "projects", "more"] as const;
 export type WorkspaceTab = typeof tabs[number];
 export type AssistantWorkspaceMode = "conversation" | "plans";
 // "flow" is still a valid input from bookmarks and previously saved chat cards,

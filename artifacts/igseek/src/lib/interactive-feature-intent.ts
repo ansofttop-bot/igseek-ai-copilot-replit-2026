@@ -27,5 +27,5 @@ export function interactiveFeatureIntent(value:string): InteractiveFeature|null 
   return hits.length===1?hits[0]:null;
 }
 export function isInteractiveFeatureLanguage(language:string):boolean {
-  return ['igseek_quiz','igseek_document','igseek_audit','igseek_microtool'].includes(language);
+  return ['igseek_quiz','igseek_document','igseek_audit','igseek_microtool','igseek_cast'].includes(language);
 }

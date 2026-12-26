@@ -10,6 +10,7 @@ import {
   FileText,
   Image as Picture,
   House,
+  Globe2,
   LayoutGrid,
   Loader2,
   MessageSquare,
@@ -28,6 +29,7 @@ import { ActionMenu, AssistantBrandIcon, Brand, SearchField, useWorkspaceMedia, 
 const sections = [
   ["chat", "Home", House],
   ["assistant", "Assistant", Bot],
+  ["space", "Space", Globe2],
   ["plugins", "Plugins", Puzzle],
   ["more", "More", LayoutGrid],
 ] as const;

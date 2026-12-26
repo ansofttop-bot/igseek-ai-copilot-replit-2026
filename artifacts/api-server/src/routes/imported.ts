@@ -95,6 +95,7 @@ router.all("/air-revision", bridge((handlers as unknown as {handleAirRevisionPos
 router.all("/assistant-reference", bridge((handlers as unknown as {handleAssistantReferencePost: Handler}).handleAssistantReferencePost));
 router.all("/browser-control", bridge((handlers as unknown as { handleAssistantBrowserControl: Handler }).handleAssistantBrowserControl));
 router.all("/device-connector", bridge((handlers as unknown as { handleDeviceConnectorRequest: Handler }).handleDeviceConnectorRequest));
+router.all("/space", bridge((handlers as unknown as { handleSpaceRequest: Handler }).handleSpaceRequest));
 router.all("/background-chat", bridge(request => (handlers as unknown as {handleBackgroundChat:(req:Request,handler:Handler,schedule:(p:Promise<void>)=>void)=>Promise<Response>}).handleBackgroundChat(request, ((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler, p => { void p.catch(()=>{}); })));
 router.all("/chat", bridge(((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler));
 router.all("/assistant", bridge(async (request) => {

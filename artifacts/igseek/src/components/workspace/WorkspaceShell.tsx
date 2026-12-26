@@ -16,6 +16,7 @@ import {
   EllipsisVertical,
   FileCode,
   FolderClosed,
+  Globe2,
   HardDriveDownload,
   Image as Photo,
   Library,
@@ -71,6 +72,7 @@ export type Destination =
   | "video"
   | "assistant"
   | "plugins"
+  | "space"
   | "memory"
   | "settings";
 type Go = (target: Destination) => void;
@@ -81,6 +83,7 @@ type Action = {
   selected?: boolean;
   chip?: true | string;
   disabled?: boolean;
+  spacePublish?: "chat";
 };
 
 // Shared, static IGseek navigation glyph. The animated fox is exclusive to
@@ -196,8 +199,8 @@ export function ActionMenu({ actions, label }: { actions: Action[]; label?: stri
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="seek-menu" align="end" sideOffset={8} collisionPadding={14}>
-          {actions.map(({ label, icon: Icon, run, selected, disabled }) => (
-            <Popover.Close key={label} disabled={disabled} onClick={run}>
+          {actions.map(({ label, icon: Icon, run, selected, disabled, spacePublish }) => (
+            <Popover.Close key={label} data-space-publish={spacePublish} disabled={disabled} onClick={run}>
               <Icon />
               {label}
               {selected && <Check />}
@@ -281,7 +284,7 @@ const toolSections: { title: string; tiles: ToolTile[] }[] = [
   ] },
   { title: "Create & explore", tiles: [
     ["assistant", "Assistant", Bot], ["engine", "Engine", CodeXml], ["wave", "Wave", AudioLines],
-    ["video", "Video Studio", Video], ["plugins", "Plugins", Plug], ["skills", "Skills", Shapes],
+    ["video", "Video Studio", Video], ["space", "Space", Globe2], ["plugins", "Plugins", Plug], ["skills", "Skills", Shapes],
   ] },
   { title: "Setup & help", tiles: [
     ["local", "Local", HardDriveDownload], ["docs", "Docs", FileCode], ["settings", "Settings", Settings],

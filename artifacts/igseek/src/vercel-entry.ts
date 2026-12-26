@@ -12,6 +12,7 @@ export { handleSyncRequest } from "./routes/api/sync";
 export { handleAssistantBrowserControl } from "./lib/assistant-browser-control";
 export { handleAssistantRequest } from "./lib/assistant-server";
 export { handleDeviceConnectorRequest } from "./lib/device-connector-server";
+export { handleSpaceRequest } from "./lib/space-server";
 export { startAssistantScheduler } from "./lib/assistant-server/background";
 export {
   handleChatWithVideoOrTextPost,

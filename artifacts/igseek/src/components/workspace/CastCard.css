@@ -1,0 +1,82 @@
+.ig-cast-card {
+  box-sizing: border-box;
+  width: 100%; max-width: 100%; min-width: 0;
+  display: flex; flex-direction: column; gap: .75rem;
+  padding: .875rem;
+  border: 1px solid var(--ig-ui-border, var(--border, #7775));
+  border-radius: 1rem;
+  background: var(--ig-ui-panel, var(--surface, transparent));
+  color: inherit;
+  font-size: .875rem; line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ig-cast-card *, .ig-cast-card *::before, .ig-cast-card *::after { box-sizing: border-box; }
+.ig-cast-card button { touch-action:manipulation; }
+.ig-cast-card p, .ig-cast-card fieldset { margin: 0; }
+.ig-cast-card header, .ig-cast-card .ig-cast-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+}
+.ig-cast-header-title { display: inline-flex; gap: .4rem; align-items: center; font-weight: 650; }
+.ig-cast-topic { font-weight: 550; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ig-cast-meta, .ig-cast-note, .ig-cast-person p, .ig-cast-msg-heading span {
+  color: var(--ig-ui-muted, var(--muted-foreground, currentColor));
+  font-size: .78rem;
+}
+.ig-cast-people { display: grid; gap: .625rem; min-width: 0; }
+.ig-cast-person { display:flex; align-items:start; gap:.625rem; min-width:0; }
+.ig-cast-person > div { min-width:0; }
+.ig-cast-person strong { font-weight: 600; overflow-wrap:anywhere; }
+.ig-cast-person p { white-space: pre-wrap; }
+.ig-cast-initial { flex:0 0 2rem; height:2rem; display:grid; place-items:center; font-weight:600; border-radius:50%; background: color-mix(in srgb, currentColor 7%, transparent); border: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.ig-cast-edit { border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); padding-top:.35rem; min-width:0; }
+.ig-cast-fold-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:2.75rem; cursor:pointer; padding:.25rem .125rem; gap:.5rem; text-align:start; background:none; border:0; color:inherit; font:inherit; }
+.ig-cast-fold-toggle svg { flex-shrink:0; transition:transform .18s ease; }
+.ig-cast-fold-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+.ig-cast-edit-body:not([hidden]) { display:grid; gap:.5rem; padding-top:.5rem; }
+.ig-cast-edit-body[hidden] { display:none; }
+.ig-cast-edit fieldset { display:grid; gap:.55rem; min-width:0; padding:.625rem; border:1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius:.6rem; }
+.ig-cast-edit legend { padding:0 .25rem; font-size:.8rem; }
+.ig-cast-label { display:flex; flex-direction:column; gap:.3rem; font-size:.8rem; min-width:0; }
+.ig-cast-card textarea, .ig-cast-card input, .ig-cast-card select {
+  font: inherit; color: inherit; width:100%; min-width:0; min-height: 2.75rem;
+  border:1px solid color-mix(in srgb, currentColor 17%, transparent); border-radius:.625rem;
+  background:color-mix(in srgb, currentColor 4%, transparent); padding:.55rem .65rem;
+  outline-offset:2px; overflow-wrap:anywhere;
+}
+.ig-cast-card textarea { resize:vertical; line-height:1.45; }
+.ig-cast-card select { text-overflow:ellipsis; }
+.ig-cast-card :is(button,input,textarea,select,summary,[tabindex]):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.ig-cast-button {
+  display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+  color:inherit; font:inherit; font-weight:550; min-width:0; max-width:100%;
+  min-height:2.75rem; padding:.45rem .8rem; border:1px solid color-mix(in srgb, currentColor 15%, transparent);
+  background:color-mix(in srgb, currentColor 6%, transparent); border-radius:.65rem; cursor:pointer;
+}
+.ig-cast-button:hover:not(:disabled) { background:color-mix(in srgb, currentColor 12%, transparent); }
+.ig-cast-button:disabled { opacity:.5; cursor:not-allowed; }
+.ig-cast-primary { background: var(--ig-cast-primary, #f1f1f2); border-color:transparent; color:var(--ig-cast-primary-text,#151515); }
+.ig-cast-primary:hover:not(:disabled) { background:var(--ig-cast-primary-hover,#dcdce1); }
+:root:not(.dark) .ig-cast-card { --ig-cast-primary:#232325; --ig-cast-primary-text:#fff; --ig-cast-primary-hover:#444; }
+.ig-cast-quiet { background:transparent; }
+.ig-cast-history {
+  display:flex; flex-direction:column; gap:.75rem; min-width:0; max-height:min(28rem,45vh);
+  overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  padding:.25rem .15rem .25rem 0;
+}
+.ig-cast-msg { min-width:0; border-top:1px solid color-mix(in srgb, currentColor 12%, transparent); padding-top:.5rem; }
+.ig-cast-msg-user { max-width: 96%; align-self:flex-end; background:color-mix(in srgb,currentColor 8%, transparent); padding:.55rem .7rem; border-radius:.75rem; border:0; }
+.ig-cast-msg-heading { display:flex; flex-wrap:wrap; gap:.25rem .5rem; align-items:baseline; margin-bottom:.3rem; }
+.ig-cast-msg-heading strong { font-weight:650; }
+.ig-cast-msg-heading span { white-space:pre-wrap; }
+.ig-cast-user-text { white-space:pre-wrap; }
+.ig-cast-msg .prose { min-width:0; overflow-wrap:anywhere; }
+.ig-cast-msg pre { max-width:100%; overflow:auto; }
+.ig-cast-input-row { display:flex; gap:.5rem; align-items:flex-end; }
+.ig-cast-input-row textarea { flex:1 1 0; }
+.ig-cast-send { flex:0 0 2.75rem; width:2.75rem; padding:.4rem; }
+.ig-cast-error { border:1px solid color-mix(in srgb,currentColor 22%, transparent); border-radius:.6rem;padding:.5rem .65rem; }
+.ig-cast-pending { display:grid; gap:.4rem; }
+@media (prefers-reduced-motion: reduce) { .ig-cast-fold-toggle svg { transition:none; } }
+@media (pointer: coarse) {
+  .ig-cast-card :is(input,textarea,select) { font-size: max(.875rem, 16px); }
+}

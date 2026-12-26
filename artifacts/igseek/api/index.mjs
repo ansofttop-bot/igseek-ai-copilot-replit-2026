@@ -29,6 +29,7 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleSyncRequest',
   'handleAssistantRequest',
   'handleDeviceConnectorRequest',
+  'handleSpaceRequest',
   'startAssistantScheduler',
   'handleVideoRequest',
   'handleWaveTtsPost',
@@ -226,6 +227,7 @@ const routes = {
   '/api/subscription': handlers.handleSubscriptionRequest,
   '/api/sync': handlers.handleSyncRequest,
   '/api/device-connector': handlers.handleDeviceConnectorRequest,
+  '/api/space': handlers.handleSpaceRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
@@ -285,6 +287,9 @@ async function dispatch(request) {
     }
 
     if (path === '/api/chat' && request.method.toUpperCase() === 'POST') {
+      // Preserve the bounded standalone Cast body. Generic chat video
+      // detection and payload normalization must not consume this request.
+      if(url.searchParams.get('purpose')==='cast')return await handlers.handleChatPost(buildForwarded());
       const pristine = request.clone();
       let parsedBody = null;
       let chatReq;
@@ -292,7 +297,7 @@ async function dispatch(request) {
         const raw = await request.text();
         parsedBody = JSON.parse(raw);
 
-        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined;
+        const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined || parsedBody?.castTurn !== undefined;
         const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
         if (videoReq) {
           return handleChatWithVideoOrTextPostLive(pristine);

@@ -1,3 +1,4 @@
+import { CAST_LANGUAGE, parseCastProposal } from "./cast-contract";
 import { isInteractiveFeatureLanguage } from "./interactive-feature-intent";
 import { readInteractiveContent } from "./interactive-feature-artifact";
 import { SCHEDULE_SCENARIO_KIND, SCHEDULE_SCENARIO_LANGUAGE, parseScheduleScenario } from "./schedule-scenario";
@@ -25,6 +26,12 @@ export function readArtifactFrame(raw: string): Artifact | null {
       return {id:value.id, title:"Scenario Lab", kind:SCHEDULE_SCENARIO_KIND, language:SCHEDULE_SCENARIO_LANGUAGE, content:value.content};
     }
     if (value.kind !== undefined && value.kind !== null) return null;
+    if(value.language.trim().toLowerCase()===CAST_LANGUAGE) {
+      if(value.language!==CAST_LANGUAGE)return null;
+      const proposal=parseCastProposal(value.content);
+      if(!proposal)return null;
+      return {id:value.id,title:"Cast",language:CAST_LANGUAGE,content:JSON.stringify(proposal)};
+    }
     if(isInteractiveFeatureLanguage(value.language)) {
       const content=readInteractiveContent(value.language,value.content);
       if(!content)return null;

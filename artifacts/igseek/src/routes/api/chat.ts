@@ -1,3 +1,6 @@
+import { CAST_LANGUAGE, isCastText, CAST_LIMITS } from "../../lib/cast-contract";
+import { castIntent, createCastProposal } from "../../lib/cast-intent";
+import { serveCastTurn } from "../../lib/cast-server";
 import { assistantPresentationSchema, assistantPresentationMessages } from "../../lib/assistant-presentation";
 import { interactiveFeatureIntent, isInteractiveFeatureLanguage } from "../../lib/interactive-feature-intent";
 import { featureActivities, featurePrompts, makeInteractiveArtifact, decodeInteractiveCompletion, addPastedDocumentSource } from "../../lib/interactive-feature-artifact";
@@ -845,7 +848,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; vectorGeneration?: boolean; interactiveGeneration?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -874,7 +877,7 @@ async function callKeyVault24DeepSeek(
       { role: "system", content: buildChatToolGuide(tools) });
   }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
-  const safeMaxTokens = options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
+  const safeMaxTokens = options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
     : tier === "ultra"
       ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
@@ -1088,9 +1091,18 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
+  // Dedicated inline participant turn: read a bounded body before generic
+  // chat parsing and never enter the ordinary tools or video pipelines.
+  if(new URL(request.url).searchParams.get("purpose")==="cast") {
+    return serveCastTurn(request,(key,messages,model,override,tier,effort,signal)=>
+      callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,model,false,0,override,false,false,
+        {signal,headerTimeoutMs:25_000,tier,effort,nonStreaming:true,plainText:true,castGeneration:true}));
+  }
         let parsed: z.infer<typeof BodySchema>;
         try {
           const raw:unknown=await request.json();
+          if(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.hasOwn(raw,"castTurn"))
+            return Response.json({error:"Use the dedicated Cast participant endpoint."},{status:400});
           // Strict explicit composer opt-in: no generic tool recovery or account
           // action is allowed for the single native preparation tool.
           if(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.hasOwn(raw,"assistantConversationAction")) {
@@ -1146,23 +1158,26 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const rawUserTurn = [...cleanMessages].reverse().find(m => m.role === "user")?.content ?? "";
         const lastUserMessage = stripImageDataUrls(rawUserTurn);
         const visualPrompt = currentVisualRequest(rawUserTurn);
-        const interactiveRequest = !isEngineRequest && !taskTurn && !research && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode && !isChinaSensitive(lastUserMessage) ? interactiveFeatureIntent(visualPrompt) : null;
+        const castRequest = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode &&
+          !parsed.councilMode && !parsed.userAttachments?.length && !parsed.webSearch &&
+          isCastText(rawUserTurn, CAST_LIMITS.topic) && !isChinaSensitive(lastUserMessage) ? castIntent(visualPrompt) : null;
+        const interactiveRequest = castRequest!=="explicit" && !isEngineRequest && !taskTurn && !research && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode && !isChinaSensitive(lastUserMessage) ? interactiveFeatureIntent(visualPrompt) : null;
         const precedingUser = cleanMessages.filter(m=>m.role==="user").at(-2);
         const previousVectorPrompt = precedingUser ? currentVisualRequest(precedingUser.content) : "";
         const vectorFollowup = !isolatedTurn && !parsed.enhancePrompt && isVectorSceneEdit(visualPrompt,previousVectorPrompt);
-        const vectorRequested = !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
+        const vectorRequested = castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
 
         const hasEditableImageContext =
           Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) ||
           Boolean(parsed.userAttachments?.some(a => a.dataUrl?.startsWith("data:image/"))) ||
           cleanMessages.some(m => m.role === "user" && m.content.includes("](data:image/"));
         const visualIntent = chatVisualIntent(visualPrompt, parsed.imageMode, hasEditableImageContext);
-        const directBrowser = !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
+        const directBrowser = castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
           ? directBrowserCommand(visualPrompt, cleanMessages, isAssistantRequest) : undefined;
-        const canUseVisual = !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
+        const canUseVisual = castRequest!=="explicit" && !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
         const directPhoto = canUseVisual ? visualIntent.photo : null;
         const directImage = canUseVisual && visualIntent.direct;
-        if (!keyvault24Key && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
+        if (!keyvault24Key && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
           return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
         }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
@@ -1200,6 +1215,19 @@ export async function handleChatPost(request: Request): Promise<Response> {
               "x-accel-buffering": "no",
             },
           });
+        }
+
+        if(castRequest==="explicit") {
+          const proposal=createCastProposal(visualPrompt,"explicit");
+          if(!proposal)return Response.json({error:"Invalid Cast proposal."},{status:400});
+          // Creating the preview is free of provider calls. No persona is
+          // invoked until the user explicitly launches the inline group.
+          const artifact={id:"cast_"+crypto.randomUUID(),title:"Cast",language:CAST_LANGUAGE,content:JSON.stringify(proposal)};
+          const reply=/[а-яё]/i.test(visualPrompt)
+            ?"Настроим Cast: проверьте участников, их роли и тему. Обсуждение начнётся только после вашего запуска."
+            :"Let's set up Cast: review the participants, their roles and topic. The discussion begins only when you start it.";
+          return new Response(`event: delta\ndata: ${JSON.stringify(reply)}\n\nevent: artifact\ndata: ${JSON.stringify(artifact)}\n\nevent: done\ndata: 1\n\n`,{
+            headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-store, no-transform","x-accel-buffering":"no"}});
         }
 
         if(research && isChinaSensitive(lastUserMessage)) return Response.json({error:"Research unavailable for this request."},{status:400});
@@ -1485,6 +1513,16 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   new Promise<null>((resolve) => setTimeout(() => resolve(null), wantsDebianBrowser ? 5000 : 1200)),
                 ])
               : null;
+
+            // Offer an inline Cast setup only for clear multi-perspective
+            // plain-text requests. Keep the existing ordinary answer path;
+            // this card does not invoke a single additional model call.
+            if(castRequest==="suggestion" && fastTextOnlyRequest && !interactiveRequest) {
+              const proposal=createCastProposal(visualPrompt,"suggestion");
+              if(proposal)send("artifact",JSON.stringify({
+                id:"cast_"+crypto.randomUUID(),title:"Cast",language:CAST_LANGUAGE,content:JSON.stringify(proposal)
+              }));
+            }
 
             // Native inline study/document/mini-tool creation. This explicit
             // turn is isolated from external actions, memory and library lookup.
