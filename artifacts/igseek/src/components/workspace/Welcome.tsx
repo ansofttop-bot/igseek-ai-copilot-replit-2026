@@ -3,6 +3,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowUpRight, CalendarCheck, Scale, Lightbulb, MessagesSquare, ChevronRight } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
 import { selectWelcomeSuggestions } from "@/lib/welcome-suggestions";
+import { welcomeGreeting } from "@/lib/welcome-greeting";
 import logo from "@/assets/igseek-logo.png";
 import { LANDING_COPY } from "@/components/landing/product-copy";
 import { LandingProductOverview } from "@/components/landing/LandingProductOverview";
@@ -131,7 +132,7 @@ export function Welcome({
     return (
       <section className="seek-welcome">
         <Signal />
-        <h1>{t("How can I help today?")}</h1>
+        <FriendlyGreeting ownerId={ownerId} />
         {show && <SuggestionStack titles={historyTitles} historyReady={historyReady} ownerId={ownerId} onPick={onPick} />}
       </section>
     );
@@ -191,6 +192,21 @@ export function Welcome({
       <LandingProductOverview lang={lang} />
     </section>
   );
+}
+
+function FriendlyGreeting({ ownerId }: { ownerId?: string }) {
+  const lang = useLang();
+  const [visit] = useState(() => {
+    const key = ownerId ? "igseek:greeting-last:" + ownerId : "";
+    let previous: string | undefined;
+    try { if (key) previous = sessionStorage.getItem(key) ?? undefined; } catch {}
+    return { key, previous, now: new Date(), seed: Math.random() };
+  });
+  const text = welcomeGreeting(lang, visit.now, visit.seed, visit.previous);
+  useEffect(() => {
+    try { if (visit.key) sessionStorage.setItem(visit.key, text); } catch {}
+  }, [text, visit.key]);
+  return <h1>{text}</h1>;
 }
 
 const emptyTitles: readonly string[] = [];
