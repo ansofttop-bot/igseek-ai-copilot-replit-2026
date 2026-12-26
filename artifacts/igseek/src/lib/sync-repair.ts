@@ -4,7 +4,7 @@ import {
 import {
   confirmPrimary, fetchDocsFromServerApiWithStatus, getDeletedDocIds, getPendingSyncDocIds, pendingSyncRows,
   isClientFirestoreQuotaExceeded, isFirestoreQuotaError, readLocalCollection,
-  syncDocToServerApi, tripClientFirestoreQuota, writeLocalCollection,
+  syncDocToServerApi, flushSyncOutbox, tripClientFirestoreQuota, writeLocalCollection,
 } from "./firebase-service";
 import { bounded, keepLocal, ownedBy, syncTimestamp } from "./sync-merge";
 
@@ -211,9 +211,12 @@ export function recoverCloudWrites(uid: string) {
   let running = false;
   const recover = async () => {
     if (stopped || running || auth.currentUser?.uid !== uid ||
-        document.visibilityState !== "visible" || isClientFirestoreQuotaExceeded()) return;
+        document.visibilityState !== "visible") return;
     running = true;
     try {
+      // The backup transport is independent of Firestore quota and also
+      // runs after auth on reload, when the initial startup timer may have missed it.
+      await flushSyncOutbox();
       for (const name of ["profiles", "projects", "chats", "chat_messages", "memories", "library_files", "engine_projects"]) {
         if (stopped || auth.currentUser?.uid !== uid || isClientFirestoreQuotaExceeded()) break;
         if (getPendingSyncDocIds(name).size) await refreshCollection(uid, name).catch(() => {});

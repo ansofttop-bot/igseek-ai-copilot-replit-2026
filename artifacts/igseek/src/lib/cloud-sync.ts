@@ -379,7 +379,7 @@ function subscribeDualOwnerCollection(
     const now = Date.now();
     const merged = new Map<string, Record<string, any>>();
     for (const [id, data] of fallbackMap.entries()) {
-      if (live && serverIds?.size && !snakeMap.has(id) && !camelMap.has(id)) {
+      if (live && serverIds?.size && firestoreServerSynced && (!chatCollection || camelSynced) && !snakeMap.has(id) && !camelMap.has(id)) {
         // Hide a cached doc only when BOTH Firestore and the durable server store
         // answered and neither knows it (i.e. it was deleted on another device).
         // If the server store is unavailable or not durable, serverIds stays null
@@ -473,7 +473,7 @@ function subscribeDualOwnerCollection(
     for (const change of changes) {
       const id = change.doc.id;
       if (change.type === "removed") {
-        if (!snap.metadata?.fromCache && !pending.has(id) && !snakeMap.has(id) && !camelMap.has(id)) {
+        if (!snap.metadata?.fromCache && !snap.metadata?.hasPendingWrites && !pending.has(id) && !snakeMap.has(id) && !camelMap.has(id) && (!chatCollection || (firestoreServerSynced && camelSynced))) {
           if (id in store) {
             delete store[id];
             updatedLocal = true;
@@ -787,12 +787,12 @@ export function subscribeCloudProjects(
 export function subscribeCloudChatMessages(
   uid: string,
   chatId: string,
-  onMessages: (messages: SyncedChatMessageRow[]) => void,
+  onMessages: (messages: SyncedChatMessageRow[], confirmed: boolean) => void,
 ): Unsubscribe {
   if (!uid || !chatId || uid === "guest" || uid.startsWith("local_")) {
     return () => {};
   }
-  return subscribeDualOwnerCollection("chat_messages", uid, (docs) => {
+  return subscribeDualOwnerCollection("chat_messages", uid, (docs, confirmed) => {
     const filtered: SyncedChatMessageRow[] = [];
     for (const { id, data } of docs) {
       const msgChatId = String(data.chat_id || data.chatId || "");
@@ -828,7 +828,7 @@ export function subscribeCloudChatMessages(
       if (a.position !== b.position) return a.position - b.position;
       return parseIsoMs(a.created_at) - parseIsoMs(b.created_at);
     });
-    onMessages(filtered);
+    onMessages(filtered, confirmed);
   }, undefined, { chatId });
 }
 

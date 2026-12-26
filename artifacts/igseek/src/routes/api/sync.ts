@@ -3,6 +3,7 @@ import { SyncMutationSchema } from "../../lib/sync-contract";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
   ALLOWED_SYNC_COLLECTIONS,
+  checkSyncStorageHealth,
   deleteSyncedDocs,
   isSyncStorageDurable,
   listSyncedDocsWithStatus,
@@ -41,6 +42,10 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
+  if(req.method==="GET" && new URL(req.url).searchParams.get("health")==="1") {
+    const durable=await checkSyncStorageHealth();
+    return jsonResponse({ok:durable,durable},durable?200:503);
+  }
   const token = extractBearerToken(req);
   const authed = await getUserFromToken(token);
   if (!authed || !authed.isJwt) {

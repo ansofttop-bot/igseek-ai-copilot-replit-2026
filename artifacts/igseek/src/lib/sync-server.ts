@@ -2,6 +2,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
+import { getSpacePool } from "./space-store";
 import { getWritableDataDir } from "./server-data-dir";
 import {
   isSupabaseRestConfigured,
@@ -120,13 +121,50 @@ function persistLocalSyncStore(store: LocalSyncStore): boolean {
   }
 }
 
+// Reuse the owner-authorized free database via an independently private
+// schema. Never expose private sync documents through Space or PostgREST.
+function dedicatedSyncConfigured(){return Boolean((process.env.SPACE_POSTGRES_URL||process.env.SPACE_POSTGRES_PRISMA_URL||process.env.SPACE_POSTGRES_URL_NON_POOLING||"").trim());}
+function usingPrivateSchema(){return !isPostgresConfigured()&&dedicatedSyncConfigured();}
+function syncPgConfigured(){return isPostgresConfigured()||dedicatedSyncConfigured();}
+function syncPool(){return usingPrivateSchema()?getSpacePool():getPostgresPool();}
+function syncTable(){return usingPrivateSchema()?"igseek_sync.igseek_cloud_docs":"igseek_cloud_docs";}
+async function initializePrivateSync(){
+ const c=await syncPool().connect();
+ try{
+  await c.query("BEGIN");
+  await c.query("SET LOCAL statement_timeout='8000ms'; SET LOCAL lock_timeout='5000ms'; SET LOCAL search_path=pg_catalog,pg_temp");
+  await c.query("SELECT pg_advisory_xact_lock(733821420,3)");
+  const role=(await c.query("SELECT current_user AS role")).rows[0]?.role;
+  if(!role||["anon","authenticated","service_role"].includes(role))throw Error("Invalid private sync role");
+  await c.query(`CREATE SCHEMA IF NOT EXISTS igseek_sync;
+    CREATE TABLE IF NOT EXISTS igseek_sync.igseek_cloud_docs (
+      user_id TEXT NOT NULL, collection TEXT NOT NULL, doc_id TEXT NOT NULL, chat_id TEXT,
+      data JSONB NOT NULL CHECK(octet_length(data::text)<=2000000), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,collection,doc_id));
+    CREATE INDEX IF NOT EXISTS idx_igseek_cloud_docs_lookup ON igseek_sync.igseek_cloud_docs(user_id,collection,chat_id);
+    ALTER TABLE igseek_sync.igseek_cloud_docs ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON SCHEMA igseek_sync FROM PUBLIC;
+    REVOKE ALL ON igseek_sync.igseek_cloud_docs FROM PUBLIC;`);
+  const owner=await c.query("SELECT 1 FROM pg_namespace n JOIN pg_class t ON t.relnamespace=n.oid WHERE n.nspname='igseek_sync' AND t.relname='igseek_cloud_docs' AND n.nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user) AND t.relowner=n.nspowner");
+  if(owner.rowCount!==1)throw Error("Unexpected private sync schema owner");
+  const policies=await c.query("SELECT 1 FROM pg_policies WHERE schemaname='igseek_sync' AND tablename='igseek_cloud_docs' LIMIT 1");
+  if(policies.rowCount)throw Error("Unexpected private sync policy");
+  for(const name of ["anon","authenticated","service_role"]){
+   if(!(await c.query("SELECT 1 FROM pg_roles WHERE rolname=$1",[name])).rowCount)continue;
+   await c.query(`REVOKE ALL ON SCHEMA igseek_sync FROM ${name}; REVOKE ALL ON igseek_sync.igseek_cloud_docs FROM ${name}`);
+   const check=await c.query("SELECT has_schema_privilege($1::name,'igseek_sync','USAGE') OR has_table_privilege($1::name,'igseek_sync.igseek_cloud_docs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS exposed",[name]);
+   if(check.rows[0]?.exposed)throw Error("Private sync role grant remains exposed");
+  }
+  await c.query("COMMIT");
+ }catch(e){try{await c.query("ROLLBACK");}catch{}throw e;}finally{c.release();}
+}
 let pgSyncTablePromise: Promise<void> | null = null;
 
 async function ensurePostgresSyncTable(): Promise<boolean> {
-  if (!isPostgresConfigured()) return false;
+  if (!syncPgConfigured()) return false;
   if (!pgSyncTablePromise) {
     pgSyncTablePromise = (async () => {
-      const pool = getPostgresPool();
+      if(usingPrivateSchema()){await initializePrivateSync();return;}
+      const pool = syncPool();
       await pool.query(`
         CREATE TABLE IF NOT EXISTS igseek_cloud_docs (
           user_id TEXT NOT NULL,
@@ -166,7 +204,7 @@ function isServerlessRuntime(): boolean {
  * must never hide or drop their own data because this store looks empty.
  */
 export function isSyncStorageDurable(): boolean {
-  if (isPostgresConfigured() || isSupabaseRestConfigured()) return true;
+  if (syncPgConfigured() || isSupabaseRestConfigured()) return true;
   if ((process.env.DATA_DIR || "").trim()) return true;
   return !isServerlessRuntime();
 }
@@ -193,7 +231,7 @@ export async function listSyncedDocsWithStatus(
 
   // Instance caches are only authoritative on disk-only installations.
   // A second worker may have removed a row since this worker's last write.
-  if (!isSupabaseRestConfigured() && !isPostgresConfigured()) {
+  if (!isSupabaseRestConfigured() && !syncPgConfigured()) {
     const userCol = getMemorySyncStore()[userId]?.[collection] || {};
     for (const [id, raw] of Object.entries(userCol)) {
       if (opts?.docId && id !== opts.docId) continue;
@@ -233,8 +271,8 @@ export async function listSyncedDocsWithStatus(
   // 3. Merge from direct PostgreSQL if DATABASE_URL / POSTGRES_URL is configured
   if (await ensurePostgresSyncTable()) {
     try {
-      const pool = getPostgresPool();
-      let queryText = `SELECT doc_id, data FROM igseek_cloud_docs WHERE user_id = $1 AND collection = $2`;
+      const pool = syncPool();
+      let queryText = `SELECT doc_id, data FROM ${syncTable()} WHERE user_id = $1 AND collection = $2`;
       const params: any[] = [userId, collection];
       if (opts?.docId) {
         params.push(opts.docId);
@@ -255,13 +293,13 @@ export async function listSyncedDocsWithStatus(
         }
       }
     } catch (err) {
-      console.error("[sync] Postgres read failed:", err);
+      console.error("[sync] Postgres read failed");
     }
   }
 
   // A successful empty read is a valid connection (e.g. a new account).
   // The client must never infer a deletion from an empty collection.
-  if ((isSupabaseRestConfigured() || isPostgresConfigured()) && !remoteReadOk) {
+  if ((isSupabaseRestConfigured() || syncPgConfigured()) && !remoteReadOk) {
     durable = false;
   }
 
@@ -288,7 +326,7 @@ export async function upsertSyncedDoc(
 
   // Postgres merges the patch atomically with the database row. Never
   // include stale fields from this worker when applying another device's edit.
-  const existing = isPostgresConfigured() && !isSupabaseRestConfigured()
+  const existing = syncPgConfigured() && !isSupabaseRestConfigured()
     ? {} : store[userId][collection][cleanId] || {};
   const merged: Record<string, any> = {
     ...existing,
@@ -330,13 +368,13 @@ export async function upsertSyncedDoc(
 
   if (await ensurePostgresSyncTable()) {
     try {
-      const pool = getPostgresPool();
+      const pool = syncPool();
       const result = await pool.query(
-        `INSERT INTO igseek_cloud_docs (user_id, collection, doc_id, chat_id, data, updated_at)
+        `INSERT INTO ${syncTable()} AS existing (user_id, collection, doc_id, chat_id, data, updated_at)
          VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
          ON CONFLICT (user_id, collection, doc_id) DO UPDATE SET
-           chat_id = COALESCE(EXCLUDED.chat_id, igseek_cloud_docs.chat_id),
-           data = igseek_cloud_docs.data || CASE WHEN $6::boolean THEN EXCLUDED.data
+           chat_id = COALESCE(EXCLUDED.chat_id, existing.chat_id),
+           data = existing.data || CASE WHEN $6::boolean THEN EXCLUDED.data
              ELSE EXCLUDED.data - 'created_at' - 'createdAt' END,
            updated_at = NOW()
          RETURNING data`,
@@ -345,15 +383,17 @@ export async function upsertSyncedDoc(
       Object.assign(merged, result.rows[0].data);
       persistedRemotely = true;
     } catch (err) {
-      console.error("[sync] Postgres write failed:", err);
+      console.error("[sync] Postgres write failed");
     }
   }
 
   // Surface failure when durable remote backends are configured but none confirmed the write,
   // so the client keeps the document in its retry outbox instead of dropping it silently.
-  if ((isSupabaseRestConfigured() || isPostgresConfigured()) && !persistedRemotely) {
+  if ((isSupabaseRestConfigured() || syncPgConfigured()) && !persistedRemotely) {
     throw new Error("Cloud storage write failed");
   }
+
+  if (usingPrivateSchema() && persistedRemotely) return merged;
 
   // Never publish an unacknowledged write in the instance cache. On disk-only
   // installs restore the previous version if the atomic file write failed.
@@ -400,7 +440,7 @@ export async function deleteSyncedDocs(
   if(!opts.docId&&!opts.chatId&&!safeField)throw new Error("Missing delete selector");
   if((opts.docId&&!SAFE_FILTER_ID_RE.test(opts.docId))||(opts.chatId&&!SAFE_FILTER_ID_RE.test(opts.chatId)))throw new Error("Invalid delete selector");
   let restOk=!isSupabaseRestConfigured();
-  let pgOk=!isPostgresConfigured();
+  let pgOk=!syncPgConfigured();
   if (isSupabaseRestConfigured()) {
     if (opts.docId && SAFE_FILTER_ID_RE.test(opts.docId)) {
       restOk = await supabaseRestDelete(
@@ -443,15 +483,15 @@ export async function deleteSyncedDocs(
 
   if (await ensurePostgresSyncTable()) {
     try {
-      const pool = getPostgresPool();
+      const pool = syncPool();
       if (opts.docId) {
         await pool.query(
-          `DELETE FROM igseek_cloud_docs WHERE user_id = $1 AND collection = $2 AND doc_id = $3`,
+          `DELETE FROM ${syncTable()} WHERE user_id = $1 AND collection = $2 AND doc_id = $3`,
           [userId, collection, opts.docId],
         );
       } else if (opts.chatId) {
         await pool.query(
-          `DELETE FROM igseek_cloud_docs WHERE user_id = $1 AND collection = $2 AND (chat_id = $3 OR doc_id = $3)`,
+          `DELETE FROM ${syncTable()} WHERE user_id = $1 AND collection = $2 AND (chat_id = $3 OR doc_id = $3)`,
           [userId, collection, opts.chatId],
         );
       } else if (
@@ -462,20 +502,69 @@ export async function deleteSyncedDocs(
       ) {
         if (opts.value === null) {
           await pool.query(
-            `DELETE FROM igseek_cloud_docs WHERE user_id = $1 AND collection = $2 AND (data->>$3::text) IS NULL`,
+            `DELETE FROM ${syncTable()} WHERE user_id = $1 AND collection = $2 AND (data->>$3::text) IS NULL`,
             [userId, collection, opts.field],
           );
         } else {
           await pool.query(
-            `DELETE FROM igseek_cloud_docs WHERE user_id = $1 AND collection = $2 AND (data->>$3::text) = $4`,
+            `DELETE FROM ${syncTable()} WHERE user_id = $1 AND collection = $2 AND (data->>$3::text) = $4`,
             [userId, collection, opts.field, String(opts.value)],
           );
         }
       }
       pgOk=true;
-    } catch (error) { console.error("[sync] remote delete failed",error); }
+    } catch (error) { console.error("[sync] remote delete failed"); }
   }
   if(!restOk||!pgOk)throw new Error("Cloud deletion not confirmed; retry required");
   if(userCol){for(const id of deleteIds)delete userCol[id];persistLocalSyncStore(store);}
   return removed;
+}
+
+export async function checkSyncStorageHealth():Promise<boolean>{
+ if(!(await ensurePostgresSyncTable()))return false;
+ try{
+  if(usingPrivateSchema()&&process.env.VERCEL_ENV==="preview"){
+   const c=await syncPool().connect();const owner="sync-health-"+crypto.randomUUID(),id=crypto.randomUUID();
+   try{
+    await c.query("BEGIN");
+    const test=await c.query(`INSERT INTO igseek_sync.igseek_cloud_docs(user_id,collection,doc_id,chat_id,data) VALUES($1,'chat_messages',$2,$2,'{"health":true}'::jsonb) RETURNING updated_at::text AS version`,[owner,id]);
+    const read=await c.query(`SELECT data FROM igseek_sync.igseek_cloud_docs WHERE user_id=$1 AND collection='chat_messages' AND doc_id=$2`,[owner,id]);
+    const other=await c.query(`SELECT data FROM igseek_sync.igseek_cloud_docs WHERE user_id=$1 AND collection='chat_messages' AND doc_id=$2`,[owner+'-other',id]);
+    const updated=await c.query(`UPDATE igseek_sync.igseek_cloud_docs SET data='{"health":true,"updated":true}'::jsonb WHERE user_id=$1 AND collection='chat_messages' AND doc_id=$2 AND updated_at=$3::timestamptz`,[owner,id,test.rows[0].version]);
+    return read.rows[0]?.data?.health===true&&other.rowCount===0&&updated.rowCount===1;
+   }finally{try{await c.query("ROLLBACK");}finally{c.release();}}
+  }
+  await syncPool().query(`SELECT 1 FROM ${syncTable()} LIMIT 1`);return true;
+ }catch{return false;}
+}
+
+// A server-accepted background response must survive a tab reload even when
+// Firestore is out of quota. The owner was verified by the calling route.
+// Compare-and-set uses exact PostgreSQL timestamp text (microsecond precision).
+export function privateBackgroundSyncStore(owner:string){
+ if(!usingPrivateSchema()||!owner)return null;
+ const pool=async()=>{if(!await ensurePostgresSyncTable())throw Error('Background sync unavailable');return syncPool();};
+ return {
+  create:async(id:string,row:Record<string,unknown>)=>{
+   if(row.user_id!==owner)throw Error('Invalid background owner');
+   const r=await (await pool()).query(`INSERT INTO igseek_sync.igseek_cloud_docs(user_id,collection,doc_id,chat_id,data,updated_at)
+    VALUES($1,'chat_messages',$2,$3,$4::jsonb,clock_timestamp()) ON CONFLICT DO NOTHING RETURNING updated_at::text AS version`,[owner,id,row.chat_id,JSON.stringify(row)]);
+   return r.rowCount===1?{version:'pg:'+r.rows[0].version}:false as const;
+  },
+  read:async(id:string)=>{
+   const r=await (await pool()).query(`SELECT data,updated_at::text AS version FROM igseek_sync.igseek_cloud_docs WHERE user_id=$1 AND collection='chat_messages' AND doc_id=$2`,[owner,id]);
+   return r.rowCount?{row:r.rows[0].data as Record<string,unknown>,version:'pg:'+r.rows[0].version}:null;
+  },
+  patch:async(id:string,row:Record<string,unknown>,version:string)=>{
+   if(!version.startsWith('pg:')||'user_id' in row||'userId' in row||'chat_id' in row||'chatId' in row)return false;
+   const result=await (await pool()).query(`UPDATE igseek_sync.igseek_cloud_docs SET data=data||$3::jsonb,updated_at=clock_timestamp()
+    WHERE user_id=$1 AND collection='chat_messages' AND doc_id=$2 AND updated_at=$4::timestamptz AND data->>'background_status'='running'`,[owner,id,JSON.stringify(row),version.slice(3)]);
+   return result.rowCount===1;
+  },
+  list:async(uid:string,chatId:string)=>{
+   if(uid!==owner)return [];
+   const r=await (await pool()).query(`SELECT data FROM igseek_sync.igseek_cloud_docs WHERE user_id=$1 AND collection='chat_messages' AND chat_id=$2 AND data ? 'background_status' ORDER BY updated_at DESC LIMIT 200`,[owner,chatId]);
+   return r.rows.map(r=>r.data as Record<string,unknown>);
+  },
+ };
 }

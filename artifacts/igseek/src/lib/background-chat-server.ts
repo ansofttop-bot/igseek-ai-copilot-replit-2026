@@ -1,3 +1,4 @@
+import { privateBackgroundSyncStore } from "./sync-server";
 import firebaseConfig from "../../firebase-applet-config.json";
 import { encodeFields, fromFirestoreValue, getUserFromToken } from "./memory-server";
 import { belongsToAssistant } from "./assistant-threads";
@@ -173,7 +174,19 @@ export async function handleBackgroundChat(
   const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   const user=await (deps?.auth||getUserFromToken)(token);
   if(!user?.isJwt)return json({error:"Authentication required"},401);
-  const store=(deps?.store||makeFirestoreBackgroundStore)(token);
+  const legacy=makeFirestoreBackgroundStore(token);
+  const primary=deps?.store?null:privateBackgroundSyncStore(user.id);
+  // New jobs use durable private SQL. Legacy jobs already started in Firestore
+  // remain readable/cancellable; never create in a second store after a failed
+  // or ambiguous SQL write (that could execute the model twice).
+  const store:Store=deps?.store?deps.store(token):primary?{
+    create:primary.create,
+    read:async(id)=>{const item=await primary.read(id);if(item)return item;
+      try{const old=await legacy.read(id);return old?{row:old.row,version:"fs:"+old.version}:null;}catch{return null;}},
+    patch:(id,row,version)=>version.startsWith("fs:")?legacy.patch(id,row,version.slice(3)):primary.patch(id,row,version),
+    list:async(owner,chatId)=>{const rows=await primary.list(owner,chatId);
+      try{const old=await legacy.list?.(owner,chatId)??[];const ids=new Set(rows.map(row=>row.id));return [...rows,...old.filter(row=>!ids.has(row.id))];}catch{return rows;}},
+  }:legacy;
   const url=new URL(request.url);
   if(request.method==="GET"&&url.searchParams.has("chatId")){
     const chatId=url.searchParams.get("chatId")||"";

@@ -1,3 +1,4 @@
+import { readActiveChatSession, writeActiveChatSession } from "@/lib/active-chat-session";
 import { isInteractiveFeatureLanguage } from "@/lib/interactive-feature-intent";
 import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-file-client";
 import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
@@ -863,7 +864,15 @@ function Index() {
   const chatFindRef = useRef<ChatFindHandle>(null);
   const stickToBottomRef = useRef(true);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeChatId, setActiveChatIdState] = useState<string | null>(null);
+  const restoredChatOwner = useRef<string|null>(null);
+  const [loadingChatId,setLoadingChatId]=useState<string|null>(null);
+  const setActiveChatId = (id:string|null) => {
+    if(user?.id){restoredChatOwner.current=user.id;writeActiveChatSession(window.sessionStorage,user.id,id);}
+    else if(!id)writeActiveChatSession(window.sessionStorage,"",null);
+    setActiveChatIdState(id);
+    if(!id)setLoadingChatId(null);
+  };
   const activeChatIdRef = useRef<string | null>(null);
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -1342,8 +1351,9 @@ function Index() {
     if (!user || isGuest || user.id === GUEST_ID || user.id.startsWith("local_") || !activeChatId) return;
     const chatId = activeChatId;
     let deferred: SyncedChatMessageRow[] | undefined;
-    const apply = (rows: SyncedChatMessageRow[]) => {
+    const apply = (rows: SyncedChatMessageRow[],confirmed=false) => {
       if (activeChatIdRef.current !== chatId || subscriptionFirebaseAuth.currentUser?.uid !== user.id) return;
+      if(rows.length||confirmed)setLoadingChatId(previous=>previous===chatId?null:previous);
       if (
         savingChatIdRef.current === chatId ||
         backgroundJobsRef.current.has(chatId) ||
@@ -1705,7 +1715,10 @@ function Index() {
         setUser(null);
         setChats([]);
         setProjects([]);
-        setActiveChatId(null);
+        restoredChatOwner.current=null;
+        writeActiveChatSession(window.sessionStorage,"",null);
+        setActiveChatIdState(null);
+        activeChatIdRef.current=null;
         setMessages([]);
         setPrefsHydrated(true);
         setAuthReady(true);
@@ -2309,11 +2322,13 @@ function Index() {
     if (chatId === activeChatId && messages.length > 0 && tab === "chat") return;
     setActiveChatId(chatId);
     activeChatIdRef.current = chatId;
+    setLoadingChatId(chatId);
     setAttachments([]);
     setTab("chat");
 
     const activeJob = backgroundJobsRef.current.get(chatId);
     if (activeJob) {
+      setLoadingChatId(null);
       setMessages([...activeJob.baseMessages, activeJob.assistantMsg]);
       setTab("chat");
       return;
@@ -2321,6 +2336,7 @@ function Index() {
 
     setMessages([]);
     if (isGuest) {
+      setLoadingChatId(null);
       const stored = readGuestStore().messages[chatId] ?? [];
       setMessages(
         stored.map((r) => ({
@@ -2355,16 +2371,16 @@ function Index() {
       .eq("chat_id", chatId)
       .order("position", { ascending: true });
     if (activeChatIdRef.current !== chatId || backgroundJobsRef.current.has(chatId)) return;
+    setLoadingChatId(null);
     if (loadErr) {
       console.error("Failed to load chat messages from cloud:", loadErr);
     }
     let rows: any[] = Array.isArray(data) ? data : [];
     if (rows.length === 0) {
       // Fallback to guest/local store if messages were written before cloud sync completed
-      const guestMsgs = readGuestStore().messages[chatId];
-      if (Array.isArray(guestMsgs) && guestMsgs.length > 0) {
-        rows = guestMsgs;
-      }
+      // Never restore another account or guest messages into signed-in chat.
+      const cached=Object.entries(readLocalCollection("chat_messages")).filter(([,r])=>r&&(r.user_id||r.userId)===user.id&&(r.chat_id||r.chatId)===chatId);
+      rows=cached.map(([id,r])=>({id,...r})).sort((a,b)=>(a.position??0)-(b.position??0));
     }
     if (rows.length > 0) {
       setMessages(
@@ -2393,6 +2409,16 @@ function Index() {
     }
     setTab("chat");
   };
+
+  // Restore after the authenticated owner is known, never from another user's
+  // session or after the user has already opened/created a different chat.
+  useEffect(() => {
+    const owner=user?.id;
+    if(!authReady||!owner||tab!=="chat"||restoredChatOwner.current===owner)return;
+    restoredChatOwner.current=owner;
+    const saved=readActiveChatSession(window.sessionStorage,owner);
+    if(saved&&!activeChatIdRef.current&&!deletedChatIdsRef.current.has(saved))void loadChat(saved);
+  },[authReady,user?.id,tab]);
 
   const deleteChat = async (chatId: string) => {
     if (!user) return;
@@ -4525,7 +4551,9 @@ function Index() {
               >
                 <AnimatePresence mode="wait">
                   {tab === "chat" &&
-                    (messages.length === 0 ? (
+                    (messages.length === 0 && loadingChatId===activeChatId && activeChatId ? (
+                      <div key={`loading:${activeChatId}`} role="status" className="p-6 text-center text-sm opacity-70">{lang==="ru"?"Восстанавливаем историю диалога…":"Restoring chat history…"}</div>
+                    ) : messages.length === 0 ? (
                       <Welcome
                         key={`welcome:${user.id}:${welcomeVisit}`}
                         ownerId={user.id}
