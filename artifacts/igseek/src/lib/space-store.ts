@@ -1,20 +1,30 @@
+import * as market from "./space-market-store";
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
-import type { SpaceKind, SpaceModerationDecision, SpaceReportReason, SpaceSnapshot, SpaceStatus } from "./space-contract";
+import type { SpaceKind, SpaceModerationDecision, SpaceReportReason, SpaceSnapshot, SpaceStatus, SpaceOfferView, SpaceSimilarityView, SpaceCopySummary, SpaceCopy } from "./space-contract";
 import type { PreparedSpacePublication } from "./space-validation";
 import { SpaceInputError } from "./space-validation";
 
 export type SpaceCursor={createdAt:string; id:string};
-export type SpaceRecord=PreparedSpacePublication & {id:string; ownerId:string; createdAt:string; kind:SpaceKind};
+export type SpaceRecord=PreparedSpacePublication & {openCase?:boolean;id:string; ownerId:string; createdAt:string; kind:SpaceKind;offer?:SpaceOfferView};
 export type SpaceListRecord=Omit<SpaceRecord,"snapshot"> & {kind:SpaceKind};
 export type SpaceListOptions={kind?:SpaceKind; cursor?:SpaceCursor; limit:number; owner?:string; review?:true};
 export interface SpaceStore {
+  readonly requiresOffer?:boolean;
+  matchBudget?(actor:string):Promise<void>;
   health():Promise<void>;
   list(options:SpaceListOptions):Promise<SpaceListRecord[]>;
   get(id:string, actor?:string, moderator?:boolean):Promise<SpaceRecord|null>;
-  publish(owner:string, draft:PreparedSpacePublication):Promise<SpaceRecord>;
+  publish(owner:string, draft:PreparedSpacePublication, matches?:SpaceSimilarityView[]):Promise<SpaceRecord>;
   remove(id:string, owner:string):Promise<boolean>;
-  report(id:string, owner:string, reason:SpaceReportReason):Promise<boolean>;
+  report(id:string, owner:string, reason:SpaceReportReason,evidence?:string):Promise<boolean>;
+  priorClaim?(owner:string,id:string,requestId:string,quantity:number):Promise<SpaceCopySummary|null>;
+  acquire?(owner:string,id:string,requestId:string,quantity:number):Promise<SpaceCopySummary>;
+  library?(owner:string):Promise<SpaceCopySummary[]>;
+  copy?(owner:string,id:string):Promise<SpaceCopy|null>;
+  editCopy?(owner:string,id:string,note:{title:string,snapshot:SpaceSnapshot}):Promise<void>;
+  candidates?(owner:string,kind:SpaceKind,offset?:number):ReturnType<typeof market.ownCandidates>;
+  cases?(id:string):Promise<Array<{reason:string;evidence:string;createdAt:string}>>;
   moderate(id:string, decision:SpaceModerationDecision):Promise<boolean>;
 }
 // Public Supabase Root 2021 CA, obtained via the provider's HTTPS certificate
@@ -66,12 +76,12 @@ export function getSpacePool():Pool {
   throw new Error("Space durable storage is not configured");
 }
 const COLUMNS="id::text, owner_id, kind, title, description, author_name, excerpt, status, created_at";
-type Row={id:string;owner_id:string;kind:SpaceKind;title:string;description:string;author_name:string;excerpt:string;status:SpaceStatus;created_at:Date|string;snapshot:SpaceSnapshot};
+type Row={open_case?:boolean;market?:Parameters<typeof market.offerView>[0];source_left?:number;id:string;owner_id:string;kind:SpaceKind;title:string;description:string;author_name:string;excerpt:string;status:SpaceStatus;created_at:Date|string;snapshot:SpaceSnapshot};
 function fromRow(row:Row):SpaceRecord {
   return {...summaryRow(row),snapshot:row.snapshot};
 }
 function summaryRow(row:Row):SpaceListRecord {
-  return {id:row.id,ownerId:row.owner_id,kind:row.kind,title:row.title,description:row.description,
+  return {...(row.open_case?{openCase:true}:{}),...(row.market?{offer:market.offerView(row.market,row.source_left)}:{}),id:row.id,ownerId:row.owner_id,kind:row.kind,title:row.title,description:row.description,
     authorName:row.author_name,excerpt:row.excerpt,status:row.status,createdAt:new Date(row.created_at).toISOString()};
 }
 
@@ -126,22 +136,26 @@ async function initialize(pool:Pool):Promise<void> {
       CREATE INDEX IF NOT EXISTS space_review_idx ON igseek_space.posts(created_at DESC,id DESC) WHERE status<>'public';
       CREATE INDEX IF NOT EXISTS space_limits_expiry_idx ON igseek_space.limits(expires_at);
     `);
-    const owned=await c.query("SELECT relname FROM pg_class WHERE relnamespace=(SELECT oid FROM pg_namespace WHERE nspname=$1) AND relkind='r' AND relowner=(SELECT oid FROM pg_roles WHERE rolname=current_user) AND relname=ANY($2::text[])",[SCHEMA,["posts","reports","limits"]]);
-    if(owned.rowCount!==3) throw Error("Unexpected Space table ownership");
+    await c.query(market.marketMigration);
+    const tables=["posts","reports","limits",...market.marketTables];
+    const qualified=tables.map(t=>"igseek_space."+t);
+    const owned=await c.query("SELECT relname FROM pg_class WHERE relnamespace=(SELECT oid FROM pg_namespace WHERE nspname=$1) AND relkind='r' AND relowner=(SELECT oid FROM pg_roles WHERE rolname=current_user) AND relname=ANY($2::text[])",[SCHEMA,tables]);
+    if(owned.rowCount!==tables.length) throw Error("Unexpected Space table ownership");
     await c.query(`
+      ${market.marketTables.map(t=>'ALTER TABLE igseek_space.'+t+' ENABLE ROW LEVEL SECURITY;').join(' ')}
       ALTER TABLE igseek_space.posts ENABLE ROW LEVEL SECURITY;
       ALTER TABLE igseek_space.reports ENABLE ROW LEVEL SECURITY;
       ALTER TABLE igseek_space.limits ENABLE ROW LEVEL SECURITY;
       REVOKE ALL ON SCHEMA igseek_space FROM PUBLIC;
-      REVOKE ALL ON igseek_space.posts,igseek_space.reports,igseek_space.limits FROM PUBLIC;
+      REVOKE ALL ON ${qualified.join(",")} FROM PUBLIC;
     `);
-    const policies=await c.query("SELECT 1 FROM pg_policies WHERE schemaname=$1 AND tablename=ANY($2::text[]) LIMIT 1",[SCHEMA,["posts","reports","limits"]]);
+    const policies=await c.query("SELECT 1 FROM pg_policies WHERE schemaname=$1 AND tablename=ANY($2::text[]) LIMIT 1",[SCHEMA,tables]);
     if(policies.rowCount) throw Error("Unexpected Space schema row policies");
     for(const role of ["anon","authenticated","service_role"]) {
       // Only fixed role names; never interpolate caller input.
       if((await c.query("SELECT 1 FROM pg_roles WHERE rolname=$1",[role])).rowCount) {
-        await c.query(`REVOKE ALL ON SCHEMA igseek_space FROM ${role}; REVOKE ALL ON igseek_space.posts,igseek_space.reports,igseek_space.limits FROM ${role};`);
-        const {rows}=await c.query("SELECT has_schema_privilege($1::name,$2::text,'USAGE') OR EXISTS(SELECT 1 FROM unnest($3::text[]) AS t(name) WHERE has_table_privilege($1::name,t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) AS exposed",[role,SCHEMA,["igseek_space.posts","igseek_space.reports","igseek_space.limits"]]);
+        await c.query(`REVOKE ALL ON SCHEMA igseek_space FROM ${role}; REVOKE ALL ON ${qualified.join(",")} FROM ${role};`);
+        const {rows}=await c.query("SELECT has_schema_privilege($1::name,$2::text,'USAGE') OR EXISTS(SELECT 1 FROM unnest($3::text[]) AS t(name) WHERE has_table_privilege($1::name,t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) AS exposed",[role,SCHEMA,qualified]);
         if(rows[0]?.exposed) throw Error("Space private schema role grants remain exposed");
       }
     }
@@ -159,6 +173,7 @@ async function consume(c:PoolClient, scope:string, ceiling:number):Promise<void>
 }
 
 export class PostgresSpaceStore implements SpaceStore {
+  readonly requiresOffer=true;
   private ready?:Promise<void>;
   constructor(private readonly poolProvider:()=>Pool=getSpacePool){}
   private async pool():Promise<Pool>{
@@ -170,24 +185,33 @@ export class PostgresSpaceStore implements SpaceStore {
     return pool;
   }
   async health(){const p=await this.pool(); await transaction(p,async c=>{await c.query("SELECT 1 FROM igseek_space.posts LIMIT 1");});}
+  async matchBudget(owner:string){return transaction(await this.pool(),async c=>{await consume(c,"similar:user:"+owner,100);await consume(c,"similar:all",3000);});}
+  async priorClaim(owner:string,id:string,requestId:string,quantity:number){return transaction(await this.pool(),c=>market.priorClaim(c,owner,id,requestId,quantity));}
+  async acquire(owner:string,id:string,requestId:string,quantity:number){return transaction(await this.pool(),c=>market.claim(c,owner,id,requestId,quantity,consume));}
+  async library(owner:string){return transaction(await this.pool(),c=>market.getLibrary(c,owner));}
+  async copy(owner:string,id:string){return transaction(await this.pool(),c=>market.getCopy(c,owner,id));}
+  async editCopy(owner:string,id:string,note:{title:string;snapshot:SpaceSnapshot}){return transaction(await this.pool(),c=>market.editCopy(c,owner,id,note));}
+  async candidates(owner:string,kind:SpaceKind,offset=0){return transaction(await this.pool(),c=>market.ownCandidates(c,owner,kind,offset));}
+  async cases(id:string){return transaction(await this.pool(),async c=>(await c.query("SELECT reason,evidence,created_at FROM igseek_space.cases WHERE post_id=$1 AND NOT resolved ORDER BY created_at DESC LIMIT 50",[id])).rows.map(r=>({reason:r.reason,evidence:r.evidence,createdAt:new Date(r.created_at).toISOString()})));}
   async list(options:SpaceListOptions){
     return transaction(await this.pool(),async c=>{
       const values:unknown[]=[];
       const param=(v:unknown)=>{values.push(v);return "$"+values.length;};
-      const conditions=[options.owner ? "owner_id="+param(options.owner) : options.review ? "status<>'public'" : "status='public'"];
-      if(options.kind) conditions.push("kind="+param(options.kind));
-      if(options.cursor) conditions.push(`(created_at,id)<(${param(options.cursor.createdAt)}::timestamptz,${param(options.cursor.id)}::uuid)`);
-      const result=await c.query<Row>(`SELECT ${COLUMNS} FROM igseek_space.posts WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC,id DESC LIMIT ${param(options.limit)}`,values);
+      const conditions=["NOT p.withdrawn",options.owner ? "p.owner_id="+param(options.owner) : options.review ? "(p.status<>'public' OR EXISTS(SELECT 1 FROM igseek_space.cases q WHERE q.post_id=p.id AND NOT q.resolved))" : "p.status='public' AND "+market.availableSql+" AND "+market.lineagePublicSql];
+      if(options.kind) conditions.push("p.kind="+param(options.kind));
+      if(options.cursor) conditions.push(`(p.created_at,p.id)<(${param(options.cursor.createdAt)}::timestamptz,${param(options.cursor.id)}::uuid)`);
+      const result=await c.query<Row>(`SELECT p.id,p.owner_id,p.kind,p.title,p.description,p.author_name,p.excerpt,p.status,p.created_at,${options.review?'EXISTS(SELECT 1 FROM igseek_space.cases z WHERE z.post_id=p.id AND NOT z.resolved)':'false'} AS open_case,${market.offerColumns} FROM igseek_space.posts p ${market.offerJoin} WHERE ${conditions.join(" AND ")} ORDER BY p.created_at DESC,p.id DESC LIMIT ${param(options.limit)}`,values);
       return result.rows.map(summaryRow);
     });
   }
   async get(id:string, actor?:string, moderator?:boolean){
     return transaction(await this.pool(),async c=>{
-      const r=await c.query<Row>(`SELECT ${COLUMNS},snapshot FROM igseek_space.posts WHERE id=$1::uuid AND (status='public' OR owner_id=$2 OR $3::boolean)`,[id,actor||"",!!moderator]);
+      const r=await c.query<Row>(`SELECT p.id,p.owner_id,p.kind,p.title,p.description,p.author_name,p.excerpt,p.status,p.created_at,p.snapshot,${market.offerColumns} FROM igseek_space.posts p ${market.offerJoin} WHERE p.id=$1::uuid AND NOT p.withdrawn AND ((p.status='public' AND ${market.lineagePublicSql}) OR p.owner_id=$2 OR $3::boolean)`,[id,actor||"",!!moderator]);
       return r.rows[0]?fromRow(r.rows[0]):null;
     });
   }
-  async publish(owner:string, draft:PreparedSpacePublication){
+  async publish(owner:string, draft:PreparedSpacePublication,matches:SpaceSimilarityView[]=[]){
+    if(!draft.offerTerms)throw new SpaceInputError("offer_required","Обновите Space и укажите условия публикации.");
     const snapshot=JSON.stringify(draft.snapshot);
     const size=Buffer.byteLength(snapshot)+Buffer.byteLength(draft.title+draft.description+draft.authorName+draft.excerpt);
     if(size>1_500_000) throw new SpaceInputError("invalid_payload","Публикация слишком большая.");
@@ -197,22 +221,45 @@ export class PostgresSpaceStore implements SpaceStore {
       await c.query("SELECT pg_advisory_xact_lock(733821420,2)");
       await consume(c,"publish:user:"+owner,5);
       await consume(c,"publish:global",100);
-      const quota=await c.query("SELECT count(*)::int AS total,coalesce(sum(size_bytes),0)::bigint AS bytes,count(*) FILTER(WHERE owner_id=$1)::int AS own FROM igseek_space.posts",[owner]);
+      const quota=await c.query("SELECT count(*)::int AS total,coalesce(sum(size_bytes),0)::bigint AS bytes,count(*) FILTER(WHERE owner_id=$1 AND NOT withdrawn)::int AS own FROM igseek_space.posts",[owner]);
       const row=quota.rows[0];
-      if(row.total>=500 || Number(row.bytes)+size>100*1024*1024 || row.own>=30) throw new SpaceInputError("storage_limit","Достигнут лимит публикаций Space. Удалите ненужные материалы или попробуйте позже.",429);
+      if(row.total>=500 || Number(row.bytes)+size>100*1024*1024 || row.own>=30) throw new SpaceInputError("storage_limit","Достигнут лимит публикаций или объём архива Space. Неиспользованные публикации можно удалить.",429);
+      const note={title:draft.title,kind:draft.snapshot.kind,snapshot:draft.snapshot,authorName:draft.authorName};
+      const checkId=await market.assertOrigin(c,owner,note,draft.sourceCopyId);
       const r=await c.query<Row>(`INSERT INTO igseek_space.posts(id,owner_id,kind,title,description,author_name,excerpt,snapshot,status,size_bytes)
         VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING ${COLUMNS},snapshot`,
-        [randomUUID(),owner,draft.snapshot.kind,draft.title,draft.description,draft.authorName,draft.excerpt,snapshot,draft.status,size]);
-      return fromRow(r.rows[0]);
+        [randomUUID(),owner,draft.snapshot.kind,draft.title,draft.description,draft.authorName,draft.excerpt,snapshot,checkId?"pending":draft.status,size]);
+      const record=fromRow(r.rows[0]);
+      if(draft.offerTerms) record.offer=await market.addOffer(c,record.id,owner,note,record.createdAt,draft.offerTerms,draft.sourceCopyId,matches);
+      if(checkId)await c.query("INSERT INTO igseek_space.cases(post_id,reporter_id,reason,evidence) VALUES($1,$2,'authorship',$3)",[record.id,owner,"Точное совпадение с ранее полученной копией "+checkId+". Требуется проверка происхождения. Это не решение о нарушении."]);
+      return record;
     });
   }
   async remove(id:string,owner:string){
-    return transaction(await this.pool(),async c=>!!(await c.query("DELETE FROM igseek_space.posts WHERE id=$1::uuid AND owner_id=$2 RETURNING id",[id,owner])).rowCount);
-  }
-  async report(id:string,owner:string,reason:SpaceReportReason){
     return transaction(await this.pool(),async c=>{
-      const post=await c.query<{owner_id:string;status:SpaceStatus}>("SELECT owner_id,status FROM igseek_space.posts WHERE id=$1::uuid FOR UPDATE",[id]);
-      if(!post.rows[0]||post.rows[0].owner_id===owner) return false;
+      await market.lockLineage(c,id);
+      const r=await c.query("SELECT id FROM igseek_space.posts WHERE id=$1 AND owner_id=$2 AND NOT withdrawn FOR UPDATE",[id,owner]);if(!r.rowCount)return false;
+      const archived=await c.query("SELECT 1 FROM igseek_space.acquisitions WHERE post_id=$1 LIMIT 1",[id]);
+      if(archived.rowCount)await c.query("UPDATE igseek_space.posts SET withdrawn=true WHERE id=$1",[id]);
+      else {
+        await c.query("DELETE FROM igseek_space.offers WHERE post_id=$1",[id]);
+        await c.query("DELETE FROM igseek_space.posts WHERE id=$1",[id]);
+      }return true;
+    });
+  }
+  async report(id:string,owner:string,reason:SpaceReportReason,evidence?:string){
+    return transaction(await this.pool(),async c=>{
+      await market.lockLineage(c,id);
+      const post=await c.query<{owner_id:string;status:SpaceStatus}>("SELECT owner_id,status FROM igseek_space.posts WHERE id=$1::uuid AND NOT withdrawn FOR UPDATE",[id]);
+      if(!post.rows[0])return false;
+      if(reason==="authorship"||reason==="appeal"){
+        if(!evidence?.trim())throw new SpaceInputError("evidence_required","Опишите, что должен проверить модератор.");
+        if(post.rows[0].status!=="public"&&post.rows[0].owner_id!==owner)return false;
+        await consume(c,"case:user:"+owner,10);await consume(c,"case:all",300);
+        await c.query(`INSERT INTO igseek_space.cases(post_id,reporter_id,reason,evidence) VALUES($1,$2,$3,$4)
+         ON CONFLICT(post_id,reporter_id,reason) DO UPDATE SET evidence=excluded.evidence,created_at=now(),resolved=false`,[id,owner,reason,evidence]);return true;
+      }
+      if(post.rows[0].owner_id===owner) return false;
       const previous=await c.query("SELECT 1 FROM igseek_space.reports WHERE post_id=$1::uuid AND reporter_id=$2",[id,owner]);
       if(previous.rowCount) return true;
       if(post.rows[0].status!=="public") return false;
@@ -226,7 +273,12 @@ export class PostgresSpaceStore implements SpaceStore {
   }
   async moderate(id:string,decision:SpaceModerationDecision){
     return transaction(await this.pool(),async c=>{
-      if(decision==="reject") return !!(await c.query("DELETE FROM igseek_space.posts WHERE id=$1::uuid RETURNING id",[id])).rowCount;
+      await market.lockLineage(c,id);
+      const locked=await c.query("SELECT id FROM igseek_space.posts WHERE id=$1 FOR UPDATE",[id]);if(!locked.rowCount)return false;
+      await c.query("UPDATE igseek_space.cases SET resolved=true WHERE post_id=$1",[id]);
+      if(decision==="reject"){
+        await c.query("UPDATE igseek_space.posts SET status='quarantined' WHERE id=$1",[id]);return true;
+      }
       const result=await c.query("UPDATE igseek_space.posts SET status=$2 WHERE id=$1::uuid RETURNING id",[id,decision==="approve"?"public":"quarantined"]);
       if(result.rowCount&&decision==="approve") await c.query("DELETE FROM igseek_space.reports WHERE post_id=$1::uuid",[id]);
       return !!result.rowCount;

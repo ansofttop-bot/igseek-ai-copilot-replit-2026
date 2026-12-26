@@ -136,7 +136,7 @@ test("pending image/private review, report concealment and moderator ACL",async(
 });
 test("storage failure is not an empty success or fabricated post",async()=>{
   const h=handler(new PostgresSpaceStore(()=>{throw Error("unexpected secret database value");}));
-  for(const [query,method,token,body] of [["?health=1","GET",undefined,undefined],["","GET",undefined,undefined],["","POST",owner,chat()]] as const) {
+  for(const [query,method,token,body] of [["?health=1","GET",undefined,undefined],["","GET",undefined,undefined],["","POST",owner,{...chat(),offer:{priceMinor:0,buyerLimit:1,copyLimit:1,terms:""}}]] as const) {
     const response=await request(h,query,method,token,body);
     assert.equal(response.status,503);
     const error=await response.json();

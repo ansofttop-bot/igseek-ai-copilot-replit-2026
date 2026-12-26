@@ -545,6 +545,18 @@ export async function persistSyncedEditBranch(uid:string, request:SyncBranchRequ
   }
 }
 
+// Atomic import from an acquired Space copy into the actual private chat store.
+let acquisitionStore: import('./space-store').PostgresSpaceStore | undefined;
+export async function importSyncedSpaceChat(uid:string,copyId:string) {
+  const {commitAcquiredChat,ImportFailure}=await import('./space-chat-import-server');
+  if(!await ensurePostgresSyncTable())throw new ImportFailure('unavailable');
+  const {PostgresSpaceStore}=await import('./space-store');
+  acquisitionStore ??= new PostgresSpaceStore();
+  const copy=await acquisitionStore.copy(uid,copyId);
+  const sql=await syncPool().connect();
+  try{return await commitAcquiredChat(sql,syncTable(),uid,copyId,copy);}finally{sql.release();}
+}
+
 export async function checkSyncStorageHealth():Promise<boolean>{
  if(!(await ensurePostgresSyncTable()))return false;
  try{

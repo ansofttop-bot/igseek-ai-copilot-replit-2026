@@ -6,6 +6,8 @@ import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import type { CastCardContext } from "@/components/workspace/CastCard";
 import { castIntent } from "@/lib/cast-intent";
 import { isCastText, CAST_LIMITS } from "@/lib/cast-contract";
+import type { ImportSpaceChat } from "@/components/space/SpaceMarket";
+import { acquisitionBranchId, acquisitionOfThread, openAcquiredChat } from "@/lib/space-chat-import";
 import type { SpacePublicationDraft } from "@/components/space/SpaceView";
 import { buildSpaceAppSnapshot, buildSpaceChatSnapshot, buildSpaceImageSnapshot } from "@/lib/space-source-draft";
 import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
@@ -3777,6 +3779,9 @@ function Index() {
       // Keep the new IDs stable while this dialog remains open, including a retry
       // after the server committed but its receipt did not get back to the phone.
       const branch=preparedFork.current?.choice===editChoice ? preparedFork.current.branch : prepareEditBranch(messages,id,draft,title);
+      if(preparedFork.current?.choice!==editChoice && acquisitionOfThread(chat)){
+        Object.assign(branch.header,{id:acquisitionBranchId(chat,branch.header.id)});
+      }
       preparedFork.current={choice:editChoice,branch};
       if (isGuest) {
         persistGuestBranch(window.localStorage,GUEST_STORE_KEY,chat,branch);
@@ -4021,6 +4026,20 @@ function Index() {
     setSpaceDraft({owner: verifiedOwner, draft});
     setTab("space");
   }, [verifiedOwner, requireSpaceAuth, setTab]);
+  const importAcquiredChat: ImportSpaceChat = async ({id}) => {
+    if(input.length||attachments.length){
+      toast.info(lang==='ru'?'В чате остался черновик. Сохраните или отправьте его перед открытием копии.':'There is a draft in your chat. Save or send it before opening this copy.');
+      throw Error('space_import_draft');
+    }
+    const account=subscriptionFirebaseAuth.currentUser;
+    const current=()=>!!verifiedOwner && !!account && !account.isAnonymous && account.uid===verifiedOwner &&
+      subscriptionFirebaseAuth.currentUser===account && ownerRef.current===verifiedOwner && editScope.current.tab==='space';
+    const chatId=await openAcquiredChat(id,getSpaceToken,current);
+    if(!current()||deletedChatIdsRef.current.has(chatId))throw Error('space_import_deleted');
+    // The regular scoped chat listener loads the buyer's snapshot (or subsequent
+    // edits). Never hydrate from listing text or dispatch the composer/model.
+    await loadChat(chatId,true);
+  };
   const castContext: CastCardContext = useMemo(() => ({
     getToken:getSpaceToken, ownerId:verifiedOwner, scopeId:activeChatId, onRequireAuth:requireSpaceAuth,
     model, reasoningEffort:subscriptionState.isPro ? effort : "low",
@@ -4363,13 +4382,28 @@ function Index() {
     { icon: Download, label: t("Export chat") + " (.md)", run: exportChat },
     { icon: Share2, label: lang === "ru" ? "Опубликовать в Space" : "Publish to Space", spacePublish: "chat" as const,
       disabled: !activeChatId || !messages.length || isSending || isLocked,
-      run: () => {
+      run: async () => {
         if (!verifiedOwner) { requireSpaceAuth(); return; }
         if (chatHistoryOwner !== verifiedOwner || !activeChatId || editScope.current.chat !== activeChatId ||
           editScope.current.tab !== "chat" || isSending || isLocked) return;
         const snapshot = buildSpaceChatSnapshot(messages,verifiedOwner);
         if (!snapshot) {
           toast.info(lang === "ru" ? "Нет подходящего текста или диалог слишком длинный для Space." : "No shareable text or the conversation exceeds Space limits.");
+          return;
+        }
+        const sourceCopyId=acquisitionOfThread(activeChatId);
+        if(sourceCopyId){
+          // Cannot discard lineage on the normal Share path, including an edited
+          // fork. Do not offer publication as original when quotas/read fail.
+          try{
+            const [{getSpaceCopy},{copyToDraft}]=await Promise.all([import("@/lib/space-client"),import("@/components/space/SpaceMarket")]);
+            const copy=await getSpaceCopy(sourceCopyId,await getSpaceToken());
+            if(editScope.current.chat!==activeChatId||editScope.current.tab!=="chat"||ownerRef.current!==verifiedOwner||subscriptionFirebaseAuth.currentUser?.uid!==verifiedOwner)return;
+            if(copy.id!==sourceCopyId||copy.kind!=="chat"||copy.remainingQuantity<1)throw Error('space_resale_unavailable');
+            openSpaceDraft({...copyToDraft(copy),snapshot});
+          }catch{
+            if(editScope.current.chat===activeChatId&&editScope.current.tab==="chat"&&ownerRef.current===verifiedOwner)toast.info(lang==="ru"?"Не удалось подтвердить право на перепубликацию. Проверьте копию и её лимиты в Space.":"Resale rights could not be confirmed. Check your copy and its limits in Space.");
+          }
           return;
         }
         openSpaceDraft({title:lang === "ru" ? "Диалог IGseek" : "IGseek conversation", snapshot});
@@ -4713,7 +4747,7 @@ function Index() {
                   {tab === "space" && (
                     <TabWrap key="space">
                       <Suspense fallback={<div role="status" className="p-3 text-muted-foreground">Space…</div>}>
-                        <SpaceView accountId={verifiedOwner} getToken={getSpaceToken} isGuest={!verifiedOwner}
+                        <SpaceView accountId={verifiedOwner} getToken={getSpaceToken} isGuest={!verifiedOwner} onImportChat={verifiedOwner ? importAcquiredChat : undefined}
                           draft={verifiedOwner && spaceDraft?.owner === verifiedOwner ? spaceDraft.draft : null}
                           onClearDraft={clearSpaceDraft} onRequestAuth={requireSpaceAuth} lang={lang} />
                       </Suspense>

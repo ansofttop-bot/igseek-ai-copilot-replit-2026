@@ -3,9 +3,10 @@ import { bounded, readJson } from "./isolated-text-http";
 import {
   SPACE_KINDS, SPACE_PAGE_MAX, SPACE_REQUEST_BYTES_MAX, spaceIdSchema,
   spaceMutationSchema, spaceSnapshotSchema,
-  type SpaceKind, type SpacePost, type SpaceSummary,
+  type SpaceKind, type SpacePost, type SpaceSummary, type SpaceSimilarityView, type SpaceSnapshot,
 } from "./space-contract";
 import { PostgresSpaceStore, type SpaceCursor, type SpaceListRecord, type SpaceRecord, type SpaceStore } from "./space-store";
+import { findSpaceSimilarities } from "./space-similarity";
 import { prepareSpacePublication, SpaceInputError } from "./space-validation";
 
 type Actor={uid:string;signInProvider?:string;email?:string;emailVerified?:boolean};
@@ -23,13 +24,34 @@ function summary(p:SpaceListRecord|SpaceRecord, actor?:Actor):SpaceSummary {
   // moderation reports, or any private source object to a client.
   return {
     id:p.id,kind:p.kind,title:p.title,description:p.description,authorName:p.authorName,
-    createdAt:p.createdAt,excerpt:p.excerpt,mine:!!actor&&p.ownerId===actor.uid,status:p.status,
+    ...(p.offer?{offer:p.offer,...(p.offer.similarities?.length?{similarities:p.offer.similarities}:{})}:{}),
+    createdAt:p.createdAt,excerpt:p.offer?p.description.slice(0,180):p.excerpt,mine:!!actor&&p.ownerId===actor.uid,status:p.status,
   };
 }
-function publicPost(p:SpaceRecord,actor?:Actor):SpacePost{
+function publicPost(p:SpaceRecord,actor?:Actor,moderator=false):SpacePost{
+  if(p.offer&&p.ownerId!==actor?.uid&&!moderator)return summary(p,actor);
   const snapshot=spaceSnapshotSchema.parse(p.snapshot);
   if(snapshot.kind!==p.kind) throw Error("Invalid stored snapshot");
   return {...summary(p,actor),snapshot};
+}
+async function matchOwn(store:SpaceStore,uid:string,draft:{title:string;description?:string;snapshot:SpaceSnapshot},excludeId?:string):Promise<SpaceSimilarityView[]> {
+  if(!store.candidates)return [];
+  const found:{score:number;view:SpaceSimilarityView}[]=[];
+  // Advisory only: compare up to 16 recently acquired same-kind, still public
+  // projects. No private payload is sent to any external service.
+  await store.matchBudget?.(uid);
+  {
+    const rows=await store.candidates(uid,draft.snapshot.kind,0);
+    const candidates=rows.filter(r=>r.id!==excludeId);
+    for(const result of await findSpaceSimilarities(draft,candidates)){
+      const r=candidates.find(x=>x.id===result.id);if(!r?.history.length)continue;
+      const root=r.history[0];
+      if(!found.some(x=>x.view.id===r.id))found.push({score:result.score,view:{id:r.id,title:r.title,rootId:root.id,rootTitle:root.title,rootAuthor:root.authorName,
+       rootCreatedAt:root.createdAt,rootPriceMinor:root.priceMinor,rootCurrency:root.currency,history:r.history,reasons:result.reasons}});
+    }
+
+  }
+  return found.sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.view);
 }
 function encodeCursor(p:SpaceListRecord):string {
   return Buffer.from(p.createdAt+"|"+p.id,"utf8").toString("base64url");
@@ -63,7 +85,7 @@ export function createSpaceHandler(deps:Dependencies){
       const params=new URL(req.url).searchParams;
       const seen=new Set<string>();
       for(const [key] of params) {
-        if(!["id","kind","cursor","limit","mine","review","health"].includes(key)||seen.has(key)) return failure(400,"invalid_query","Неверный запрос Space.");
+        if(!["id","kind","cursor","limit","mine","review","health","library","copy","similarity","cases"].includes(key)||seen.has(key)) return failure(400,"invalid_query","Неверный запрос Space.");
         seen.add(key);
       }
       if(req.method==="GET"&&params.get("health")==="1"&&params.size===1){
@@ -72,13 +94,32 @@ export function createSpaceHandler(deps:Dependencies){
       const actor=await authenticate(req,deps.verify);
       const moderator=!!actor&&(deps.moderators().has(actor.uid)||(actor.emailVerified===true&&typeof actor.email==="string"&&deps.moderatorEmails?.().has(actor.email.trim().toLowerCase())===true));
       if(req.method==="GET"){
+        if(params.has("library")||params.has("copy")||params.has("cases")){
+          if(!actor)return signIn();
+          if(params.size!==1)return failure(400,"invalid_query","Неверный запрос Space.");
+          if(params.has("library")){if(params.get("library")!=="1"||!deps.store.library)return failure(400,"invalid_query","Неверный запрос библиотеки.");return json({ok:true,items:await deps.store.library(actor.uid)});}
+          const isCase=params.has("cases");
+          if(isCase&&!moderator)return forbidden();
+          const id=spaceIdSchema.safeParse(params.get(isCase?"cases":"copy"));if(!id.success)return notFound();
+          if(isCase&&deps.store.cases)return json({ok:true,items:await deps.store.cases(id.data)});
+          if(isCase||!deps.store.copy)return notFound();
+          const copy=await deps.store.copy(actor.uid,id.data);if(!copy)return notFound();
+          return json({ok:true,copy});
+        }
+        if(params.has("similarity")&&(!params.has("id")||params.get("similarity")!=="1"))return failure(400,"invalid_query","Неверный запрос Space.");
         if(params.has("id")) {
-          if(params.size!==1) return failure(400,"invalid_query","Неверный запрос Space.");
+          if(params.size!==(params.has("similarity")?2:1)) return failure(400,"invalid_query","Неверный запрос Space.");
           const parsed=spaceIdSchema.safeParse(params.get("id"));
           if(!parsed.success) return notFound();
           const item=await deps.store.get(parsed.data,actor?.uid,moderator);
           if(!item||item.status!=="public"&&item.ownerId!==actor?.uid&&!moderator) return notFound();
-          return json({ok:true,post:publicPost(item,actor)});
+          const post=publicPost(item,actor,moderator);
+          if(params.has("similarity")){
+            if(!actor)return signIn();
+            const personal=await matchOwn(deps.store,actor.uid,item,item.id);
+            return json({ok:true,post,similarities:personal});
+          }
+          return json({ok:true,post});
         }
         if(params.has("health")||params.has("mine")&&params.get("mine")!=="1"||params.has("review")&&params.get("review")!=="1"||params.has("mine")&&params.has("review")) return failure(400,"invalid_query","Неверный запрос Space.");
         const mine=params.get("mine")==="1",review=params.get("review")==="1";
@@ -90,7 +131,7 @@ export function createSpaceHandler(deps:Dependencies){
         if(!limit||limit>SPACE_PAGE_MAX)return failure(400,"invalid_limit","Неверный размер страницы.");
         const cursor=rawCursor===null?undefined:decodeCursor(rawCursor);
         const records=await deps.store.list({kind:rawKind as SpaceKind||undefined,cursor,limit:limit+1,...(mine?{owner:actor!.uid}:{}),...(review?{review:true as const}:{})});
-        const eligible=records.filter(r=>mine?r.ownerId===actor!.uid:review?r.status!=="public":r.status==="public");
+        const eligible=records.filter(r=>mine?r.ownerId===actor!.uid:review?r.status!=="public"||r.openCase===true:r.status==="public"&&!r.offer?.soldOut);
         const page=eligible.slice(0,limit);
         return json({ok:true,items:page.map(p=>summary(p,actor)),nextCursor:eligible.length>limit?encodeCursor(page[page.length-1]):null,canModerate:moderator});
       }
@@ -109,13 +150,36 @@ export function createSpaceHandler(deps:Dependencies){
       if(!parsed.success)return failure(400,"invalid_payload","Проверьте содержимое публикации и согласие на публичный доступ.");
       const body=parsed.data;
       if(body.action==="publish"){
+        if(deps.store.requiresOffer&&!body.offer)return failure(400,"offer_required","Обновите Space и укажите условия публикации.");
         const draft=prepareSpacePublication(body,actor.uid);
-        const record=await deps.store.publish(actor.uid,draft);
+        const matches=!body.sourceCopyId ? await matchOwn(deps.store,actor.uid,draft):[];
+        const record=await deps.store.publish(actor.uid,draft,matches);
         if(record.ownerId!==actor.uid) throw Error("Invalid publication owner");
-        return json({ok:true,post:publicPost(record,actor)},201);
+        return json({ok:true,post:publicPost(record,actor),similarities:matches},201);
+      }
+      if(body.action==="acquire"){
+        if(!deps.store.acquire)return failure(503,"unavailable","Получение копий пока недоступно.");
+        const previous=await deps.store.priorClaim?.(actor.uid,body.id,body.requestId,body.quantity);
+        if(previous)return json({ok:true,copy:previous,similarities:[]});
+        // Advisory comparison runs before any mutation; never put the buyer's
+        // own matched IDs in shared listing metadata or another person's receipt.
+        const item=await deps.store.get(body.id,actor.uid,false);
+        const matches=item&&item.status==="public"&&item.offer?.priceMinor===0?await matchOwn(deps.store,actor.uid,item,item.id):[];
+        const copy=await deps.store.acquire(actor.uid,body.id,body.requestId,body.quantity);
+        return json({ok:true,copy,similarities:matches});
+      }
+      if(body.action==="editCopy"){
+        if(!deps.store.editCopy||!deps.store.copy)return failure(503,"unavailable","Сохранение копии пока недоступно.");
+        // Keep private copies private; private text/app is never executed here.
+        // Raster gains the same metadata/format stripping as an original listing.
+        let snapshot=body.snapshot;
+        if(snapshot.kind==="image")snapshot=prepareSpacePublication({action:"publish",confirmed:true,title:"Копия",snapshot},actor.uid).snapshot;
+        await deps.store.editCopy(actor.uid,body.id,{snapshot,title:body.title});
+        const copy=await deps.store.copy(actor.uid,body.id);
+        return json({ok:true,copy});
       }
       if(body.action==="report"){
-        if(!await deps.store.report(body.id,actor.uid,body.reason))return notFound();
+        if(!await deps.store.report(body.id,actor.uid,body.reason,body.evidence))return notFound();
         return json({ok:true});
       }
       if(body.action==="moderate"){

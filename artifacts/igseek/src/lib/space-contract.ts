@@ -18,7 +18,7 @@ export const SPACE_KINDS = ["chat", "app", "image"] as const;
 export type SpaceKind = typeof SPACE_KINDS[number];
 export const SPACE_STATUSES = ["public", "pending", "quarantined"] as const;
 export type SpaceStatus = typeof SPACE_STATUSES[number];
-export const SPACE_REPORT_REASONS = ["privacy", "harm", "spam", "other"] as const;
+export const SPACE_REPORT_REASONS = ["privacy", "harm", "spam", "other", "authorship", "appeal"] as const;
 export type SpaceReportReason = typeof SPACE_REPORT_REASONS[number];
 export const SPACE_MODERATION_DECISIONS = ["approve", "hide", "reject"] as const;
 export type SpaceModerationDecision = typeof SPACE_MODERATION_DECISIONS[number];
@@ -49,21 +49,41 @@ export const spaceSnapshotSchema = z.discriminatedUnion("kind", [
 export type SpaceSnapshot = z.infer<typeof spaceSnapshotSchema>;
 
 export const spaceIdSchema = z.string().uuid().transform(id => id.toLowerCase());
+export const SPACE_CURRENCIES = ["RUB","USD","EUR"] as const;
+export type SpaceCurrency = typeof SPACE_CURRENCIES[number];
+export const spaceOfferSchema = z.object({
+  priceMinor:z.number().int().min(0).max(1_000_000_000), currency:z.enum(SPACE_CURRENCIES).nullable().optional(),
+  buyerLimit:z.number().int().min(1).max(10000), copyLimit:z.number().int().min(1).max(10000),
+  terms:sizedText(600),
+}).strict().refine(o=>o.priceMinor===0||!!o.currency, {message:"Укажите валюту цены."});
+export type SpaceOfferTerms=z.infer<typeof spaceOfferSchema>;
+export type SpaceHistoryEntry={terms:string;transfer?:{acquiredAt:string;quantity:number;priceMinor:number;currency:SpaceCurrency|null};id:string;title:string;authorName:string;createdAt:string;priceMinor:number;currency:SpaceCurrency|null};
+export type SpaceOfferView=Omit<SpaceOfferTerms,"currency">&{
+  currency:SpaceCurrency|null;buyers:number;sold:number;remaining:number;soldOut:boolean;checkoutAvailable:false;
+  rootId:string;rootTitle:string;rootAuthor:string;rootCreatedAt:string;rootPriceMinor:number;rootCurrency:SpaceCurrency|null;
+  sourceId:string|null;history:SpaceHistoryEntry[];similarities?:SpaceSimilarityView[];
+};
+export type SpaceSimilarityView=Pick<SpaceOfferView,"rootId"|"rootTitle"|"rootAuthor"|"rootCreatedAt"|"rootPriceMinor"|"rootCurrency"|"history">&{id:string;title:string;reasons:string[]};
+export type SpaceCopySummary={id:string;postId:string;title:string;kind:SpaceKind;authorName:string;acquiredAt:string;priceMinor:number;quantity:number;remainingQuantity:number;offer:SpaceOfferView};
+export type SpaceCopy=SpaceCopySummary & {snapshot:SpaceSnapshot;originalSnapshot:SpaceSnapshot};
+export const spaceAcquireSchema=z.object({action:z.literal("acquire"),id:spaceIdSchema,requestId:spaceIdSchema,confirmed:z.literal(true),quantity:z.number().int().min(1).max(10000)}).strict();
+export const spaceEditCopySchema=z.object({action:z.literal("editCopy"),id:spaceIdSchema,title:sizedText(SPACE_TITLE_MAX,1),snapshot:spaceSnapshotSchema,confirmed:z.literal(true)}).strict();
 export const spacePublishSchema = z.object({
   action: z.literal("publish"), confirmed: z.literal(true), title: sizedText(SPACE_TITLE_MAX, 1),
   description: sizedText(SPACE_DESCRIPTION_MAX).optional(),
   authorName: sizedText(SPACE_AUTHOR_MAX, 1).optional(), snapshot: spaceSnapshotSchema,
+  offer:spaceOfferSchema.optional(), sourceCopyId:spaceIdSchema.optional(),
 }).strict();
 export type SpacePublishBody = z.infer<typeof spacePublishSchema>;
 export const spaceReportSchema = z.object({
-  action: z.literal("report"), id: spaceIdSchema, reason: z.enum(SPACE_REPORT_REASONS),
+  action: z.literal("report"), id: spaceIdSchema, reason: z.enum(SPACE_REPORT_REASONS), evidence:sizedText(1500).optional(),
 }).strict();
 export type SpaceReportBody = z.infer<typeof spaceReportSchema>;
 export const spaceModerationSchema = z.object({
   action: z.literal("moderate"), id: spaceIdSchema, decision: z.enum(SPACE_MODERATION_DECISIONS),
 }).strict();
 export type SpaceModerationBody = z.infer<typeof spaceModerationSchema>;
-export const spaceMutationSchema = z.discriminatedUnion("action", [spacePublishSchema, spaceReportSchema, spaceModerationSchema]);
+export const spaceMutationSchema = z.discriminatedUnion("action", [spacePublishSchema, spaceReportSchema, spaceModerationSchema,spaceAcquireSchema,spaceEditCopySchema]);
 
 export type SpaceSummary = {
   id: string;
@@ -75,7 +95,9 @@ export type SpaceSummary = {
   excerpt: string;
   mine: boolean;
   status: SpaceStatus;
+  offer?:SpaceOfferView;
+  similarities?:SpaceSimilarityView[];
 };
-export type SpacePost = SpaceSummary & { snapshot: SpaceSnapshot };
+export type SpacePost = SpaceSummary & { snapshot?: SpaceSnapshot };
 export type SpaceListResult = { ok: true; items: SpaceSummary[]; nextCursor: string | null; canModerate: boolean };
 export type SpacePostResult = { ok: true; post: SpacePost };

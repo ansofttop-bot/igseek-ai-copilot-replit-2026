@@ -50,12 +50,11 @@ function unsafePrivate(text: string, owner: string, app = false): boolean {
   }
   return false;
 }
-export function prepareSpacePublication(body: SpacePublishBody, owner: string): {
-  title: string; description: string; authorName: string; snapshot: SpaceSnapshot; excerpt: string; status: SpaceStatus;
-} {
+export function prepareSpacePublication(body: SpacePublishBody, owner: string) {
   let snapshot = body.snapshot;
   const description = body.description || "", authorName = body.authorName || "Автор Space";
-  const fields = [body.title,description,authorName];
+  const fields = [body.title,description,authorName,body.offer?.terms||""];
+  if(body.sourceCopyId&&!body.offer) throw new SpaceInputError("offer_required","Для перепубликации укажите условия.");
   if (snapshot.kind === "chat") fields.push(...snapshot.messages.map(m=>m.content));
   const plain = fields.map(decodeForReview);
   const app = snapshot.kind === "app" ? decodeForReview(snapshot.html) : "";
@@ -71,8 +70,8 @@ export function prepareSpacePublication(body: SpacePublishBody, owner: string): 
     snapshot={ kind:"image",dataUrl };
     status="pending"; // actual image content must be reviewed by a moderator
   }
-  const excerptSource=description || (snapshot.kind === "chat" ? snapshot.messages[0].content : snapshot.kind === "app" ? "Приложение Engine" : "Изображение");
+  const excerptSource=description || (body.offer ? "Проект Space" : snapshot.kind === "chat" ? snapshot.messages[0].content : snapshot.kind === "app" ? "Приложение Engine" : "Изображение");
   const excerpt=Array.from(excerptSource.replace(/\s+/gu," ").trim()).slice(0,180).join("");
-  return { title:body.title, description, authorName, snapshot, excerpt, status };
+  return { title:body.title, description, authorName, snapshot, excerpt, status, ...(body.offer?{offerTerms:body.offer}:{}), ...(body.sourceCopyId?{sourceCopyId:body.sourceCopyId}:{}) };
 }
-export type PreparedSpacePublication = ReturnType<typeof prepareSpacePublication>;
+export type PreparedSpacePublication = Omit<ReturnType<typeof prepareSpacePublication>,"status"> & {status:SpaceStatus};

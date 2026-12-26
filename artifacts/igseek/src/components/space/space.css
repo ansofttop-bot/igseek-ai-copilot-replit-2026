@@ -143,3 +143,29 @@ html body .igseek-dialog-content.ig-space-dialog {
   html body .igseek-dialog-content.ig-space-dialog {padding:.95rem;}
 }
 @media (prefers-reduced-motion:reduce) {.ig-space-spinner {animation:none;}.ig-space :is(button,a),.ig-space-dialog :is(button,a) {transition:none;}}
+/* Wrap whole controls or words, not Cyrillic button labels. Titles/content
+   may still wrap anywhere, including long author-supplied identifiers. */
+.ig-space-header {flex-wrap:wrap;}
+.ig-space-header-heading {flex:1 1 11rem;}
+.ig-space-header .ig-space-button {flex:0 0 auto;white-space:nowrap;min-inline-size:max-content;}
+.ig-space-button,.ig-space-icon-button,.ig-space-scopes button,.ig-space-filters button {word-break:normal;overflow-wrap:normal;hyphens:none;max-inline-size:100%;}
+.ig-space-actions .ig-space-button,.ig-space-draft-actions .ig-space-button {flex:0 1 auto;min-inline-size:min-content;}
+.ig-space-scopes button,.ig-space-filters button {flex:none;}
+.ig-space-scopes {column-gap:.8rem;row-gap:0;}
+.ig-market-fields,.ig-market-offer,.ig-market-origin,.ig-market-warning {border:1px solid var(--ig-ui-border);border-radius:10px;padding:.65rem .8rem;min-width:0;margin:0;}
+.ig-market-fields,.ig-market-offer {display:grid;gap:.7rem;}
+.ig-market-fields legend,.ig-market-price strong {font-weight:620;}
+.ig-market-fields legend {font-size:.88rem;padding:0 .25rem;}
+.ig-market-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.6rem;}
+.ig-market-offer p,.ig-market-warning p,.ig-market-origin p,.ig-market-library span {font-size:.82rem;line-height:1.55;margin:0;color:var(--ig-ui-muted);white-space:pre-wrap;overflow-wrap:anywhere;}
+.ig-market-price {display:flex;align-items:baseline;justify-content:space-between;gap:.4rem;flex-wrap:wrap;}
+.ig-market-price span {font-size:.79rem;color:var(--ig-ui-muted);}
+.ig-market-origin {padding:0 .65rem;background:var(--ig-ui-sunken);font-size:.83rem;}
+.ig-market-origin summary {cursor:pointer;padding:.7rem 0;min-height:44px;overflow-wrap:break-word;}
+.ig-market-origin>div {padding:0 0 .65rem;}
+.ig-market-origin ol {margin:.5rem 0 0;padding-inline-start:1.25rem;}
+.ig-market-origin li+li {margin-top:.45rem;}
+.ig-market-origin li span {display:block;color:var(--ig-ui-muted);}
+.ig-market-origin :is(strong,span),.ig-market-warning strong {overflow-wrap:anywhere;}
+.ig-market-warning {display:grid;gap:.4rem;}
+@media(max-width:399px){.ig-space-header-heading {flex-basis:8rem;}.ig-space-header-symbol {display:none;}}

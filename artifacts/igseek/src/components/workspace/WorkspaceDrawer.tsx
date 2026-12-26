@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Bookmark,
@@ -203,6 +203,7 @@ export function WorkspaceDrawer({
             {history ? (
               <ChatHistory
                 {...history}
+                searching={searching}
                 query={query ?? ""}
                 selectedProject={selectedProject}
                 setSelectedProject={setSelectedProject}
@@ -263,6 +264,7 @@ export function WorkspaceDrawer({
 function ChatHistory(
   props: HistoryProps & {
     query: string;
+    searching: boolean;
     selectedProject: string;
     setSelectedProject: (id: string) => void;
     editing: string | null;
@@ -271,8 +273,19 @@ function ChatHistory(
 ) {
   const { chats, projects, loading, query, selectedProject, setSelectedProject, editing, setEditing } = props;
   const t = useT();
+  const [expanded, setExpanded] = useState(false);
   const untitled = t("New chat");
   const { matches, projectId, filtered } = drawerHistory(chats, projects, selectedProject, query, untitled);
+
+  // Search and project selection always expose all matching conversations.
+  const previewLimit = 6;
+  const limited = !props.searching && !filtered && matches.length > previewLimit;
+  const rows = limited && !expanded ? matches.slice(0, previewLimit) : matches;
+  const reveal = limited && <button type="button" className="seek-history-reveal" aria-expanded={expanded}
+    onClick={() => setExpanded(value => !value)}>
+    {t(expanded ? "Show less" : "Show more")}
+    {!expanded && <span>({matches.length - previewLimit})</span>}<ChevronDown aria-hidden="true" />
+  </button>;
 
   return (
     <>
@@ -298,7 +311,7 @@ function ChatHistory(
           </label>
         )}
       </div>
-      {matches.map((chat) => {
+      {rows.map((chat, index) => {
         const { id, is_saved: saved } = chat;
         const engine = props.engineChatIds.has(id);
         const current = props.activeChatId === id;
@@ -306,59 +319,62 @@ function ChatHistory(
         const file = props.files?.get(id);
         const Icon = engine ? CodeXml : saved ? Bookmark : MessageSquare;
         return (
-          <div key={id} className="seek-history" data-active={current}>
-            {editing === id ? (
-              <input
-                autoFocus
-                aria-label={t("Rename")}
-                maxLength={120}
-                defaultValue={chat.title}
-                onFocus={(event) => event.currentTarget.select()}
-                onBlur={(event) => {
-                  const next = event.currentTarget.value.trim();
-                  setEditing(null);
-                  if (next && next !== chat.title) props.onRename(id, next);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
-                }}
-              />
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="seek-history-open"
-                  aria-current={current ? "true" : undefined}
-                  title={title}
-                  onClick={() => props.onSelect(id, engine)}
-                >
-                  {props.isGenerating(id) ? (
-                    <Loader2 className="animate-spin" aria-label={t("Loading…")} />
-                  ) : (
-                    <Icon aria-hidden="true" />
-                  )}
-                  {engine && <span className="sr-only">{t("Engine")} </span>}
-                  {saved && <span className="sr-only">{t("Saved")} </span>}
-                  <span className="seek-history-title">
-                    <span dir="auto">{title}</span>
-                    {file && <FilePreview file={file} />}
-                  </span>
-                </button>
-                <ActionMenu
-                  label={`${t("More")} · ${title}`}
-                  actions={[
-                    { label: t("Rename"), icon: Pencil, run: () => setEditing(id) },
-                    {
-                      label: t(saved ? "Unsave chat" : "Save chat"),
-                      icon: saved ? BookmarkMinus : Bookmark,
-                      run: () => props.onSave(id, !saved),
-                    },
-                    { label: t("Delete"), icon: Trash2, run: () => props.onDelete(chat) },
-                  ]}
+          <Fragment key={id}>
+            <div className="seek-history" data-active={current}>
+              {editing === id ? (
+                <input
+                  autoFocus
+                  aria-label={t("Rename")}
+                  maxLength={120}
+                  defaultValue={chat.title}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onBlur={(event) => {
+                    const next = event.currentTarget.value.trim();
+                    setEditing(null);
+                    if (next && next !== chat.title) props.onRename(id, next);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
+                  }}
                 />
-              </>
-            )}
-          </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="seek-history-open"
+                    aria-current={current ? "true" : undefined}
+                    title={title}
+                    onClick={() => props.onSelect(id, engine)}
+                  >
+                    {props.isGenerating(id) ? (
+                      <Loader2 className="animate-spin" aria-label={t("Loading…")} />
+                    ) : (
+                      <Icon aria-hidden="true" />
+                    )}
+                    {engine && <span className="sr-only">{t("Engine")} </span>}
+                    {saved && <span className="sr-only">{t("Saved")} </span>}
+                    <span className="seek-history-title">
+                      <span dir="auto">{title}</span>
+                      {file && <FilePreview file={file} />}
+                    </span>
+                  </button>
+                  <ActionMenu
+                    label={`${t("More")} · ${title}`}
+                    actions={[
+                      { label: t("Rename"), icon: Pencil, run: () => setEditing(id) },
+                      {
+                        label: t(saved ? "Unsave chat" : "Save chat"),
+                        icon: saved ? BookmarkMinus : Bookmark,
+                        run: () => props.onSave(id, !saved),
+                      },
+                      { label: t("Delete"), icon: Trash2, run: () => props.onDelete(chat) },
+                    ]}
+                  />
+                </>
+              )}
+            </div>
+            {index === previewLimit - 1 && reveal}
+          </Fragment>
         );
       })}
       {!matches.length && (

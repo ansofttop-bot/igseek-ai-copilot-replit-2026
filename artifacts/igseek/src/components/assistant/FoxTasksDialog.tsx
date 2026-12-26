@@ -254,9 +254,12 @@ export function FoxTasksDialog({open, onOpenChange, uid, en, liveTaskId, onSignI
             </button>
           )}
         </div>
-        <div ref={controlsRef} />
+        <div className="ig-fox-actions">
+          <h3 className="ig-fox-section-label">{en ? "Tools" : "Инструменты"}</h3>
+          <div ref={controlsRef} />
+        </div>
         <section className="ig-fox-menu-tasks" aria-labelledby="ig-fox-tasks-heading">
-          <h3 id="ig-fox-tasks-heading" className="mb-3 text-sm font-semibold">{en ? "Tasks" : "Задачи"}</h3>
+          <h3 id="ig-fox-tasks-heading" className="ig-fox-section-label">{en ? "Tasks" : "Задачи"}</h3>
           <FoxTasksBody key={uid ?? "guest"} uid={uid} en={en} liveTaskId={liveTaskId}
             onSignIn={() => leave(onSignIn)} onOpenTask={id => leave(() => onOpenTask(id))} />
         </section>

@@ -1,0 +1,150 @@
+/* Only navigation chrome and labelled actions. Preserve emergency wrapping in
+   messages, files, receipts, and user-provided titles. Components that render a
+   logo, editor, code or icon alone must keep their existing geometry. */
+.ig-ui-button:not(.ig-ui-button--icon),
+[data-testid="workspace-file-card"] > button,
+.ig-profile-modes button,
+.seek-choice .seek-choice-body button,
+.seek-grid button {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+[data-testid="workspace-file-card"] > button {
+  /* The surrounding row already wraps: move the complete button, not its final letter. */
+  flex: 0 0 auto;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+@media (max-width: 32rem) {
+  /* The number of tools per row adapts to their longest localized labels. */
+  .seek-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
+}
+
+/* The drawer has a single scrolling region; keep its search and account actions
+   pinned, even when text is enlarged or the soft keyboard has opened. */
+.seek-drawer {
+  --drawer-edge: clamp(.85rem, 4vw, 1.25rem);
+  width: min(91vw, 22rem);
+}
+.seek-drawer .seek-drawer-head { padding-block-end: 1rem; }
+.seek-drawer .seek-drawer-body { padding-block-start: .25rem; }
+.seek-drawer .seek-drawer-body nav {
+  gap: .25rem;
+  padding-block-end: 1rem;
+  margin-block-end: .625rem;
+  border-block-end: 1px solid var(--ig-ui-border);
+}
+.seek-drawer .seek-drawer-body nav button {
+  min-block-size: max(46px, 2.85rem);
+  padding-inline: .75rem;
+  border-radius: .7rem;
+  gap: .875rem;
+  font-size: .9375rem;
+  line-height: 1.4;
+  overflow-wrap: normal;
+}
+.seek-drawer .seek-history-head { padding-block: .35rem; column-gap: .5rem; }
+.seek-drawer .seek-history-head h2, .ig-chat-rail-history h2 { font-size: .8125rem; font-weight: 600; }
+.seek-drawer .seek-history + .seek-history { margin-block-start: .1875rem; }
+.seek-drawer .seek-history .seek-history-open { min-block-size: max(46px, 2.85rem); }
+.seek-drawer button.seek-history-reveal {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  width: 100%;
+  min-block-size: 44px;
+  padding: .5rem .75rem;
+  border-radius: .6rem;
+  color: var(--ig-ui-secondary);
+  font-size: .8125rem;
+}
+.seek-drawer .seek-history-reveal svg { inline-size: .9rem; }
+.seek-drawer .seek-history-reveal[aria-expanded=true] svg { transform: rotate(180deg); }
+@media (min-width: 1080px) {
+  .ig-chat-rail .ig-chat-rail-body { padding: 1.125rem .875rem; }
+  .ig-chat-rail .ig-chat-rail-body button { min-block-size: max(44px, 2.75rem); border-radius: .6rem; }
+  .ig-chat-rail .ig-chat-rail-body nav {
+    display: grid; gap: .1875rem; margin-block: .75rem;
+    padding-block: .875rem; border-block-start: 0;
+  }
+}
+
+/* Keep the mode switch, tools, and tasks legible as three groups instead of
+   one wall of controls. Tool rows stay flat, with no second layer of cards. */
+[role=dialog].ig-fox-menu {
+  inline-size: min(calc(100vw - 1.25rem), 29rem);
+  max-inline-size: none;
+  padding: clamp(1rem, 3.8vw, 1.5rem);
+  gap: 1rem;
+  border-radius: 1.25rem;
+}
+.ig-fox-menu > header {
+  display: flex; align-items: center; min-block-size: 2rem;
+  padding-inline-end: 2.8rem;
+}
+.ig-fox-menu > header h2 { font-size: 1.125rem; line-height: 1.4; }
+.ig-fox-menu > button.absolute {
+  display: grid; place-items: center;
+  inset-inline: auto .5rem; inset-block-start: .5rem;
+  inline-size: 44px; block-size: 44px; border-radius: .7rem;
+}
+.ig-fox-menu .ig-fox-menu-scroll { padding: 3px; scroll-padding-block: .5rem; }
+[role=dialog].ig-fox-menu .ig-fox-menu-modes {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.3rem), 1fr));
+  padding: .25rem; gap: .25rem; border-radius: .8rem;
+}
+[role=dialog].ig-fox-menu .ig-fox-menu-modes button {
+  gap: .4rem; border-radius: .6rem; line-height: 1.4; padding-inline: .45rem;
+  overflow-wrap: normal; word-break: normal;
+}
+.ig-fox-menu .ig-fox-actions { margin-block: 1.35rem 1rem; }
+.ig-fox-menu .ig-fox-section-label {
+  margin: 0 0 .45rem; padding-inline: .5rem;
+  color: var(--ig-ui-muted); font-size: .8125rem; font-weight: 600; line-height: 1.45;
+}
+[role=dialog].ig-fox-menu .ig-fox-menu-tools { margin: 0; gap: .2rem; }
+[role=dialog].ig-fox-menu .ig-fox-menu-tools > button,
+[role=dialog].ig-fox-menu .ig-fox-menu-tools > div:not(.ig-fox-menu-effort) > button {
+  min-block-size: max(46px, 2.85rem); padding: .65rem .55rem;
+  gap: .8rem; border-radius: .65rem;
+  font-size: .9375rem; line-height: 1.4; overflow-wrap: normal; word-break: normal;
+}
+.ig-fox-menu .ig-fox-menu-tools > button > svg,
+.ig-fox-menu .ig-fox-menu-tools > div > button > svg { color: var(--ig-ui-muted); }
+[role=dialog].ig-fox-menu .ig-fox-menu-tasks { padding: 1rem .25rem .25rem; }
+.ig-fox-menu .ig-fox-menu-effort { row-gap: .5rem; }
+/* In the secondary Assistant settings sheet, allow the options to change
+   columns rather than breaking «Автопилот» or «Настройки» mid-word. */
+.ig-assistant-panel .ig-profile-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr));
+  gap: .35rem;
+}
+.ig-assistant-panel .ig-profile-modes button {
+  min-block-size: 44px; padding: .5rem .3rem;
+  white-space: normal; word-break: normal; overflow-wrap: normal;
+}
+@media (max-width: 39rem) {
+  .seek-directory .seek-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.75rem), 1fr)); }
+  .seek-directory .seek-grid button { overflow-wrap: normal; }
+}
+/* A secondary value must never steal the last few letters of the setting's
+   title. In narrow settings (also when text is enlarged), stack the value
+   under its label. User-entered values/email can still wrap as a last resort. */
+.seek-settings[role=dialog] section { container-type: inline-size; }
+.seek-settings[role=dialog] section button > span {
+  overflow-wrap: normal; word-break: normal;
+}
+@container (max-width: 22rem) {
+  .seek-settings[role=dialog] section button:has(> em) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: .7rem; row-gap: .2rem;
+  }
+  .seek-settings[role=dialog] section button:has(> em) > svg:first-child { grid-area: 1 / 1 / 3; }
+  .seek-settings[role=dialog] section button:has(> em) > span { grid-area: 1 / 2; }
+  .seek-settings[role=dialog] section button > em {
+    grid-area: 2 / 2; min-width: 0; max-width: 100%; text-align: start;
+  }
+  .seek-settings[role=dialog] section button:has(> em) > svg:last-child { grid-area: 1 / 3 / 3; }
+}

@@ -1,5 +1,7 @@
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { SyncBranchSchema, SyncMutationSchema } from "../../lib/sync-contract";
+import { spaceChatImportRequest } from "../../lib/space-chat-import";
+import { ImportFailure } from "../../lib/space-chat-import-server";
 import { BranchFailure } from "../../lib/chat-edit-branch";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
@@ -7,6 +9,7 @@ import {
   checkSyncStorageHealth,
   deleteSyncedDocs,
   isSyncStorageDurable,
+  importSyncedSpaceChat,
   listSyncedDocsWithStatus,
   persistSyncedEditBranch,
   upsertSyncedDoc,
@@ -89,6 +92,17 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
 
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       const raw=await req.json().catch(()=>null);
+      if(raw?.action==="import_space_chat") {
+        if(!authed.signInProvider||authed.signInProvider==='anonymous')return jsonResponse({code:'auth_required'},401);
+        const body=spaceChatImportRequest.safeParse(raw);
+        if(req.method!=='POST'||!body.success)return jsonResponse({code:'invalid_space_import'},400);
+        try{return jsonResponse(await importSyncedSpaceChat(authed.id,body.data.copyId));}
+        catch(error){
+          if(error instanceof ImportFailure&&error.code==='not_found')return jsonResponse({code:'copy_not_found'},404);
+          if(error instanceof ImportFailure&&error.code==='deleted')return jsonResponse({code:'space_import_deleted'},410);
+          return jsonResponse({code:'space_import_unconfirmed',durable:false},503,30);
+        }
+      }
       if(raw?.action==="fork_chat") {
         if(authed.signInProvider==="anonymous")return jsonResponse({error:"Требуется авторизация аккаунта."},401);
         const branch=SyncBranchSchema.safeParse(raw);
