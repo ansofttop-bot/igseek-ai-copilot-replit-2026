@@ -21,26 +21,6 @@
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) > .seek-head {
-  min-height: 60px;
-  max-width: none;
-  padding: 6px var(--seek-gutter);
-  margin: 0;
-  border-bottom: 1px solid var(--ig-ui-border);
-  background: var(--ig-ui-bg);
-}
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) > .seek-head :is(.seek-round,.seek-model-trigger,.seek-actions),
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]):has(form.seek-compose) .seek-head > :is(button.seek-round:enabled, button.seek-model-trigger:enabled, .seek-actions:has(> button.seek-wave:enabled:only-child)) {
-  background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
-  border-radius: var(--ig-ui-radius-md,8px);
-}
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]):has(form.seek-compose) .seek-head > :is(button.seek-round:enabled,button.seek-model-trigger:enabled,.seek-actions:has(> button.seek-wave:enabled:only-child))::before { content: none; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-head :is(.seek-round,.seek-actions button) { width: 44px; height: 44px; border-radius: 8px; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-head .seek-brand { font-size: 1.1875rem; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-head .seek-model-trigger { min-height: 44px; padding-inline: 10px 8px; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-head .seek-brand b { color: inherit; }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-head .seek-wave { color: var(--ig-ui-secondary); }
-.seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-head svg:not(.seek-model-trigger svg) { width: 20px; height: 20px; stroke-width: 1.65; }
 .seek-shell[data-page="chat"] :is(.seek-chat:not(:has(.seek-welcome)),.seek-input-area) { max-width: 720px; }
 .seek-shell[data-page="chat"] .seek-welcome { padding-block: 12px 10px; }
 .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-signal { width: min(105%, 820px); height: clamp(90px, 14dvh, 156px); margin-block-end: 8px; }
@@ -344,9 +324,9 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 @media (max-height:520px) { .ig-welcome-deck { margin-block-start: 14px; } }
 @media (forced-colors:active) { .ig-welcome-card,.ig-welcome-underlay,.ig-welcome-underlay::after { background: Canvas; border-color: CanvasText; } }
 
-/* Original three independent controls on New Chat only.
-   No shared bar, border or background; active chat and sidebar stay Goop. */
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head {
+/* Shared chat chrome: each control is a separate capsule/circle in both
+   welcome and active dialogue; the latter retains its independent More button. */
+.seek-shell[data-page="chat"] > .seek-head {
   min-height: 60px;
   max-width: none;
   padding: 6px clamp(16px,5vw,24px);
@@ -354,14 +334,18 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   border: 0;
   background: transparent;
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-actions {
+.seek-shell[data-page="chat"] > .seek-head .seek-actions {
   background: transparent;
   border: 0;
   box-shadow: none;
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head > .seek-round,
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head > .seek-model-trigger,
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-wave {
+.seek-shell[data-page="chat"] > .seek-head .seek-actions:has(> button:nth-child(2)) {
+  gap: 6px;
+  padding-inline: 0;
+}
+.seek-shell[data-page="chat"] > .seek-head > .seek-round,
+.seek-shell[data-page="chat"] > .seek-head > .seek-model-trigger,
+.seek-shell[data-page="chat"] > .seek-head .seek-actions > button {
   position: relative;
   color: var(--ig-ui-text);
   background: var(--ig-ui-sunken);
@@ -369,47 +353,57 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   border-radius: 999px;
   box-shadow: none;
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head :is(.seek-round,.seek-wave) {
+.seek-shell[data-page="chat"] > .seek-head :is(.seek-round,.seek-actions > button) {
   width: 46px;
   height: 46px;
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-model-trigger {
+.seek-shell[data-page="chat"] > .seek-head .seek-model-trigger {
   height: 46px;
   min-height: 44px;
   padding-inline: 16px 13px;
 }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-brand { font-size: 20px; }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-brand b { color: inherit; }
-.seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-wave svg { width: 25px; height: 25px; stroke-width: 2.15; }
+.seek-shell[data-page="chat"] > .seek-head .seek-brand { font-size: 20px; }
+.seek-shell[data-page="chat"] > .seek-head .seek-brand b { color: inherit; }
+.seek-shell[data-page="chat"] > .seek-head .seek-wave svg { width: 25px; height: 25px; stroke-width: 2.15; }
 @media (not (forced-colors:active)) and (not (prefers-contrast:more)) and (not (prefers-reduced-transparency:reduce)) {
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-    .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head > :is(.seek-round,.seek-model-trigger),
-    .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-wave {
+    .seek-shell[data-page="chat"] > .seek-head > :is(.seek-round,.seek-model-trigger),
+    .seek-shell[data-page="chat"] > .seek-head .seek-actions > button {
       background: rgb(255 255 255 / 11%);
       border-color: rgb(97 113 137 / 30%);
       -webkit-backdrop-filter: blur(3px) saturate(117%);
       backdrop-filter: blur(3px) saturate(117%);
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 13%), 0 2px 6px -4px rgb(0 0 0 / 24%);
     }
-    .dark .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head > :is(.seek-round,.seek-model-trigger),
-    .dark .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-wave {
+    .dark .seek-shell[data-page="chat"] > .seek-head > :is(.seek-round,.seek-model-trigger),
+    .dark .seek-shell[data-page="chat"] > .seek-head .seek-actions > button {
       background: rgb(255 255 255 / 4%);
       border-color: rgb(255 255 255 / 23%);
     }
   }
 }
 @media (hover:hover) {
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head > :is(.seek-round,.seek-model-trigger):enabled:hover,
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-wave:enabled:hover {
+  .seek-shell[data-page="chat"] > .seek-head > :is(.seek-round,.seek-model-trigger):enabled:hover,
+  .seek-shell[data-page="chat"] > .seek-head .seek-actions > button:enabled:hover {
     background-color: var(--ig-ui-hover);
   }
 }
 @media(max-width:359px) {
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head :is(.seek-round,.seek-wave) { width:44px; height:44px; }
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-brand { font-size:18px; }
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-model-trigger { padding-inline:12px 10px; }
+  .seek-shell[data-page="chat"] > .seek-head :is(.seek-round,.seek-actions > button) { width:44px; height:44px; }
+  .seek-shell[data-page="chat"] > .seek-head .seek-brand { font-size:18px; }
+  .seek-shell[data-page="chat"] > .seek-head .seek-model-trigger { padding-inline:12px 10px; }
 }
 @media(forced-colors:active) {
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head > :is(.seek-round,.seek-model-trigger),
-  .seek-shell[data-page="chat"][data-new-chat="true"] > .seek-head .seek-wave { background:Canvas; color:CanvasText; border-color:ButtonText; }
+  .seek-shell[data-page="chat"] > .seek-head > :is(.seek-round,.seek-model-trigger),
+  .seek-shell[data-page="chat"] > .seek-head .seek-actions > button { background:Canvas; color:CanvasText; border-color:ButtonText; }
+}
+
+.seek-shell[data-page="chat"] > .seek-head .seek-model-trigger .seek-brand i { display: none; }
+/* At narrow widths the action rail must retain two distinct accessible targets. */
+@media(max-width:359px) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) > .seek-head {
+    grid-template-columns: minmax(0,1fr) auto auto;
+    gap: 5px;
+  }
+  .seek-shell[data-page="chat"] > .seek-head .seek-actions:has(> button:nth-child(2)) { gap: 4px; }
 }
