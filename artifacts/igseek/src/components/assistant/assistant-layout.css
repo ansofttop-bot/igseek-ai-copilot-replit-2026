@@ -4,14 +4,16 @@
 /* The header is a floating foreground layer, not a boxed toolbar. */
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
   position:relative; z-index:20; isolation:isolate; pointer-events:none; overflow:visible;
-  padding-block:4px 0; margin-block-end:0; background:transparent; border:0;
+  --ig-ime-header-rest:4px;
+  padding-block:var(--ig-ime-header-rest) 0; margin-block-end:0; background:transparent; border:0;
 }
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before {
   content:""; position:absolute; z-index:-1; pointer-events:none;
   /* Keep the floating avatar readable, then fade the background and blur
      together across the header edge instead of cutting them off below it.
      This is a painted layer only: it never changes the scroll padding. */
-  --ig-fox-scrim-tail:clamp(40px,6.5dvh,60px);
+  --ig-fox-scrim-rest:clamp(40px,6.5dvh,60px);
+  --ig-fox-scrim-tail:var(--ig-fox-scrim-rest);
   --ig-fox-scrim-mask:linear-gradient(to bottom,
     #000 0%,
     #000 calc(100% - var(--ig-fox-scrim-tail) - 46px),
@@ -30,9 +32,11 @@
   -webkit-mask-image:var(--ig-fox-scrim-mask); mask-image:var(--ig-fox-scrim-mask);
 }
 @media (max-height:34rem) {
-  .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before { --ig-fox-scrim-tail:26px; }
+  .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before { --ig-fox-scrim-rest:26px; }
 }
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before { --ig-fox-scrim-tail:22px; }
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before {
+  --ig-fox-scrim-tail:calc(22px + (var(--ig-fox-scrim-rest) - 22px) * var(--ig-ime-rest,0));
+}
 @media (prefers-reduced-transparency:reduce),(forced-colors:active) {
   .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before {
     -webkit-backdrop-filter:none; backdrop-filter:none;
@@ -41,7 +45,8 @@
 }
 
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
-  margin-block-start:5px; align-self:start; pointer-events:auto;
+  --ig-ime-menu-rest:5px;
+  margin-block-start:var(--ig-ime-menu-rest); align-self:start; pointer-events:auto;
 }
 .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {
   --fox-size:clamp(88px,13.4dvh,124px);
@@ -153,7 +158,26 @@
   .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:52px;inset-block-start:0;}
   .ig-a-welcome {margin-block-start:.6rem;}
 }
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:44px;inset-block-start:0;}
+/* Follow the actual IME reveal, including the last frame after blur. Keep the
+   fully open and fully closed sizes; never tween the shell behind the OS. */
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] {
+  --ig-ime-rest:calc(1 - var(--ig-ime-compact,1));
+  --ig-fox-rest-size:clamp(88px,13.4dvh,124px);
+  --ig-fox-rest-lift:-8px;
+}
+@media (min-height:34.01rem) {
+  :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"]:has([data-assistant-appearance=kitsun]) {
+    --ig-fox-rest-size:clamp(110px,16.75dvh,150px);
+    --ig-fox-rest-lift:-19px;
+  }
+}
+@media (max-height:34rem) {
+  :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] {--ig-fox-rest-size:52px;--ig-fox-rest-lift:0px;}
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {
+  --fox-size:calc(44px + (var(--ig-fox-rest-size) - 44px) * var(--ig-ime-rest));
+  inset-block-start:calc(var(--ig-fox-rest-lift) * var(--ig-ime-rest));
+}
 @media (forced-colors:active) {
   .ig-fox-menu-modes button[aria-pressed=true] {border:1px solid ButtonText;}
   .ig-a-mark {background:CanvasText;}
@@ -194,9 +218,24 @@
   .seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {padding-block-start:.75rem;scroll-padding-block-start:.75rem;}
   .seek-shell[data-page="assistant"] .ig-fox-caption {min-block-size:2rem;}
 }
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] [data-fox-float-host] {margin-block-start:0;}
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {padding-block-start:3px;scroll-padding-block-start:3px;}
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-fox-caption {min-block-size:2rem;}
+@media (max-height:34rem) {
+  :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] [data-fox-float-host] {--ig-fox-overlap-layout:0px;}
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] [data-fox-float-host] {
+  --ig-ime-overlap:var(--ig-fox-overlap-layout,var(--ig-fox-overlap,0px));
+  margin-block-start:calc(-1 * var(--ig-ime-overlap) * var(--ig-ime-rest));
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {
+  --ig-ime-feed-inset:calc(3px + (var(--ig-ime-overlap) + .75rem - 3px) * var(--ig-ime-rest));
+  padding-block-start:var(--ig-ime-feed-inset);
+  scroll-padding-block-start:var(--ig-ime-feed-inset);
+}
+@media (min-height:34.01rem) {
+  :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-fox-caption {
+    min-block-size:calc(2rem + 1rem * var(--ig-ime-rest));
+  }
+}
+
 
 /* Only the reference character is a little taller than the circular brand mark.
    Keep the same horizontal identity, name button, and keyboard-collapse behavior. */
@@ -205,8 +244,10 @@
     --fox-size:clamp(110px,16.75dvh,150px);
     inset-block-start:-19px;
   }
-  :root:not([data-ig-keyboard-open]) .seek-shell[data-page="assistant"]:has([data-assistant-appearance=kitsun]) .ig-a-welcome {
-    margin-block-start:max(.3rem,calc(clamp(1.35rem,8dvh,5rem) - 59px));
+  .seek-shell[data-page="assistant"]:has([data-assistant-appearance=kitsun]) .ig-a-welcome {
+    --ig-welcome-tall:clamp(1.35rem,8dvh,5rem);
+    --ig-welcome-idle:max(.3rem,calc(var(--ig-welcome-tall) - 59px));
+    margin-block-start:calc(var(--ig-welcome-idle) + (var(--ig-welcome-tall) - var(--ig-welcome-idle)) * var(--ig-ime-compact,0));
   }
 }
 /* An empty welcome has no conversation passing behind the avatar. Keep its

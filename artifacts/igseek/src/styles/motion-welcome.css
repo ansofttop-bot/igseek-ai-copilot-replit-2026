@@ -11,6 +11,12 @@
     --ig-welcome-nudge: -2px;
   }
 
+  .seek-shell[data-new-chat="true"] .ig-welcome-deck[data-direction="previous"] {
+    --ig-welcome-inline: -5px;
+  }
+  .seek-shell[data-new-chat="true"]:dir(rtl) .ig-welcome-deck[data-direction="previous"] {
+    --ig-welcome-inline: 5px;
+  }
   .seek-shell[data-new-chat="true"] .seek-welcome:not(.seek-intro) > h1 {
     animation: ig-welcome-greet var(--ig-motion-slow, 280ms) var(--ig-welcome-settle) backwards;
   }

@@ -14,20 +14,20 @@
 
   /* @starting-style only applies when a surface first renders, not when React
      appends tokens, timers tick, the user scrolls or a neighboring turn moves. */
-  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:nth-last-child(-n+2) > [data-assistant-bubble],
-  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:last-child > :is(.ig-a-turn-actions,.ig-assistant-receipt),
+  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn][data-assistant-arrival] > [data-assistant-bubble],
+  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn][data-assistant-arrival]:last-child > :is(.ig-a-turn-actions,.ig-assistant-receipt),
   .seek-shell[data-page="assistant"] .ig-a-feed [data-assistant-inline-tool],
   .seek-shell[data-page="assistant"] [data-fox-float-host] > button {
-    transition: opacity var(--ig-motion-fast, 120ms) ease-out,
+    transition: opacity var(--ig-motion-normal, 220ms) ease-out,
                 translate var(--ig-motion-normal, 220ms) var(--ig-motion-ease-out, ease-out);
   }
   @starting-style {
-    .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:nth-last-child(-n+2) > [data-assistant-bubble],
-    .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:last-child > :is(.ig-a-turn-actions,.ig-assistant-receipt),
+    .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn][data-assistant-arrival] > [data-assistant-bubble],
+    .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn][data-assistant-arrival]:last-child > :is(.ig-a-turn-actions,.ig-assistant-receipt),
     .seek-shell[data-page="assistant"] .ig-a-feed [data-assistant-inline-tool],
     .seek-shell[data-page="assistant"] [data-fox-float-host] > button {
-      opacity: .7;
-      translate: 0 3px;
+      opacity: .8;
+      translate: 0 4px;
     }
   }
 

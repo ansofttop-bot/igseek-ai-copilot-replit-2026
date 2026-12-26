@@ -853,7 +853,8 @@
 /* Let the fox sit lower in both Assistant views; the sidebar stays up in the corner.
    The normal Chat header does not use this identity. */
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
-  padding-block-start: clamp(16px, 3.2dvh, 30px);
+  --ig-ime-header-rest:clamp(16px, 3.2dvh, 30px);
+  padding-block-start: var(--ig-ime-header-rest);
 }
 .ig-assistant-header-identity:has(.ig-fox-trigger) {
   --fox-size: clamp(96px, 14dvh, 128px);
@@ -909,14 +910,15 @@
 
 @media (max-height: 32rem) {
   .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
-    padding-block-start: 4px;
+    --ig-ime-header-rest:4px;
+    padding-block-start: var(--ig-ime-header-rest);
   }
   .ig-assistant-header-identity:has(.ig-fox-trigger) {
     --fox-size: clamp(28px, calc(100dvh / 8 - 28px), 38px);
   }
 }
 :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
-  padding-block-start: 0;
+  padding-block-start: calc(var(--ig-ime-header-rest,4px) * var(--ig-ime-rest,0));
 }
 :root[data-ig-keyboard-open] .ig-assistant-header-identity:has(.ig-fox-trigger) {
   --fox-size: clamp(24px, calc(var(--ig-keyboard-height, 100dvh) / 8 - 28px), 38px);
@@ -952,11 +954,12 @@
    Keep the real controls and their hit areas; recover space from chrome and
    the expanded composer rather than letting it overlap the message pane. */
 :root[data-ig-keyboard-open] .seek-shell:has(.ig-assistant-header-identity) {
-  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  padding-block-start:max(env(safe-area-inset-top),calc(14px * var(--ig-ime-rest,0) + env(safe-area-inset-top) * var(--ig-ime-compact,1)));
+  padding-block-end:calc(var(--seek-safe) * var(--ig-ime-rest,0) + env(safe-area-inset-bottom) * var(--ig-ime-compact,1));
 }
 :root[data-ig-keyboard-open] .seek-head:has(.ig-assistant-header-identity) { margin-bottom: 0; }
-:root[data-ig-keyboard-open] .ig-assistant-view .seek-foot { padding-block: 0; }
-:root[data-ig-keyboard-open] .ig-assistant-view [role="region"] { padding-block: 3px; }
+:root[data-ig-keyboard-open] .ig-assistant-view .seek-foot { padding-block: 0 calc(.5rem * var(--ig-ime-rest,0)); }
+:root[data-ig-keyboard-open] .ig-assistant-view > div > .ig-a-feed[role="region"] { padding-block:calc(3px + (.75rem - 3px) * var(--ig-ime-rest,0)); }
 :root[data-ig-keyboard-open] .ig-assistant-view .seek-compose[data-expanded="true"] { padding-block: 3px; }
 :root[data-ig-keyboard-open] .ig-assistant-view .seek-compose[data-expanded="true"] > textarea { margin-bottom: 0; padding-block: 1px; }
 .ig-assistant-view .seek-foot { flex-shrink: 0; }
@@ -1324,15 +1327,17 @@
 }
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
   align-self: start;
-  margin-block-start: calc(-1 * clamp(16px, 3.2dvh, 30px));
+  --ig-ime-menu-rest:calc(-1 * clamp(16px, 3.2dvh, 30px));
+  margin-block-start:var(--ig-ime-menu-rest);
 }
 @media (max-height: 32rem) {
   .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
-    margin-block-start: -4px;
+    --ig-ime-menu-rest:-4px;
+    margin-block-start:var(--ig-ime-menu-rest);
   }
 }
 :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
-  margin-block-start: 0;
+  margin-block-start:calc(var(--ig-ime-menu-rest,0px) * var(--ig-ime-rest,0));
 }
 
 .ig-fox-menu {

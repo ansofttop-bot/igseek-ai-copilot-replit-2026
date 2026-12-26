@@ -51,8 +51,18 @@ for (const [width, height, theme, reducedMotion] of [[360, 800, 'dark', 'no-pref
     const example=feed.locator('.ig-a-examples[open] > p'); await example.waitFor(); assert.equal(await keyframe(example),motion ? 'ig-am-settle' : 'none');
     const name=page.locator('.ig-fox-name-edit'); await name.click(); await page.getByTestId('assistant-name-dialog').waitFor(); await page.keyboard.press('Escape'); await page.getByTestId('assistant-name-dialog').waitFor({state:'hidden'}); await page.waitForFunction(()=>document.activeElement?.classList.contains('ig-fox-name-edit'));
     assert.equal(await name.evaluate(e=>document.activeElement===e),true);
-    await form.locator('textarea').fill('Explain the weather in two sentences.'); await form.locator('button[type=submit]').click();
+    const field = form.locator('textarea'), send = form.locator('button[type=submit]');
+    await field.fill('Explain the weather in two sentences.');
+    const focused = () => field.evaluate(el => el.ownerDocument.activeElement === el);
+    await field.dispatchEvent('compositionstart');
+    if (width < 600) await send.tap(); else await send.click();
+    assert.equal(await feed.locator('[data-assistant-turn="user"]').count(), 0, 'IME candidate must not submit or clear draft');
+    assert.equal(await focused(), true);
+    await field.dispatchEvent('compositionend');
+    if (width < 600) await send.tap(); else await field.press('Enter');
     await page.waitForFunction(()=>typeof window.emitFrame==='function');
+    assert.equal(await focused(), width >= 600, 'dismiss only the mobile editing session');
+    await field.fill('Keep this next draft');
     const frame = (name, data) => page.evaluate(([n,d])=>window.emitFrame(n,d),[name,data]);
     const receipt=feed.locator('.ig-assistant-receipt');
     await frame('tool_activity',{id:1,tool:'web_search',state:'running'});await receipt.waitFor();
@@ -60,6 +70,26 @@ for (const [width, height, theme, reducedMotion] of [[360, 800, 'dark', 'no-pref
     if(motion) await page.waitForFunction(()=>window.bubbleArrivals.assistant===1);
     await frame('delta',' Tomorrow may differ.');
     await page.waitForFunction(()=>document.querySelector('[data-assistant-bubble="assistant"]')?.textContent.includes('Tomorrow'));
+    assert.equal(await focused(), true, 'later stream chunks must not close a reopened keyboard');
+    assert.equal(await field.inputValue(), 'Keep this next draft');
+    // Long growth while following, then an intentional scroll away. A later
+    // chunk may not move the reader; an explicit jump returns to the tail.
+    await frame('delta', ' Additional fixture words.'.repeat(420));
+    const atBottom=()=>page.waitForFunction(()=>{ const f=document.querySelector('.ig-a-feed'); return f && f.scrollHeight-f.clientHeight>200 && f.scrollHeight-f.clientHeight-f.scrollTop<=2; });
+    await atBottom();
+    // A small deliberate upward scroll during streaming is still reading intent.
+    const nearTail = await feed.evaluate(el => {const y=el.scrollTop-24; el.scrollTop=y; return y;});
+    const jump=page.getByRole('button',{name:'Jump to latest'}); await jump.waitFor({timeout:1800});
+    await frame('delta',' Small tail check.');
+    await page.waitForFunction(()=>document.querySelector('[data-assistant-bubble="assistant"]').textContent.includes('Small tail check.'));
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.ok(Math.abs((await feed.evaluate(el=>el.scrollTop))-nearTail)<=2, 'small reader scroll should not be overridden');
+    await feed.evaluate(el => {el.scrollTop=70;});
+    await jump.waitFor();
+    await frame('delta',' Additional detail.'.repeat(160)+' Last chunk.');
+    await page.waitForFunction(()=>document.querySelector('[data-assistant-bubble="assistant"]').textContent.includes('Last chunk.'));
+    assert.ok(Math.abs((await feed.evaluate(el=>el.scrollTop))-70)<=2, 'reading position must not move by itself');
+    await jump.click(); await atBottom();
     await frame('tool_activity',{id:1,tool:'web_search',state:'complete'}); await frame('done',{});
     const completion=receipt.locator('button.is-done > .ig-exec-done-ico');await completion.waitFor();
     assert.equal(await keyframe(completion),motion ? 'ig-am-ink' : 'none');

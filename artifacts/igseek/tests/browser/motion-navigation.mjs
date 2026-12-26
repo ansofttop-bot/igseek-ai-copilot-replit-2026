@@ -59,11 +59,44 @@ for (const [width, height, language, motion] of [
     const drawerButton=head.locator(".seek-round"), modelButton=head.locator(".seek-model-trigger");
     const drawer=page.locator(".seek-drawer"), sheet=page.locator(".ig-model-sheet");
     const name=locator=>locator.evaluate(e=>getComputedStyle(e).animationName);
+    const reversible = motion !== "reduce" && await page.evaluate(()=>CSS.supports("transition-behavior: allow-discrete"));
+    const entryName = fallback => motion === "reduce" ? "none" : reversible ? "ig-nav-presence-in" : fallback;
+    if (reversible) await page.evaluate(() => {
+      const freezeFirstTravel = e => {
+        if (e.propertyName !== "transform" || !e.target.matches(".seek-drawer[data-state=open]")) return;
+        const slide = e.target.getAnimations().find(a => a.transitionProperty==="transform");
+        if (!slide) return;
+        slide.pause(); slide.currentTime=85;
+        document.removeEventListener("transitionrun", freezeFirstTravel);
+      };
+      document.addEventListener("transitionrun", freezeFirstTravel);
+    });
     // Focus the originating control explicitly, including on touch platforms
     // where native tap-focus is OS-dependent. Exercise the keyboard path too.
     await drawerButton.focus(); await page.keyboard.press("Enter");
     await drawer.waitFor();
-    assert.equal(await name(drawer),motion==="reduce"?"none":"seek-drawer-in");
+    assert.equal(await name(drawer),entryName("seek-drawer-in"));
+    if (reversible) {
+      // Escape during entry, before the drawer reaches its final position.
+      // Compare samples around the state change, not machine-dependent timing.
+      await page.waitForFunction(()=>document.querySelector(".seek-drawer")?.getAnimations()
+        .some(a=>a.transitionProperty==="transform" && a.playState==="paused"),{},{timeout:2000});
+      const probe = await drawer.evaluate(async el => {
+        const slide = el.getAnimations().find(a => a.transitionProperty==="transform");
+        if (!slide) throw Error("drawer transition disappeared");
+        slide.pause(); slide.currentTime=85;
+        const before = el.getBoundingClientRect().left;
+        el.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));
+        await Promise.resolve();
+        const after = el.getBoundingClientRect().left;
+        return { before, after, phase: el.dataset.state };
+      });
+      assert.equal(probe.phase,"closed");
+      assert.ok(Math.abs(probe.before)>3,"drawer should start closing before reaching its rest position");
+      assert.ok(Math.abs(probe.before-probe.after)<3,"drawer must not snap open on early dismissal");
+      await drawer.waitFor({state:"detached"});
+      await drawerButton.press("Enter"); await drawer.waitFor();
+    }
     await page.keyboard.press("Tab");
     assert.ok(await drawer.evaluate(e=>e.contains(document.activeElement)));
     // A real, nested Radix popover restores focus to its own trigger without
@@ -72,20 +105,39 @@ for (const [width, height, language, motion] of [
     await action.focus(); await page.keyboard.press("Enter");
     const pop = page.locator(".seek-menu");
     await pop.waitFor();
-    assert.equal(await name(pop),motion==="reduce"?"none":"seek-float-in");
+    assert.equal(await name(pop),entryName("seek-float-in"));
     await page.keyboard.press("Escape"); await pop.waitFor({state:"detached"});
     await page.waitForFunction(()=>document.activeElement?.matches(".seek-history [aria-haspopup]"));
     await page.keyboard.press("Escape"); await drawer.waitFor({state:"detached"});
     await page.waitForFunction(()=>document.activeElement?.matches(".seek-head .seek-round"));
     await modelButton.focus(); await page.keyboard.press("Enter");
     await sheet.waitFor();
-    assert.equal(await name(sheet), motion==="reduce"?"none":"seek-float-in");
+    assert.equal(await name(sheet), entryName("seek-float-in"));
     const style=await sheet.evaluate(e=>({top:e.offsetTop,width:e.offsetWidth}));
     assert.ok(style.width>0 && style.width<=width && style.top<=68);
     assert.equal(await sheet.evaluate(e=>getComputedStyle(e).borderTopLeftRadius),"22px");
+    const resized = page.evaluate(() => new Promise(resolve => {
+      const el = document.querySelector(".ig-model-sheet");
+      const source = el.querySelector(".seek-choice-body").offsetHeight;
+      const observer = new MutationObserver(() => {
+        const body = el.querySelector(".seek-choice-body[data-level=detail]");
+        if (!body) return;
+        observer.disconnect();
+        const keys = body.getAnimations().flatMap(a => a.effect?.getKeyframes() || []).filter(k=>k.height);
+        resolve({ source, keys:keys.map(k=>parseFloat(k.height)) });
+      });
+      observer.observe(el,{childList:true,subtree:true});
+    }));
     await sheet.locator(".seek-choice-link").last().click();
     const detail=sheet.locator(".seek-choice-body[data-level=detail]");
     await detail.waitFor();
+    const span = await resized;
+    if (motion === "reduce") assert.deepEqual(span.keys, []);
+    else {
+      assert.equal(span.keys.length,2,"model details should resize within the existing dialog");
+      assert.ok(Math.abs(span.source-span.keys[0])<2);
+      assert.notEqual(span.keys[0],span.keys[1]);
+    }
     assert.equal(await name(detail),motion==="reduce"?"none":"seek-step-in");
     await page.keyboard.press("Escape"); await sheet.locator("[data-level=root]").waitFor();
     await page.keyboard.press("Escape"); await sheet.waitFor({state:"detached"});

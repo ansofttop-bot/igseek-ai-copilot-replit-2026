@@ -7,6 +7,11 @@
   --ig-motion-slow: 340ms;
   --ig-motion-ease-out: cubic-bezier(.20,.75,.22,1);
   --ig-motion-ease-in-out: cubic-bezier(.4,0,.2,1);
+  /* Travel and removal have different distances: short fade for local feedback,
+     enough runway for a full-width drawer without a slow tail. */
+  --ig-motion-travel: 280ms;
+  --ig-motion-dismiss: 170ms;
+  --ig-motion-release: cubic-bezier(.32,0,.64,1);
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Native shell and web have the same finite page arrival. Text starts
@@ -26,7 +31,7 @@
   .ig-ui-button:not(:disabled,[aria-disabled=true]):active {scale:.98}
 }
 @media (prefers-reduced-motion: reduce) {
-  :root {--ig-motion-fast:0ms;--ig-motion-normal:0ms;--ig-motion-slow:0ms;}
+  :root {--ig-motion-fast:0ms;--ig-motion-normal:0ms;--ig-motion-slow:0ms;--ig-motion-travel:0ms;--ig-motion-dismiss:0ms;}
   html:is(.web-shell,.apk-shell) .ig-tab-content {animation:none;}
   .ig-ui-button:not(:disabled,[aria-disabled=true]) {transition:none;}
 }

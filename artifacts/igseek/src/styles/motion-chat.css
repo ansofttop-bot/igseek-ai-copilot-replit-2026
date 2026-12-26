@@ -56,7 +56,7 @@
   }
 
   @keyframes ig-chat-line-arrive {
-    from { translate: 0 4px; }
+    from { translate: 0 6px; }
     to { translate: none; }
   }
   @keyframes ig-chat-picker-open {
@@ -84,5 +84,26 @@
   .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose .animate-spin,
   .seek-shell[data-page="chat"] .seek-answer .animate-pulse {
     animation: none;
+  }
+}
+
+/* One short ink-settling pass on appended prose only. Color tracks the
+   actual text in light, dark and custom themes. Selection and copy stay native. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  /* Highlight pseudo-elements inherit from other highlights. Using currentColor
+     here mixes *their* computed tint again at every DOM level (black on dark
+     text in Chromium). Use explicit origin theme tokens, including link ink. */
+  :where(a) { --ig-stream-ink-fg: var(--ig-ui-link, LinkText); }
+  ::highlight(ig-ink-a) { color: color-mix(in srgb, var(--ig-stream-ink-fg, var(--ig-ui-text, CanvasText)) 77%, transparent); }
+  ::highlight(ig-ink-b) { color: color-mix(in srgb, var(--ig-stream-ink-fg, var(--ig-ui-text, CanvasText)) 87%, transparent); }
+  ::highlight(ig-ink-c) { color: color-mix(in srgb, var(--ig-stream-ink-fg, var(--ig-ui-text, CanvasText)) 94%, transparent); }
+  ::highlight(ig-ink-d) { color: color-mix(in srgb, var(--ig-stream-ink-fg, var(--ig-ui-text, CanvasText)) 98%, transparent); }
+
+  .seek-shell[data-page="chat"] .seek-answer .prose > .animate-pulse {
+    animation: ig-chat-caret-breathe 1.3s ease-in-out infinite;
+  }
+  @keyframes ig-chat-caret-breathe {
+    0%, 100% { opacity: .94; }
+    50% { opacity: .46; }
   }
 }

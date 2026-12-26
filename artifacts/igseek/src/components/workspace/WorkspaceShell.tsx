@@ -383,6 +383,7 @@ export function Composer({
   const restoreMoreFocus = useRef(false);
   const picker = useRef<HTMLDivElement>(null);
   const pickerId = useId();
+  const composing = useRef(false);
   const assistantMode = Boolean(assistant);
   const assistantName = assistant?.displayName;
   const inputPlaceholder = busy ? t("Add") : assistantName
@@ -473,7 +474,7 @@ export function Composer({
     { icon: Shapes, label: t("Plugins"), run: openPlugins },
   ] : [];
   const submit = () => {
-    if (!busy && !disabled && (value.trim() || tray)) {
+    if (!composing.current && !busy && !disabled && (value.trim() || tray)) {
       setMenu(null);
       send();
     }
@@ -601,7 +602,9 @@ export function Composer({
             setFocus(true);
             if (menu === "attach") setMenu(null);
           }}
-          onBlur={() => setFocus(false)}
+          onBlur={() => { composing.current = false; setFocus(false); }}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
           onChange={(e) => {
             const s = e.target.value;
             change(s);
@@ -616,7 +619,7 @@ export function Composer({
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
+              !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !composing.current &&
               !navigator.maxTouchPoints &&
               !matchMedia("(pointer: coarse)").matches
             ) {

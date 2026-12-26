@@ -1,3 +1,5 @@
+import { useAssistantFeedMotion } from "./useAssistantFeedMotion";
+import { dismissChatKeyboard } from "@/lib/chat-composer-motion";
 import { useAssistantDisplayName } from "./use-assistant-display-name";
 import { useAssistantAppearance } from "./use-assistant-appearance";
 import { readAssistantAppearance } from "@/lib/assistant-appearance";
@@ -297,7 +299,8 @@ function AssistantThreadView({
     actionRef.current=null;
     request?.controller.abort();
   }, []);
-  const feedRef = useRef<HTMLDivElement>(null);
+  const { feedRef, awayFromLatest, follow, jumpToLatest, onFeedScroll } = useAssistantFeedMotion();
+  const arrivingTurns = useRef<{user:string; assistant:string} | null>(null);
   const floatHostRef = useRef<HTMLDivElement>(null);
   const hasTurns = messages.length > 0;
   useLayoutEffect(() => {
@@ -315,14 +318,6 @@ function AssistantThreadView({
     window.addEventListener("resize", measure);
     return () => { observer?.disconnect(); window.removeEventListener("resize", measure); host.style.removeProperty("--ig-fox-overlap"); };
   }, [hasTurns]);
-  const followLatest = useRef(true);
-  const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const jumpToLatest = useCallback(() => {
-    followLatest.current = true;
-    setAwayFromLatest(false);
-    const feed = feedRef.current;
-    if (feed) feed.scrollTop = feed.scrollHeight;
-  }, []);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => watchAssistantHistory<AssistantChatMessage>(uid, threadId, merge => setMessages(merge)), [uid, threadId]);
@@ -355,14 +350,9 @@ function AssistantThreadView({
   // Only move the message pane, never the outer workspace. A reader who scrolls
   // back keeps their place even as more stream frames arrive.
   useLayoutEffect(() => {
-    if (!messages.length) {
-      followLatest.current = true;
-      setAwayFromLatest(false);
-      return;
-    }
-    const feed = feedRef.current;
-    if (followLatest.current && feed) feed.scrollTop = feed.scrollHeight;
-  }, [messages, streaming, browserPreviews]);
+    // Restored history opens at its true position without playing an entrance.
+    if (messages.length) follow(Boolean(arrivingTurns.current && messages.at(-1)?.id === arrivingTurns.current.assistant));
+  }, [messages, streaming, browserPreviews, follow]);
 
   const stopStreaming = useCallback(() => {
     const request = active.current;
@@ -443,6 +433,7 @@ function AssistantThreadView({
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
       if (!explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
+        if (!overridePrompt) dismissChatKeyboard(inputRef.current);
         setGithubRequest(text);
         setInput("");
         return;
@@ -481,6 +472,13 @@ function AssistantThreadView({
       const historyPayload = anchored?.messages ?? assistantContext(turns);
       const controller = new AbortController();
       active.current = { id: assistantId, controller, ...(requestedAction?{actionScope:routeScope}:{}) };
+      // Dismiss exactly once, synchronously, after all submission guards.
+      // Later stream/background frames must never steal a newly focused draft.
+      if (!overridePrompt) {
+        dismissChatKeyboard(inputRef.current);
+        arrivingTurns.current = {user:userMsg.id, assistant:assistantId};
+        jumpToLatest();
+      }
       setMessages(prev => retryId ? prev.map(m => m.id === retryId ? placeholder : m) : [...prev, visibleUserMsg, placeholder]);
       if (sourceTurn) setSources([]);
       if (!ephemeralTurn && !retryId) { history.onPrompt(text); void saveAssistantTurn(uid, threadId, userMsg); }
@@ -839,7 +837,7 @@ function AssistantThreadView({
         }
       }
     },
-    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope],
+    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope, jumpToLatest],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -1021,13 +1019,7 @@ function AssistantThreadView({
           aria-label={isEn ? "Assistant conversation" : "Диалог с ассистентом"}
           tabIndex={0}
           className="ig-a-feed h-full overflow-y-auto overscroll-contain py-3 space-y-4"
-          onScroll={event => {
-            if (!messages.length) return;
-            const feed = event.currentTarget;
-            const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 48;
-            followLatest.current = nearBottom;
-            setAwayFromLatest(!nearBottom);
-          }}
+          onScroll={onFeedScroll}
         >
         {messages.length === 0 ? (
           <AssistantWelcome lang={lang} displayName={assistantDisplayName} appearance={assistantAppearance} />
@@ -1040,6 +1032,7 @@ function AssistantThreadView({
               <div
                 key={m.id}
                 data-assistant-turn={m.role}
+                data-assistant-arrival={arrivingTurns.current?.[m.role] === m.id || undefined}
                 className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
               >
                 {m.role === "assistant" && (
@@ -1178,7 +1171,7 @@ function AssistantThreadView({
           value={input}
           change={setInput}
           field={inputRef}
-          send={() => { jumpToLatest(); void sendMessage(); }}
+          send={() => { void sendMessage(); }}
           mic={voice.toggle}
           recording={voice.isRecording}
           transcribing={voice.isTranscribing}

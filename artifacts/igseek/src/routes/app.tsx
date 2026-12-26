@@ -157,6 +157,7 @@ import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
 import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
 import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
+import { dismissChatKeyboard } from "@/lib/chat-composer-motion";
 import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebImageCard";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
@@ -859,7 +860,8 @@ function Index() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [camera, setCamera] = useState<Promise<MediaStream> | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const [chatFeed, setChatFeed] = useState<HTMLDivElement | null>(null);
+  const lastChatScrollTop = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const chatFindRef = useRef<ChatFindHandle>(null);
   const stickToBottomRef = useRef(true);
@@ -2235,11 +2237,73 @@ function Index() {
     }
   };
 
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  // A single frame loop chases the changing end of the visible chat. Do not
+  // restart native smooth scrolling per token or queue an animation behind IME frames.
+  const chatMotionFrame = useRef(0);
+  const liveChat = useRef(false);
+  useLayoutEffect(() => { liveChat.current = isSending; }, [isSending]);
+  const stopChatTail = useCallback(() => {
+    cancelAnimationFrame(chatMotionFrame.current);
+    chatMotionFrame.current = 0;
+  }, []);
+  const followChatTail = useCallback((animate = false) => {
+    const port = scrollContainerRef.current;
+    if (!port || tab !== "chat") return;
+    if (!stickToBottomRef.current) {
+      // The reader can move 10px from the end, then stay still as a large
+      // chunk arrives. No scroll event fires when content grows below them.
+      setShowScrollToBottom(port.scrollHeight - port.clientHeight - port.scrollTop > 48);
+      return;
     }
-  }, [messages]);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (!animate || reduce.matches || document.hidden) {
+      stopChatTail();
+      port.scrollTop = port.scrollHeight;
+      lastChatScrollTop.current = port.scrollTop;
+      return;
+    }
+    if (chatMotionFrame.current) return;
+    let previous = 0;
+    const step = (now: number) => {
+      chatMotionFrame.current = 0;
+      if (!stickToBottomRef.current || !port.isConnected) return;
+      const end = Math.max(0, port.scrollHeight - port.clientHeight);
+      const gap = end - port.scrollTop;
+      const dt = previous ? Math.max(1, now - previous) : 16;
+      previous = now;
+      // Time-based, not frame-rate-based; at least one CSS pixel converges
+      // on devices with quantized scroll offsets.
+      const advance = Math.max(1, gap * (1 - Math.exp(-dt / 52)));
+      port.scrollTop = gap <= 1 || reduce.matches || document.hidden ? end :
+        Math.min(end, port.scrollTop + advance);
+      lastChatScrollTop.current = port.scrollTop;
+      if (end - port.scrollTop > 1) chatMotionFrame.current = requestAnimationFrame(step);
+    };
+    chatMotionFrame.current = requestAnimationFrame(step);
+  }, [tab, stopChatTail]);
+  useLayoutEffect(() => {
+    stickToBottomRef.current = true;
+    lastChatScrollTop.current = 0;
+    return stopChatTail;
+  }, [tab, activeChatId, stopChatTail]);
+  useLayoutEffect(() => {
+    if (!chatFeed || tab !== "chat") return;
+    followChatTail();
+    const port = scrollContainerRef.current;
+    if (!port || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(entries => {
+      // A keyboard resize follows native geometry directly; a growing live
+      // answer follows smoothly. A settled/restored conversation never animates.
+      const portChanged = entries.some(entry => entry.target === port);
+      followChatTail(!portChanged && (liveChat.current || chatMotionFrame.current !== 0));
+    });
+    observer.observe(port);
+    observer.observe(chatFeed);
+    return () => { observer.disconnect(); stopChatTail(); };
+  }, [tab, chatFeed, activeChatId, followChatTail, stopChatTail]);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") followChatTail(liveChat.current);
+  }, [messages, followChatTail]);
 
   const normalBrowserControl = async (values:Record<string,unknown>,keepalive=false):Promise<BrowserControlReply> => {
     const current=subscriptionFirebaseAuth.currentUser, threadId=activeChatId;
@@ -3360,11 +3424,13 @@ function Index() {
       !researchEnabled() && isCastText(trimmed, CAST_LIMITS.topic) && castIntent(trimmed) === "explicit";
     if (!setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
       if (!user || isGuest) { setAuthOpen(true); return; }
+      dismissChatKeyboard(composerRef.current);
       setGithubRequest(trimmed);
       setInput("");
       return;
     }
 
+    dismissChatKeyboard(composerRef.current);
     const currentAttachments = [...attachments];
     const imageMd = currentAttachments
       .filter((a) => a.kind === "image")
@@ -3418,9 +3484,6 @@ function Index() {
     setInput("");
     setAttachments([]);
     stickToBottomRef.current = true;
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }, 40);
 
     const positionBase = messages.length;
     const nowIso = new Date().toISOString();
@@ -4533,10 +4596,16 @@ function Index() {
               className={tab === "engine" || tab === "assistant" ? "flex flex-col flex-1 min-h-0 overflow-hidden" : "seek-scroll"}
               data-scroll-container
               onScroll={(e) => {
+                if (tab !== "chat") return;
                 const el = e.currentTarget;
-                const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-                stickToBottomRef.current = distanceFromBottom < 140;
-                const shouldShow = distanceFromBottom > 220;
+                const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
+                if (distanceFromBottom <= 3) stickToBottomRef.current = true;
+                else if (el.scrollTop < lastChatScrollTop.current - 0.5) {
+                  stickToBottomRef.current = false;
+                  stopChatTail();
+                }
+                lastChatScrollTop.current = el.scrollTop;
+                const shouldShow = !stickToBottomRef.current && distanceFromBottom > 48;
                 setShowScrollToBottom((prev) => (prev === shouldShow ? prev : shouldShow));
               }}
             >
@@ -4566,7 +4635,7 @@ function Index() {
                         }}
                       />
                     ) : (
-                      <div key="chat" className="seek-feed">
+                      <div key="chat" className="seek-feed" ref={setChatFeed}>
                         {messages.map((m,idx) => (
                           <MessageBubble
                             key={m.id}
@@ -4590,7 +4659,7 @@ function Index() {
                             onStopBackground={stopStreaming}
                           />
                         ))}
-                        <div ref={messagesEndRef} />
+                        <div aria-hidden="true" />
                       </div>
                     ))}
                   {tab === "space" && (
@@ -4932,7 +5001,7 @@ function Index() {
                         onClick={() => {
                           stickToBottomRef.current = true;
                           setShowScrollToBottom(false);
-                          messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                          followChatTail(true);
                         }}
                         aria-label={t("Scroll to bottom")}
                         className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#1a1a1f]/95 text-zinc-700 dark:text-zinc-200 shadow-sm hover:bg-zinc-100 dark:hover:bg-[#24242b] transition-colors cursor-pointer"

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import "@/styles/model-sheet-legacy.css";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Check, ChevronRight, Lock, X } from "lucide-react";
@@ -63,10 +63,32 @@ export function ApkModelAgentSheet({
   const [page, setPage] = useState<Page>("main");
   const opener = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const back = () => {
-    setPage("main");
-    requestAnimationFrame(() => title.current?.focus());
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const oldHeight = useRef<number | null>(null);
+  const changePage = (next: Page) => {
+    if (page === next) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // offsetHeight is the actual current size even halfway through a previous
+    // resize, and (unlike getBoundingClientRect) ignores the portal's scale.
+    oldHeight.current = !reduced && bodyRef.current ? bodyRef.current.offsetHeight : null;
+    setPage(next);
+    requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
   };
+  useLayoutEffect(() => {
+    const body = bodyRef.current, from = oldHeight.current;
+    oldHeight.current = null;
+    if (!open || !body || from === null || typeof body.animate !== "function") return;
+    const to = body.offsetHeight;
+    if (!from || !to || Math.abs(from - to) < 2) return;
+    // Only the small, scrollable menu body changes height; the heading, origin
+    // and max-height relative to the native viewport stay fixed. No timers,
+    // React updates or JS layout reads per frame, and no permanent inline size.
+    const transition = body.animate([{ height: from + "px" }, { height: to + "px" }], {
+      duration: 190, easing: "cubic-bezier(.2,.75,.22,1)",
+    });
+    return () => transition.cancel();
+  }, [page, open]);
+  const back = () => changePage("main");
   const close = onClose;
   const select = (locked: boolean, action: () => void) => {
     if (locked) {
@@ -82,10 +104,7 @@ export function ApkModelAgentSheet({
   const link = (target: Page, detail: string) => (
     <button
       className="seek-choice-link"
-      onClick={() => {
-        setPage(target);
-        requestAnimationFrame(() => title.current?.focus());
-      }}
+      onClick={() => changePage(target)}
     >
       {t(pages[target])}
       <small>{detail}</small>
@@ -109,7 +128,7 @@ export function ApkModelAgentSheet({
             event.preventDefault();
             setPage("main");
             opener.current = document.activeElement as HTMLElement | null;
-            title.current?.focus();
+            title.current?.focus({ preventScroll: true });
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -136,7 +155,7 @@ export function ApkModelAgentSheet({
               <X />
             </Dialog.Close>
           </header>
-          <div className="seek-choice-body" key={page} data-level={page === "main" ? "root" : "detail"}>
+          <div className="seek-choice-body" ref={bodyRef} key={page} data-level={page === "main" ? "root" : "detail"}>
             {page === "main" && (
               <>
                 {models.map((item) => (

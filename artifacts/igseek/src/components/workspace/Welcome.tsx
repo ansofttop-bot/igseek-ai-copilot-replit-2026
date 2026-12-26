@@ -232,6 +232,7 @@ function SuggestionStack({ titles = emptyTitles, historyReady, ownerId, onPick }
   const [frozen, setFrozen] = useState<{lang: typeof lang; rows: typeof generated}>();
   const stack = frozen?.lang === lang ? frozen.rows : generated;
   const [active, setActive] = useState(0);
+  const [direction, setDirection] = useState<"next" | "previous">("next");
   const card = stack[active % stack.length];
   const pointer = useRef<{x: number; y: number} | null>(null);
   const didSwipe = useRef(false);
@@ -239,9 +240,9 @@ function SuggestionStack({ titles = emptyTitles, historyReady, ownerId, onPick }
     try { if (storageKey) sessionStorage.setItem(storageKey, stack[0].id); } catch {}
   }, [storageKey, stack]);
   const freeze = () => setFrozen({lang,rows:stack});
-  const advance = (delta: number) => { freeze(); setActive(n => (n + delta + stack.length) % stack.length); };
+  const advance = (delta: number) => { setDirection(delta < 0 ? "previous" : "next"); freeze(); setActive(n => (n + delta + stack.length) % stack.length); };
   return (
-    <div className="ig-welcome-deck" role="group" aria-label={groupLabel} data-history-ready={historyReady ? "true" : "false"}
+    <div className="ig-welcome-deck" data-direction={direction} role="group" aria-label={groupLabel} data-history-ready={historyReady ? "true" : "false"}
       onKeyDown={event => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();

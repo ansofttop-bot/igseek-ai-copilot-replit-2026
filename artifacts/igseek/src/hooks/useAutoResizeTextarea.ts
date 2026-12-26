@@ -69,14 +69,19 @@ export function useAutoResizeTextarea(
       ro.observe(el);
     }
 
+    // Mobile browsers often emit both window and visualViewport resize for
+    // a single IME frame. Never force two scrollHeight layouts in that frame.
+    // Text edits still measure synchronously in useLayoutEffect above.
+    let resizeFrame = 0;
     const onViewportResize = () => {
-      syncHeight();
+      if (!resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; syncHeight(); });
     };
 
     window.addEventListener("resize", onViewportResize);
     window.visualViewport?.addEventListener("resize", onViewportResize);
 
     return () => {
+      cancelAnimationFrame(resizeFrame);
       ro?.disconnect();
       window.removeEventListener("resize", onViewportResize);
       window.visualViewport?.removeEventListener("resize", onViewportResize);

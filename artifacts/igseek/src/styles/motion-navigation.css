@@ -4,12 +4,12 @@
   /* Preserve the full logical-side slide (including RTL), settle without bounce.
      Only one movement per drawer, regardless of the number of history rows. */
   .seek-drawer[data-state="open"] {
-    animation-duration: var(--ig-motion-slow, 240ms);
+    animation-duration: var(--ig-motion-travel, 280ms);
     animation-timing-function: cubic-bezier(.16,.76,.26,1);
   }
   .seek-drawer[data-state="closed"] {
-    animation-duration: var(--ig-motion-fast, 125ms);
-    animation-timing-function: cubic-bezier(.48,0,.8,.42);
+    animation-duration: var(--ig-motion-dismiss, 170ms);
+    animation-timing-function: var(--ig-motion-release);
   }
   .seek-drawer-shade[data-state="open"] {
     animation-duration: var(--ig-motion-normal, 185ms);
@@ -28,9 +28,52 @@
     animation-duration: var(--ig-motion-fast, 125ms);
     animation-timing-function: ease-in;
   }
+  .ig-model-sheet .seek-choice-body {
+    animation-duration: var(--ig-motion-normal);
+    animation-timing-function: var(--ig-motion-ease-out);
+  }
+  .ig-model-sheet button[aria-pressed=true] > svg.lucide-check {
+    animation: ig-model-confirm var(--ig-motion-fast) var(--ig-motion-ease-out);
+  }
+  @keyframes ig-model-confirm { from { opacity: .7; scale: .86; } to { opacity: 1; scale: 1; } }
   :is(.ig-chat-rail,.seek-menu) button,
   .ig-ui-menu :is([role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"]) {
     transition: background-color var(--ig-motion-fast, 125ms) ease-out, color var(--ig-motion-fast, 125ms) ease-out;
+  }
+}
+
+/* Radix uses animationend to release a closing portal. Keep that contract
+   with a paint-free presence marker, but move the surfaces with reversible
+   transitions. A quick Escape halfway in now exits from the current frame,
+   not from the fully open position. Older engines keep the keyframes above. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (transition-behavior: allow-discrete) {
+    :is(.seek-drawer,.seek-drawer-shade,.seek-choice,.seek-choice-shade,.seek-menu)[data-state] {
+      --ig-nav-enter: var(--ig-motion-normal);
+      --ig-nav-exit: var(--ig-motion-dismiss);
+      transition-property: opacity, transform;
+      transition-duration: var(--ig-nav-enter);
+      transition-timing-function: var(--ig-motion-ease-out);
+    }
+    :is(.seek-drawer,.seek-drawer-shade)[data-state] { --ig-nav-enter: var(--ig-motion-travel); }
+    :is(.seek-drawer,.seek-drawer-shade,.seek-choice,.seek-choice-shade,.seek-menu)[data-state=open] {
+      animation: ig-nav-presence-in var(--ig-nav-enter) linear;
+    }
+    :is(.seek-drawer,.seek-drawer-shade,.seek-choice,.seek-choice-shade,.seek-menu)[data-state=closed] {
+      animation: ig-nav-presence-out var(--ig-nav-exit) linear;
+      transition-duration: var(--ig-nav-exit);
+      transition-timing-function: var(--ig-motion-release);
+    }
+    .seek-drawer[data-state=closed] { transform: translateX(var(--drawer-offset)); }
+    :is(.seek-choice,.seek-menu)[data-state=closed] { transform: translateY(-4px) scale(.985); opacity: 0; }
+    :is(.seek-drawer-shade,.seek-choice-shade)[data-state=closed] { opacity: 0; }
+    @starting-style {
+      .seek-drawer[data-state=open] { transform: translateX(var(--drawer-offset)); }
+      :is(.seek-choice,.seek-menu)[data-state=open] { transform: translateY(-4px) scale(.985); opacity: 0; }
+      :is(.seek-drawer-shade,.seek-choice-shade)[data-state=open] { opacity: 0; }
+    }
+    @keyframes ig-nav-presence-in { from { --ig-nav-presence: 0; } to { --ig-nav-presence: 1; } }
+    @keyframes ig-nav-presence-out { from { --ig-nav-presence: 1; } to { --ig-nav-presence: 0; } }
   }
 }
 
