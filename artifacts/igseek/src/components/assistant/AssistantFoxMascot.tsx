@@ -3,6 +3,7 @@ import { AssistantDisplayName } from "./AssistantDisplayName";
 import { useAssistantAppearance } from "./use-assistant-appearance";
 import { defaultAssistantName } from "../../lib/assistant-appearance";
 import type { KitsunState } from "./kitsun/types";
+import { referenceToneMatrix } from "./kitsun/reference-tone";
 import { avatarPose, useAvatarMotion } from "./assistant-avatar-motion";
 import { tailClip } from "../../lib/assistant-fox-tail";
 import { earsClip } from "../../lib/assistant-fox-ears";
@@ -47,6 +48,7 @@ export interface FoxThemeVisuals {
   isDark: boolean;
   videoFilter: string;
   portraitColor: string;
+  accentId: string;
 }
 
 function parseCssColorToRgb(raw: string): [number, number, number] | null {
@@ -122,7 +124,7 @@ function computeRelativeLuminance([r, g, b]: [number, number, number]): number {
  */
 export function detectFoxThemeVisuals(): FoxThemeVisuals {
   if (typeof document === "undefined") {
-    return { isDark: true, videoFilter: "none", portraitColor: "#f7f7f8" };
+    return { isDark: true, videoFilter: "none", portraitColor: "#f7f7f8", accentId: "default" };
   }
   const root = document.documentElement;
   const styles = window.getComputedStyle(root);
@@ -168,23 +170,23 @@ export function detectFoxThemeVisuals(): FoxThemeVisuals {
   const portraitColor = "#" + rgb.map(c=>c.toString(16).padStart(2,"0")).join("");
 
   if (!brandRgb) {
-    return { isDark, videoFilter: "none", portraitColor };
+    return { isDark, videoFilter: "none", portraitColor, accentId };
   }
 
   const [h, s, l] = rgbToHsl(brandRgb[0], brandRgb[1], brandRgb[2]);
   if (accentId === "default" && isDark) {
-    return { isDark, videoFilter: "none", portraitColor };
+    return { isDark, videoFilter: "none", portraitColor, accentId };
   }
 
   if (s < 0.12 || accentId === "black" || (accentId === "default" && !isDark)) {
     if (isDark) {
       return {
-        isDark, portraitColor,
+        isDark, portraitColor, accentId,
         videoFilter: "grayscale(1) brightness(1.85) contrast(1.15)",
       };
     }
     return {
-      isDark, portraitColor,
+      isDark, portraitColor, accentId,
       videoFilter: "grayscale(1) contrast(3.2) brightness(1.06)",
     };
   }
@@ -195,14 +197,14 @@ export function detectFoxThemeVisuals(): FoxThemeVisuals {
   if (isDark) {
     const briFactor = Math.max(0.88, Math.min(1.28, 0.78 + l * 0.58));
     return {
-      isDark, portraitColor,
+      isDark, portraitColor, accentId,
       videoFilter: `hue-rotate(${hueShift}deg) saturate(${satFactor.toFixed(2)}) brightness(${briFactor.toFixed(2)})`,
     };
   }
 
   const lightSat = Math.max(0.75, Math.min(1.6, satFactor * 1.05));
   return {
-    isDark, portraitColor,
+    isDark, portraitColor, accentId,
     videoFilter: `hue-rotate(${hueShift}deg) saturate(${lightSat.toFixed(2)})`,
   };
 }
@@ -341,7 +343,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     const syncTheme = () => {
       const next = detectFoxThemeVisuals();
       setThemeVisuals((prev) =>
-        prev.isDark === next.isDark && prev.videoFilter === next.videoFilter && prev.portraitColor === next.portraitColor ? prev : next,
+        prev.isDark === next.isDark && prev.videoFilter === next.videoFilter && prev.portraitColor === next.portraitColor && prev.accentId === next.accentId ? prev : next,
       );
     };
     syncTheme();
@@ -377,9 +379,17 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     if (motion && appearance === "kitsun") setKitsunGesture(previous => previous + 1);
     onOpenTasks?.();
   }
+  const kitsunToneId = "ig-kitsun-tone-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const tone = appearance === "kitsun" ? referenceToneMatrix(themeVisuals.isDark, themeVisuals.portraitColor, themeVisuals.accentId) : null;
   const kitsunPoster = <img className="ig-kitsun-poster" src="/kitsun/reference-portrait.webp" alt="" draggable={false} />;
   const avatar = <span className="ig-fox-orb-wrap ig-fox-video-orb">
-    {appearance === "kitsun" ? <span className="ig-kitsun-portrait" data-kitsun-state={KITSUN_STATE[state]} aria-hidden="true">
+    {appearance === "kitsun" ? <span className="ig-kitsun-portrait" data-kitsun-state={KITSUN_STATE[state]} aria-hidden="true"
+      data-kitsun-tone={tone ? "adapted" : "original"} style={tone ? {filter:`url(#${kitsunToneId})`} : undefined}>
+      {tone && <svg aria-hidden="true" focusable="false" style={{position:"absolute",width:0,height:0,overflow:"hidden"}}>
+        <defs><filter id={kitsunToneId} colorInterpolationFilters="sRGB" x="-5%" y="-5%" width="110%" height="110%">
+          <feColorMatrix type="matrix" values={tone} />
+        </filter></defs>
+      </svg>}
       <PortraitBoundary fallback={kitsunPoster}>
         <Suspense fallback={kitsunPoster}>
           <KitsunReferenceAvatar state={KITSUN_STATE[state]} motion={motion} color={themeVisuals.portraitColor}
