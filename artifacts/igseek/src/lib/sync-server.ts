@@ -3,6 +3,10 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
 import { getSpacePool } from "./space-store";
+import { writeDurableEditBranch } from "./durable-edit-branch";
+import { readPrimaryEditSource } from "./primary-edit-branch";
+import type { SyncBranchRequest } from "./sync-contract";
+import { BranchFailure } from "./chat-edit-branch";
 import { getWritableDataDir } from "./server-data-dir";
 import {
   isSupabaseRestConfigured,
@@ -518,6 +522,27 @@ export async function deleteSyncedDocs(
   if(!restOk||!pgOk)throw new Error("Cloud deletion not confirmed; retry required");
   if(userCol){for(const id of deleteIds)delete userCol[id];persistLocalSyncStore(store);}
   return removed;
+}
+
+// Atomic edit forks use the same verified owner-scoped durable SQL backend as sync.
+// Do not replay a failed transaction in a different store. Legacy installations
+// without SQL may continue to use their existing Firestore transaction.
+export async function persistSyncedEditBranch(uid:string, request:SyncBranchRequest, token:string) {
+  if(!syncPgConfigured()) return null;
+  if(!await ensurePostgresSyncTable()) throw new BranchFailure("unavailable");
+  const commit=async(primary?:Awaited<ReturnType<typeof readPrimaryEditSource>>)=>{
+    const sql=await syncPool().connect();
+    try{return await writeDurableEditBranch(sql,syncTable(),uid,request,primary);}finally{sql.release();}
+  };
+  try{return await commit();}catch(error){
+    // Only the explicit missing-source result comes from a rolled-back SQL
+    // transaction. If an old chat exists only in Firestore, prove the exact
+    // source there and retry SQL with the SAME IDs. Never retry a mismatch,
+    // timeout or unknown commit through either backend.
+    if(!(error instanceof BranchFailure)||error.message!=="missing")throw error;
+    const primary=await readPrimaryEditSource(uid,token,request);
+    return commit(primary);
+  }
 }
 
 export async function checkSyncStorageHealth():Promise<boolean>{

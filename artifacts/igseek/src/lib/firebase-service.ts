@@ -806,13 +806,17 @@ export async function fetchDocsFromServerApi(
  */
 export async function fetchDocsFromServerApiWithStatus(
   collectionName: string,
-  opts?: { chatId?: string; docId?: string },
+  opts?: { chatId?: string; docId?: string; isCurrent?: () => boolean },
 ): Promise<{ docs: Array<Record<string, any>>; durable: boolean }> {
   if (typeof window === 'undefined') return { docs: [], durable: false };
   const owner = syncOwner();
-  if (!owner || syncBackup.remaining()) return { docs: [], durable: false };
+  const current = () => !!owner && owner === syncOwner() && opts?.isCurrent?.() !== false;
+  // Only a scoped history read has its own cooldown for write-only failures.
+  // Retry-After and 429 always apply to both reads and writes.
+  const paused = collectionName === "chat_messages" && opts?.chatId ? syncBackup.readRemaining : syncBackup.remaining;
+  if (!current() || paused()) return { docs: [], durable: false };
   const token = await getActiveAuthToken();
-  if (!token || owner !== syncOwner() || syncBackup.remaining()) return { docs: [], durable: false };
+  if (!token || !current() || paused()) return { docs: [], durable: false };
   try {
     const params = new URLSearchParams({ collection: collectionName });
     if (opts?.chatId) params.set('chatId', opts.chatId);
@@ -825,17 +829,17 @@ export async function fetchDocsFromServerApiWithStatus(
         Authorization: `Bearer ${token}`,
       },
     });
-    syncBackup.observe(res);
-    if (!res.ok || owner !== syncOwner()) return { docs: [], durable: false };
+    syncBackup.observe(res, "read");
+    if (!res.ok || !current()) return { docs: [], durable: false };
     const json = (await res.json()) as { docs?: Array<Record<string, any>>; durable?: boolean };
-    if (owner !== syncOwner() || json?.durable !== true || !Array.isArray(json.docs)) return { docs: [], durable: false };
+    if (!current() || json?.durable !== true || !Array.isArray(json.docs)) return { docs: [], durable: false };
     const store = readLocalCollection(collectionName);
     const deletedIds = getDeletedDocIds(collectionName);
     const pendingIds = getPendingSyncDocIds(collectionName);
     const liveDocs = json.docs.filter((d) => d?.id && !deletedIds.has(String(d.id)) &&
-      (collectionName === "profiles" ? d.id === owner : ownedBy(d, owner)) &&
+      (collectionName === "profiles" ? d.id === owner : ownedBy(d, owner!)) &&
       (!opts?.docId || d.id === opts.docId) &&
-      (!opts?.chatId || (d.chat_id || d.chatId) === opts.chatId));
+      (!opts?.chatId || ([d.chat_id,d.chatId].some(v=>v===opts.chatId)&&[d.chat_id,d.chatId].every(v=>!v||v===opts.chatId))));
     let changed = false;
     for (const d of liveDocs) {
       const id = String(d.id);
@@ -851,6 +855,7 @@ export async function fetchDocsFromServerApiWithStatus(
     }
     return { docs: liveDocs, durable: json.durable === true };
   } catch {
+    if (current()) syncBackup.observe(undefined, "read");
     return { docs: [], durable: false };
   }
 }

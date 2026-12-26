@@ -37,9 +37,12 @@ function matchesDelete(change: Mutation, selector: DeleteSelector) {
 export function createSyncOutbox(options: Options) {
   let pausedUntil = 0;
   let delay = 0;
+  let readPausedUntil = 0;
+  let readDelay = 0;
   let serial = Promise.resolve();
   let flushing = false;
   const remaining = () => Math.max(0, pausedUntil - Date.now());
+  const readRemaining = () => Math.max(0, readPausedUntil - Date.now());
 
   function read(): Queue {
     const queue: Queue = {};
@@ -70,13 +73,21 @@ export function createSyncOutbox(options: Options) {
     }
   }
 
-  function observe(res?: Response) {
+  function observe(res?: Response, source: "read" | "write" = "write") {
     const retry = Number(res?.headers.get("retry-after")) * 1000;
     if (retry > 0 || !res || res.status === 429 || res.status >= 500) {
       delay = Math.min(RETRY_LIMIT, retry > 0 ? retry : Math.max(15_000, delay * 2));
       pausedUntil = Math.max(pausedUntil, Date.now() + delay);
     } else if (res.ok && !remaining()) {
       delay = 0;
+    }
+    // A selected conversation can still be readable when an unrelated write
+    // or its transport failed. Explicit server rate limits/backoff remain shared.
+    if (retry > 0 || res?.status === 429 || (source === "read" && (!res || res.status >= 500))) {
+      readDelay = Math.min(RETRY_LIMIT, retry > 0 ? retry : Math.max(15_000, readDelay * 2));
+      readPausedUntil = Math.max(readPausedUntil, Date.now() + readDelay);
+    } else if (source === "read" && res?.ok && !readRemaining()) {
+      readDelay = 0;
     }
   }
 
@@ -196,5 +207,5 @@ export function createSyncOutbox(options: Options) {
     return new Set(pendingRows(collection).keys());
   }
 
-  return { enqueue, flush, pending, pendingRows, confirmPrimary, observe, remaining };
+  return { enqueue, flush, pending, pendingRows, confirmPrimary, observe, remaining, readRemaining };
 }

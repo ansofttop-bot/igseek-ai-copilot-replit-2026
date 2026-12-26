@@ -48,7 +48,7 @@ import { ReplyRevisionLab } from "@/components/workspace/ReplyRevisionLab";
 import type { PlaybookStepInput } from "@/lib/playbook";
 import { isRevisionText, MAX_REVISION_QUESTION, MAX_REVISION_ORIGINAL, type RevisionCase } from "@/lib/revision-check";
 import { EditDestinationDialog } from "@/components/workspace/EditDestinationDialog";
-import { BranchFailure, prepareEditBranch, persistGuestBranch } from "@/lib/chat-edit-branch";
+import { BranchFailure, prepareEditBranch, persistGuestBranch, type EditBranch } from "@/lib/chat-edit-branch";
 import { ActionMenu, Composer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
   CircleUserRound,
@@ -67,7 +67,7 @@ import { makeT, localeFor, readStoredLang, syncDocumentLang, useLang, type LangC
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 
-import { firebaseClient as supabase, readLocalCollection, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
+import { firebaseClient as supabase, readLocalCollection, getDeletedDocIds, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
 import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
@@ -96,6 +96,7 @@ import {
   subscribeCloudChats,
   subscribeCloudProjects,
   subscribeCloudChatMessages,
+  readCachedChatMessages,
   subscribeCloudEngineProjectIds,
   subscribeCloudEngineProject,
   subscribeCloudMemories,
@@ -157,7 +158,7 @@ import { WorkspaceShortcuts } from "@/components/workspace/WorkspaceShortcuts";
 import { SkillsCatalog } from "@/components/workspace/SkillsCatalog";
 import { readApiError, readApiJson, apiErrorMessage } from "@/lib/api-response";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
-import { dismissChatKeyboard } from "@/lib/chat-composer-motion";
+import { dismissChatKeyboard, isComposingTextareaKey, shouldSubmitTextareaOnEnter } from "@/lib/chat-composer-motion";
 import { WebImageCard, type WebImagePayload } from "@/components/workspace/WebImageCard";
 import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
@@ -853,6 +854,7 @@ function Index() {
         receipt?: PromptReceipt | null;
         backgroundDispatched?:boolean;
         backgroundOwner?:string;
+        ownerId?:string;
       }
     >
   >(new Map());
@@ -869,17 +871,52 @@ function Index() {
   const [activeChatId, setActiveChatIdState] = useState<string | null>(null);
   const restoredChatOwner = useRef<string|null>(null);
   const [loadingChatId,setLoadingChatId]=useState<string|null>(null);
-  const setActiveChatId = (id:string|null) => {
-    if(user?.id){restoredChatOwner.current=user.id;writeActiveChatSession(window.sessionStorage,user.id,id);}
+  const activeChatIdRef = useRef<string | null>(null);
+  const ownerRef = useRef<string|null>(user?.id??null);
+  ownerRef.current=user?.id??null;
+  const selectionRef=useRef({ownerId:null as string|null,chatId:null as string|null,generation:0});
+  const [selectionGeneration,setSelectionGeneration]=useState(0);
+  const [historySelection,setHistorySelection]=useState<string|null>(null);
+  const [historyUnavailable,setHistoryUnavailable]=useState(false);
+  const selectionCurrent=(owner:string,chatId:string,generation:number)=>
+    ownerRef.current===owner && selectionRef.current.ownerId===owner &&
+    selectionRef.current.chatId===chatId && selectionRef.current.generation===generation;
+  const setActiveChatId = (id:string|null,history=false) => {
+    const owner=user?.id??null;
+    selectionRef.current={ownerId:owner,chatId:id,generation:selectionRef.current.generation+1};
+    activeChatIdRef.current=id;
+    setSelectionGeneration(selectionRef.current.generation);
+    setHistorySelection(history?id:null);
+    setHistoryUnavailable(false);
+    setLoadingChatId(history?id:null);
+    if(owner){restoredChatOwner.current=owner;writeActiveChatSession(window.sessionStorage,owner,id);}
     else if(!id)writeActiveChatSession(window.sessionStorage,"",null);
     setActiveChatIdState(id);
-    if(!id)setLoadingChatId(null);
   };
-  const activeChatIdRef = useRef<string | null>(null);
   useEffect(() => {
-    activeChatIdRef.current = activeChatId;
     setShowScrollToBottom(false);
   }, [activeChatId, tab]);
+  useLayoutEffect(()=>{
+    const owner=user?.id??null;
+    if(selectionRef.current.ownerId===owner)return;
+    const previous=selectionRef.current;
+    selectionRef.current={ownerId:owner,chatId:null,generation:previous.generation+1};
+    activeChatIdRef.current=null;
+    setSelectionGeneration(selectionRef.current.generation);
+    setActiveChatIdState(null);setHistorySelection(null);setLoadingChatId(null);
+    setHistoryUnavailable(false);setMessages([]);setInput("");setAttachments([]);
+  },[user?.id]);
+  useEffect(()=>{
+    if(!historySelection||loadingChatId!==historySelection||!user?.id)return;
+    const owner=user.id,chatId=historySelection,generation=selectionGeneration;
+    const timer=setTimeout(()=>{
+      if(selectionCurrent(owner,chatId,generation)) {
+        setHistoryUnavailable(true);
+        setLoadingChatId(null);
+      }
+    },12000);
+    return()=>clearTimeout(timer);
+  },[historySelection,loadingChatId,selectionGeneration,user?.id]);
   useEffect(() => {
     if (messages.length === 0) setShowScrollToBottom(false);
   }, [messages.length]);
@@ -930,6 +967,7 @@ function Index() {
   const [forkBusy,setForkBusy] = useState(false);
   const [forkError,setForkError] = useState("");
   const forkLock = useRef(false);
+  const preparedFork = useRef<{ choice: NonNullable<typeof editChoice>; branch: EditBranch } | null>(null);
   const editScope = useRef({owner:user?.id, chat:activeChatId, tab});
   editScope.current = {owner:user?.id, chat:activeChatId, tab};
   useEffect(()=>{setEditChoice(null);setForkError("");},[activeChatId,user?.id,tab]);
@@ -1245,6 +1283,7 @@ function Index() {
 
     const unsubLibrary = subscribeCloudLibraryFiles(uid, replaceFlowLibraryFilesFromCloud);
     const unsubChats = subscribeCloudChats(uid, (rows) => {
+      if(ownerRef.current!==uid)return;
       setAssistantIndex({ uid, threads: rows.filter(c => c.chat_type === "assistant")
         .map(c => ({ id: c.id, title: c.title, updatedAt: c.updated_at })) });
       const visible = rows.filter((c) => c.chat_type !== "assistant" && !deletedChatIdsRef.current.has(c.id));
@@ -1320,10 +1359,11 @@ function Index() {
   // client collection, which can return a stale/empty snapshot after reload.
   useEffect(()=>{
     if(!user?.id||isGuest||!activeChatId||user.id.startsWith("local_"))return;
-    const owner=user.id,chatId=activeChatId;
+    const owner=user.id,chatId=activeChatId,generation=selectionGeneration;
     return watchBackgroundRecovery(owner,chatId,result=>{
-      if(activeChatIdRef.current!==chatId||subscriptionFirebaseAuth.currentUser?.uid!==owner||discardedMsgIdsRef.current.has(result.meta.id)||deletedChatIdsRef.current.has(chatId))return;
+      if(!selectionCurrent(owner,chatId,generation)||subscriptionFirebaseAuth.currentUser?.uid!==owner||discardedMsgIdsRef.current.has(result.meta.id)||deletedChatIdsRef.current.has(chatId))return;
       setMessages(prev=>{
+        if(!selectionCurrent(owner,chatId,generation))return prev;
         const current=prev.find(m=>m.id===result.meta.id);
         if(current&&current.backgroundStatus&&current.backgroundStatus!=="running"&&result.status==="running")return prev;
         if(current?.backgroundSaveFailed&&!result.localOnly&&result.status!=="complete")return prev;
@@ -1347,25 +1387,32 @@ function Index() {
         const next=[...prev];next.splice(Math.min(result.meta.position,next.length),0,recovered);return next;
       });
     },id=>backgroundJobsRef.current.get(chatId)?.assistantMsg.id===id);
-  },[user?.id,activeChatId,isGuest]);
+  },[user?.id,activeChatId,isGuest,selectionGeneration]);
 
   useEffect(() => {
     if (!user || isGuest || user.id === GUEST_ID || user.id.startsWith("local_") || !activeChatId) return;
-    const chatId = activeChatId;
-    let deferred: SyncedChatMessageRow[] | undefined;
+    const chatId = activeChatId,owner=user.id,generation=selectionGeneration;
+    const current=()=>selectionCurrent(owner,chatId,generation)&&subscriptionFirebaseAuth.currentUser?.uid===owner;
+    let deferred: {rows:SyncedChatMessageRow[];confirmed:boolean}|undefined;
     const apply = (rows: SyncedChatMessageRow[],confirmed=false) => {
-      if (activeChatIdRef.current !== chatId || subscriptionFirebaseAuth.currentUser?.uid !== user.id) return;
-      if(rows.length||confirmed)setLoadingChatId(previous=>previous===chatId?null:previous);
+      if(!current()||(!rows.length&&!confirmed))return;
+      if(rows.length||confirmed){
+        setLoadingChatId(previous=>current()&&previous===chatId?null:previous);
+        setHistoryUnavailable(false);
+      }
       if (
         savingChatIdRef.current === chatId ||
         backgroundJobsRef.current.has(chatId) ||
         generatingChatIdsRef.current.has(chatId)
       ) {
-        deferred = rows;
+        deferred = {rows,confirmed};
         return;
       }
       deferred = undefined;
       setMessages((prev) => {
+        if(!current())return prev;
+        const deleted=getDeletedDocIds("chat_messages");
+        if(!rows.length)return prev.filter(m=>!deleted.has(m.id)&&!discardedMsgIdsRef.current.has(m.id));
         const prevById = new Map(prev.map((m) => [m.id, m]));
         const mergeImagesWithPrev = (
           incoming: GeneratedImage[] | undefined,
@@ -1388,7 +1435,7 @@ function Index() {
           });
         };
 
-        const mapped = rows.map((r) => {
+        const mapped = rows.filter(r=>!deleted.has(r.id)&&!discardedMsgIdsRef.current.has(r.id)).map((r) => {
           const prevMsg = prevById.get(r.id);
           const incomingImages = (r.images as GeneratedImage[] | null) ?? undefined;
           const mergedImages = mergeImagesWithPrev(incomingImages, prevMsg?.images);
@@ -1438,7 +1485,7 @@ function Index() {
         const liveStreamingIds = streamingMsgIdsRef.current;
         const unsyncedTail = prev.filter(
           (m) =>
-            !mappedIds.has(m.id) &&
+            !mappedIds.has(m.id) && !deleted.has(m.id) && !discardedMsgIdsRef.current.has(m.id) &&
             (pendingIds.has(m.id) ||
               liveStreamingIds.has(m.id) || Boolean(m.backgroundStatus) ||
               m.images?.some((img) => typeof img.dataUrl === "string" && img.dataUrl.startsWith("data:image/"))),
@@ -1459,14 +1506,14 @@ function Index() {
         return combined;
       });
     };
-    const replay = (id: string) => { if (id === chatId && deferred) apply(deferred); };
+    const replay = (id: string) => { if (id === chatId && deferred) apply(deferred.rows,deferred.confirmed); };
     replayMessagesRef.current = replay;
-    const unsub = subscribeCloudChatMessages(user.id, chatId, apply);
+    const unsub = subscribeCloudChatMessages(user.id, chatId, apply, current);
     return () => {
       if (replayMessagesRef.current === replay) replayMessagesRef.current = null;
       unsub();
     };
-  }, [user?.id, activeChatId, isGuest]);
+  }, [user?.id, activeChatId, isGuest,selectionGeneration]);
 
   useEffect(() => {
     if (activeChatId && !generatingChatIds.has(activeChatId)) replayMessagesRef.current?.(activeChatId);
@@ -1721,6 +1768,10 @@ function Index() {
         writeActiveChatSession(window.sessionStorage,"",null);
         setActiveChatIdState(null);
         activeChatIdRef.current=null;
+        selectionRef.current={ownerId:null,chatId:null,generation:selectionRef.current.generation+1};
+        setSelectionGeneration(selectionRef.current.generation);
+        setHistorySelection(null);
+        setLoadingChatId(null);
         setMessages([]);
         setPrefsHydrated(true);
         setAuthReady(true);
@@ -1777,6 +1828,7 @@ function Index() {
       .eq("user_id", id)
       .order("updated_at", { ascending: false })
       .limit(200);
+    if(ownerRef.current!==id)return;
     const rows = ((data ?? []) as Array<ChatRow & { chat_type?: string }>).filter(
       (c) => c.chat_type !== "assistant" && !deletedChatIdsRef.current.has(c.id),
     );
@@ -2381,17 +2433,15 @@ function Index() {
     return "";
   };
 
-  const loadChat = async (chatId: string) => {
-    if (!user) return;
-    if (chatId === activeChatId && messages.length > 0 && tab === "chat") return;
-    setActiveChatId(chatId);
-    activeChatIdRef.current = chatId;
-    setLoadingChatId(chatId);
+  const loadChat = async (chatId: string,force=false) => {
+    if (!user||deletedChatIdsRef.current.has(chatId)) return;
+    if (!force&&chatId===activeChatIdRef.current&&selectionRef.current.ownerId===user.id&&messages.length>0&&tab==="chat")return;
+    setActiveChatId(chatId,true);
     setAttachments([]);
     setTab("chat");
 
     const activeJob = backgroundJobsRef.current.get(chatId);
-    if (activeJob) {
+    if (activeJob && activeJob.ownerId===user.id) {
       setLoadingChatId(null);
       setMessages([...activeJob.baseMessages, activeJob.assistantMsg]);
       setTab("chat");
@@ -2425,27 +2475,10 @@ function Index() {
       setTab("chat");
       return;
     }
-    // The active chat listener reads only this conversation and also serves
-    // the local cache. A parallel account-wide query could overwrite newer rows.
-    if (subscriptionFirebaseAuth.currentUser?.uid === user.id) return;
-    const { data, error: loadErr } = await supabase
-      .from("chat_messages")
-      .select("id, role, content, reasoning, artifacts, images, web_images, calendar_events, task_events, gmail_events, refusals, tab_transitions, memory_saved, variants, active_variant_index, created_at, position")
-      .eq("user_id", user.id)
-      .eq("chat_id", chatId)
-      .order("position", { ascending: true });
-    if (activeChatIdRef.current !== chatId || backgroundJobsRef.current.has(chatId)) return;
-    setLoadingChatId(null);
-    if (loadErr) {
-      console.error("Failed to load chat messages from cloud:", loadErr);
-    }
-    let rows: any[] = Array.isArray(data) ? data : [];
-    if (rows.length === 0) {
-      // Fallback to guest/local store if messages were written before cloud sync completed
-      // Never restore another account or guest messages into signed-in chat.
-      const cached=Object.entries(readLocalCollection("chat_messages")).filter(([,r])=>r&&(r.user_id||r.userId)===user.id&&(r.chat_id||r.chatId)===chatId);
-      rows=cached.map(([id,r])=>({id,...r})).sort((a,b)=>(a.position??0)-(b.position??0));
-    }
+    // Immediately restore only the selected account/conversation. The live
+    // listener will reconcile it with cloud; a slow request must not blank it.
+    const rows=readCachedChatMessages(user.id,chatId);
+    if(rows.length||user.id.startsWith("local_"))setLoadingChatId(null);
     if (rows.length > 0) {
       setMessages(
         rows.map((r: any) => ({
@@ -2463,9 +2496,10 @@ function Index() {
           refusals: (r.refusals as ChatMessage["refusals"] | null) ?? undefined,
           tabTransitions: (r.tab_transitions ?? r.tabTransitions ?? undefined) as ChatMessage["tabTransitions"] | undefined,
           memorySaved: Boolean(r.memory_saved ?? r.memorySaved) || undefined,
-          browserPreview:r.background_preview?readBrowserPreview(JSON.stringify(r.background_preview)):undefined,
+          browserPreview:r.background_preview,
           backgroundStatus: backgroundStatus(r.background_status),
           backgroundDeadline: r.background_deadline,
+          backgroundPosition:r.position,
           variants: Array.isArray(r.variants) ? (r.variants as ChatMessageVariant[]) : undefined,
           activeVariantIndex: typeof (r.active_variant_index ?? r.activeVariantIndex) === "number" ? (r.active_variant_index ?? r.activeVariantIndex) : undefined,
         })),
@@ -2579,6 +2613,7 @@ function Index() {
       assistantMsg: currentAssistantMsg,
       assistantPosition,
       receipt,
+      ownerId:user?.id,
     });
     if (chatId) {
       setGeneratingChatIds((prev) => new Set(prev).add(chatId));
@@ -2595,8 +2630,9 @@ function Index() {
       const job = backgroundJobsRef.current.get(jobKey);
       if (job && job.controller !== controller) return;
       if (job) job.assistantMsg = { ...currentAssistantMsg };
-      if (activeChatIdRef.current === chatId) {
+      if (activeChatIdRef.current === chatId && ownerRef.current===user?.id) {
         setMessages((prev) => {
+          if(activeChatIdRef.current!==chatId||ownerRef.current!==user?.id)return prev;
           let found = false;
           const next = prev.map((m) => {
             if (m.id !== assistantMsg.id) return m;
@@ -3414,6 +3450,10 @@ function Index() {
   useEffect(() => setGithubRequest(""), [user?.id, activeChatId]);
   const sendChat = async (text: string) => {
     if (chatVoice.isRecording) chatVoice.stop();
+    if(historySelection===activeChatId&&activeChatId&&(loadingChatId===activeChatId||historyUnavailable)&&!messages.length){
+      toast.info(lang==="ru"?"Подождите восстановления истории или повторите загрузку.":"Wait for chat history or try loading it again.");
+      return;
+    }
     const trimmed = text.trim();
     if (typeof navigator !== "undefined" && navigator.onLine === false) { toast.error(t("You are offline. Your draft is still here.")); return; }
     if (attachments.some((a) => a.parsing)) return;
@@ -3734,7 +3774,10 @@ function Index() {
     forkLock.current=true; setForkBusy(true);setForkError("");
     try {
       const title=(lang==="ru"?"Ветка: ":"Branch: ")+chatTitleFrom(draft);
-      const branch=prepareEditBranch(messages,id,draft,title);
+      // Keep the new IDs stable while this dialog remains open, including a retry
+      // after the server committed but its receipt did not get back to the phone.
+      const branch=preparedFork.current?.choice===editChoice ? preparedFork.current.branch : prepareEditBranch(messages,id,draft,title);
+      preparedFork.current={choice:editChoice,branch};
       if (isGuest) {
         persistGuestBranch(window.localStorage,GUEST_STORE_KEY,chat,branch);
       } else {
@@ -3746,7 +3789,7 @@ function Index() {
       setChats(prev=>[branch.header,...prev.filter(c=>c.id!==branch.header.id)]);
       setActiveChatId(branch.header.id); activeChatIdRef.current=branch.header.id;
       setMessages(branch.rows.map(({id,role,content})=>({id,role,content})));
-      setInput(branch.draft);setEditChoice(null);
+      setInput(branch.draft);setEditChoice(null);preparedFork.current=null;
       toast.success(lang==="ru"?"Новый чат создан. Проверьте и отправьте вопрос.":"New chat created. Review and send your question.");
     } catch (e) {
       if(!current())return;
@@ -4505,7 +4548,7 @@ function Index() {
                 ]
           }
       />
-      <main className="seek-shell" data-page={tab} data-new-chat={tab === "chat" && messages.length === 0 ? "true" : undefined}>
+      <main className="seek-shell" data-page={tab} data-new-chat={tab === "chat" && messages.length === 0 && !historySelection ? "true" : undefined}>
         <WorkspaceShortcuts
           key={user.id}
           uid={user.id}
@@ -4620,8 +4663,13 @@ function Index() {
               >
                 <AnimatePresence mode="wait">
                   {tab === "chat" &&
-                    (messages.length === 0 && loadingChatId===activeChatId && activeChatId ? (
-                      <div key={`loading:${activeChatId}`} role="status" className="p-6 text-center text-sm opacity-70">{lang==="ru"?"Восстанавливаем историю диалога…":"Restoring chat history…"}</div>
+                    (messages.length === 0 && historySelection===activeChatId && activeChatId ? (
+                      <div key={`loading:${activeChatId}`} role="status" className="p-6 text-center text-sm opacity-70">
+                        {loadingChatId===activeChatId?(lang==="ru"?"Восстанавливаем историю диалога…":"Restoring chat history…"):
+                          historyUnavailable?(lang==="ru"?"История пока недоступна.":"History is temporarily unavailable."):
+                          (lang==="ru"?"В диалоге пока нет сообщений.":"No messages in this chat yet.")}
+                        {historyUnavailable&&<button type="button" className="ml-1 underline" onClick={()=>void loadChat(activeChatId,true)}>{lang==="ru"?"Повторить":"Retry"}</button>}
+                      </div>
                     ) : messages.length === 0 ? (
                       <Welcome
                         key={`welcome:${user.id}:${welcomeVisit}`}
@@ -7040,6 +7088,7 @@ const MessageBubble = memo(function MessageBubble({
   const displayTextForCount = isUser ? stripAttachmentsForLineCount(message.content) : message.content;
   const [draft, setDraft] = useState(displayTextForCount);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editComposing = useRef(false);
   const syncEditHeight = useAutoResizeTextarea(editTextareaRef, draft, {
     maxViewportFraction: null,
     deps: [isEditing],
@@ -7315,6 +7364,7 @@ const MessageBubble = memo(function MessageBubble({
   );
 
   const submitEdit = () => {
+    if (editComposing.current) return;
     const nextVisible = draft.trim();
     const merged = isUser ? mergeUserTextWithAttachments(message.content, nextVisible) : nextVisible;
     if (!merged || merged === message.content) { setIsEditing(false); return; }
@@ -7550,11 +7600,19 @@ const MessageBubble = memo(function MessageBubble({
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onInput={syncEditHeight}
+                  onCompositionStart={() => { editComposing.current = true; }}
+                  onCompositionEnd={() => { editComposing.current = false; }}
+                  onBlur={() => { editComposing.current = false; }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); }
-                    if (e.key === "Escape") { setIsEditing(false); setDraft(displayTextForCount); }
+                    if (shouldSubmitTextareaOnEnter(e.nativeEvent, e.currentTarget, editComposing.current)) {
+                      e.preventDefault(); submitEdit();
+                    }
+                    if (e.key === "Escape" && !isComposingTextareaKey(e.nativeEvent, editComposing.current)) {
+                      setIsEditing(false); setDraft(displayTextForCount);
+                    }
                   }}
                   rows={2}
+                  enterKeyHint="enter"
                   className="w-full min-h-[56px] resize-none overflow-hidden bg-transparent px-1 py-1 text-[15px] leading-[1.55] text-zinc-900 dark:text-zinc-100 outline-none"
                 />
                 <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-zinc-100 dark:border-white/[0.07] pt-2">

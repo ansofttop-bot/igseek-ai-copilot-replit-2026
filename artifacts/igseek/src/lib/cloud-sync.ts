@@ -32,6 +32,7 @@ import {
   fetchDocsFromServerApi,
   fetchDocsFromServerApiWithStatus,
   getPendingSyncDocIds,
+  pendingSyncRows,
   syncDocToServerApi,
   deleteDocsFromServerApi,
   restoreSessionImagesForDoc,
@@ -313,7 +314,7 @@ function subscribeDualOwnerCollection(
   uid: string,
   onDocs: (docs: Array<{ id: string; data: Record<string, any> }>, confirmed: boolean) => void,
   onError?: (err: unknown) => void,
-  opts?: { chatId?: string },
+  opts?: { chatId?: string; isCurrent?: () => boolean },
 ): Unsubscribe {
   if (!uid || uid === "guest" || uid.startsWith("local_")) {
     return () => {};
@@ -323,10 +324,11 @@ function subscribeDualOwnerCollection(
   const scopeChatId = opts?.chatId ? String(opts.chatId) : "";
   const matchesScope = (data: Record<string, any> | undefined | null) => {
     if (!scopeChatId) return true;
-    return String(data?.chat_id || data?.chatId || "") === scopeChatId;
+    return [data?.chat_id,data?.chatId].some(v=>v===scopeChatId) && [data?.chat_id,data?.chatId].every(v=>!v||v===scopeChatId);
   };
 
   let disposed = false;
+  const isCurrent = () => !disposed && getActiveCloudUid() === uid && opts?.isCurrent?.() !== false;
   let unsubSnake: Unsubscribe | null = null;
   let unsubCamel: Unsubscribe | null = null;
 
@@ -371,7 +373,7 @@ function subscribeDualOwnerCollection(
     ((firestoreServerSynced && !snakeFailed) || (camelSynced && !camelFailed)) && !isClientFirestoreQuotaExceeded();
 
   const emit = () => {
-    if (disposed || getActiveCloudUid() !== uid) return;
+    if (!isCurrent()) return;
     if (!snakeReady && !snakeFailed && !camelReady && !camelFailed && !fallbackReady) return;
     const deletedIds = getDeletedDocIds(collectionName);
     const pendingIds = getPendingSyncDocIds(collectionName);
@@ -399,7 +401,11 @@ function subscribeDualOwnerCollection(
       id,
       data: restoreSessionImagesForDoc(id, { ...data }),
     }));
-    onDocs(list, (live || serverIds !== null) && pendingIds.size === 0);
+    const primaryComplete = chatCollection ? firestoreServerSynced && camelSynced : live;
+    const relevantPending=scopeChatId
+      ? Array.from(pendingSyncRows(collectionName).values()).some(data=>ownedBy(data,uid)&&matchesScope(data))
+      : pendingIds.size>0;
+    onDocs(list, (primaryComplete || serverIds !== null) && !relevantPending);
   };
 
   /**
@@ -410,7 +416,7 @@ function subscribeDualOwnerCollection(
    */
   let reconcileInFlight = false;
   const reconcile = async () => {
-    if (reconciled || reconcileInFlight || disposed || !serverIds || !isFirestoreLive()) return;
+    if (reconciled || reconcileInFlight || !isCurrent() || !serverIds || !isFirestoreLive()) return;
     if (chatCollection && ((!firestoreServerSynced && !snakeFailed) || (!camelSynced && !camelFailed))) return;
     reconcileInFlight = true;
     const deletedIds = getDeletedDocIds(collectionName);
@@ -435,7 +441,7 @@ function subscribeDualOwnerCollection(
       // flooding Firestore while ensuring large chat histories eventually converge.
       for (const tasks of [pushTasks, mirrorTasks]) {
         for (let i = 0; i < tasks.length; i += 20) {
-          if (disposed || getActiveCloudUid() !== uid) return;
+          if (!isCurrent()) return;
           const results = await Promise.allSettled(tasks.slice(i, i + 20).map((task) => task()));
           for (const result of results) {
             if (result.status === "rejected") {
@@ -473,7 +479,7 @@ function subscribeDualOwnerCollection(
     for (const change of changes) {
       const id = change.doc.id;
       if (change.type === "removed") {
-        if (!snap.metadata?.fromCache && !snap.metadata?.hasPendingWrites && !pending.has(id) && !snakeMap.has(id) && !camelMap.has(id) && (!chatCollection || (firestoreServerSynced && camelSynced))) {
+        if (!snap.metadata?.fromCache && !snap.metadata?.hasPendingWrites && !pending.has(id) && !snakeMap.has(id) && !camelMap.has(id) && (!chatCollection || (firestoreServerSynced && camelSynced && serverIds !== null && !serverIds.has(id) && !backupMap.has(id)))) {
           if (id in store) {
             delete store[id];
             updatedLocal = true;
@@ -501,7 +507,7 @@ function subscribeDualOwnerCollection(
 
   // 2. Listen for local / server-sync updates in real time
   const onLocalDbUpdated = (ev: Event) => {
-    if (disposed) return;
+    if (!isCurrent()) return;
     const detail = (ev as CustomEvent<{ table?: string; collection?: string }>)?.detail;
     const changedCol = detail?.collection || detail?.table;
     if (!changedCol || changedCol === collectionName) {
@@ -517,11 +523,11 @@ function subscribeDualOwnerCollection(
   let lastServerPull = 0;
   let pulling = false;
   const pullFromServer = () => {
-    if (pulling || disposed || getActiveCloudUid() !== uid) return;
+    if (pulling || !isCurrent()) return;
     pulling = true;
     lastServerPull = Date.now();
-    void fetchDocsFromServerApiWithStatus(collectionName, scopeChatId ? { chatId: scopeChatId } : undefined).then(({ docs: serverDocs, durable }) => {
-      if (disposed || getActiveCloudUid() !== uid) return;
+    void fetchDocsFromServerApiWithStatus(collectionName, { ...(scopeChatId ? { chatId: scopeChatId } : {}), isCurrent }).then(({ docs: serverDocs, durable }) => {
+      if (!isCurrent()) return;
       if (durable) {
         // A full browser cache must not swallow a successful remote read.
         backupMap.clear();
@@ -559,9 +565,10 @@ function subscribeDualOwnerCollection(
   let generation = 0;
   const connect = () => {
     const attempt = ++generation;
-    const stale = () => disposed || attempt !== generation || getActiveCloudUid() !== uid;
+    const stale = () => !isCurrent() || attempt !== generation;
     void waitForCloudAuth(uid).then((activeUid) => {
       if (stale() || !activeUid) return;
+      if (!lastServerPull) pullFromServer();
       unsubSnake?.();
       unsubCamel?.();
       unsubSnake = unsubCamel = null;
@@ -654,7 +661,7 @@ function subscribeDualOwnerCollection(
     });
   };
   const reconnect = () => {
-    if (disposed || getActiveCloudUid() !== uid) return;
+    if (!isCurrent()) return;
     if (snakeFailed && !isClientFirestoreQuotaExceeded()) connect();
     pullFromServer();
   };
@@ -784,52 +791,65 @@ export function subscribeCloudProjects(
   );
 }
 
+function mapChatDocuments(docs: Array<{id:string;data:Record<string,any>}>,chatId:string): SyncedChatMessageRow[] {
+  const filtered: SyncedChatMessageRow[] = [];
+  for (const { id, data } of docs) {
+    const msgChatId = String(data.chat_id || data.chatId || "");
+    if (msgChatId !== chatId) continue;
+    filtered.push({
+      id,
+      chat_id: msgChatId,
+      background_status: backgroundStatus(data.background_status),
+      background_deadline: typeof data.background_deadline === "string" ? data.background_deadline : undefined,
+      background_preview: data.background_preview ? readBrowserPreview(JSON.stringify(data.background_preview)) : undefined,
+      role: data.role === "assistant" ? "assistant" : "user",
+      content: String(data.content ?? ""),
+      reasoning: data.reasoning ?? null,
+      artifacts: Array.isArray(data.artifacts) ? data.artifacts : null,
+      images: Array.isArray(data.images) ? data.images : null,
+      web_images: Array.isArray(data.web_images ?? data.webImages) ? (data.web_images ?? data.webImages) : null,
+      calendar_events: Array.isArray(data.calendar_events ?? data.calendarEvents) ? (data.calendar_events ?? data.calendarEvents) : null,
+      task_events: Array.isArray(data.task_events ?? data.taskEvents) ? (data.task_events ?? data.taskEvents) : null,
+      gmail_events: Array.isArray(data.gmail_events ?? data.gmailEvents) ? (data.gmail_events ?? data.gmailEvents) : null,
+      refusals: Array.isArray(data.refusals) ? data.refusals : null,
+      tab_transitions: Array.isArray(data.tab_transitions ?? data.tabTransitions) ? (data.tab_transitions ?? data.tabTransitions) : null,
+      memory_saved: Boolean(data.memory_saved ?? data.memorySaved ?? false),
+      variants: Array.isArray(data.variants) ? data.variants : null,
+      active_variant_index:
+        typeof (data.active_variant_index ?? data.activeVariantIndex) === "number"
+          ? (data.active_variant_index ?? data.activeVariantIndex)
+          : null,
+      position: typeof data.position === "number" ? data.position : 0,
+      created_at: String(data.created_at || data.createdAt || new Date().toISOString()),
+    });
+  }
+  filtered.sort((a, b) => {
+    if (a.position !== b.position) return a.position - b.position;
+    return parseIsoMs(a.created_at) - parseIsoMs(b.created_at);
+  });
+  return filtered;
+}
+
+/** Read only this owner's selected conversation. Cache is useful before the
+ * first remote listener frame, but never includes another owner or tombstones. */
+export function readCachedChatMessages(uid:string,chatId:string): SyncedChatMessageRow[] {
+  if (!uid || !chatId) return [];
+  const deleted=getDeletedDocIds("chat_messages");
+  return mapChatDocuments(Object.entries(readLocalCollection("chat_messages"))
+    .filter(([id,data])=>data && typeof data==="object" && !deleted.has(id) && ownedBy(data,uid) && [data.chat_id,data.chatId].some(v=>v===chatId) && [data.chat_id,data.chatId].every(v=>!v||v===chatId))
+    .map(([id,data])=>({id,data:restoreSessionImagesForDoc(id,{...data})})),chatId);
+}
+
 export function subscribeCloudChatMessages(
   uid: string,
   chatId: string,
   onMessages: (messages: SyncedChatMessageRow[], confirmed: boolean) => void,
+  isCurrent?: () => boolean,
 ): Unsubscribe {
-  if (!uid || !chatId || uid === "guest" || uid.startsWith("local_")) {
-    return () => {};
-  }
+  if (!uid || !chatId || uid === "guest" || uid.startsWith("local_")) return () => {};
   return subscribeDualOwnerCollection("chat_messages", uid, (docs, confirmed) => {
-    const filtered: SyncedChatMessageRow[] = [];
-    for (const { id, data } of docs) {
-      const msgChatId = String(data.chat_id || data.chatId || "");
-      if (msgChatId !== chatId) continue;
-      filtered.push({
-        id,
-        chat_id: msgChatId,
-        background_status: backgroundStatus(data.background_status),
-        background_deadline: typeof data.background_deadline === "string" ? data.background_deadline : undefined,
-        background_preview: data.background_preview ? readBrowserPreview(JSON.stringify(data.background_preview)) : undefined,
-        role: data.role === "assistant" ? "assistant" : "user",
-        content: String(data.content ?? ""),
-        reasoning: data.reasoning ?? null,
-        artifacts: Array.isArray(data.artifacts) ? data.artifacts : null,
-        images: Array.isArray(data.images) ? data.images : null,
-        web_images: Array.isArray(data.web_images ?? data.webImages) ? (data.web_images ?? data.webImages) : null,
-        calendar_events: Array.isArray(data.calendar_events ?? data.calendarEvents) ? (data.calendar_events ?? data.calendarEvents) : null,
-        task_events: Array.isArray(data.task_events ?? data.taskEvents) ? (data.task_events ?? data.taskEvents) : null,
-        gmail_events: Array.isArray(data.gmail_events ?? data.gmailEvents) ? (data.gmail_events ?? data.gmailEvents) : null,
-        refusals: Array.isArray(data.refusals) ? data.refusals : null,
-        tab_transitions: Array.isArray(data.tab_transitions ?? data.tabTransitions) ? (data.tab_transitions ?? data.tabTransitions) : null,
-        memory_saved: Boolean(data.memory_saved ?? data.memorySaved ?? false),
-        variants: Array.isArray(data.variants) ? data.variants : null,
-        active_variant_index:
-          typeof (data.active_variant_index ?? data.activeVariantIndex) === "number"
-            ? (data.active_variant_index ?? data.activeVariantIndex)
-            : null,
-        position: typeof data.position === "number" ? data.position : 0,
-        created_at: String(data.created_at || data.createdAt || new Date().toISOString()),
-      });
-    }
-    filtered.sort((a, b) => {
-      if (a.position !== b.position) return a.position - b.position;
-      return parseIsoMs(a.created_at) - parseIsoMs(b.created_at);
-    });
-    onMessages(filtered, confirmed);
-  }, undefined, { chatId });
+    onMessages(mapChatDocuments(docs,chatId), confirmed);
+  }, undefined, { chatId, isCurrent });
 }
 
 // ─── Real-Time Memories Sync (Direct Firestore Client SDK) ───────────────────

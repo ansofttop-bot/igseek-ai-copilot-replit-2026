@@ -1,5 +1,6 @@
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
-import { SyncMutationSchema } from "../../lib/sync-contract";
+import { SyncBranchSchema, SyncMutationSchema } from "../../lib/sync-contract";
+import { BranchFailure } from "../../lib/chat-edit-branch";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
   ALLOWED_SYNC_COLLECTIONS,
@@ -7,6 +8,7 @@ import {
   deleteSyncedDocs,
   isSyncStorageDurable,
   listSyncedDocsWithStatus,
+  persistSyncedEditBranch,
   upsertSyncedDoc,
 } from "../../lib/sync-server";
 
@@ -87,6 +89,20 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
 
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       const raw=await req.json().catch(()=>null);
+      if(raw?.action==="fork_chat") {
+        if(authed.signInProvider==="anonymous")return jsonResponse({error:"Требуется авторизация аккаунта."},401);
+        const branch=SyncBranchSchema.safeParse(raw);
+        if(!branch.success)return jsonResponse({error:"Invalid edit branch"},400);
+        try{
+          const saved=await persistSyncedEditBranch(authed.id,branch.data,token);
+          if(!saved)return jsonResponse({code:"branch_legacy_backend"},409);
+          return jsonResponse(saved);
+        }catch(error){
+          if(error instanceof BranchFailure && ["changed","missing"].includes(error.message))return jsonResponse({code:"branch_source_changed"},409);
+          // Do not leak source rows, database errors or account information.
+          return jsonResponse({code:"branch_storage_unconfirmed",durable:false},503,30);
+        }
+      }
       const parsed=SyncMutationSchema.safeParse(raw);
       if(!parsed.success)return jsonResponse({error:"Invalid sync mutation"},400);
       if (!isSyncStorageDurable()) return storageUnavailable();

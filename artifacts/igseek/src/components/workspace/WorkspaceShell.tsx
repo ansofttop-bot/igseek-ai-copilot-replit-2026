@@ -39,6 +39,7 @@ import {
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useT, useLang, localeFor } from "@/lib/i18n";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
+import { shouldSubmitTextareaOnEnter } from "@/lib/chat-composer-motion";
 import { OfflineIndicator } from "@/components/PWAInstallButton";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
@@ -596,6 +597,7 @@ export function Composer({
         <textarea
           ref={field}
           rows={1}
+          enterKeyHint="enter"
           aria-label={t("Message text")}
           placeholder={inputPlaceholder}
           value={value}
@@ -618,13 +620,7 @@ export function Composer({
               focusChoice();
               return;
             }
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !composing.current &&
-              !navigator.maxTouchPoints &&
-              !matchMedia("(pointer: coarse)").matches
-            ) {
+            if (shouldSubmitTextareaOnEnter(e.nativeEvent, e.currentTarget, composing.current)) {
               e.preventDefault();
               submit();
             }
