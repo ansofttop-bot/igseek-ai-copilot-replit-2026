@@ -126,6 +126,10 @@ export function createSpaceHandler(deps:Dependencies){
       return failure(400,"invalid_payload","Неверный запрос.");
     } catch(e) {
       if(e instanceof SpaceInputError)return failure(e.status,e.code,e.message);
+      // Fixed diagnostic categories only; no URL, SQL, exception text or user data.
+      const safeCodes=new Set(['SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ENOTFOUND','ECONNREFUSED','ETIMEDOUT','28P01','42501','42601','3F000','57014','53300','XX000']);
+      const code=typeof e==='object'&&e!==null&&'code' in e?String(e.code):'';
+      if(process.env.VERCEL_ENV==='preview') console.warn('[space] storage failure',safeCodes.has(code)?code:e instanceof Error&&e.message==='Space durable storage is not configured'?'not_configured':'other');
       // Do not leak credentials, owner IDs, SQL text, or the user's snapshot.
       // No successful publication is fabricated when the database is absent.
       return failure(503,"storage_unavailable","Хранилище Space временно недоступно. Проверьте раздел «Мои публикации» перед повтором.");
