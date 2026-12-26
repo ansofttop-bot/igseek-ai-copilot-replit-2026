@@ -44,13 +44,13 @@
   --ig-ui-motion: 120ms ease-out;
 }
 :root.dark {
-  --ig-ui-bg: #1a1a1b;
-  --ig-ui-panel: #212122;
-  --ig-ui-sunken: #141415;
-  --ig-ui-hover: #2b2b2e;
-  --ig-ui-selected: #37373b;
-  --ig-ui-border: #39393d;
-  --ig-ui-border-strong: #515158;
+  --ig-ui-bg: #141415;
+  --ig-ui-panel: #1d1d1e;
+  --ig-ui-sunken: #111112;
+  --ig-ui-hover: #27272a;
+  --ig-ui-selected: #333337;
+  --ig-ui-border: #353539;
+  --ig-ui-border-strong: #4b4b52;
   --ig-ui-field-edge: #797981;
   --ig-ui-text: #f7f7f8;
   --ig-ui-secondary: #dedee2;

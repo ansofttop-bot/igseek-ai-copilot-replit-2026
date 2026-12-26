@@ -58,8 +58,8 @@
 }
 .dark .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips {
   /* Match the old capsule-to-background separation on the current matte canvas. */
-  --ig-chip-pill: #2e2e2e;
-  --ig-chip-pill-hover: #414141;
+  --ig-chip-pill: #282828;
+  --ig-chip-pill-hover: #3b3b3b;
 }
 html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips {
   --ig-chip-pill: #fff;
