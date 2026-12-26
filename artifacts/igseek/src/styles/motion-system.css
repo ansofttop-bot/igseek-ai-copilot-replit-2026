@@ -1,0 +1,32 @@
+/* IGseek shared motion language. The layout and theme remain independent.
+   Use short feedback for direct manipulation, a natural ease for arrivals,
+   and no translation of page containers (fixed descendants stay anchored). */
+:root {
+  --ig-motion-fast: 120ms;
+  --ig-motion-normal: 220ms;
+  --ig-motion-slow: 340ms;
+  --ig-motion-ease-out: cubic-bezier(.20,.75,.22,1);
+  --ig-motion-ease-in-out: cubic-bezier(.4,0,.2,1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Native shell and web have the same finite page arrival. Text starts
+     readable, and interactive content can be used throughout the effect. */
+  html:is(.web-shell,.apk-shell) .ig-tab-content {
+    animation: ig-motion-page-arrival var(--ig-motion-normal) var(--ig-motion-ease-out);
+  }
+  html:is(.web-shell,.apk-shell) .ig-tab-content:focus-within {
+    animation: none;
+  }
+  @keyframes ig-motion-page-arrival { from {opacity:.78} to {opacity:1} }
+  /* Button press feedback on shared design primitives. Individual menus and
+     composers retain their own exact geometry and native interactions. */
+  .ig-ui-button:not(:disabled,[aria-disabled=true]) {
+    transition:background-color var(--ig-motion-fast),border-color var(--ig-motion-fast),color var(--ig-motion-fast),scale var(--ig-motion-fast) var(--ig-motion-ease-out);
+  }
+  .ig-ui-button:not(:disabled,[aria-disabled=true]):active {scale:.98}
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {--ig-motion-fast:0ms;--ig-motion-normal:0ms;--ig-motion-slow:0ms;}
+  html:is(.web-shell,.apk-shell) .ig-tab-content {animation:none;}
+  .ig-ui-button:not(:disabled,[aria-disabled=true]) {transition:none;}
+}

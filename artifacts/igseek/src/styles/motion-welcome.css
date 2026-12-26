@@ -1,0 +1,64 @@
+/* Only the signed-in new chat. The signal, fox, composer and control geometry
+   are deliberately outside the choreography. All motion here terminates. */
+@media (prefers-reduced-motion: no-preference) {
+  .seek-shell[data-page="chat"][data-new-chat="true"] {
+    --ig-welcome-settle: cubic-bezier(.2, .75, .24, 1);
+    --ig-welcome-inline: 5px;
+    --ig-welcome-nudge: 2px;
+  }
+  .seek-shell[data-page="chat"][data-new-chat="true"]:dir(rtl) {
+    --ig-welcome-inline: -5px;
+    --ig-welcome-nudge: -2px;
+  }
+
+  .seek-shell[data-new-chat="true"] .seek-welcome:not(.seek-intro) > h1 {
+    animation: ig-welcome-greet var(--ig-motion-slow, 280ms) var(--ig-welcome-settle) backwards;
+  }
+  .seek-shell[data-new-chat="true"] .ig-welcome-underlay {
+    animation: ig-welcome-stack var(--ig-motion-slow, 280ms) var(--ig-welcome-settle) 35ms backwards;
+  }
+  .seek-shell[data-new-chat="true"] .ig-welcome-card {
+    animation: ig-welcome-surface var(--ig-motion-normal, 200ms) ease-out backwards;
+  }
+  /* Keyed content turns over, not its live region or either button. Focus and
+     pointer hit targets stay anchored while dealing the next suggestion. */
+  .seek-shell[data-new-chat="true"] :is(.ig-welcome-emoji, .ig-welcome-copy > strong, .ig-welcome-copy > small) {
+    animation: ig-welcome-deal var(--ig-motion-normal, 200ms) var(--ig-welcome-settle) backwards;
+  }
+  .seek-shell[data-new-chat="true"] .ig-welcome-copy > small { animation-delay: 18ms; }
+  .seek-shell[data-new-chat="true"] .ig-welcome-next > svg {
+    transition: translate var(--ig-motion-fast, 120ms) ease-out;
+  }
+  .seek-shell[data-new-chat="true"] .ig-welcome-next:active > svg { translate: var(--ig-welcome-nudge) 0; }
+
+  /* A short, capped stagger even on desktop where all shortcuts are visible.
+     Use opacity on the buttons and translate only their contents: scroll snap
+     positions and focus outlines never shift as the rail appears. */
+  .seek-shell[data-new-chat="true"] .seek-chips > button {
+    --ig-chip-delay: 0ms;
+    animation: ig-welcome-surface var(--ig-motion-normal, 200ms) ease-out var(--ig-chip-delay) backwards;
+  }
+  .seek-shell[data-new-chat="true"] .seek-chips > button:nth-child(2) { --ig-chip-delay: 22ms; }
+  .seek-shell[data-new-chat="true"] .seek-chips > button:nth-child(3) { --ig-chip-delay: 44ms; }
+  .seek-shell[data-new-chat="true"] .seek-chips > button:nth-child(n+4) { --ig-chip-delay: 66ms; }
+  .seek-shell[data-new-chat="true"] .seek-chips > button > :is(svg,span) {
+    animation: ig-welcome-chip var(--ig-motion-normal, 200ms) var(--ig-welcome-settle) var(--ig-chip-delay) backwards;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .seek-shell[data-new-chat="true"] .ig-welcome-next:hover > svg { translate: var(--ig-welcome-nudge) 0; }
+}
+@keyframes ig-welcome-greet {
+  from { opacity: .68; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes ig-welcome-stack {
+  from { opacity: .45; translate: 0 -7px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes ig-welcome-deal {
+  from { opacity: .56; translate: var(--ig-welcome-inline) 1px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes ig-welcome-surface { from { opacity: .82; } to { opacity: 1; } }
+@keyframes ig-welcome-chip { from { translate: 0 3px; } to { translate: 0 0; } }

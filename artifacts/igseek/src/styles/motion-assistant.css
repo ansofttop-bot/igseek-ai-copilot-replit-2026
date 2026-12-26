@@ -1,0 +1,50 @@
+/* Assistant-only. Keep scroll containers, the floating fox and hit targets still.
+   No changed dimensions, hidden content, persistent animation or event timers. */
+@media (prefers-reduced-motion: no-preference) {
+  .seek-shell[data-page="assistant"] :is(.ig-a-welcome > h2, .ig-a-welcome > .ig-a-lead,
+    .ig-a-examples[open] > p, [data-assistant-mode="plans"] .ig-section-heading > h1) {
+    animation: ig-am-settle var(--ig-motion-normal, 220ms) var(--ig-motion-ease-out, ease-out);
+  }
+  .seek-shell[data-page="assistant"] .ig-a-welcome > .ig-a-lead {
+    animation-duration: var(--ig-motion-slow, 340ms);
+  }
+  .seek-shell[data-page="assistant"] .ig-a-examples > summary svg {
+    transition: transform var(--ig-motion-fast, 120ms) var(--ig-motion-ease-out, ease-out);
+  }
+
+  /* @starting-style only applies when a surface first renders, not when React
+     appends tokens, timers tick, the user scrolls or a neighboring turn moves. */
+  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:nth-last-child(-n+2) > [data-assistant-bubble],
+  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:last-child > :is(.ig-a-turn-actions,.ig-assistant-receipt),
+  .seek-shell[data-page="assistant"] .ig-a-feed [data-assistant-inline-tool],
+  .seek-shell[data-page="assistant"] [data-fox-float-host] > button {
+    transition: opacity var(--ig-motion-fast, 120ms) ease-out,
+                translate var(--ig-motion-normal, 220ms) var(--ig-motion-ease-out, ease-out);
+  }
+  @starting-style {
+    .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:nth-last-child(-n+2) > [data-assistant-bubble],
+    .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:last-child > :is(.ig-a-turn-actions,.ig-assistant-receipt),
+    .seek-shell[data-page="assistant"] .ig-a-feed [data-assistant-inline-tool],
+    .seek-shell[data-page="assistant"] [data-fox-float-host] > button {
+      opacity: .7;
+      translate: 0 3px;
+    }
+  }
+
+  /* Real completion swaps the pending trigger for this icon. Never replay on
+     streamed text or animate the full transcript. Use a gentle fade for errors. */
+  .seek-shell[data-page="assistant"] .ig-a-feed > [data-assistant-turn]:last-child .ig-exec-trigger.is-done > .ig-exec-done-ico {
+    animation: ig-am-ink var(--ig-motion-fast, 120ms) ease-out;
+  }
+  .seek-shell[data-page="assistant"] [data-ig-fox-surface] .ig-fox-caption-pill > .ig-fox-status {
+    animation: ig-am-ink var(--ig-motion-fast, 120ms) ease-out;
+  }
+  .seek-shell[data-page="assistant"] :is(.ig-fox-name-edit bdi, .ig-a-turn-actions button > svg, .ig-inline-tool-close > svg) {
+    transition: scale var(--ig-motion-fast, 120ms) var(--ig-motion-ease-out, ease-out);
+  }
+  .seek-shell[data-page="assistant"] :is(.ig-fox-name-edit:not(:disabled):active bdi, .ig-a-turn-actions button:not(:disabled):active > svg,
+    .ig-inline-tool-close:not(:disabled):active > svg) { scale: .95; }
+
+  @keyframes ig-am-settle { from { opacity: .74; translate: 0 3px; } to { opacity: 1; translate: none; } }
+  @keyframes ig-am-ink { from { opacity: .65; } to { opacity: 1; } }
+}

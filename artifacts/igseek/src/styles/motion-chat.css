@@ -1,0 +1,88 @@
+/* Conversation only. The welcome fox, waves and composer geometry are unchanged.
+   React grants a one-use ticket to the outgoing row and its corresponding reply;
+   neither history hydration nor streamed markdown mounts trigger another entrance. */
+@media (prefers-reduced-motion: no-preference) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
+    --ig-chat-settle: var(--ig-motion-ease-out, cubic-bezier(.2,.8,.2,1));
+  }
+
+  .seek-shell[data-page="chat"] .seek-feed > [data-chat-arrival="true"] {
+    animation: ig-chat-line-arrive var(--ig-motion-normal, 175ms) var(--ig-chat-settle);
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose {
+    transition: border-color var(--ig-motion-fast, 120ms) ease;
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose .seek-picker {
+    animation: ig-chat-picker-open var(--ig-motion-normal, 175ms) var(--ig-chat-settle);
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose > :is(.seek-model, .seek-send) {
+    animation: none; /* keep the hit target fully visible during icon exchange */
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose > .seek-send svg,
+  .seek-shell[data-page="chat"] .seek-buttons button > .lucide-check {
+    animation: ig-chat-icon-in var(--ig-motion-fast, 120ms) var(--ig-chat-settle);
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose .seek-plus svg,
+  .seek-shell[data-page="chat"] .ig-analysis button > svg:last-child {
+    transition: transform var(--ig-motion-normal, 175ms) var(--ig-chat-settle);
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose > .flex-wrap > [title],
+  .seek-shell[data-page="chat"] .ig-analysis > div {
+    animation: ig-chat-detail-in var(--ig-motion-normal, 175ms) var(--ig-chat-settle);
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"])
+  :is(.seek-compose, .seek-buttons, .seek-user-options, .ig-analysis) button:enabled {
+    transition: background-color var(--ig-motion-fast, 120ms) ease,
+                color var(--ig-motion-fast, 120ms) ease;
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"])
+  :is(.seek-compose, .seek-buttons, .seek-user-options, .ig-analysis) button:enabled > svg {
+    transition-property: transform, scale;
+    transition-duration: var(--ig-motion-fast, 120ms);
+    transition-timing-function: var(--ig-chat-settle);
+  }
+
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"])
+  :is(.seek-compose, .seek-buttons, .seek-user-options, .ig-analysis) button:enabled:active > svg {
+    scale: .9;
+  }
+
+  @keyframes ig-chat-line-arrive {
+    from { translate: 0 4px; }
+    to { translate: none; }
+  }
+  @keyframes ig-chat-picker-open {
+    from { translate: 0 4px; }
+    to { translate: none; }
+  }
+  @keyframes ig-chat-icon-in {
+    from { scale: .82; }
+    to { scale: 1; }
+  }
+  @keyframes ig-chat-detail-in {
+    from { translate: 0 2px; }
+    to { translate: none; }
+  }
+}
+
+/* The streaming cursor and parsing indicators still communicate their state
+   without perpetual blinking/spinning or an animated focus border. */
+@media (prefers-reduced-motion: reduce) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose,
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose :is(button, svg),
+  .seek-shell[data-page="chat"] .ig-analysis button > svg:last-child {
+    transition: none;
+  }
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose .animate-spin,
+  .seek-shell[data-page="chat"] .seek-answer .animate-pulse {
+    animation: none;
+  }
+}

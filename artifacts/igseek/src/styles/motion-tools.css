@@ -1,0 +1,80 @@
+/*
+ * Motion for tool workspaces, not for the Chat/Assistant shell.
+ * Reuse the interface cadence; keep input, live values and media independent.
+ * Short finite entrances never start at zero opacity, even during staggering.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* No transform on tab panels: a transformed ancestor would change the
+     containing block of fixed children, including the preview and dialogs. */
+  .ig-engine-editor [data-engine-view],
+  .ig-connections > .ig-connections-layout > .ig-provider-detail:not([hidden]),
+  .ig-studio-flow .studio-plan-summary,
+  .ig-local-page .studio-model-section,
+  .ig-dr-card > .mt-2:has(.ig-evidence),
+  .ig-dr-card .ig-evidence details[open] > .ie-list,
+  .ig-studio-panel .studio-mode-switch + div:has(#ig-studio-code, #ig-studio-prompt) {
+    animation: ig-tool-surface var(--ig-motion-normal, 185ms) ease-out;
+  }
+
+  /* Only the task icon and label move inside a stable, already clickable row.
+     Shuffle remounts the real scenario list; no JS timers or replay on input. */
+  :is(.ig-engine-start, .ig-studio-flow) .ig-task-grid > button.ig-spot > :is(span:first-child, .truncate) {
+    animation: ig-tool-arrive var(--ig-motion-normal, 185ms) cubic-bezier(.2,.8,.25,1) var(--ig-tool-lag, 0ms) backwards;
+  }
+  :is(.ig-engine-start, .ig-studio-flow) .ig-task-grid > button.ig-spot:nth-child(2) { --ig-tool-lag: 18ms; }
+  :is(.ig-engine-start, .ig-studio-flow) .ig-task-grid > button.ig-spot:nth-child(3) { --ig-tool-lag: 36ms; }
+  :is(.ig-engine-start, .ig-studio-flow) .ig-task-grid > button.ig-spot:nth-child(4) { --ig-tool-lag: 54ms; }
+
+  /* Only move noninteractive content inside the row, not the hit target.
+     Transcript entry animation follows the arrival of a real, keyed turn.
+     Live waveform, speech indicator, playhead and captions stay untouched. */
+  .ig-wave-page .studio-wave-transcript > div:not(:first-child) > [dir=auto],
+  .ig-studio-flow .studio-plan-artifacts .truncate,
+  .ig-dr-card .ig-evidence .ie-list > li > .ie-index {
+    animation: ig-tool-arrive var(--ig-motion-normal, 185ms) cubic-bezier(.2,.8,.25,1);
+  }
+
+  /* The step badge's tick only exists when the step really completed. */
+  .ig-studio-flow .studio-step > div:first-child > div:first-child > div:first-child > svg.lucide-check {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ig-tool-settle var(--ig-motion-normal, 185ms) cubic-bezier(.16,.76,.32,1);
+  }
+  .ig-studio-flow :is(.studio-step, .studio-history-row),
+  .ig-engine-editor > div:first-child button[aria-pressed],
+  .ig-studio-flow .ig-autonomy button[aria-pressed],
+  .ig-studio-panel .studio-mode-switch button[aria-pressed],
+  .ig-connections .ig-provider-list button[aria-pressed],
+  .ig-wave-page :is(.ig-wave-buttons > button, .ig-wave-primary, .ig-wave-submit),
+  .ig-local-page .studio-model-action button {
+    transition-property: background-color, border-color, color;
+    transition-duration: var(--ig-motion-fast, 125ms);
+    transition-timing-function: ease-out;
+  }
+
+  /* Radix centers its portal with translate: keep its geometry/focus intact
+     during open. No closing animation delaying Escape or restoration of focus. */
+  .studio-video-overlay[data-state=open] {
+    animation: ig-tool-veil var(--ig-motion-fast, 125ms) ease-out;
+  }
+  .ig-studio-panel[role=dialog][data-state=open] > :first-child h2 {
+    animation: ig-tool-arrive var(--ig-motion-normal, 185ms) cubic-bezier(.2,.8,.25,1);
+  }
+}
+@keyframes ig-tool-surface {
+  from { opacity: .84; }
+  to { opacity: 1; }
+}
+@keyframes ig-tool-arrive {
+  from { opacity: .81; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ig-tool-settle {
+  from { opacity: .74; transform: scale(.74); }
+  70% { transform: scale(1.055); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ig-tool-veil {
+  from { opacity: .28; }
+  to { opacity: 1; }
+}

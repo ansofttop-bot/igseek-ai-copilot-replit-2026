@@ -15,6 +15,13 @@ import './styles/linear-chat.css';
 import './styles/linear-studio.css';
 import './styles/linear-settings.css';
 import './styles/linear-landing.css';
+import './styles/motion-system.css';
+import './styles/motion-welcome.css';
+import './styles/motion-navigation.css';
+import './styles/motion-assistant.css';
+import './styles/motion-chat.css';
+import './styles/motion-tools.css';
+import './styles/motion-settings.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();

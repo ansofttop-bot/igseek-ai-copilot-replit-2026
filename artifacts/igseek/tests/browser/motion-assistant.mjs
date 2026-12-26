@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+
+// Real Assistant components, deterministic local stream; no provider, auth, or remote calls.
+const root = fileURLToPath(new URL('../../', import.meta.url));
+let browser, server, origin = process.env.IGSEEK_TEST_URL;
+before(async () => {
+  if (!origin) {
+    server = await preview({ root, configFile: root + 'vite.config.ts', logLevel: 'error', build: {outDir: process.env.IGSEEK_TEST_OUT_DIR || root + 'dist/public'}, preview: { host: '127.0.0.1', port: 0 } });
+    origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  }
+  browser = await chromium.launch({ executablePath: process.env.IGSEEK_TEST_CHROMIUM, args: ['--disable-gpu', '--disable-dev-shm-usage'] });
+});
+after(async () => { await browser?.close(); await server?.close(); });
+for (const [width, height, theme, reducedMotion] of [[360, 800, 'dark', 'no-preference'], [1024, 800, 'light', 'reduce']]) {
+  test(`Assistant motion, ${width}px ${theme}, ${reducedMotion}`, async t => {
+    const ctx = await browser.newContext({ viewport: {width, height}, isMobile: width < 600, hasTouch: width < 600, reducedMotion, serviceWorkers: 'block' });
+    t.after(() => ctx.close());
+    await ctx.addInitScript(theme => {
+      localStorage.setItem('igseek:local_user', JSON.stringify({uid:'local_motion_assistant',email:'motion@example.invalid',displayName:'Fixture',token:'fixture'}));
+      for (const [key,value] of Object.entries({clean_slate_v6:'1', has_logged_in:'1', lang:'en', theme})) localStorage.setItem('igseek:' + key,value);
+      window.bubbleArrivals = {user:0,assistant:0};
+      document.addEventListener('transitionrun', event => { const role = event.target.dataset?.assistantBubble; if(role && event.propertyName === 'translate') window.bubbleArrivals[role]++; });
+      const previous = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        if (new URL(input instanceof Request ? input.url : input, location.href).pathname !== '/api/chat') return previous(input, init);
+        const body = new ReadableStream({ start(controller) { const encoder=new TextEncoder(); window.emitFrame = (name, data) => {
+          controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)); if(name === 'done') controller.close();
+        }; }});
+        return Promise.resolve(new Response(body, {headers:{'Content-Type':'text/event-stream'}}));
+      };
+    }, theme);
+    await ctx.route('**/*', route => {
+      const u = new URL(route.request().url());
+      if(u.origin !== origin) return route.abort();
+      if(u.pathname === '/api/background-chat') return route.fulfill({status:503,json:{code:'background_unavailable'}});
+      if(u.pathname.startsWith('/api/')) return route.fulfill({json:{ok:true,items:[],messages:[],data:{}}});
+      return route.continue();
+    });
+    const page=await ctx.newPage(), errors=[];page.on('pageerror', e => errors.push(e.message));page.setDefaultTimeout(15000);
+    await page.goto(origin+'/app?tab=assistant', {waitUntil:'domcontentloaded'});
+    const feed=page.locator('.ig-a-feed'), intro=feed.locator('.ig-a-welcome h2'), form=page.locator('.ig-assistant-view form.seek-compose');
+    const motion = reducedMotion === 'no-preference';
+    await intro.waitFor(); await page.waitForFunction(()=>!document.getElementById('ig-launch'));
+    const keyframe = loc => loc.evaluate(el=>getComputedStyle(el).animationName);
+    assert.equal(await keyframe(intro), motion ? 'ig-am-settle' : 'none');
+    const summary=feed.locator('.ig-a-examples summary'); await summary.focus(); await page.keyboard.press('Enter');
+    const example=feed.locator('.ig-a-examples[open] > p'); await example.waitFor(); assert.equal(await keyframe(example),motion ? 'ig-am-settle' : 'none');
+    const name=page.locator('.ig-fox-name-edit'); await name.click(); await page.getByTestId('assistant-name-dialog').waitFor(); await page.keyboard.press('Escape'); await page.getByTestId('assistant-name-dialog').waitFor({state:'hidden'}); await page.waitForFunction(()=>document.activeElement?.classList.contains('ig-fox-name-edit'));
+    assert.equal(await name.evaluate(e=>document.activeElement===e),true);
+    await form.locator('textarea').fill('Explain the weather in two sentences.'); await form.locator('button[type=submit]').click();
+    await page.waitForFunction(()=>typeof window.emitFrame==='function');
+    const frame = (name, data) => page.evaluate(([n,d])=>window.emitFrame(n,d),[name,data]);
+    const receipt=feed.locator('.ig-assistant-receipt');
+    await frame('tool_activity',{id:1,tool:'web_search',state:'running'});await receipt.waitFor();
+    await frame('delta','Today looks clear.'); const answer=feed.locator('[data-assistant-bubble="assistant"]'); await answer.waitFor();
+    if(motion) await page.waitForFunction(()=>window.bubbleArrivals.assistant===1);
+    await frame('delta',' Tomorrow may differ.');
+    await page.waitForFunction(()=>document.querySelector('[data-assistant-bubble="assistant"]')?.textContent.includes('Tomorrow'));
+    await frame('tool_activity',{id:1,tool:'web_search',state:'complete'}); await frame('done',{});
+    const completion=receipt.locator('button.is-done > .ig-exec-done-ico');await completion.waitFor();
+    assert.equal(await keyframe(completion),motion ? 'ig-am-ink' : 'none');
+    await receipt.getByRole('button').first().click(); const detail=page.getByRole('dialog'); await detail.waitFor(); await page.keyboard.press('Escape');await detail.waitFor({state:'hidden'});
+    await feed.locator('.ig-a-turn-actions button').first().waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.bubbleArrivals),motion?{user:1,assistant:1}:{user:0,assistant:0});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.goto(origin+'/app?tab=chat',{waitUntil:'domcontentloaded'}); await page.waitForFunction(()=>document.querySelector('.seek-shell:not([data-page="assistant"])'));
+    assert.equal(await page.evaluate(()=>document.getAnimations().some(a=>(a.animationName||'').startsWith('ig-am-'))),false);
+    assert.deepEqual(errors,[]);
+  });
+}

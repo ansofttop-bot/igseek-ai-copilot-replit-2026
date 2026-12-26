@@ -947,6 +947,8 @@ function Index() {
    * reply only becomes visible after a page reload.
    */
   const pendingLocalMsgIdsRef = useRef<Set<string>>(new Set());
+  // Ephemeral display intent only; never saved in history or sent with messages.
+  const chatArrivalTickets = useRef(new Set<string>());
   /** Messages removed by the user (edit-rewind / delete): an aborted stream must not re-save them. */
   const discardedMsgIdsRef = useRef<Set<string>>(new Set());
   const [projects, setProjects] = useState<ProjectRow[]>([]);
@@ -3355,6 +3357,7 @@ function Index() {
     if (chatId) {
       setGeneratingChatIds((prev) => new Set(prev).add(chatId!));
     }
+    chatArrivalTickets.current = new Set([userMsg.id, assistantMsg.id]);
     setMessages([...nextMessages, assistantMsg]);
     setInput("");
     setAttachments([]);
@@ -4439,6 +4442,7 @@ function Index() {
                           <MessageBubble
                             key={m.id}
                             message={m}
+                            arrivalTickets={chatArrivalTickets}
                             onRevision={!isSending && !isLocked && activeChatId && isRevisionMessage(m,"assistant") && isRevisionMessage(messages[idx-1],"user") ? openRevision:undefined}
                             archiveOwner={user?.id}
                             isStreamingLast={streamingMsgIds.has(m.id)}
@@ -6697,6 +6701,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
 
 const MessageBubble = memo(function MessageBubble({
   message,
+  arrivalTickets,
   onRevision,
   archiveOwner,
   isStreamingLast,
@@ -6711,6 +6716,7 @@ const MessageBubble = memo(function MessageBubble({
   browserControl, onBrowserManualChange, onStopBackground,
 }: {
   message: ChatMessage;
+  arrivalTickets: { current: Set<string> };
   onRevision?: (id:string,trigger:HTMLButtonElement)=>void;
   archiveOwner?: string | null;
   isStreamingLast: boolean;
@@ -6726,6 +6732,11 @@ const MessageBubble = memo(function MessageBubble({
   onBrowserManualChange?: (active:boolean)=>void;
   onStopBackground?:()=>void;
 }) {
+  // Sample just once per mounted row. History and later token renders stay still.
+  const [freshArrival] = useState(() => arrivalTickets.current.has(message.id));
+  useEffect(() => {
+    if (freshArrival) arrivalTickets.current.delete(message.id);
+  }, [arrivalTickets, freshArrival, message.id]);
   const t = useT();
   const lang = useLang();
   const isRu = lang === "ru";
@@ -7110,10 +7121,8 @@ const MessageBubble = memo(function MessageBubble({
   );
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18 }}
+    <div
+      data-chat-arrival={freshArrival || undefined}
       data-role={message.role}
       className={`group flex w-full min-w-0 ${isUser ? "justify-end" : "justify-start"}`}
     >
@@ -7756,7 +7765,7 @@ const MessageBubble = memo(function MessageBubble({
           </div>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }, (prev, next) =>
   prev.message === next.message &&

@@ -271,10 +271,10 @@ function SuggestionStack({ titles = emptyTitles, historyReady, ownerId, onPick }
           freeze();
           onPick(card.prompt);
         }} aria-label={card.title + ". " + card.detail}>
-          <span className="ig-welcome-emoji" aria-hidden="true">{card.emoji}</span>
+          <span key={card.id} className="ig-welcome-emoji" aria-hidden="true">{card.emoji}</span>
           <span className="ig-welcome-copy" aria-live="polite">
-            <strong>{card.title}</strong>
-            <small>{card.detail}</small>
+            <strong key={card.id + ":title"}>{card.title}</strong>
+            <small key={card.id + ":detail"}>{card.detail}</small>
           </span>
         </button>
         <button type="button" className="ig-welcome-next" aria-label={nextLabel} title={nextLabel} onClick={() => advance(1)}>

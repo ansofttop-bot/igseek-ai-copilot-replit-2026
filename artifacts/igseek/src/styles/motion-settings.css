@@ -1,0 +1,88 @@
+/* Account surfaces only. State comes from the existing Radix/React bindings;
+   nothing waits on these effects before it can be read, tapped, or focused. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ig-account-arrive {
+    from { opacity: .86; translate: 0 3px; }
+    to { opacity: 1; translate: none; }
+  }
+  @keyframes ig-account-ink {
+    from { opacity: .82; }
+    to { opacity: 1; }
+  }
+  @keyframes ig-account-ack {
+    from { scale: .85; }
+    58% { scale: 1.055; }
+    to { scale: 1; }
+  }
+
+  /* Animate content, not the sheet or its fixed-position descendants. Keep
+     filters responsive: the desktop settings list has no per-result stagger. */
+  .seek-settings[role="dialog"] .seek-scroll > section,
+  .ig-settings-mobile .apk-settings-scroll > .apk-settings-section,
+  .ig-license > :is(section,.ig-license-form),
+  .ig-public .ig-public-rows > li,
+  .ig-public [data-igseek-public-features] dl > div {
+    animation: ig-account-arrive var(--ig-motion-normal, 205ms) cubic-bezier(.2,.72,.24,1) backwards;
+  }
+  :is(.ig-settings-mobile .apk-settings-section,.ig-public .ig-public-rows > li):nth-child(2) { animation-delay: 24ms; }
+  :is(.ig-settings-mobile .apk-settings-section,.ig-public .ig-public-rows > li):nth-child(3) { animation-delay: 44ms; }
+  .ig-public .ig-public-rows > li:nth-child(n+4) { animation-delay: 56ms; }
+
+  /* No transforms on fields, dialogs, brand marks, or the greeting. Native
+     details works the same with a keyboard or touch, even on rapid toggles. */
+  .ig-linear-account > form,
+  .ig-linear-account .ig-accent-step,
+  .ig-linear-account form .ig-auth-field:has(input[autocomplete="new-password"]),
+  .ig-linear-account .ig-auth-modes + div + div:has(> button),
+  .ig-terms-sheet[open] > div,
+  .ig-license .ig-tier[open] > ul,
+  .ig-profile-panel[role="dialog"] > .overflow-y-auto > .rounded-2xl,
+  .ig-public .ig-public-details > header > :is(h1,p) {
+    animation: ig-account-ink var(--ig-motion-normal, 205ms) ease-out;
+  }
+
+  /* A checked mark settles once; an already-selected tab does not pulse
+     again just because the user clicks it or switches theme. */
+  .ig-settings-mobile .apk-theme-preview[aria-pressed="true"] .lucide-check,
+  .ig-settings-mobile .apk-settings-sync.is-synced > svg,
+  .ig-linear-account [role="status"] > svg:first-child {
+    animation: ig-account-ack var(--ig-motion-normal, 205ms) ease-out;
+  }
+
+  :is(.ig-settings-mobile,.ig-profile-panel,.ig-linear-account,.ig-public-topics)
+    button[aria-pressed],
+  .ig-license .ig-tier > summary,
+  .ig-linear-account .ig-auth-field input {
+    transition-property: background-color, border-color, color;
+    transition-duration: var(--ig-motion-fast, 135ms);
+    transition-timing-function: ease-out;
+  }
+
+  /* Geometry, RTL direction, and track color stay owned by the original
+     switch styles. Only the thumb's response curve changes. */
+  :is(.ig-settings-mobile,.ig-profile-panel,.seek-settings) .ig-switch .ig-switch-thumb {
+    transition-property: transform, background-color;
+    transition-duration: var(--ig-motion-normal, 205ms);
+    transition-timing-function: cubic-bezier(.2,.78,.26,1);
+  }
+  :is(.ig-settings-mobile,.ig-profile-panel,.seek-settings) .ig-switch::before {
+    transition: background-color var(--ig-motion-fast, 135ms) ease-out;
+  }
+
+  /* Stop entry animation as soon as keyboard focus lands in a moving group. */
+  .seek-settings[role="dialog"] .seek-scroll > section:focus-within,
+  .ig-settings-mobile .apk-settings-scroll > .apk-settings-section:focus-within,
+  .ig-license > :is(section,.ig-license-form):focus-within,
+  .ig-linear-account > form:focus-within,
+  .ig-linear-account .ig-accent-step:focus-within,
+  .ig-public .ig-public-rows > li:focus-within { animation: none; }
+}
+/* Existing page bindings animate these password statuses via inline styles.
+   Keep the announcements mounted/readable without moving when reduced motion
+   is requested. Do not blanket-disable unrelated Radix presence lifecycles. */
+@media (prefers-reduced-motion: reduce) {
+  .ig-linear-account :is([role="alert"],[role="status"]) {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
