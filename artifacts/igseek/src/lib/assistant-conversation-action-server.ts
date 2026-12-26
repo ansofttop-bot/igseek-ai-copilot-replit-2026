@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { assistantPresentationSchema } from "./assistant-presentation";
 import { assistantActionKinds, assistantActionIntent, ACTION_TURN_LIMIT, ACTION_TOOL_NAME,
   validateAssistantActionArgs, type AssistantActionKind, type AssistantConversationAction } from "./assistant-conversation-action";
 import { belongsToAssistant } from "./assistant-threads";
@@ -13,6 +14,7 @@ import { buildEffectiveWorkspacePrompt } from "./system-prompts";
 import { getModelRuntimeInstruction } from "./model-instructions";
 
 const schema=z.object({workspace:z.literal("assistant"),agent:z.literal("universal").optional(),
+  assistantPresentation:assistantPresentationSchema.optional(),
   assistantConversationAction:z.enum(assistantActionKinds),browserThreadId:z.string().min(1).max(256),
   messages:z.array(z.object({role:z.literal("user"),content:z.string().min(1).max(ACTION_TURN_LIMIT)}).strict()).length(1),
   model:z.enum(["instinct","chat","f1"]),reasoningEffort:z.enum(SUPPORTED_REASONING_EFFORTS),

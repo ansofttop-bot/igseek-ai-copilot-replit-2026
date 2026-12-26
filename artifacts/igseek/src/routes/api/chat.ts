@@ -1,3 +1,4 @@
+import { assistantPresentationSchema, assistantPresentationMessages } from "../../lib/assistant-presentation";
 import { interactiveFeatureIntent, isInteractiveFeatureLanguage } from "../../lib/interactive-feature-intent";
 import { featureActivities, featurePrompts, makeInteractiveArtifact, decodeInteractiveCompletion, addPastedDocumentSource } from "../../lib/interactive-feature-artifact";
 import { buildFeatureSource } from "../../lib/feature-source";
@@ -137,6 +138,7 @@ const BodySchema = z.object({
   browserThreadId: z.string().min(1).max(256).optional(),
   browserChatId: z.string().uuid().optional(),
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
+  assistantPresentation: assistantPresentationSchema.optional(),
   aiStyle: z.string().max(2000).optional(),
   aiCreativity: z.enum(["exact", "balance", "vivid", "chaos"]).optional(),
   aiLength: z.enum(["short", "medium", "long", "unlimited"]).optional(),
@@ -978,6 +980,7 @@ function parseObjectToolArgs(raw: string): Record<string, unknown> {
 // discarding an unknown field and running a browser/video/plugin action.
 const ReferenceRequest = z.object({
   workspace:z.literal("assistant"), agent:z.literal("universal"),
+  assistantPresentation:assistantPresentationSchema.optional(),
   model:z.enum(["instinct","chat","f1"]).default("instinct"),
   ultraModel:z.string().max(80).optional(),
   reasoningEffort:z.enum(["none","minimal","low","medium","high","xhigh"]).default("low"),
@@ -1064,7 +1067,8 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
         signal.throwIfAborted();
         const upstream=await callKeyVault24DeepSeek(key,getAiKeysBaseUrl(),[
           {role:"system",content:buildEffectiveWorkspacePrompt("universal","assistant")},
-          {role:"system",content:getModelRuntimeInstruction(body.model)},...history,
+          {role:"system",content:getModelRuntimeInstruction(body.model)},
+          ...assistantPresentationMessages(body.workspace,body.assistantPresentation),...history,
         ],null,body.model,false,0,tier.isUltra&&isValidUltraModelId(body.ultraModel)?body.ultraModel:undefined,
         false,false,{signal,headerTimeoutMs:30_000,tier:tierTag,effort:body.reasoningEffort,nonStreaming:true,plainText:true});
         const answer=await readSourceAnswer(upstream);
@@ -1104,6 +1108,10 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
         const isEngineRequest = parsed.workspace === "engine";
         const isAssistantRequest = parsed.workspace === "assistant";
+        if (parsed.assistantPresentation !== undefined && !isAssistantRequest) {
+          return Response.json({error:"Invalid assistant presentation."},{status:400});
+        }
+        const presentationContext = assistantPresentationMessages(parsed.workspace, parsed.assistantPresentation);
         const sourceTurn = parsed.assistantSources !== undefined;
         const taskTurn = parsed.assistantTask !== undefined;
         const research=parsed.researchStage;
@@ -1683,8 +1691,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
               if(parsed.userAttachments?.some(a=>a.dataUrl.startsWith("data:image/"))) {send("delta",JSON.stringify(/[а-яё]/i.test(lastUserMessage)?"Для фото используйте запрос на создание теста; этот режим работает только с текстовыми источниками.":"Ask for a quiz with the photo; this source mode is text-only."));send("done","1");safeClose();return;}
               try {
                 streamAbort.signal.throwIfAborted();
+                const [sourcePolicy,...sourceData] = sourceQuestion(parsed.messages[0].content, parsed.assistantSources);
                 const upstream = await callKeyVault24DeepSeek(
-                  keyvault24Key, keyvault24BaseUrl, sourceQuestion(parsed.messages[0].content, parsed.assistantSources),
+                  keyvault24Key, keyvault24BaseUrl, [sourcePolicy,...presentationContext,...sourceData],
                   null, parsed.model, false, 0, activeUltraModel || undefined, false, false,
                   {signal:streamAbort.signal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
                 );
@@ -2353,8 +2362,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               content: getModelRuntimeInstruction(parsed.model),
             };
             const baseMessages: ChatMessage[] = instinctScratchpadMessages.length
-              ? [systemMessage, modelInstructionMessage, ...historyForModel.slice(0, -1), ...instinctScratchpadMessages]
-              : [systemMessage, modelInstructionMessage, ...historyForModel];
+              ? [systemMessage, modelInstructionMessage, ...presentationContext, ...historyForModel.slice(0, -1), ...instinctScratchpadMessages]
+              : [systemMessage, modelInstructionMessage, ...presentationContext, ...historyForModel];
 
             type StreamOutcome = {
               finishReason: string | null;

@@ -32,7 +32,7 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
  const files=new Map(output.outputFiles.map(f=>['/'+basename(f.path),f.contents]));
  const entryPath=[...files.keys()].find(p=>p.endsWith('/stdin.js'));
  const css=[...files.entries()].find(([p])=>p.endsWith('/stdin.css'));
- const lazyPart=[...files.keys()].find(p=>p.startsWith('/KitsunAvatar-'));
+ const lazyPart=[...files.keys()].find(p=>p.startsWith('/KitsunReferenceAvatar-'));
  assert.ok(entryPath&&css&&lazyPart,'avatar is in a separate on-demand chunk');
  const browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM||undefined,headless:true,args:['--disable-dev-shm-usage','--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  try {
@@ -53,7 +53,7 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
  await page.goto(origin);await page.addStyleTag({content:Buffer.from(css[1]).toString()+clampStyle});
  await page.locator('.ig-mini-fox img').first().waitFor();
  assert.equal(resources.includes(lazyPart),false);assert.equal(resources.some(p=>p.startsWith('/kitsun/')),false);
- await page.evaluate(light=>{const el=document.documentElement;el.style.setProperty('--seek-bg',light?'#f9f9fb':'#09090b');window.regularChat(false);},light);
+ await page.evaluate(light=>{localStorage.setItem('igseek:assistant-appearance:v1:guest','kitsun');const el=document.documentElement;el.style.setProperty('--seek-bg',light?'#f9f9fb':'#09090b');window.regularChat(false);},light);
  const stage=page.locator('[data-ig-fox-surface]'),st=stage.getByRole('status'),button=stage.getByRole('button');
  await stage.waitFor();await page.waitForFunction(()=>document.querySelector('[data-ig-fox-surface]')?.dataset.motion==='on');
  assert.equal(await stage.locator('.ig-fox-name').innerText(),'Kitsun');

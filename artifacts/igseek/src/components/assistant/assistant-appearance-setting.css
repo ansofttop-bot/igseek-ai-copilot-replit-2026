@@ -1,0 +1,30 @@
+/* Small segmented choice in general settings; do not theme other controls. */
+[data-assistant-appearance-control] {
+  display:grid; gap:6px; min-width:0;
+}
+[data-assistant-appearance-control] .ig-assistant-appearance-title {
+  color:var(--ig-ui-text,var(--foreground));font-size:.75rem;font-weight:550;line-height:1.4;
+}
+[data-assistant-appearance-control] .ig-assistant-appearance-segment {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;min-width:0;
+  background:var(--ig-ui-sunken,var(--surface));border:1px solid var(--ig-ui-border,var(--border));border-radius:11px;
+}
+[data-assistant-appearance-control] button[data-assistant-appearance-option] {
+  display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;
+  min-width:0;min-height:44px;padding:6px 8px;white-space:normal;overflow-wrap:anywhere;line-height:1.3;
+  border:1px solid transparent;border-radius:8px;box-shadow:none;background:transparent;
+  color:var(--ig-ui-muted,var(--muted-foreground));font-size:.75rem;font-weight:500;cursor:pointer;
+  transition:none;
+}
+[data-assistant-appearance-control] button[data-assistant-appearance-option][aria-pressed="true"] {
+  background:var(--ig-ui-selected,var(--surface-elevated));border-color:var(--ig-ui-border-strong,var(--border));
+  color:var(--ig-ui-text,var(--foreground));font-weight:600;box-shadow:0 1px 3px rgb(0 0 0 / 8%);
+}
+[data-assistant-appearance-control] button[data-assistant-appearance-option]:focus-visible {
+  outline:2px solid var(--ig-ui-focus,var(--brand));outline-offset:2px;
+}
+@media (hover:hover) {
+  [data-assistant-appearance-control] button[data-assistant-appearance-option][aria-pressed="false"]:hover {
+    background:var(--ig-ui-hover);color:var(--ig-ui-text);
+  }
+}

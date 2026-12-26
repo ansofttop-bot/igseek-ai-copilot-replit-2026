@@ -1,4 +1,5 @@
 import { Switch } from "@/components/ui/switch";
+import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Check, Cloud, Crown, LogOut, Menu, Moon, Palette, RefreshCw, RotateCcw, Sun, UserRound,
@@ -180,6 +181,9 @@ export function ApkSettingsScreen({
             <div className="apk-theme-grid" role="group" aria-label={isEn ? "Theme" : "Тема"}>
               <ThemePreview mode="dark" title={isEn ? "Dark" : "Тёмная"} selected={isDark} onClick={() => onThemeChange("dark")} />
               <ThemePreview mode="light" title={isEn ? "Light" : "Светлая"} selected={!isDark} onClick={() => onThemeChange("light")} />
+            </div>
+            <div className="mt-3.5 pt-3.5 border-t border-border/60">
+              <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
             </div>
             <div className="mt-3.5 pt-3.5 border-t border-border/60 space-y-2.5">
               <div className="flex items-center justify-between gap-2">

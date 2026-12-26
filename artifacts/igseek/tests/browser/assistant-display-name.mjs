@@ -13,14 +13,16 @@ before(async()=>{
   browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--disable-dev-shm-usage"]});
 });
 after(async()=>{await browser?.close();await server?.close();});
-for(const [width,height,theme] of [[360,800,"dark"],[390,844,"light"],[1440,900,"dark"]]){
+for(const [width,height,theme,appearance] of [[360,800,"dark","classic"],[390,844,"light","kitsun"],[1440,900,"dark","classic"]]){
+ const defaultName=appearance==="kitsun"?"Kitsun":"IGseek";
  test(`${width} ${theme} rename via name pill, save, cancel, account isolation and reset`,async t=>{
   const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:width<600?2:1,hasTouch:width<600,isMobile:width<600,reducedMotion:"reduce",serviceWorkers:"block"}); t.after(()=>ctx.close());
-  await ctx.addInitScript(theme=>{
+  await ctx.addInitScript(({theme,appearance})=>{
     if(!localStorage.getItem("igseek:local_user"))localStorage.setItem("igseek:local_user",JSON.stringify({uid:"local_name_one",email:"name@example.invalid",displayName:"Демо IGseek",token:"fixture"}));
     localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:has_logged_in","1");
     localStorage.setItem("igseek:lang","ru");localStorage.setItem("igseek:theme",theme);localStorage.setItem("igseek:accent","default");
-  },theme);
+    if(appearance==="kitsun")localStorage.setItem("igseek:assistant-appearance:v1:user:local_name_one","kitsun");
+  },{theme,appearance});
   let calls=0;
   await ctx.route("**/*",route=>{
     const u=new URL(route.request().url());if(u.origin!==origin)return route.abort();
@@ -34,19 +36,19 @@ for(const [width,height,theme] of [[360,800,"dark"],[390,844,"light"],[1440,900,
   const pill=page.locator(".ig-fox-name-edit"),dialog=page.getByTestId("assistant-name-dialog");
   const compose=page.locator("[data-assistant-composer] textarea");
   const field=dialog.getByRole("textbox",{name:"Имя",exact:true});
-  assert.equal(await pill.innerText(),"Kitsun");
-  assert.equal(await compose.getAttribute("placeholder"),"Спросить Kitsun");
+  assert.equal(await pill.innerText(),defaultName);
+  assert.equal(await compose.getAttribute("placeholder"),"Спросить "+defaultName);
   const welcomeName=page.locator("[data-assistant-welcome] .ig-a-kicker-label bdi");
-  assert.equal(await welcomeName.innerText(),"Kitsun");
+  assert.equal(await welcomeName.innerText(),appearance==="kitsun"?"Kitsun":"Ассистент");
   const out=process.env.IGSEEK_VISUAL_DIR;
   if(out&&width<600){
     await mkdir(out,{recursive:true});
-    await page.locator('[data-kitsun-renderer="webgl"] canvas').waitFor();
-    await page.screenshot({path:path.join(out,`kitsun-assistant-${width}-${theme}.png`)});
+    if(appearance==="kitsun")await page.locator('[data-kitsun-renderer="webgl"] canvas').waitFor();
+    await page.screenshot({path:path.join(out,`${appearance}-assistant-${width}-${theme}.png`)});
   }
   await pill.click();await dialog.waitFor();
   assert.ok(await field.evaluate(e=>document.activeElement===e));
-  assert.equal(await field.inputValue(),"Kitsun");
+  assert.equal(await field.inputValue(),defaultName);
   await field.fill("   ");assert.equal(await dialog.getByRole("button",{name:"Сохранить"}).isEnabled(),false);
   await field.fill("Арчи");
   if(out&&width===360){await mkdir(out,{recursive:true});await page.waitForTimeout(300);await page.screenshot({path:path.join(out,"assistant-name-edit.png")});}
@@ -62,10 +64,10 @@ for(const [width,height,theme] of [[360,800,"dark"],[390,844,"light"],[1440,900,
   assert.ok(await pill.innerText().then(x=>x.startsWith("🦊")));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.evaluate(()=>localStorage.setItem("igseek:local_user",JSON.stringify({uid:"local_name_two",email:"other@example.invalid",displayName:"Другой аккаунт",token:"fixture2"})));
-  await open();assert.equal(await pill.innerText(),"Kitsun");
+  await open();assert.equal(await pill.innerText(),"IGseek");
   await page.evaluate(()=>localStorage.setItem("igseek:local_user",JSON.stringify({uid:"local_name_one",email:"name@example.invalid",displayName:"Демо IGseek",token:"fixture"})));
   await open();assert.ok((await pill.innerText()).startsWith("🦊"));
-  await pill.click();await dialog.getByRole("button",{name:"Вернуть Kitsun"}).click();await dialog.getByRole("button",{name:"Сохранить"}).click();await dialog.waitFor({state:"hidden"});assert.equal(await pill.innerText(),"Kitsun");
-  await open();assert.equal(await pill.innerText(),"Kitsun");assert.equal(calls,0);assert.deepEqual(errors,[]);
+  await pill.click();await dialog.getByRole("button",{name:"Вернуть "+defaultName}).click();await dialog.getByRole("button",{name:"Сохранить"}).click();await dialog.waitFor({state:"hidden"});assert.equal(await pill.innerText(),defaultName);
+  await open();assert.equal(await pill.innerText(),defaultName);assert.equal(calls,0);assert.deepEqual(errors,[]);
  });
 }

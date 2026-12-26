@@ -197,3 +197,23 @@
 :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] [data-fox-float-host] {margin-block-start:0;}
 :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {padding-block-start:3px;scroll-padding-block-start:3px;}
 :root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-fox-caption {min-block-size:2rem;}
+
+/* Only the reference character is a little taller than the circular brand mark.
+   Keep the same horizontal identity, name button, and keyboard-collapse behavior. */
+@media (min-height:34.01rem) {
+  :root:not([data-ig-keyboard-open]) .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has([data-assistant-appearance=kitsun] .ig-fox-trigger) {
+    --fox-size:clamp(110px,16.75dvh,150px);
+    inset-block-start:-19px;
+  }
+  :root:not([data-ig-keyboard-open]) .seek-shell[data-page="assistant"]:has([data-assistant-appearance=kitsun]) .ig-a-welcome {
+    margin-block-start:max(.3rem,calc(clamp(1.35rem,8dvh,5rem) - 59px));
+  }
+}
+/* An empty welcome has no conversation passing behind the avatar. Keep its
+   painted header scrim inside the header, so the closer reference welcome
+   remains crisp. The live conversation keeps its original full-length fade. */
+.seek-shell[data-page="assistant"]:has(.ig-assistant-pane[data-assistant-mode=conversation]:not([hidden]) [data-assistant-welcome])
+  .seek-head:has([data-assistant-appearance=kitsun])::before {
+  --ig-fox-scrim-tail:0px;
+  inset-block-end:0;
+}

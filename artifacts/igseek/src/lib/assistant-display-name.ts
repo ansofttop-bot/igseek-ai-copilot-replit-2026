@@ -1,4 +1,6 @@
-export const DEFAULT_ASSISTANT_NAME = "Kitsun";
+import {defaultAssistantName, readAssistantAppearance, type AssistantAppearance} from "./assistant-appearance.ts";
+
+export const DEFAULT_ASSISTANT_NAME = "IGseek";
 export const ASSISTANT_NAME_MAX = 32;
 
 export function assistantNameKey(ownerId: string | null) {
@@ -13,18 +15,18 @@ export function normalizeAssistantName(value: string): string | null {
   return name;
 }
 
-export function readAssistantName(storage: Pick<Storage,"getItem">, ownerId: string | null): string {
-  try {
-    return normalizeAssistantName(storage.getItem(assistantNameKey(ownerId)) ?? "") ?? DEFAULT_ASSISTANT_NAME;
-  } catch { return DEFAULT_ASSISTANT_NAME; }
+export function readAssistantName(storage: Pick<Storage,"getItem">, ownerId: string | null, appearance?: AssistantAppearance): string {
+  const fallback = defaultAssistantName(appearance ?? readAssistantAppearance(storage,ownerId));
+  try { return normalizeAssistantName(storage.getItem(assistantNameKey(ownerId)) ?? "") ?? fallback; }
+  catch { return fallback; }
 }
 
-export function writeAssistantName(storage: Pick<Storage,"setItem"|"removeItem">, ownerId: string | null, raw: string): string | null {
+export function writeAssistantName(storage: Pick<Storage,"setItem"|"removeItem">, ownerId: string | null, raw: string, appearance: AssistantAppearance = "classic"): string | null {
   const name=normalizeAssistantName(raw);
   if (!name) return null;
   try {
     const key=assistantNameKey(ownerId);
-    if (name===DEFAULT_ASSISTANT_NAME) storage.removeItem(key);
+    if (name===defaultAssistantName(appearance)) storage.removeItem(key);
     else storage.setItem(key,name);
     return name;
   } catch { return null; }

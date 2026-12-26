@@ -155,6 +155,7 @@ import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
+import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
 const TContext = createContext<(k: string) => string>((k) => k);
@@ -11915,6 +11916,8 @@ function ProfileModal({
                   </button>
                 </div>
               </div>
+
+              <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
 
               <div className="rounded-2xl border border-border/80 bg-surface-elevated/50 p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">

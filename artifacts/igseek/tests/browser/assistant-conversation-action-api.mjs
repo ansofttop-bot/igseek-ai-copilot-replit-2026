@@ -33,6 +33,21 @@ test('six actual native tools from same /api/chat entry point; one model each; t
  for(const [text,action] of cases){proposed=action;const r=await call(input(action.action,text));assert.equal(r.status,200,await r.clone().text());assert.match(r.headers.get('cache-control'),/no-store/);const frames=read(await r.text());assert.deepEqual(frames.map(x=>x[0]),['assistant_action','delta','done']);const{id,...actual}=frames[0][1];assert.match(id,/^action_[a-f0-9-]{36}$/);assert.deepEqual(actual,action);assert.doesNotMatch(frames[1][1],/already sent/);}
  assert.equal(calls.length,6);for(let i=0;i<cases.length;i++){const p=calls[i];assert.equal(p.stream,false);assert.equal(p.tool_choice,'auto');assert.equal(p.tools.length,1);assert.equal(p.tools[0].function.name,name);assert.deepEqual(p.tools[0].function.parameters.properties.action.enum,[cases[i][1].action]);assert.equal(p.tools[0].function.parameters.additionalProperties,false);assert.equal(p.messages.filter(m=>m.role==='user').length,1);assert.equal(p.messages.at(-1).content,cases[i][0]);}assert.deepEqual(other,[]);
 });
+test('selected Kitsun presentation preserves strict native tool-only dispatch and verified receipt',async t=>{
+ const {calls,other}=fixture(t,()=>native({action:'sources'}));
+ const classic=input('sources','Attach sources');
+ const kitsun={...classic,assistantPresentation:'kitsun'};
+ const invalid={...classic,assistantPresentation:'injected free text'};
+ assert.equal((await call(invalid)).status,400);
+ assert.equal(calls.length,0);
+ const a=await call(classic),b=await call(kitsun);
+ assert.equal(a.status,200);assert.equal(b.status,200);
+ const ar=read(await a.text()),br=read(await b.text());
+ assert.equal(ar[0][1].action,'sources');assert.equal(br[0][1].action,'sources');
+ assert.deepEqual(ar.slice(1),br.slice(1));
+ assert.equal(calls.length,2);
+ assert.deepEqual(calls[0],calls[1]);assert.deepEqual(other,[]);
+});
 test('exact empty and explicit manual fallback are distinct; no second dispatch',async t=>{
  let response;const {calls,other}=fixture(t,()=>response);
  for(const [q,a] of [['Review intentions: Hello. Thank you.',{action:'decision-inbox',source:'Hello. Thank you.',cards:[]}],['Prepare live formula: '+source,{action:'live-formula',source}],['Review intentions: '+inboxSource,{action:'decision-inbox',source:inboxSource}]]){response=native(a);const r=await call(input(a.action,q));assert.equal(r.status,200,await r.clone().text());const frames=read(await r.text());assert.deepEqual(Object.fromEntries(Object.entries(frames[0][1]).filter(([k])=>k!=='id')),a);assert.match(frames[1][1],/No proposals identified|request a calculator|request the analysis/);}

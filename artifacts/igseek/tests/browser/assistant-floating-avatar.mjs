@@ -28,6 +28,7 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<600,isMobile:width<600,reducedMotion:"no-preference",serviceWorkers:"block"}); t.after(()=>ctx.close());
   await ctx.addInitScript(({theme,accent,transcript})=>{
     const uid="local_avatar_fixture";
+    localStorage.setItem("igseek:assistant-appearance:v1:user:"+uid,"kitsun");
     localStorage.setItem("igseek:local_user",JSON.stringify({uid,email:"avatar@example.invalid",displayName:"Демо IGseek",token:"fixture"}));
     localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:has_logged_in","1");
     localStorage.setItem("igseek:lang","ru");localStorage.setItem("igseek:theme",theme);localStorage.setItem("igseek:accent",accent);
@@ -49,7 +50,7 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   await page.waitForFunction(()=>document.querySelector("[data-fox-float-host]")?.style.getPropertyValue("--ig-fox-overlap")?.endsWith("px"));
   await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.motion==="on");
   assert.ok((await fox.boundingBox()).width>=85);
-  assert.equal(await page.locator(".ig-assistant-header-identity").evaluate(e=>getComputedStyle(e).top),"-8px");
+  assert.equal(await page.locator(".ig-assistant-header-identity").evaluate(e=>getComputedStyle(e).top),"-19px");
   assert.equal(await stage.locator(".ig-fox-name").innerText(),"Kitsun");
   assert.equal(await page.locator(".ig-a-modes").count(),0);
   assert.equal(await stage.getAttribute("data-fox-color"),accent==="default"?(theme==="dark"?"#f7f7f8":"#181818"):(accent==="blue"?"#3b82f6":"#059669"));
@@ -147,6 +148,8 @@ test("ordinary chat keeps the IGseek brand and never requests the Kitsun portrai
   const ctx=await browser.newContext({viewport:{width:360,height:800},serviceWorkers:"block"});t.after(()=>ctx.close());
   await ctx.addInitScript(()=>{
     localStorage.setItem("igseek:local_user",JSON.stringify({uid:"local_chat_fixture",email:"chat@example.invalid",displayName:"Демо",token:"fixture"}));
+    // Opted-in Assistant appearance must never change ordinary Chat branding.
+    localStorage.setItem("igseek:assistant-appearance:v1:user:local_chat_fixture","kitsun");
     localStorage.setItem("igseek:has_logged_in","1");localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:lang","ru");
   });
   const requests=[];
@@ -162,5 +165,5 @@ test("ordinary chat keeps the IGseek brand and never requests the Kitsun portrai
   await page.waitForFunction(()=>!document.getElementById("ig-launch"));
   assert.equal(await page.locator("[data-kitsun-avatar],.ig-kitsun-portrait").count(),0);
   assert.equal(await page.locator('form textarea').first().getAttribute("placeholder"),"Спросить IGseek");
-  assert.deepEqual(requests.filter(p=>/^\/(?:kitsun\/|assets\/KitsunAvatar-)/.test(p)),[]);
+  assert.deepEqual(requests.filter(p=>/^\/(?:kitsun\/|assets\/KitsunReferenceAvatar-)/.test(p)),[]);
 });

@@ -1,0 +1,106 @@
+// Compiled production endpoint, inert provider fixture only. Tests verify the
+// exact messages delivered to the model, not a simulated model personality.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { assistantPresentationMessages, assistantPresentationPayload, assistantPresentationSchema } from "../../src/lib/assistant-presentation.ts";
+
+const up = "http://127.0.0.1:1/presentation-fixture";
+process.env.AIKEYS_API_KEY = "fixture-only";
+process.env.AIKEYS_BASE_URL = up;
+const { POST } = await import("../../api/index.mjs");
+const m = (role, content) => ({ role, content });
+const persona = x => x.role === "system" && String(x.content).startsWith("Assistant presentation context:");
+const fixture = { workspace: "assistant", agent: "universal", model: "f1", reasoningEffort: "low", messages: [m("user", "Что такое IGseek?")] };
+const call = (body, route = "chat") => POST(new Request("http://site/api/index?__path=" + route, {
+  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+}));
+function installFixture(t) {
+  const seen = [];
+  t.mock.method(globalThis, "fetch", async (u, o) => {
+    assert.equal(String(u), up + "/chat/completions", "no external I/O");
+    const p = JSON.parse(String(o.body)); seen.push(p);
+    if(p.stream === false) return Response.json({ choices: [{ finish_reason: "stop", message: { content: "Offline provider fixture reply." } }] });
+    return new Response('data: '+JSON.stringify({choices:[{delta:{content:"Offline provider fixture reply."},finish_reason:"stop"} ]})+'\n\ndata: [DONE]\n\n', { headers: { "content-type": "text/event-stream" } });
+  });
+  return seen;
+}
+const assertPersona = messages => {
+  const selected = messages.filter(persona);
+  assert.equal(selected.length, 1);
+  const context = selected[0].content;
+  assert.match(context, /Kitsun, the personal AI assistant inside the IGseek service/);
+  assert.match(context, /broader platform/);
+  assert.match(context, /Я Kitsun, помощница внутри IGseek/);
+  assert.match(context, /feminine grammatical form/);
+  assert.match(context, /готова, посмотрела, нашла, помогла/);
+  assert.match(context, /not the platform or the underlying model/);
+  assert.match(context, /does not change them/);
+};
+
+test("client sends only the selected fixed presentation enum; no data or free-form instruction", () => {
+  assert.deepEqual(assistantPresentationPayload("classic"), {});
+  assert.deepEqual(assistantPresentationPayload(undefined), {});
+  assert.deepEqual(assistantPresentationPayload("kitsun"), { assistantPresentation: "kitsun" });
+  assert.deepEqual(assistantPresentationPayload({ name: "Custom instructions" }), {});
+  assert.deepEqual(assistantPresentationMessages("chat", "kitsun"), []);
+  assert.deepEqual(assistantPresentationMessages("engine", "kitsun"), []);
+  assert.deepEqual(assistantPresentationMessages("assistant", "classic"), []);
+  assert.equal(assistantPresentationSchema.safeParse("Kitsun free text").success, false);
+  assert.equal(assistantPresentationSchema.safeParse({ name: "kitsun" }).success, false);
+  assertPersona(assistantPresentationMessages("assistant", "kitsun"));
+});
+
+for (const model of ["f1", "chat", "instinct"]) test(model+": selected Assistant persona adds only separate context, no extra model, router, tool or history mutation", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-26T16:00:00Z") });
+  const seen = installFixture(t);
+  const body = {...fixture,model};
+  for(const selection of ["classic", "kitsun"]) {
+    const request = {...body,...assistantPresentationPayload(selection)};
+    const r = await call(request);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(),/event: done/);
+  }
+  assert.equal(seen.length,2,"one actual model dispatch for each request");
+  const [classic,kitsun]=seen;
+  assert.equal(classic.messages.filter(persona).length,0);
+  assertPersona(kitsun.messages);
+  assert.deepEqual({...kitsun,messages:kitsun.messages.filter(x=>!persona(x))},classic,"entire provider payload identical apart from presentation context");
+});
+
+test("ordinary Chat does not acquire presentation; unsupported or cross-workspace profile is rejected before provider", async t => {
+  const seen=installFixture(t);
+  let r=await call({...fixture,workspace:"chat"});
+  assert.equal(r.status,200);assert.match(await r.text(),/event: done/);
+  assert.ok(seen.length>0);
+  for(const p of seen)assert.equal(p.messages.filter(persona).length,0);
+  const before=seen.length;
+  for(const invalid of [{...fixture,assistantPresentation:"override"},{...fixture,assistantPresentation:{name:"Kitsun"}},
+    {...fixture,workspace:"chat",assistantPresentation:"kitsun"},{...fixture,workspace:"engine",assistantPresentation:"kitsun"}]) {
+    r=await call(invalid);assert.equal(r.status,400);
+  }
+  assert.equal(seen.length,before);
+});
+
+test("source and reference replies also carry persona, remain isolated, and never acquire tools", async t => {
+  const seen=installFixture(t);
+  const source={...fixture,assistantSources:[{name:"fixture.txt",text:"Project notes."}]};
+  const reference={...fixture,messages:[m("user","Поясни предыдущий ответ.")],assistantContextPin:{text:"История диалога"}};
+  for (const [body,route] of [[source,"chat"],[reference,"assistant-reference"]]) {
+    for (const profile of ["classic","kitsun"]) {
+      const r=await call({...body,...assistantPresentationPayload(profile)},route);
+      assert.equal(r.status,200);assert.match(await r.text(),/event: done/);
+    }
+  }
+  assert.equal(seen.length,4);
+  for(let i=0;i<seen.length;i+=2){
+    const [classic,kitsun]=seen.slice(i,i+2);
+    assert.equal(classic.stream,false); assert.equal(kitsun.stream,false);
+    assert.equal(classic.messages.filter(persona).length,0);
+    assertPersona(kitsun.messages);
+    assert.equal(kitsun.tools,undefined);
+    assert.equal(kitsun.tool_choice,undefined);
+    assert.deepEqual({...kitsun,messages:kitsun.messages.filter(x=>!persona(x))},classic);
+  }
+  const bad=await call({...reference,assistantPresentation:"custom"},"assistant-reference");
+  assert.equal(bad.status,400);assert.equal(seen.length,4);
+});

@@ -1,7 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
-import { ASSISTANT_NAME_MAX, DEFAULT_ASSISTANT_NAME, normalizeAssistantName, writeAssistantName } from "../../lib/assistant-display-name";
+import { ASSISTANT_NAME_MAX, normalizeAssistantName, writeAssistantName } from "../../lib/assistant-display-name";
 import { notifyAssistantDisplayName, useAssistantDisplayName } from "./use-assistant-display-name";
+import { defaultAssistantName } from "../../lib/assistant-appearance";
+import { useAssistantAppearance } from "./use-assistant-appearance";
 
 const LABELS = {
   ru: { title:"Имя ассистента", description:"Выберите имя, которое будет отображаться под лисой.", label:"Имя", save:"Сохранить", cancel:"Отмена", reset:"Вернуть Kitsun", error:"Не удалось сохранить имя на этом устройстве. Повторите попытку.", invalid:"Введите имя от 1 до 32 символов.", edit:"Изменить имя ассистента" },
@@ -14,6 +16,8 @@ const LABELS = {
 export function AssistantDisplayName({ ownerId, lang }: {ownerId: string | null; lang: string}) {
   const copy=LABELS[lang as keyof typeof LABELS] ?? LABELS.en;
   const name=useAssistantDisplayName(ownerId);
+  const appearance=useAssistantAppearance(ownerId);
+  const defaultName=defaultAssistantName(appearance);
   const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState(name);
   const [error,setError]=useState(false);
@@ -27,7 +31,7 @@ export function AssistantDisplayName({ ownerId, lang }: {ownerId: string | null;
     event.preventDefault();
     if(!clean)return;
     let saved:string|null=null;
-    try { saved=writeAssistantName(window.localStorage,ownerId,clean); } catch { /* storage disabled */ }
+    try { saved=writeAssistantName(window.localStorage,ownerId,clean,appearance); } catch { /* storage disabled */ }
     if(saved===null){setError(true);return;}
     notifyAssistantDisplayName(ownerId);setOpen(false);
   }
@@ -50,7 +54,7 @@ export function AssistantDisplayName({ ownerId, lang }: {ownerId: string | null;
         </label>
         <span id="ig-fox-name-hint" className="ig-fox-rename-hint">{clean?Array.from(clean).length+" / "+ASSISTANT_NAME_MAX:copy.invalid}</span>
         {error&&<p role="alert" className="ig-fox-rename-error">{copy.error}</p>}
-        <button type="button" className="ig-fox-rename-reset" onClick={()=>{setDraft(DEFAULT_ASSISTANT_NAME);setError(false);field.current?.focus();}}>{copy.reset}</button>
+        <button type="button" className="ig-fox-rename-reset" onClick={()=>{setDraft(defaultName);setError(false);field.current?.focus();}}>{copy.reset.replace("Kitsun",()=>defaultName)}</button>
         <div className="ig-fox-rename-actions">
           <button type="button" onClick={()=>setOpen(false)}>{copy.cancel}</button>
           <button type="submit" disabled={!clean}>{copy.save}</button>

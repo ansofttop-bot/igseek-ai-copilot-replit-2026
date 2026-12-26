@@ -1,4 +1,7 @@
 import { useAssistantDisplayName } from "./use-assistant-display-name";
+import { useAssistantAppearance } from "./use-assistant-appearance";
+import { readAssistantAppearance } from "@/lib/assistant-appearance";
+import { assistantPresentationPayload } from "@/lib/assistant-presentation";
 import { AssistantWelcome } from "./AssistantWelcome";
 import { WebImageCard } from "@/components/workspace/WebImageCard";
 import { readWebImageFrame, type WebImagePayload } from "@/lib/web-image-payload";
@@ -188,6 +191,7 @@ function AssistantThreadView({
   const localKey = transcriptKey(uid, threadId);
   const isEn = lang === "en";
   const assistantDisplayName = useAssistantDisplayName(isGuest ? null : uid);
+  const assistantAppearance = useAssistantAppearance(isGuest ? null : uid);
   const t = useT();
   const [workspaceTab, setWorkspaceTab] = useState<AssistantPanelTab | null>(null);
   const workspaceTrigger = useRef<HTMLButtonElement | null>(null);
@@ -422,6 +426,10 @@ function AssistantThreadView({
         return;
       }
 
+      // Capture the current appearance once for this turn (never transmit the
+      // user-entered nickname or other custom instructions).
+      let presentation: ReturnType<typeof assistantPresentationPayload> = {};
+      try { presentation = assistantPresentationPayload(readAssistantAppearance(window.localStorage, isGuest ? null : uid)); } catch { /* classic fallback */ }
       const started = Date.now();
       const previousReply = retryId ? messages.at(-1) : undefined;
       const previousUser = retryId ? messages.at(-2) : undefined;
@@ -524,11 +532,13 @@ function AssistantThreadView({
             ...(googleToken ? { "x-google-access-token": googleToken } : {}),
           },
           body: JSON.stringify(requestedAction?{
+            ...presentation,
             messages:[{role:"user",content:text}],model:model==="chat"||model==="f1"?model:"instinct",
             ...(isUltra&&ultraModel?{ultraModel}:{}),reasoningEffort:isPro?effort:"low",agent:"universal",workspace:"assistant",browserThreadId:threadId,
             assistantConversationAction:requestedAction,
             ...(!isPro&&!isUltra&&!subProof&&!ultraModel?{freeBasic:true}:{}),
           } : referencePin ? {
+            ...presentation,
             messages: historyPayload,
             assistantContextPin:referencePin,
             model:model==="chat"||model==="f1"?model:"instinct",
@@ -537,6 +547,7 @@ function AssistantThreadView({
             agent:"universal",
             workspace:"assistant",
           } : {
+            ...presentation,
             messages: sourceTurn||featureIntent ? [{ role:"user", content:text }] : historyPayload,
             ...(sourceTurn ? { assistantSources: evidence } : {}),
             ...(photos.length ? { userAttachments: photos } : {}),
@@ -993,7 +1004,7 @@ function AssistantThreadView({
           }}
         >
         {messages.length === 0 ? (
-          <AssistantWelcome lang={lang} displayName={assistantDisplayName} />
+          <AssistantWelcome lang={lang} displayName={assistantDisplayName} appearance={assistantAppearance} />
         ) : (
           messages.map((m, idx) => {
             const preview = m.role === "assistant" ? browserPreviews.find(row => row.id === m.id)?.frame || m.browserPreview : undefined;
