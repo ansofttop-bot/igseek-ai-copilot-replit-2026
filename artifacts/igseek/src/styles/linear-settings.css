@@ -1,14 +1,14 @@
 /* IGseek · Settings and connections. Palette, type and neutral control states
    derive from linear-system.css. These rules never style unrelated dialogs. */
-:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) {
+:is(.ig-connections,.ig-key-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) {
   color:var(--ig-ui-text); line-height:1.45; color-scheme:inherit;
 }
-:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel)
+:is(.ig-connections,.ig-key-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel)
   :is(button,input,select,textarea,summary,a):focus-visible {
   outline:2px solid var(--ig-ui-focus);outline-offset:2px;
 }
-:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) :is(button,input,select,textarea):disabled {cursor:not-allowed;}
-:is(.ig-connections,.ig-key-sheet,.ig-model-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.ig-repo-inline) {overflow-wrap:anywhere; min-width:0;}
+:is(.ig-connections,.ig-key-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) :is(button,input,select,textarea):disabled {cursor:not-allowed;}
+:is(.ig-connections,.ig-key-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.ig-repo-inline) {overflow-wrap:anywhere; min-width:0;}
 /* Settings index: readable unified list instead of a pile of pill cards. */
 .seek-settings[role=dialog] {background:var(--ig-ui-bg); color:var(--ig-ui-text); border-inline-end:1px solid var(--ig-ui-border); box-shadow:none;}
 .seek-settings[role=dialog] .seek-scroll {padding-block:8px;}
@@ -47,18 +47,7 @@ html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";positi
 .ig-settings-credit a {color:var(--ig-ui-secondary);text-decoration:underline;text-underline-offset:2px;}
 /* The one-column mobile picker becomes a compact desktop popover. Existing
    Radix bindings continue to own modal focus, tier gates and scroll locking. */
-.seek-choice-shade.ig-model-shade,.ig-key-shade,.igseek-dialog-overlay.ig-device-shade {background:rgb(8 10 14 / .54);backdrop-filter:none;}
-.seek-choice.ig-model-sheet {top:calc(var(--ig-keyboard-top,0px) + max(20px,7dvh)); width:min(390px,calc(100% - 32px));border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);background:var(--ig-ui-panel);color:var(--ig-ui-text);font-size:0.875rem;backdrop-filter:none;box-shadow:0 12px 40px #0003;}
-.ig-model-sheet header {border-bottom:1px solid var(--ig-ui-border);padding:8px 12px;gap:8px;}
-.ig-model-sheet header button {width:44px;height:44px;color:var(--ig-ui-secondary);background:transparent;border-radius:var(--ig-ui-radius-sm);}
-.ig-model-sheet header > small {padding:2px 6px;background:var(--ig-ui-sunken);border:1px solid var(--ig-ui-border);border-radius:4px;}
-.ig-model-sheet .seek-choice-body {padding:6px;}
-.ig-model-sheet .seek-choice-body button {min-height:44px;border-radius:var(--ig-ui-radius-sm);padding:9px 10px;line-height:1.35;color:var(--ig-ui-text);}
-.ig-model-sheet .seek-choice-body :is(small,svg),.ig-model-sheet header small {color:var(--ig-ui-muted);font-size:0.75rem;}
-.ig-model-sheet .seek-choice-links {border-color:var(--ig-ui-border);}
-.ig-model-sheet .seek-choice-body button[aria-pressed=true] {background:var(--ig-ui-selected);}
-.ig-model-sheet .seek-choice-body button[aria-pressed=true] svg {color:var(--ig-ui-text);}
-.ig-model-sheet .seek-choice-link small {white-space:normal;}
+.ig-key-shade,.igseek-dialog-overlay.ig-device-shade {background:rgb(8 10 14 / .54);backdrop-filter:none;}
 /* Real providers share one list and one detail area, not four permanent cards. */
 .ig-connections {max-width:920px;margin-inline:auto;padding:16px clamp(12px,3vw,32px) 36px;font-size:0.875rem;width:100%;container-type:inline-size;}
 .ig-connections-heading {padding-bottom:18px;border-bottom:1px solid var(--ig-ui-border);margin-bottom:20px;}
@@ -123,17 +112,16 @@ html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";positi
 .ig-device-sheet .ig-device-field {display:block;margin-top:4px;}
 .ig-device-receiver a {overflow-wrap:anywhere;}
 @media (hover:hover) {
-  .ig-provider-list button:not([aria-pressed=true]):hover,.ig-model-sheet .seek-choice-body button:hover,.seek-settings[role=dialog] section button:hover,.ig-tier-summary:hover {background:var(--ig-ui-hover);}
+  .ig-provider-list button:not([aria-pressed=true]):hover,.seek-settings[role=dialog] section button:hover,.ig-tier-summary:hover {background:var(--ig-ui-hover);}
 }
 @media (max-width:640px) {
-  .seek-choice.ig-model-sheet,.ig-key-sheet,.igseek-dialog-content.ig-device-sheet {
+  .ig-key-sheet,.igseek-dialog-content.ig-device-sheet {
     /* VisualViewport height/top are maintained by the workspace keyboard hook. */
     top:auto;bottom:max(0px,calc(100dvh - var(--ig-keyboard-height,100dvh) - var(--ig-keyboard-top,0px)));inset-inline:0;
     width:100%;max-width:none;transform:none;translate:none;margin:0;
     max-height:calc(var(--ig-keyboard-height,100dvh) - max(env(safe-area-inset-top),12px));
     border-radius:12px 12px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 -4px 24px #0002;
   }
-  .ig-model-sheet header {padding-block:3px;}
   .ig-provider-detail {padding:12px;}
   .ig-provider-detail :is(button,input),.ig-license button,.ig-device-sheet :is(button,input:not([type=checkbox]),select),.ig-key-sheet button,.ig-profile-panel .ig-profile-modes button {min-height:44px;}
   .ig-license input,.ig-key-sheet input,.ig-provider-detail input,.ig-device-sheet input:not([type=checkbox]),.ig-device-sheet textarea {font-size:1rem;}
@@ -142,7 +130,7 @@ html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";positi
   .ig-settings-mobile .ig-settings-appearance button[title],.ig-settings-mobile label:has(.ig-custom-accent-input) {min-height:44px;min-width:44px;}
 }
 @media (prefers-reduced-motion:reduce) {
-  :is(.ig-key-sheet,.ig-model-sheet,.ig-device-sheet),.ig-model-sheet .seek-choice-body {animation:none!important;transition:none!important;}
+  :is(.ig-key-sheet,.ig-device-sheet) {animation:none!important;transition:none!important;}
 }
 @media (max-width:640px) {
   /* Neutralize the centered Radix primitive's independent Tailwind translate

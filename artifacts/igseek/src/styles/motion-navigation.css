@@ -11,37 +11,11 @@
     animation-duration: var(--ig-motion-fast, 125ms);
     animation-timing-function: cubic-bezier(.48,0,.8,.42);
   }
-  .seek-drawer-shade[data-state="open"],
-  .seek-choice-shade[data-state="open"] {
+  .seek-drawer-shade[data-state="open"] {
     animation-duration: var(--ig-motion-normal, 185ms);
   }
-  .seek-drawer-shade[data-state="closed"],
-  .seek-choice-shade[data-state="closed"] {
+  .seek-drawer-shade[data-state="closed"] {
     animation-duration: var(--ig-motion-fast, 125ms);
-  }
-
-  /* Desktop: breathe down from the model trigger; mobile: surface up from its
-     actual bottom anchor. Surface is always legible and immediately focusable. */
-  .seek-choice.ig-model-sheet {
-    --ig-nav-enter-y: -7px;
-    --ig-nav-exit-y: -4px;
-  }
-  .seek-choice.ig-model-sheet[data-state="open"] {
-    animation: ig-nav-sheet-in var(--ig-motion-normal, 185ms) cubic-bezier(.2,.8,.18,1);
-  }
-  .seek-choice.ig-model-sheet[data-state="closed"] {
-    animation: ig-nav-sheet-out var(--ig-motion-fast, 125ms) ease-in forwards;
-  }
-  .ig-model-sheet .seek-choice-body {
-    /* The keyed page already knows forward/back and logical direction.
-       Let only the outer sheet move on initial mount. */
-    animation: none;
-  }
-  .ig-model-sheet .seek-choice-body[data-level="detail"] {
-    animation: ig-nav-detail-in var(--ig-motion-normal, 185ms) cubic-bezier(.2,.8,.18,1);
-  }
-  .ig-model-sheet .seek-choice-body > button[aria-pressed="true"] > svg:last-child {
-    animation: ig-nav-tick-in var(--ig-motion-fast, 125ms) ease-out;
   }
 
   /* Leave native side-specific enter/exit keyframes and transform origins
@@ -54,14 +28,10 @@
     animation-duration: var(--ig-motion-fast, 125ms);
     animation-timing-function: ease-in;
   }
-  :is(.ig-chat-rail,.seek-menu,.ig-model-sheet .seek-choice-body) button,
+  :is(.ig-chat-rail,.seek-menu) button,
   .ig-ui-menu :is([role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"]) {
     transition: background-color var(--ig-motion-fast, 125ms) ease-out, color var(--ig-motion-fast, 125ms) ease-out;
   }
-}
-
-@media (max-width:640px) and (prefers-reduced-motion: no-preference) {
-  .seek-choice.ig-model-sheet { --ig-nav-enter-y: 13px; --ig-nav-exit-y: 8px; }
 }
 
 /* Move secondary labels gently toward navigation on deliberate pointing;
@@ -74,27 +44,9 @@
   .ig-chat-rail nav button:dir(rtl):enabled:not([aria-current]):hover:not(:active) > span {translate: -2px 0;}
 }
 
-@keyframes ig-nav-sheet-in {
-  from { opacity:.78; transform:translateY(var(--ig-nav-enter-y)); }
-  to   { opacity:1; transform:translateY(0); }
-}
-@keyframes ig-nav-sheet-out {
-  from { opacity:1; transform:translateY(0); }
-  to   { opacity:0; transform:translateY(var(--ig-nav-exit-y)); }
-}
-@keyframes ig-nav-detail-in {
-  from { opacity:.8; transform:translateX(var(--seek-step,7px)); }
-  to   { opacity:1; transform:translateX(0); }
-}
-@keyframes ig-nav-tick-in {
-  from { opacity:.6; scale:.86; }
-  to   { opacity:1; scale:1; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   :is(.seek-drawer,.seek-choice,.seek-menu,.seek-drawer-shade,.seek-choice-shade,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state],
   .ig-model-sheet .seek-choice-body,
-  .ig-model-sheet .seek-choice-body > button[aria-pressed="true"] > svg,
   .ig-chat-rail nav button > span {
     animation: none !important;
     transition: none !important;

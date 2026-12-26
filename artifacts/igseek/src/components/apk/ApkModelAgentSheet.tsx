@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import "@/styles/model-sheet-legacy.css";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Check, ChevronRight, Lock, X } from "lucide-react";
 import { useT } from "@/lib/i18n";

@@ -1,0 +1,37 @@
+/* C26 model picker palette. The original workspace rules and navigation are
+ * still shared by the picker; isolate its historic material from the newer
+ * global Linear tokens, without changing any other surface or accent setting. */
+.ig-model-sheet.seek-choice {
+  --seek-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --seek-bg: #fff;
+  --seek-ink: #101011;
+  --seek-muted: #66666b;
+  --seek-accent: #09090b;
+  --seek-link: #09090b;
+  --seek-on-accent: #fff;
+  --seek-line: color-mix(in srgb, var(--seek-ink) 8%, transparent);
+  --seek-floating: #fbfbfbee;
+  --seek-rim: inset 0 0 0 1px var(--seek-line), inset 0 1px 2px #fff9, 0 2px 6px #00000005;
+  --seek-shadow: 0 10px 38px #0002;
+}
+html.dark .ig-model-sheet.seek-choice {
+  --seek-bg: #09090b;
+  --seek-ink: #f7f7f8;
+  --seek-muted: #a4a4ab;
+  --seek-accent: var(--brand, #e52430);
+  --seek-link: color-mix(in srgb, var(--seek-accent) 72%, white);
+  --seek-rim: inset 0 0 0 1px var(--seek-line), inset 1px 1px 2px #ffffff0a, 0 2px 5px #0001;
+  --seek-floating: #262626ed;
+  --seek-shadow: 0 14px 40px #0005;
+}
+html[data-accent]:not([data-accent="default"]) .ig-model-sheet.seek-choice {
+  --seek-accent: var(--brand);
+  --seek-link: color-mix(in srgb, var(--brand) 60%, var(--seek-ink));
+  --seek-on-accent: var(--primary-foreground);
+}
+.ig-model-sheet.seek-choice button { font-family: var(--seek-font); }
+@media (forced-colors: active) {
+  .ig-model-sheet.seek-choice { border: 1px solid CanvasText; }
+  .ig-model-sheet.seek-choice button:focus-visible { outline-color: Highlight; }
+  .ig-model-sheet.seek-choice .seek-choice-body button[aria-pressed="true"] { outline: 1px solid Highlight; }
+}

@@ -4853,7 +4853,6 @@ function Index() {
                   }
                   choose={showModel}
                   research
-                  compactShortcuts
                   shortcuts={messages.length || githubRequest ? undefined : [
                     { icon: FolderClosed, label: t("Projects"), run: () => go("projects") },
                     { icon: Code2, label: "Engine", run: () => go("engine") },
