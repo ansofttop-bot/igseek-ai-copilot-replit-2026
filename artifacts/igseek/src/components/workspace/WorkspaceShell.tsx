@@ -83,6 +83,12 @@ type Action = {
   disabled?: boolean;
 };
 
+// Shared, static IGseek navigation glyph. The animated fox is exclusive to
+// the Assistant header, not its tab icon or any other workspace.
+export function AssistantBrandIcon() {
+  return <span aria-hidden="true" className="ig-assistant-nav-icon" style={{ maskImage: "url(" + logo + ")" }} />;
+}
+
 export function Brand() {
   return (
     <span className="seek-brand">
@@ -301,7 +307,7 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
             <h2>{t(title)}</h2>
             <div className="seek-grid">
               {tiles.map(([id, label, Icon]) => <button key={id} type="button" data-destination={id} onClick={() => go(id)}>
-                <span className="seek-tile-icon"><Icon aria-hidden="true" /></span>
+                <span className="seek-tile-icon">{id === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}</span>
                 <span>{t(label)}</span>
                 <ArrowUpRight aria-hidden="true" />
               </button>)}

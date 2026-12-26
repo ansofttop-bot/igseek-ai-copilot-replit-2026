@@ -3,7 +3,7 @@ import type { FoxActivityState } from "../components/assistant/AssistantFoxMasco
 import { earsClip } from "./assistant-fox-ears.ts";
 import { tailClip } from "./assistant-fox-tail.ts";
 
-export type FoxGesture = "still" | "tail" | "ears" | "roll" | "breathe";
+export type FoxGesture = "still" | "tail" | "ears" | "roll" | "breathe" | "peek" | "stretch";
 type Accent = Exclude<FoxGesture, "still">;
 type Phase = "idle" | "thinking" | "listening" | "speaking" | "success" | "error";
 type Cue = readonly [restBeforeMs: number, gesture: Exclude<Accent, "roll">];
@@ -26,6 +26,8 @@ const duration: Readonly<Record<Accent, number>> = {
   tail: Math.max(tailClip(false).durationMs, tailClip(true).durationMs),
   ears: Math.max(earsClip(false).durationMs, earsClip(true).durationMs),
   breathe: 2480,
+  peek: 1500,
+  stretch: 2050,
   roll: 1080,
 };
 
@@ -34,10 +36,10 @@ const duration: Readonly<Record<Accent, number>> = {
 const phrases: Readonly<Record<Exclude<Phase, "success" | "error">, {
   intro: Cue; cycle: readonly Cue[];
 }>> = {
-  idle: { intro: [2200, "tail"], cycle: [[7300, "ears"], [12400, "breathe"], [9700, "tail"], [15800, "ears"]] },
-  thinking: { intro: [320, "breathe"], cycle: [[1000, "ears"], [2600, "tail"], [3800, "breathe"], [1700, "ears"]] },
-  listening: { intro: [150, "ears"], cycle: [[3400, "breathe"], [7900, "ears"]] },
-  speaking: { intro: [1300, "breathe"], cycle: [[4800, "tail"], [6900, "breathe"], [8200, "ears"]] },
+  idle: { intro: [2200, "tail"], cycle: [[7300, "ears"], [12400, "breathe"], [9700, "stretch"], [8700, "tail"], [11200, "peek"]] },
+  thinking: { intro: [320, "breathe"], cycle: [[1000, "ears"], [2600, "tail"], [2300, "peek"], [3300, "breathe"], [1700, "ears"]] },
+  listening: { intro: [150, "ears"], cycle: [[3400, "breathe"], [4800, "peek"], [7900, "ears"]] },
+  speaking: { intro: [1300, "breathe"], cycle: [[4800, "tail"], [4900, "stretch"], [6900, "breathe"], [8200, "ears"]] },
 };
 
 type FoxFrame = Readonly<{ gesture: FoxGesture; sequence: number }>;

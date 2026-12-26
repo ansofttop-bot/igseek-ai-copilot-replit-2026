@@ -2588,3 +2588,12 @@ html body .igseek-dialog-content.ig-plan-connections { max-height: calc(var(--ig
   overflow-wrap: anywhere;
 }
 body:has(.seek-offline-inline) .seek-offline-floating { display: none; }
+
+/* The Assistant destination uses the existing IGseek brand silhouette,
+   not an animated mascot. Match surrounding icon geometry and contrast. */
+.ig-assistant-nav-icon {
+  display:inline-block; flex:none; width:17px; height:17px; background:currentColor;
+  mask-size:contain; mask-repeat:no-repeat; mask-position:center;
+}
+.ig-chat-rail .ig-assistant-nav-icon {width:16px;height:16px;}
+.seek-tile-icon .ig-assistant-nav-icon {width:24px;height:24px;}

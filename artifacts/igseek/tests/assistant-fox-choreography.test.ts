@@ -39,6 +39,8 @@ test("idle tail reaches the end; rests separate all accents; no idle roll", () =
   x.advance(7300); assert.deepEqual(x.accents(),["tail","ears"]);
   x.advance(120000);
   assert.ok(x.accents().includes("breathe"));
+  assert.ok(x.accents().includes("peek"));
+  assert.ok(x.accents().includes("stretch"));
   assert.ok(!x.accents().includes("roll"));
   assert.deepEqual(x.frames.map(i=>i.sequence),x.frames.map((_,i)=>i+1));
 });
@@ -53,7 +55,7 @@ test("thinking and running tools share one continuous phrase, even during receip
   x.advance(1000); assert.equal(x.frames.at(-1)?.gesture,"ears");
   x.advance(earsClip(true).durationMs + 2600);
   assert.equal(x.frames.at(-1)?.gesture,"tail");
-  x.advance(60000); assert.ok(!x.accents().includes("roll"));
+  x.advance(60000); assert.ok(x.accents().includes("peek")); assert.ok(!x.accents().includes("roll"));
 });
 
 test("real success interrupts once and settles before the 2200ms receipt hold ends", () => {

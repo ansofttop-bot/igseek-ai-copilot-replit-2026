@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import {after,before,test} from "node:test";
+import {chromium} from "playwright-core";
+import {preview} from "vite";
+import {fileURLToPath} from "node:url";
+import {mkdir} from "node:fs/promises";
+import path from "node:path";
+const root=fileURLToPath(new URL("../../",import.meta.url));
+let browser,server,origin;
+before(async()=>{
+  server=await preview({root,configFile:root+"vite.config.ts",logLevel:"error",build:{outDir:path.join(root,"dist/public")},preview:{host:"127.0.0.1",port:0}});
+  origin="http://127.0.0.1:"+server.httpServer.address().port;
+  browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM,args:["--disable-gpu","--disable-dev-shm-usage"]});
+});
+after(async()=>{await browser?.close();await server?.close();});
+const transcript=[
+ ["user","Помоги подготовить план нового проекта. Хочу сначала разобраться с задачами и приоритетами."],
+ ["assistant","Давай начнём с целей. Сформулируем результат, а затем разобьём работу на понятные шаги.\n\n1. Определим аудиторию.\n2. Соберём требования.\n3. Проверим ключевые сценарии."],
+ ["user","Какие сценарии стоит проверить в первую очередь?"],
+ ["assistant","Сначала проверь основные действия пользователя: первый вход, создание чата, отправку сообщения и просмотр результата.\n\nДля каждого действия зафиксируй ожидаемый результат и реальные наблюдения."],
+ ["user","Сделай список для проверки мобильной версии, чтобы ничего не упустить."],
+ ["assistant","**Проверка мобильной версии**\n\n• Читаемость текста.\n• Удобство кнопок.\n• Работа с клавиатурой.\n• Корректная прокрутка.\n• Отсутствие наложений.\n\nПосле этого можно переходить к более сложным сценариям."],
+ ["user","Хорошо, теперь давай подумаем, как сделать это ещё удобнее."],
+ ["assistant","Показывай пользователю только то, что нужно в текущий момент. Подсказки должны помогать, а не отвлекать.\n\nОставь важные инструменты доступными через осмысленные действия, сохраняя спокойный интерфейс."],
+];
+for(const [width,height,theme] of [[360,800,"dark"],[390,844,"light"],[768,1024,"dark"],[1440,900,"light"]]){
+ test(`${width} ${theme} floating fox on real Assistant, navigation, scroll and keyboard`,async t=>{
+  const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<600,isMobile:width<600,reducedMotion:"no-preference",serviceWorkers:"block"}); t.after(()=>ctx.close());
+  await ctx.addInitScript(({theme,transcript})=>{
+    const uid="local_avatar_fixture";
+    localStorage.setItem("igseek:local_user",JSON.stringify({uid,email:"avatar@example.invalid",displayName:"Демо IGseek",token:"fixture"}));
+    localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:has_logged_in","1");
+    localStorage.setItem("igseek:lang","ru");localStorage.setItem("igseek:theme",theme);localStorage.setItem("igseek:accent","default");
+    localStorage.setItem("igseek:assistant-chat:v1:"+uid,JSON.stringify(transcript.map(([role,content],i)=>({id:"turn"+i,role,content,createdAt:new Date(1760000000000+i*1000).toISOString()}))));
+  },{theme,transcript});
+  let modelCalls=0,held;
+  await ctx.route("**/*",route=>{
+    const u=new URL(route.request().url());if(u.origin!==origin)return route.abort();
+    if(u.pathname==="/api/chat"){modelCalls++;held=route;return;}
+    if(u.pathname==="/api/background-chat")return route.fulfill({status:503,json:{code:"background_unavailable"}});
+    if(u.pathname.startsWith("/api/"))return route.fulfill({json:{ok:true,items:[],messages:[],data:{}}});
+    return route.continue();
+  });
+  const page=await ctx.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));page.setDefaultTimeout(10000);
+  await page.goto(origin+"/app?tab=assistant",{waitUntil:"domcontentloaded"});
+  const stage=page.locator("[data-ig-fox-surface]"),fox=stage.locator(".ig-fox-trigger"),float=stage.locator(".ig-fox-float");
+  const feed=page.locator(".ig-a-feed"),form=page.locator(".ig-assistant-view form.seek-compose"),modes=page.locator(".ig-a-modes");
+  await feed.waitFor();await page.locator("[data-assistant-turn]").first().waitFor();
+  await page.waitForFunction(()=>document.querySelector("[data-fox-float-host]")?.style.getPropertyValue("--ig-fox-overlap")?.endsWith("px"));
+  await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.motion==="on");
+  assert.ok((await fox.boundingBox()).width>=85);
+  assert.equal(await stage.locator(".ig-fox-name").innerText(),"IGseek");
+  assert.ok(await stage.locator(".ig-fox-float-still").evaluate(im=>im.complete&&im.naturalWidth===256));
+  assert.ok(await float.evaluate(e=>e.getAnimations().some(a=>a.animationName==="ig-fox-float-idle")));
+  const geometry=await page.evaluate(()=>{
+    const rect=e=>e.getBoundingClientRect();
+    const h=rect(document.querySelector(".seek-head")),m=rect(document.querySelector(".ig-a-modes")),f=rect(document.querySelector(".ig-a-feed"));
+    return {headerTop:h.top,headerBottom:h.bottom,modeBottom:m.bottom,feedTop:f.top,padding:parseFloat(getComputedStyle(document.querySelector(".ig-a-feed")).paddingTop),screen:innerHeight};
+  });
+  assert.ok(geometry.feedTop<geometry.headerBottom-20,JSON.stringify(geometry));
+  assert.ok(geometry.feedTop+geometry.padding>=geometry.modeBottom-2,JSON.stringify(geometry));
+  await feed.evaluate(e=>e.scrollTop=0);
+  assert.ok(await page.locator("[data-assistant-turn]").first().evaluate(e=>e.getBoundingClientRect().top>=document.querySelector(".ig-a-modes").getBoundingClientRect().bottom-2));
+  await feed.evaluate(e=>e.scrollTop=Math.min(220,e.scrollHeight-e.clientHeight));
+  const overlap=await page.evaluate(()=>{const h=document.querySelector(".seek-head").getBoundingClientRect();return [...document.querySelectorAll("[data-assistant-bubble]")].some(e=>{const r=e.getBoundingClientRect();return r.top<h.bottom&&r.bottom>h.top;});});
+  assert.ok(overlap,"actual conversation scrolls behind the avatar layer");
+  const out=process.env.IGSEEK_VISUAL_DIR;
+  if(out){await mkdir(out,{recursive:true});await page.screenshot({path:path.join(out,`assistant-floating-${width}-${theme}.png`)});}
+  // Open the avatar menu, then close; the menu remains a real control.
+  await fox.click();await page.locator(".ig-fox-menu").waitFor();
+  await page.keyboard.press("Escape");await page.locator(".ig-fox-menu").waitFor({state:"hidden"});
+  await page.locator("header [data-workspace-menu]").first().click();await page.locator(".seek-drawer").waitFor();
+  const assistant=page.locator(".seek-drawer .ig-assistant-nav-icon");assert.equal(await assistant.count(),1);
+  assert.ok(await assistant.evaluate(e=>getComputedStyle(e).maskImage!=="none"));
+  if(out&&width===360)await page.screenshot({path:path.join(out,"assistant-brand-sidebar.png")});
+  await page.keyboard.press("Escape");await page.locator(".seek-drawer").waitFor({state:"hidden"});
+  // Verify a real UI send through a held local fixture produces the waiting pose.
+  if(width===360){
+    await form.locator("textarea").fill("Дай короткое резюме.");
+    await form.locator("button[type=submit]").click();
+    await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.foxState==="thinking");
+    assert.ok(await float.evaluate(e=>e.getAnimations().some(a=>a.animationName==="ig-fox-float-thinking")));
+    if(out)await page.screenshot({path:path.join(out,"assistant-waiting-360-dark.png")});
+    await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.foxState==="thinking");
+    for(let i=0;i<30&&!held;i++)await new Promise(r=>setTimeout(r,50));
+    assert.ok(held);
+    await held.fulfill({contentType:"text/event-stream",body:'event: delta\ndata: "Готово: сначала проверь главный сценарий."\n\nevent: done\ndata: {}\n\n'});
+    await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.foxState==="success");
+    assert.equal(modelCalls,1);
+  }
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.motion==="off");
+  await page.waitForTimeout(500);
+  assert.deepEqual(await stage.evaluate(e=>e.getAnimations({subtree:true}).map(a=>({type:a.constructor.name,name:a.animationName,property:a.transitionProperty,target:a.effect?.target?.className}))),[]);
+  await page.evaluate(()=>{document.documentElement.dataset.igKeyboardOpen="";});
+  await page.setViewportSize({width,height:440});
+  await page.waitForFunction(()=>document.querySelector(".ig-a-feed")?.getBoundingClientRect().top>=document.querySelector(".ig-a-modes")?.getBoundingClientRect().bottom-3);
+  assert.ok((await fox.boundingBox()).width>=44);
+  assert.ok(await form.evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.deepEqual(errors,[]);
+ });
+}

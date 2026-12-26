@@ -1,16 +1,45 @@
 /* Assistant adaptation of Goop's Linear-style kit. Shared semantic colours
    come from the IGseek theme. The real fox, video assets and three live
    workspace states stay in their original header; no invented status. */
+/* The header is a floating foreground layer, not a boxed toolbar. */
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) {
-  padding-block: 4px 0; margin-block-end: 0;
+  position:relative; z-index:20; isolation:isolate; pointer-events:none; overflow:visible;
+  padding-block:4px 0; margin-block-end:0; background:transparent; border:0;
+}
+.seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity)::before {
+  content:""; position:absolute; z-index:-1; pointer-events:none;
+  inset:-20px 0 -18px;
+  background:linear-gradient(to bottom,var(--ig-ui-bg,var(--seek-bg)) 10%,color-mix(in srgb,var(--ig-ui-bg,var(--seek-bg)) 83%,transparent) 65%,var(--ig-ui-bg,var(--seek-bg)) 96%);
 }
 .seek-shell[data-page="assistant"] .seek-head:has(.ig-assistant-header-identity) > [data-workspace-menu] {
-  margin-block-start: 0; align-self: center;
+  margin-block-start:5px; align-self:start; pointer-events:auto;
 }
 .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {
-  --fox-size: clamp(44px, 7.6dvh, 68px);
+  --fox-size:clamp(88px,13.4dvh,124px);
+  width:min(15rem,calc(100vw - 120px)); pointer-events:none;
 }
-.seek-shell[data-page="assistant"]:has([data-assistant-turn]) .ig-assistant-header-identity:has(.ig-fox-trigger) { --fox-size: 44px; }
+.seek-shell[data-page="assistant"] .ig-assistant-header-identity .ig-fox-trigger {
+  pointer-events:auto; border-radius:20px; overflow:visible;
+}
+.seek-shell[data-page="assistant"] .ig-assistant-header-identity .ig-fox-video-orb {overflow:visible;}
+.seek-shell[data-page="assistant"] .ig-assistant-header-identity .ig-fox-stage {gap:0; padding:0;}
+/* Once the conversation has messages, its feed reaches behind the avatar.
+   The measured header + mode-control heights are converted into initial
+   scroll padding. Nothing is hidden at the top or behind the composer. */
+.seek-shell[data-page="assistant"]:has(.ig-assistant-pane[data-assistant-mode=conversation]:not([hidden]) [data-fox-float-feed]) > [data-scroll-container] {
+  overflow:visible;
+}
+.seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {
+  padding-block-start:calc(var(--ig-fox-overlap,0px) + .75rem);
+  scroll-padding-block-start:calc(var(--ig-fox-overlap,0px) + .75rem);
+}
+.seek-shell[data-page="assistant"] [data-fox-float-host] {
+  margin-block-start:calc(-1 * var(--ig-fox-overlap,0px));
+}
+.seek-shell[data-page="assistant"]:has(.ig-assistant-pane[data-assistant-mode=conversation]:not([hidden]) [data-fox-float-feed]) .ig-a-modes {
+  position:relative; z-index:15; background:var(--ig-ui-bg,var(--seek-bg));
+  box-shadow:16px 0 var(--ig-ui-bg,var(--seek-bg)),-16px 0 var(--ig-ui-bg,var(--seek-bg));
+}
 .seek-shell[data-page="assistant"] .ig-a-modes {
   box-sizing: border-box; display: flex; flex: none; flex-wrap: wrap;
   inline-size: min(calc(100% - 32px), 45rem); max-inline-size: 100%; gap: 8px;
@@ -113,10 +142,10 @@
   .ig-a-browser-full > div:first-child > span {flex:1 1 5rem;}
 }
 @media (max-height:34rem) {
-  .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:36px;}
+  .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:52px;}
   .ig-a-welcome {margin-block-start:.6rem;}
 }
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:32px;}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:44px;}
 @media (forced-colors:active) {
   .ig-a-modes button[aria-pressed=true] {border:1px solid ButtonText;}
   .ig-a-mark {background:CanvasText;}
@@ -151,3 +180,12 @@
   padding:.65rem .35rem; border:0; border-block-end:1px solid var(--ig-ui-border,var(--seek-edge));
   border-radius:0; background:transparent; box-shadow:none;
 }
+
+@media (max-height:34rem) {
+  .seek-shell[data-page="assistant"] [data-fox-float-host] {margin-block-start:0;}
+  .seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {padding-block-start:.75rem;scroll-padding-block-start:.75rem;}
+  .seek-shell[data-page="assistant"] .ig-fox-caption {min-block-size:2rem;}
+}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] [data-fox-float-host] {margin-block-start:0;}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-a-feed[data-fox-float-feed] {padding-block-start:3px;scroll-padding-block-start:3px;}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-fox-caption {min-block-size:2rem;}

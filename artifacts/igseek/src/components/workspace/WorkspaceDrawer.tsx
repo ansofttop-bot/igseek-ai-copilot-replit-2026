@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { drawerHistory, type DrawerChat, type HistoryFile } from "@/lib/drawer-history";
 import { useT } from "@/lib/i18n";
-import { ActionMenu, Brand, SearchField, useWorkspaceMedia, type Destination } from "./WorkspaceShell";
+import { ActionMenu, AssistantBrandIcon, Brand, SearchField, useWorkspaceMedia, type Destination } from "./WorkspaceShell";
 
 const sections = [
   ["chat", "Home", House],
@@ -97,7 +97,7 @@ export function WorkspaceDrawer({
           <nav aria-label={t("Your workspace")}>
             {sections.map(([key, label, Icon]) => (
               <button type="button" key={key} aria-current={key === active ? "page" : undefined} onClick={() => go(key)}>
-                <Icon aria-hidden="true" /><span>{t(label)}</span>
+                {key === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}<span>{t(label)}</span>
               </button>
             ))}
           </nav>
@@ -192,7 +192,7 @@ export function WorkspaceDrawer({
                       go(id);
                     }}
                   >
-                    <Icon aria-hidden="true" />
+                    {id === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}
                     {t(label)}
                   </button>
                 ))}

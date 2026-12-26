@@ -6,6 +6,7 @@ import { useFoxChoreography, type FoxGesture } from "../../lib/assistant-fox-cho
 import "./assistant-avatar-motion.css";
 import "../../styles/assistant-fox-ambient.css";
 import "../../styles/assistant-fox-roll.css";
+import "../../styles/assistant-fox-floating.css";
 
 export type FoxActivityState =
   | "idle"
@@ -200,19 +201,20 @@ const AssistantFoxPortrait = memo(function AssistantFoxPortrait({
   theme: FoxThemeVisuals; gesture: FoxGesture; sequence: number;
   pose: ReturnType<typeof avatarPose>;
 }) {
-  const still = theme.isDark ? "/fox/fox-ear-blink-still.png" : "/fox/fox-light-ear-blink-still.png";
-  const [unusableStill, setUnusableStill] = useState<string | null>(null);
+  const still = theme.isDark ? "/fox/assistant-floating-dark.png" : "/fox/assistant-floating-light.png";
+  const underlyingStill = theme.isDark ? "/fox/fox-ear-blink-still.png" : "/fox/fox-light-ear-blink-still.png";
+  const [unusableStill, setUnusableStill] = useState<ReadonlySet<string>>(() => new Set());
   const [unusableClips, setUnusableClips] = useState<ReadonlySet<string>>(() => new Set());
-  const poster = unusableStill === still ? "/fox/fox-logo.png" : still;
+  const poster = !unusableStill.has(still) ? still : !unusableStill.has(underlyingStill) ? underlyingStill : "/fox/fox-logo.png";
   const clip = gesture === "tail" ? tailClip(theme.isDark) : gesture === "ears" ? earsClip(theme.isDark) : null;
-  const portrait = (painted: boolean) => <img src={poster} className="ig-fox-video"
+  const portrait = (painted: boolean) => <img src={poster} className="ig-fox-video ig-fox-float-still" data-alpha={poster === still ? "true" : "false"}
     style={{filter:theme.videoFilter, visibility:painted ? "hidden" : "visible"}}
-    alt="" aria-hidden="true" onError={poster === still ? () => setUnusableStill(still) : undefined} />;
+    alt="" aria-hidden="true" onError={poster !== "/fox/fox-logo.png" ? () => setUnusableStill(prev => new Set(prev).add(poster)) : undefined} />;
 
   return <span className="ig-fox-motion" data-ig-avatar="" aria-hidden="true" key={sequence}
     data-avatar-state={pose} data-fox-gesture={gesture}>
     {clip && !unusableClips.has(clip.src) ?
-      <OriginalFoxClip key={clip.src} src={clip.src} poster={poster} filter={theme.videoFilter}
+      <OriginalFoxClip key={clip.src} src={clip.src} poster={underlyingStill} filter={theme.videoFilter}
         onFailure={() => setUnusableClips(prev => new Set(prev).add(clip.src))}
         portrait={portrait} /> : portrait(false)}
   </span>;
@@ -319,8 +321,10 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     onOpenTasks?.();
   }
   const avatar = <span className="ig-fox-orb-wrap ig-fox-video-orb">
-    <AssistantFoxPortrait theme={themeVisuals} pose={motion ? pose : "idle"}
-      gesture={motion ? gesture : "still"} sequence={sequence} />
+    <span className="ig-fox-float" data-float-pose={motion ? pose : "idle"} aria-hidden="true">
+      <AssistantFoxPortrait theme={themeVisuals} pose={motion ? pose : "idle"}
+        gesture={motion ? gesture : "still"} sequence={sequence} />
+    </span>
   </span>;
 
   return (
@@ -347,17 +351,20 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
       ) : avatar}
 
       <div className="ig-fox-caption">
-        <div className="sr-only">
-          <span>IGseek Assistant</span>
-          {isUltra ? (
-            <span className="ig-fox-tier-tag">Ultra</span>
-          ) : (
-            isPro && <span className="ig-fox-tier-tag">Pro</span>
-          )}
+        <div className="ig-fox-caption-pill">
+          <span className="ig-fox-name">IGseek</span>
+          <div className="sr-only">
+            <span>Assistant</span>
+            {isUltra ? (
+              <span className="ig-fox-tier-tag">Ultra</span>
+            ) : (
+              isPro && <span className="ig-fox-tier-tag">Pro</span>
+            )}
+          </div>
+          <span role="status" aria-atomic="true" className={state === "idle" ? "sr-only" : "ig-fox-status"} title={label}>
+            {label}
+          </span>
         </div>
-        <span role="status" aria-atomic="true" className={state === "idle" ? "sr-only" : "ig-fox-status"} title={label}>
-          {label}
-        </span>
       </div>
     </div>
   );
