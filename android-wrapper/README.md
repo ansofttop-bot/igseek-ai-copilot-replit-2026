@@ -35,3 +35,59 @@ a reminder and leave the app. Check the system notification tray. With the
 keyboard and Android language set to English, select Russian in Wave, dictate
 two turns, interrupt playback, then end the call. Type another question and
 verify the answer plays without starting the mic. Repeat with permission denied.
+
+## System digital assistant (Android)
+
+The normal launcher still opens the WebView. Select IGseek under Android Settings
+→ Apps → Default apps → Digital assistant app / Assist app. If upgrading an APK
+that registered MainActivity as ACTION_ASSIST, select another assistant and then
+IGseek again so Android refreshes its registered component. Use the existing
+system assistant gesture/Home shortcut. A supported OS opens the native
+VoiceInteractionSession sheet over the previous app; on an OEM using the old
+ACTION_ASSIST activity, the same native sheet appears but screen access is
+unavailable.
+
+Type a question, or tap Voice and grant the microphone permission if prompted.
+For the first permission request in the system session, dismiss/reinvoke the
+assistant after the permission dialog and then tap Voice again. Android's
+installed recognition service transcribes into an editable text field; the
+transcript is not sent until Ask is tapped. Read aloud and Copy operate only on
+complete replies. The compact panel is a guest interaction, not signed-in chat
+history: Open IGseek starts the normal authenticated application. It has no
+session token bridge or authority to act on an account.
+
+Describe screen uses the screenshot explicitly delivered by Android to the
+current voice session. It first shows a thumbnail and asks whether to send it.
+Android may deliver assist hierarchy metadata together with its screenshot;
+the session ignores it. No data is collected via Accessibility or MediaProjection.
+Protected/disabled screenshots and legacy activity-only invocations cannot be
+described. Pixel data is retained in process memory until submission or dismissal,
+not in local files; the explicitly confirmed image is sent to the same published
+IGseek chat endpoint as a visual question. Screen processing depends on server
+model support. No automatic microphone or screenshot submission takes place.
+
+The Android instrumentation suite verifies launcher versus assist resolution,
+service binding protection, native activity fallback, explicit screen review,
+missing-capture behavior, and completion-checked SSE parsing. Test the actual
+system gesture, capture from an app allowing it versus a secure app, voice
+permission denied/granted, and speaking on a physical supported Android device;
+the fallback tests do not emulate the device/OEM voice manager or microphone.
+
+For a disposable emulator (not a personal device), an optional real system
+role/session smoke test is also provided:
+
+```sh
+cd android-wrapper
+gradle assembleDebug
+bash scripts/assist-emulator-smoke.sh app/build/outputs/apk/debug/app-debug.apk
+```
+
+It selects IGseek temporarily only on an emulator and invokes Android's voice
+session service, then checks the native sheet's visible controls. It does not
+submit a question, record or upload any screen content.
+
+Version 2.2.1 (code 6) is the native assistant fix. Use the same APK signing key
+as the installed app for an in-place update. The existing CI artifact is a
+debug build; an APK signed with a different key cannot update the installed
+copy. Do not uninstall the existing app unless the user understands that local
+WebView data may be removed; a web deployment alone cannot install this feature.

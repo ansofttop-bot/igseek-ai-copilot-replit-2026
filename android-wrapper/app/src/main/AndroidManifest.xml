@@ -38,7 +38,49 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Allow selecting IGseek as the system digital assistant triggered by the Home button (like Gemini) -->
+        </activity>
+
+        <!-- The digital assistant is a system voice-interaction service, separate
+             from the normal WebView launcher. Only Android can bind these two services. -->
+        <service
+            android:name=".IGseekVoiceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/igseek_voice_service" />
+        </service>
+
+        <service
+            android:name=".IGseekVoiceSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:process=":assist" />
+
+        <!-- Older platform versions require a real RecognitionService in voice
+             interactor metadata. It forwards consented recognition to an installed
+             Android provider; it never implements its own recording loop. -->
+        <service android:name=".IGseekRecognitionService"
+            android:exported="true"
+            android:permission="android.permission.RECORD_AUDIO"
+            android:process=":assist">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.speech" android:resource="@xml/igseek_recognition_service" />
+        </service>
+
+        <!-- OEM/legacy activity-only assist: same native panel, without screen access. -->
+        <activity android:name=".AssistOverlayActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.igseek.app.assist"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.IGseek.AssistOverlay"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -48,6 +90,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".AssistPermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.IGseek.AssistOverlay" />
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
 

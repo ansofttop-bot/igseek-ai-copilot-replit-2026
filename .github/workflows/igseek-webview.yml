@@ -49,6 +49,8 @@ jobs:
           api-level: 34
           arch: x86_64
           disable-animations: true
-          script: gradle -p android-wrapper connectedDebugAndroidTest
+          script: |
+            gradle -p android-wrapper connectedDebugAndroidTest
+            bash android-wrapper/scripts/assist-emulator-smoke.sh android-wrapper/app/build/outputs/apk/debug/app-debug.apk
       - if: failure()
         run: cat android-wrapper/app/build/outputs/androidTest-results/connected/debug/*xml | head -c 9000

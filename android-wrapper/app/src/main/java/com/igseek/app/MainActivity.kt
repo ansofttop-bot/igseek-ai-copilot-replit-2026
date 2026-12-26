@@ -717,6 +717,13 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Old installations may still have the explicit MainActivity component
+        // cached as the assistant. Forward only these two legacy actions.
+        if (AssistOverlayActivity.isAssistAction(intent?.action)) {
+            startActivity(AssistOverlayActivity.intent(this))
+            finish()
+            return
+        }
 
         nativeBridge = NativeStorageBridge(this)
         applyWindowChrome()
@@ -833,12 +840,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (AssistOverlayActivity.isAssistAction(intent.action)) {
+            startActivity(AssistOverlayActivity.intent(this))
+            return
+        }
         setIntent(intent)
         storeWidgetAction(intent.getStringExtra(EXTRA_WIDGET_ACTION))
     }
 
     override fun onResume() {
         super.onResume()
+        if (!::rootLayout.isInitialized) return
         applyWindowChrome()
         if (!initialResumeHandled) {
             initialResumeHandled = true
@@ -858,12 +870,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        deviceBridge.shutdown()
+        if (::webView.isInitialized) deviceBridge.shutdown()
         super.onDestroy()
     }
 
     override fun onStop() {
-        deviceBridge.stop()
+        if (::webView.isInitialized) deviceBridge.stop()
         if (
             biometricUnlocked &&
             isBiometricLockEnabled() &&
@@ -906,6 +918,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        if (!::webView.isInitialized) {
+            super.onBackPressed()
+            return
+        }
         if (biometricLockOverlay != null) {
             promptBiometricUnlock()
             return

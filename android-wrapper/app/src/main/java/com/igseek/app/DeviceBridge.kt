@@ -115,7 +115,7 @@ internal class DeviceBridge(private val activity: AppCompatActivity) {
 
     private fun listen(request: Request) {
         try {
-            val engine = SpeechRecognizer.createSpeechRecognizer(activity)
+            val engine = SystemSpeech.create(activity) ?: return finishRecognition("service-not-allowed")
             recognizer = engine
             engine.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
