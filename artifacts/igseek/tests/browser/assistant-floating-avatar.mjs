@@ -67,6 +67,15 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   await feed.evaluate(e=>e.scrollTop=Math.min(220,e.scrollHeight-e.clientHeight));
   const overlap=await page.evaluate(()=>{const h=document.querySelector(".seek-head").getBoundingClientRect();return [...document.querySelectorAll("[data-assistant-bubble]")].some(e=>{const r=e.getBoundingClientRect();return r.top<h.bottom&&r.bottom>h.top;});});
   assert.ok(overlap,"actual conversation scrolls behind the avatar layer");
+  const scrim=await page.locator("main[data-page=assistant] > header.seek-head").evaluate(e=>{
+    const c=getComputedStyle(e,"::before");return {bottom:parseFloat(c.bottom),mask:c.maskImage,background:c.backgroundImage,pointer:c.pointerEvents,blur:c.backdropFilter};
+  });
+  assert.ok(scrim.bottom<=-40,JSON.stringify(scrim));
+  assert.equal(scrim.pointer,"none");
+  assert.match(scrim.blur,/blur\(7px\)/);
+  assert.match(scrim.mask,/0\.91/);assert.match(scrim.mask,/0\.63/);assert.match(scrim.mask,/0\.27/);assert.match(scrim.mask,/0\.07/);
+  assert.match(scrim.mask,/rgba\(0, 0, 0, 0\) 100%/);
+
   const out=process.env.IGSEEK_VISUAL_DIR;
   if(out){await mkdir(out,{recursive:true});await page.screenshot({path:path.join(out,`assistant-floating-${width}-${theme}.png`)});}
   // Open the avatar menu, then close; the menu remains a real control.
