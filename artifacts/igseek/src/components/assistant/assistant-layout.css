@@ -46,6 +46,8 @@
 .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {
   --fox-size:clamp(88px,13.4dvh,124px);
   width:min(15rem,calc(100vw - 120px)); pointer-events:none;
+  /* Raise only the floating identity, keeping header and feed geometry intact. */
+  position:relative; inset-block-start:-8px;
 }
 .seek-shell[data-page="assistant"] .ig-assistant-header-identity .ig-fox-trigger {
   pointer-events:auto; border-radius:20px; overflow:visible;
@@ -147,10 +149,10 @@
   .ig-a-browser-full > div:first-child > span {flex:1 1 5rem;}
 }
 @media (max-height:34rem) {
-  .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:52px;}
+  .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:52px;inset-block-start:0;}
   .ig-a-welcome {margin-block-start:.6rem;}
 }
-:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:44px;}
+:root[data-ig-keyboard-open] .seek-shell[data-page="assistant"] .ig-assistant-header-identity:has(.ig-fox-trigger) {--fox-size:44px;inset-block-start:0;}
 @media (forced-colors:active) {
   .ig-fox-menu-modes button[aria-pressed=true] {border:1px solid ButtonText;}
   .ig-a-mark {background:CanvasText;}

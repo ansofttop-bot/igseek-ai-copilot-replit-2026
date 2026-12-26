@@ -49,6 +49,7 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   await page.waitForFunction(()=>document.querySelector("[data-fox-float-host]")?.style.getPropertyValue("--ig-fox-overlap")?.endsWith("px"));
   await page.waitForFunction(()=>document.querySelector("[data-ig-fox-surface]")?.dataset.motion==="on");
   assert.ok((await fox.boundingBox()).width>=85);
+  assert.equal(await page.locator(".ig-assistant-header-identity").evaluate(e=>getComputedStyle(e).top),"-8px");
   assert.equal(await stage.locator(".ig-fox-name").innerText(),"IGseek");
   assert.equal(await page.locator(".ig-a-modes").count(),0);
   assert.equal(await stage.getAttribute("data-fox-color"),accent==="default"?(theme==="dark"?"#f7f7f8":"#181818"):(accent==="blue"?"#3b82f6":"#059669"));
@@ -135,6 +136,7 @@ for(const [width,height,theme,accent] of [[360,800,"dark","default"],[390,844,"l
   await page.setViewportSize({width,height:440});
   await page.waitForFunction(()=>document.querySelector(".ig-a-feed")?.getBoundingClientRect().top>=document.querySelector(".seek-head")?.getBoundingClientRect().bottom-3);
   assert.ok((await fox.boundingBox()).width>=44);
+  assert.equal(await page.locator(".ig-assistant-header-identity").evaluate(e=>getComputedStyle(e).top),"0px");
   assert.ok(await form.evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   assert.deepEqual(errors,[]);
