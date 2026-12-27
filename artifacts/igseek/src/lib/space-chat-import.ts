@@ -6,6 +6,10 @@ const acquiredId=new RegExp(`^space-(${uuidPart})(?:--${uuidPart})?$`);
 // IDs carry only an opaque acquisition key, never seller/buyer account IDs.
 // This hint is not authorization: Space checks the holder on each publication.
 export function acquisitionOfThread(id:string){return acquiredId.exec(id)?.[1]??null;}
+const plainChatId=new RegExp(`^${uuidPart}$`,"i");
+export function isBrowserChatId(id:unknown):id is string {
+  return typeof id==="string" && id.length<=80 && (plainChatId.test(id) || acquisitionOfThread(id)!==null);
+}
 export function acquisitionBranchId(parent:string,unique:string){const acquisition=acquisitionOfThread(parent);return acquisition?`space-${acquisition}--${unique}`:unique;}
 // The caller chooses only an acquisition. Source text, ownership, receipt IDs,
 // prices and message roles are never accepted from the browser.

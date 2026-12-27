@@ -16,7 +16,7 @@ test("verified user and thread partition browser state; anonymous and foreign th
   for (const id of [null,undefined,"","guest","guest_workspace"]) assert.equal(verifiedBrowserScope(id),undefined);
   assert.equal(verifiedBrowserScope(other,first),undefined);
   assert.equal(verifiedBrowserScope(who,"not-a-thread"),undefined);
-  assert.notEqual(verifiedBrowserScope(who),verifiedBrowserScope(who),"unthreaded requests cannot share a tab");
+  assert.equal(verifiedBrowserScope(who),undefined,"unthreaded requests cannot create a throwaway dialog tab");
   assert.notEqual(childBrowserScope(verifiedBrowserScope(who,first)),childBrowserScope(verifiedBrowserScope(who,first)));
   assert.equal(childBrowserScope(undefined),undefined);
 });

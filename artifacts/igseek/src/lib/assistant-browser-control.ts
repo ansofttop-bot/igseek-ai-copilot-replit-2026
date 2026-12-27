@@ -1,7 +1,7 @@
 // Authenticated human-only controls. This endpoint never invokes an AI provider,
 // creates a browser session, exposes DevTools, or returns page text/form values.
 import { getUserFromToken } from "./memory-server";
-import { verifiedBrowserScope, verifiedChatBrowserScope, browserPreviewFor } from "./assistant-browser-tool";
+import { verifiedBrowserOwner, verifiedBrowserScope, verifiedChatBrowserScope, browserPreviewFor } from "./assistant-browser-tool";
 import { runDebianBrowser } from "./debian-agent-runtime";
 import { isManualBrowserAction, type ChromiumRequest } from "./chromium-workspace-browser";
 import { publicUrl } from "./browser-public-network";
@@ -10,12 +10,15 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const keys = new Set(["Enter","Tab","Shift+Tab","Backspace","Delete","Escape","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End"]);
 const numeric = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
 const json = (status: number, value: unknown) => Response.json(value, {status, headers:{"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
-const labels: Record<string,string> = {manual_takeover:"screenshot",manual_release:"screenshot",manual_click:"click",manual_type:"fill",manual_key:"click",manual_scroll:"scroll",manual_refresh:"screenshot",manual_back:"back",manual_forward:"forward",manual_reload:"reload",manual_open:"open"};
+const labels: Record<string,string> = {status:"status",screenshot:"screenshot",manual_close:"close",manual_takeover:"screenshot",manual_release:"screenshot",manual_click:"click",manual_type:"fill",manual_key:"click",manual_scroll:"scroll",manual_refresh:"screenshot",manual_back:"back",manual_forward:"forward",manual_reload:"reload",manual_open:"open"};
 
 export function parseBrowserControl(raw: unknown): { threadId: string; input: ChromiumRequest } | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const b = raw as Record<string,unknown>, action=b.action;
-  if (!isManualBrowserAction(action) || typeof b.threadId !== "string" || b.threadId.length > 256 || !b.threadId) return;
+  if (typeof b.threadId !== "string" || b.threadId.length > 256 || !b.threadId) return;
+  if (action === "status" || action === "screenshot" || action === "close")
+    return {threadId:b.threadId,input:{action:action === "close" ? "manual_close" : action}};
+  if (!isManualBrowserAction(action) || action === "manual_close") return;
   const input: ChromiumRequest = {action};
   if (action !== "manual_takeover") {
     if (typeof b.controlId !== "string" || !UUID.test(b.controlId)) return;
@@ -53,13 +56,14 @@ export async function handleAssistantBrowserControl(request: Request, dependenci
     const auth = request.headers.get("authorization") || "";
     if (!/^Bearer [^\s]+$/i.test(auth) || auth.length > 12000) return json(401,{ok:false,code:"browser_auth_required"});
     const user = await dependencies.verify(auth.slice(7));
-    if (!user?.isJwt) return json(401,{ok:false,code:"browser_auth_required"});
+    const owner = verifiedBrowserOwner(user);
+    if (!owner) return json(401,{ok:false,code:"browser_auth_required"});
     if (Number(request.headers.get("content-length")) > 16_384) return json(413,{ok:false,code:"invalid_browser_arguments"});
     const body=await request.text();
     if (body.length > 16_384) return json(413,{ok:false,code:"invalid_browser_arguments"});
     const parsed=parseBrowserControl(JSON.parse(body));
     if (!parsed) return json(400,{ok:false,code:"invalid_browser_arguments"});
-    const scope = verifiedBrowserScope(user.id,parsed.threadId) ?? verifiedChatBrowserScope(user.id,parsed.threadId);
+    const scope = verifiedBrowserScope(owner,parsed.threadId) ?? verifiedChatBrowserScope(owner,parsed.threadId);
     if (!scope) return json(403,{ok:false,code:"browser_auth_required"});
     const result=await dependencies.run({...parsed.input,scope,preview:true,signal:request.signal});
     if (result.ok!==true) {
@@ -69,6 +73,6 @@ export async function handleAssistantBrowserControl(request: Request, dependenci
     const preview=browserPreviewFor(labels[parsed.input.action] || "screenshot",result);
     const controlId=typeof result.controlId==="string"&&UUID.test(result.controlId)?result.controlId:undefined;
     const frameId=typeof result.frameId==="string"&&UUID.test(result.frameId)?result.frameId:undefined;
-    return json(200,{ok:true,preview,...(controlId&&frameId?{controlId,frameId}:{})});
+    return json(200,{ok:true,preview,...(parsed.input.action==="status"?{active:result.active===true}:{}),...(controlId&&frameId?{controlId,frameId}:{})});
   } catch { return json(400,{ok:false,code:"browser_action_failed"}); }
 }

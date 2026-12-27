@@ -24,6 +24,7 @@ export function directBrowserCommand(text:string, history:Message[], assistant:b
   // This is a standalone instruction, not a question about how screenshots work.
   const normalized=raw.toLowerCase().replace(/[.!?]+$/,"").trim();
   if(normalized.length>120 || /^(?:не\s|не надо|как\s|что\s|почему\s|how\s|don['’]t\s)/i.test(normalized))return;
+  if(/^(?:статус браузера|состояние браузера|браузер открыт|browser status|is (?:the )?browser (?:open|active))$/.test(normalized)) return {action:"status"};
   const previous=history.slice(0,-1).slice(-12);
   const related=previous.some(m=>m.role==="user"?!!explicitOpen(m.content)||/браузер|скриншот|browser|screenshot/i.test(m.content):/браузер|browser|открыт[ао]?\s*(\(|:|https?:)|сесси[яию].{0,15}браузер/i.test(m.content));
   if(!related && !/браузер|browser/i.test(normalized) && !(assistant&&/^(?:скриншот|сделай скрин(?:шот)?|screenshot|take screenshot)$/i.test(normalized)))return;
@@ -61,6 +62,7 @@ export function browserReceiptText(action:string, r:Record<string,unknown>, ru:b
       browser_effect_unconfirmed:["Действие могло сработать, но результат не подтверждён. Сначала проверь состояние страницы, не повторяя действие.","The action may have taken effect, but its result is unconfirmed. Check the page before trying it again."],
       browser_download_not_delivered:["Файл скачан внутри браузера, но его перенос в рабочую папку не подтверждён. Вложения для отправки пока нет.","The browser downloaded the file, but delivery to the workspace was not confirmed. There is no verified attachment to send."],
       browser_replay_blocked:["Повтор не отправлен: результат предыдущего действия не подтверждён. Можно проверить страницу без повторной отправки.","No further change was sent: the earlier result was not confirmed. Inspect the page without resending the action."],
+      browser_expired:["Сеанс браузера завершился. Чтобы начать новый, укажи адрес сайта.","The browser session expired. Give a site address to start a new session."],
       browser_no_session:["Сессия истекла или ещё не открыта. Укажи адрес сайта, чтобы открыть браузер заново.","The session expired or was not opened. Provide a site URL to reopen it."],
       browser_manual_control:["Сейчас браузером управляешь ты. Верни управление ассистенту, чтобы продолжить.","You have control of the browser. Return control to the assistant to continue."],
       browser_busy:["Браузер ещё запускается или занят. Повтори действие через несколько секунд.","The browser is starting or busy. Retry in a few seconds."],
@@ -72,6 +74,7 @@ export function browserReceiptText(action:string, r:Record<string,unknown>, ru:b
     return (map[err]??["Браузер не смог выполнить действие. Попробуй обновить страницу или открыть сайт заново.","The browser could not complete the action. Try refreshing or reopening the site."])[ru?0:1];
   }
   if(action==="close")return ru?"Браузер закрыт.":"Browser closed.";
+  if(action==="status" && r.reason==="expired")return ru?"Срок сеанса браузера истёк.":"The browser session expired.";
   if(action==="status")return r.active?(ru?"Браузер открыт.":"Browser is open."):(ru?"Браузер не открыт.":"Browser is not open.");
   const title=typeof r.title==="string"?r.title.replace(/[\u0000-\u001f]/g," ").replace(/[<>*_`\[\]#]/g,"").slice(0,120):"";
   const shown=r.previewShown===true;

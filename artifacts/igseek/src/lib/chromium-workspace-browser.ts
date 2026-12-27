@@ -35,7 +35,7 @@ export type DebianBrowserAction =
   | "screenshot"
   | "scroll"
   | "close";
-export const MANUAL_BROWSER_ACTIONS = ["manual_takeover", "manual_release", "manual_click", "manual_type", "manual_key", "manual_scroll", "manual_refresh", "manual_back", "manual_forward", "manual_reload", "manual_open"] as const;
+export const MANUAL_BROWSER_ACTIONS = ["manual_takeover", "manual_release", "manual_click", "manual_type", "manual_key", "manual_scroll", "manual_refresh", "manual_back", "manual_forward", "manual_reload", "manual_open", "manual_close"] as const;
 export type ManualBrowserAction = typeof MANUAL_BROWSER_ACTIONS[number];
 export const isManualBrowserAction = (action: unknown): action is ManualBrowserAction => typeof action === "string" && (MANUAL_BROWSER_ACTIONS as readonly string[]).includes(action);
 export interface ChromiumRequest {
@@ -712,6 +712,12 @@ export async function runChromiumBrowser(
   if (s) clearTimeout(s.idle);
   try {
     if (s?.manual && s.manual.expires < Date.now()) s.manual = undefined;
+    if (p.action === "manual_close") {
+      if (s) await release(key, s);
+      return {ok:true, engine:"chromium", action:p.action, active:false};
+    }
+    // Status can recover the handle during a human lease, never the page content.
+    if (s?.manual && p.action === "status") return {ok:true,engine:"chromium",action:"status",active:true};
     if (s?.manual && !isManualBrowserAction(p.action))
       return fault("browser_manual_control", "The user is controlling this page. Wait for them to return control.");
     if (isManualBrowserAction(p.action) && !s)

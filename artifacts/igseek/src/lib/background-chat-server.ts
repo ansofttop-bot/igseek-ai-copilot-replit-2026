@@ -1,3 +1,4 @@
+import { isBrowserChatId } from "./space-chat-import";
 import { privateBackgroundSyncStore } from "./sync-server";
 import firebaseConfig from "../../firebase-applet-config.json";
 import { encodeFields, fromFirestoreValue, getUserFromToken } from "./memory-server";
@@ -101,7 +102,7 @@ function parseMeta(raw:unknown,owner:string,payload:unknown):JobMeta|null {
     !Number.isFinite(Date.parse(createdAt))||Math.abs(Date.now()-Date.parse(createdAt))>300_000||
     p.assistantSources!==undefined||p.assistantTask!==undefined||p.assistantConversationAction!==undefined||p.castTurn!==undefined||p.enhancePrompt||
     !(p.workspace===undefined||p.workspace==="chat"||p.workspace==="assistant"))return null;
-  if(p.workspace==="assistant" ? !belongsToAssistant(owner,chatId)||p.browserThreadId!==chatId : !UUID.test(chatId)||p.browserChatId!==chatId)return null;
+  if(p.workspace==="assistant" ? !belongsToAssistant(owner,chatId)||p.browserThreadId!==chatId : !isBrowserChatId(chatId)||p.browserChatId!==chatId)return null;
   if(!Array.isArray(p.messages)||!p.messages.some(m=>m&&m.role==="user"&&typeof m.content==="string"&&m.content.trim()))return null;
   return {id,chatId,position,createdAt:new Date(createdAt).toISOString()};
 }
@@ -190,7 +191,7 @@ export async function handleBackgroundChat(
   const url=new URL(request.url);
   if(request.method==="GET"&&url.searchParams.has("chatId")){
     const chatId=url.searchParams.get("chatId")||"";
-    if(!UUID.test(chatId)&&!belongsToAssistant(user.id,chatId))return json({error:"Invalid chat"},400);
+    if(!isBrowserChatId(chatId)&&!belongsToAssistant(user.id,chatId))return json({error:"Invalid chat"},400);
     try{
       if(!store.list)return json({jobs:[]});
       const rows=await store.list(user.id,chatId);

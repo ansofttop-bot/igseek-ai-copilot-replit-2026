@@ -5,7 +5,7 @@ function isBrowserAction(value: unknown): value is BrowserAction {
   return typeof value === "string" && actions.some(action => action === value);
 }
 export type BrowserPreview = {
-  status: "ready" | "unavailable" | "error" | "closed";
+  status: "ready" | "unavailable" | "error" | "closed" | "expired";
   origin?: string;
   title?: string;
   action?: BrowserAction;
@@ -37,7 +37,7 @@ export function readBrowserPreview(raw: string): BrowserPreview | undefined {
   if (raw.length > MAX_IMAGE_CHARS + 8192) return;
   try {
     const data = JSON.parse(raw);
-    if (!data || !["ready", "unavailable", "error", "closed"].includes(data.status)) return;
+    if (!data || !["ready", "unavailable", "error", "closed","expired"].includes(data.status)) return;
     if (data.status !== "ready") return { status: data.status };
     return { status: "ready", ...(isBrowserAction(data.action) ? {action: data.action} : {}), title: safeTitle(data.title), origin: safeOrigin(data.url), screenshot: screenshot(data.screenshot) };
   } catch { return; }

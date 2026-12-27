@@ -28,6 +28,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
   const controlRef = useRef(control);
   const changeRef = useRef(onManualChange);
   controlRef.current=control; changeRef.current=onManualChange;
+  const leaseControl=useRef<Control | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -40,16 +41,16 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
   const title = visible.title || visible.origin;
   const label = en ? "Assistant browser" : "Браузер ассистента";
   const statuses = en
-    ? { ready: "Page update", unavailable: "Unavailable", error: "Action failed", closed: "Session closed" }
-    : { ready: "Страница обновлена", unavailable: "Недоступен", error: "Ошибка действия", closed: "Сеанс закрыт" };
+    ? { ready: "Page update", unavailable: "Unavailable", error: "Action failed", closed: "Session ended", expired:"Session expired" }
+    : { ready: "Страница обновлена", unavailable: "Недоступен", error: "Ошибка действия", closed: "Сеанс завершён", expired:"Время сеанса истекло" };
   const notices = en
-    ? { unavailable: "The browser is not available in this environment.", error: "The browser could not complete this action.", closed: "The browser session has ended." }
-    : { unavailable: "В этой среде браузер недоступен.", error: "Браузер не смог выполнить это действие.", closed: "Сеанс браузера завершён." };
+    ? { unavailable: "The browser is not available in this environment.", error: "The browser could not complete this action.", closed: "There is no active browser. Ask to open a page to start again.",expired: "The private session expired. Ask to open a page to start a new session." }
+    : { unavailable: "В этой среде браузер недоступен.", error: "Браузер не смог выполнить это действие.", closed: "Активного браузера нет. Попроси открыть страницу, чтобы начать снова.",expired:"Время сеанса истекло. Попроси открыть сайт, чтобы начать новый сеанс." };
   const step = visible.status === "ready" && visible.action ? actionLabels[visible.action][en ? 0 : 1] : statuses[visible.status];
   const alt = en ? "Screenshot of the browser page" : "Снимок страницы браузера";
   const failures = (code?:string) => {
     if(code==="browser_busy") return en?"The browser is busy. Try again shortly.":"Браузер занят. Повтори через несколько секунд.";
-    if(code==="browser_no_session"||code==="browser_manual_expired") return en?"Browser session or control expired. Open a page or take control again.":"Сеанс или ручное управление истекли. Открой страницу или перехвати управление заново.";
+    if(code==="browser_no_session"||code==="browser_expired"||code==="browser_manual_expired") return en?"Browser session or control expired. Open a page or take control again.":"Сеанс или ручное управление истекли. Открой страницу или перехвати управление заново.";
     if(code==="browser_stale_frame") return en?"Page changed. Refresh the preview.":"Страница изменилась. Обнови снимок.";
     if(code==="browser_manual_input_blocked") return en?"Click a non-sensitive text field first.":"Сначала нажми на обычное текстовое поле; секретные поля заблокированы.";
     if(code==="browser_auth_required") return en?"Sign in again.":"Войди в аккаунт заново.";
@@ -75,24 +76,26 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
   const execute = async (action: string, values: Record<string,unknown> = {}): Promise<boolean> => {
     if (!controlRef.current || busy.current) return false;
     const before = manualRef.current;
-    if(action!=="manual_takeover"&&!before) return false;
+    const requestControl = before ? (leaseControl.current || controlRef.current) : controlRef.current;
+    if(action!=="close"&&action!=="manual_takeover"&&!before) return false;
     busy.current=true; setPending(true); setError("");
     try {
-      const result=await controlRef.current({action,...(before||{}),...values});
+      const result=await requestControl({action,...(before||{}),...values});
       if(!mounted.current) {
-        if(result.controlId) void controlRef.current?.({action:"manual_release",controlId:result.controlId},true).catch(()=>{});
+        if(result.controlId) void requestControl({action:"manual_release",controlId:result.controlId},true).catch(()=>{});
         return false;
       }
       if(!result.ok) {
         setError(failures(result.code));
-        if(result.code==="browser_manual_expired"||result.code==="browser_no_session"||result.code==="browser_auth_required") setControl(undefined);
+        if(result.code==="browser_manual_expired"||result.code==="browser_expired"||result.code==="browser_no_session"||result.code==="browser_auth_required") setControl(undefined);
         return false;
       }
       if(result.preview) {setManualFrame(result.preview);setAddress(result.preview.origin||"");}
-      if(action==="manual_release") {
+      if(action==="manual_release"||action==="close") {
         setControl(undefined);full.current?.close();return true;
       }
       if(!result.controlId||!result.frameId) {setError(failures());return false;}
+      leaseControl.current=requestControl;
       setControl({controlId:result.controlId,frameId:result.frameId});
       if(action==="manual_takeover") showPreview();
       return true;
@@ -105,7 +108,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
     return ()=>{
       mounted.current=false;
       const session=manualRef.current;
-      if(session) void controlRef.current?.({action:"manual_release",controlId:session.controlId},true).catch(()=>{});
+      if(session) void leaseControl.current?.({action:"manual_release",controlId:session.controlId},true).catch(()=>{});
     };
   },[]);
   const point=(clientX:number,clientY:number,rect:DOMRect)=>({
@@ -152,6 +155,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
             <button type="button" className={cls+" bg-brand/10"} disabled={pending} onClick={()=>manual?showPreview():void execute("manual_takeover")}>
               <Hand size={15}/>{manual?(en?"Manual controls":"Ручное управление"):(en?"Take control":"Взять управление на себя")}
             </button>
+            {control && <button type="button" className={cls} disabled={pending} onClick={()=>void execute("close")}>{en?"End browser session":"Завершить сеанс"}</button>}
             {manual&&<button type="button" className={cls} disabled={pending} onClick={()=>void execute("manual_release")}>{en?"Return control to AI":"Вернуть управление ИИ"}</button>}
           </div>}
           {error&&!previewOpen&&<p role="alert" className="px-3 pb-2 text-xs text-red-500">{error}</p>}

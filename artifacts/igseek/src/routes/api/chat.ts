@@ -85,9 +85,10 @@ import {
   translateFileWithDeepSeek,
 } from "../../lib/file-translator";
 import { getModelRuntimeInstruction } from "../../lib/model-instructions";
-import { directBrowserCommand, browserIntent, lastExplicitBrowserUrl, browserReceiptText } from "../../lib/browser-intent";
+import { isBrowserChatId } from "../../lib/space-chat-import";
+import { directBrowserCommand, browserIntent, browserReceiptText } from "../../lib/browser-intent";
 import { representativeBrowserReceipt } from "../../lib/browser-effect-receipts";
-import { DEBIAN_BROWSER_TOOL, verifiedBrowserScope, verifiedChatBrowserScope, browserActionName, executeAssistantBrowser } from "../../lib/assistant-browser-tool";
+import { DEBIAN_BROWSER_TOOL, verifiedBrowserOwner, verifiedBrowserScope, verifiedChatBrowserScope, engineBrowserScope, browserActionName, executeAssistantBrowser } from "../../lib/assistant-browser-tool";
 import { CONVERT_UNITS_TOOL, runConvertUnits } from "../../lib/convert-units";
 import { runScheduleScenarioTool, SCHEDULE_SCENARIO_LANGUAGE } from "../../lib/schedule-scenario";
 import { OPTIMIZE_SCHEDULE_TOOL } from "../../lib/optimize-schedule";
@@ -143,7 +144,7 @@ const BodySchema = z.object({
   ultraModel: z.string().max(80).optional(),
   agent: z.enum(["universal", "coder", "hacker", "mentor", "psy", "creative"]).optional().default("universal"),
   browserThreadId: z.string().min(1).max(256).optional(),
-  browserChatId: z.string().uuid().optional(),
+  browserChatId: z.string().max(80).refine(isBrowserChatId).optional(),
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
   assistantPresentation: assistantPresentationSchema.optional(),
   aiStyle: z.string().max(2000).optional(),
@@ -1607,36 +1608,25 @@ export async function handleChatPost(request: Request): Promise<Response> {
               return;
             }
 
-            const browserScope = isAssistantRequest
-              ? verifiedBrowserScope(authed?.id, parsed.browserThreadId)
-              : parsed.browserChatId ? verifiedChatBrowserScope(authed?.id, parsed.browserChatId) : verifiedBrowserScope(authed?.id);
-            const persistentBrowser = Boolean(isAssistantRequest ? parsed.browserThreadId : parsed.browserChatId);
+            const browserOwner = verifiedBrowserOwner(authed);
+            const browserScope = isEngineRequest ? engineBrowserScope(browserOwner) : isAssistantRequest
+              ? verifiedBrowserScope(browserOwner, parsed.browserThreadId)
+              : verifiedChatBrowserScope(browserOwner, parsed.browserChatId);
             // Straightforward browser instructions must execute even if the selected
             // model ignores tools or is unavailable. The receipt, not prose, is authoritative.
             if (directBrowser) {
               const ru = /[а-яё]/i.test(lastUserMessage) || !/[a-z]/i.test(lastUserMessage.replace(/https?:\/\/.*|www\..*/i,""));
               const run = async (args: Record<string,unknown>) => {
                 const finish = startTool("debian_browser", browserActionName(args.action));
-                const receipt = await executeAssistantBrowser(browserScope, args, {signal:operationSignal,workspaceScope:authed?.id,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
+                const receipt = await executeAssistantBrowser(browserScope, args, {dialogAction:"user",signal:operationSignal,workspaceScope:browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
                 finish(receipt.ok === true);
                 return receipt;
               };
               try {
-                let result = await run(directBrowser);
-                let reopened = false;
-                // Recover a read-only preview after expiration only from a prior
-                // explicit user URL. Do not replay clicks, forms, or other side effects.
-                if (directBrowser.action === "screenshot" && result.code === "browser_no_session") {
-                  const url = lastExplicitBrowserUrl(cleanMessages);
-                  if (url && !streamAbort.signal.aborted) {
-                    const open = await run({action:"open",url});
-                    if (open.ok === true) { reopened = true; result = open.previewShown === true ? open : await run({action:"screenshot"}); }
-                    else result = open;
-                  }
-                }
-                if (!streamAbort.signal.aborted) {send("delta",JSON.stringify(browserReceiptText(directBrowser.action,result,ru,reopened)));send("done","1");}
+                const result = await run(directBrowser);
+                if (!streamAbort.signal.aborted) {send("delta",JSON.stringify(browserReceiptText(directBrowser.action,result,ru)));send("done","1");}
               } finally {
-                if(browserScope && !persistentBrowser) await executeAssistantBrowser(browserScope,{action:"close"});
+                if(browserScope && isEngineRequest) await executeAssistantBrowser(browserScope,{action:"close"});
                 safeClose();
               }
               return;
@@ -2035,7 +2025,7 @@ ${memoryRowsForPrompt
             // ZIP retains its account scope; ordinary workspaces stay unchanged.
             const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : verifiedWorkspaceOwner);
             // The thread id is only a namespace, never proof of ownership.
-            let ephemeralBrowserUsed = false;
+            let engineBrowserUsed = false;
             const browserTask = !compound && browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true) && !vectorRequested;
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
@@ -3049,7 +3039,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   console.warn("[web_search] prefetch failed:", (webErr as Error)?.message);
                 }
               }
-              if(browserTask && browserScope) conversationMessages.push({role:"system",content:"For this browser request you have a real Chromium session. Use debian_browser now, before reporting any browser action. Do not say that you opened, clicked, scrolled, captured or read a page unless the tool receipt confirms it. Return control requests to the user. If a browser action fails, report precisely what failed. Use observed numbered controls and screenshots."});
+              if(browserTask && browserScope) conversationMessages.push({role:"system",content:"The same private Chromium page belongs to this conversation across turns. Continue on its current page: inspect it before navigation unless the user requested a new URL. Never close it when finishing a task. Use debian_browser now, before reporting any browser action. Do not say that you opened, clicked, scrolled, captured or read a page unless the tool receipt confirms it. Return control requests to the user. If a browser action fails, report precisely what failed. Use observed numbered controls and screenshots."});
               // Prefetch may add the photo fallback or remove a completed web
               // search. Authorize exactly the catalog actually sent to this round.
               if(compound)conversationMessages.push({role:"system",content:compound.guidance()+" Separate search queries by source/topic, use actual receipts for browser verification and numerical inputs, create source files and attach each requested file. Do not send a completion notification before other stages are attempted. If some stages fail, describe the useful evidence and partial work anyway."});
@@ -4402,8 +4392,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       });
                     }
                   } else if (tc.function.name === "debian_browser") {
-                    if (browserScope && !persistentBrowser) ephemeralBrowserUsed = true;
+                    if (browserScope && isEngineRequest) engineBrowserUsed = true;
                     const result = await executeAssistantBrowser(browserScope, parseObjectToolArgs(tc.function.arguments), {
+                      dialogAction: isEngineRequest ? undefined : "model",
                       signal: operationSignal,
                       workspaceScope: chatToolScope ?? authed?.id,
                       onPreview: (frame) => send("browser_preview", JSON.stringify(frame)),
@@ -4817,7 +4808,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               }
               safeClose();
             } finally {
-              if (ephemeralBrowserUsed) await executeAssistantBrowser(browserScope, { action: "close" });
+              if (engineBrowserUsed) await executeAssistantBrowser(browserScope, { action: "close" });
               await disposeFileHandoff(fileHandoff);
             }
           },

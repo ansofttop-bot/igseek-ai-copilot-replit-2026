@@ -13,6 +13,7 @@ import { AssistantWelcome } from "./AssistantWelcome";
 import { WebImageCard } from "@/components/workspace/WebImageCard";
 import { readWebImageFrame, type WebImagePayload } from "@/lib/web-image-payload";
 import { DeviceConnectorTool } from "@/components/device-connector/DeviceConnectorTool";
+import { DialogBrowserResume, markDialogBrowser } from "./DialogBrowserResume";
 import { AssistantBrowserPreview, type BrowserControlReply } from "./AssistantBrowserPreview";
 import { AssistantMarkdown } from "@/components/workspace/AssistantMarkdown";
 import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
@@ -408,6 +409,7 @@ function AssistantThreadView({
     const body=await r.json().catch(()=>({}));
     if(!r.ok||body.ok!==true) return {ok:false,code:body.code};
     const preview=readBrowserPreview(JSON.stringify(body.preview));
+    if(preview)markDialogBrowser(uid,threadId,preview.status);
     return {ok:true,preview,controlId:body.controlId,frameId:body.frameId};
   },[uid,isGuest,threadId]);
   const manualChanged = useCallback((active:boolean) => {
@@ -701,6 +703,7 @@ function AssistantThreadView({
             if (!frame) return;
             previewStatus = frame.status;
             latestPreview=frame;
+            if(!isGuest)markDialogBrowser(uid,threadId,frame.status);
             setBrowserPreviews(prev => [...prev.filter(row => row.id !== assistantId).slice(-3), { id: assistantId, frame }]);
           } else if (event === "web_image") {
             const card = readWebImageFrame(data);
@@ -805,6 +808,7 @@ function AssistantThreadView({
           ready: isEn ? "Browser page updated." : "Страница браузера обновлена.",
           unavailable: isEn ? "Browser unavailable." : "Браузер недоступен.",
           error: isEn ? "Browser action failed." : "Не удалось выполнить действие в браузере.",
+          expired: isEn ? "The browser session expired." : "Время сеанса браузера истекло.",
           closed: isEn ? "Browser session closed." : "Сеанс браузера закрыт.",
         };
         const reply = fullText.trim() || (previewStatus ? browserSummary[previewStatus]
@@ -1149,6 +1153,7 @@ function AssistantThreadView({
             );
           })
         )}
+        {uid && !isGuest && messages.length>0 && !messages.some(m=>m.browserPreview||browserPreviews.some(p=>p.id===m.id)) && <DialogBrowserResume key={JSON.stringify([uid,threadId])} owner={uid} dialog={threadId} en={isEn} control={browserControl} onManualChange={manualChanged}/>}
         {currentAction?.origin==="manual"&&<div key={currentAction.action.id} className="w-full min-w-0">
           <p className="mb-1 text-xs text-muted-foreground">{isEn?"Opened manually. No AI request was made.":"Открыто вручную. Запрос к ИИ не отправлялся."}</p>
           {inlineTool(currentAction)}

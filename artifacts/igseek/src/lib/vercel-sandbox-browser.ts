@@ -70,19 +70,19 @@ function errorStatus(err: unknown): unknown {
     e.status ?? e.statusCode ?? e.response?.status ?? e.response?.statusCode
   );
 }
+declare const __IGSEEK_SANDBOX_WORKER__: string;
+// Compatible releases within this production project may reacquire the same VM.
+// A new worker (or guard policy), a preview, or an unknown project/deployment does not share it.
+const workerFingerprint = typeof __IGSEEK_SANDBOX_WORKER__ === "string"
+  ? createHash("sha256").update(__IGSEEK_SANDBOX_WORKER__).digest("hex") : null;
 export function managedBrowserName(scope: string) {
-  // A new deployment uses a separate worker protocol and cannot accidentally reuse
-  // a previous deployment's browser. No user/account/thread identifiers in VM metadata.
-  const hash = createHash("sha256")
-    .update(
-      JSON.stringify([
-        INSTALL,
-        process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || "local",
-        scope,
-      ]),
-    )
-    .digest("hex");
-  return "igbrowser-" + hash.slice(0, 40);
+  const project = process.env.VERCEL_PROJECT_ID;
+  const production = process.env.VERCEL_ENV === "production" && project && workerFingerprint;
+  const boundary = production
+    ? ["production", project, workerFingerprint]
+    : ["deployment", process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || "local"];
+  const hash = createHash("sha256").update(JSON.stringify([INSTALL,boundary,scope])).digest("hex");
+  return "igbrowser-" + hash.slice(0,40);
 }
 async function boundedRead(
   vm: Session,
@@ -203,6 +203,7 @@ export async function runVercelSandboxBrowser(
     ? AbortSignal.any([clientSignal, AbortSignal.timeout(90_000)])
     : AbortSignal.timeout(90_000);
   const name = managedBrowserName(scope);
+  const closing = p.action === "close" || p.action === "manual_close";
   let vm: Sandbox | undefined;
   let created = false;
   let dispatched = false;
@@ -215,9 +216,9 @@ export async function runVercelSandboxBrowser(
       if (errorStatus(e) !== 404) throw e;
     }
     if (vm && !isOurs(vm, name)) return unavailable(); // never operate on foreign named resources
-    if (p.action === "close" && (!vm || vm.status === "stopped")) {
+    if (closing && (!vm || vm.status === "stopped")) {
       if (vm) await destroy(vm);
-      return closed;
+      return {...closed,action:p.action};
     }
     if (vm && vm.status !== "running") {
       if (
@@ -227,7 +228,7 @@ export async function runVercelSandboxBrowser(
       )
         return busy();
       if (p.action !== "open")
-        return p.action === "status" ? idle : noSession();
+        return p.action === "status" ? {...idle,reason:"expired"} : failure("browser_expired","The previous private browser ended. Open a public page to start a new session.");
       await destroy(vm);
       vm = undefined;
     }
@@ -338,7 +339,7 @@ export async function runVercelSandboxBrowser(
         signal,
       ); } catch { return partialBrowserDownload(); }
     }
-    if (result.ok && p.action === "close") await destroy(vm);
+    if (result.ok && closing) await destroy(vm);
     if (created && !result.ok && result.code === "browser_unavailable")
       await destroy(vm);
     if (!result.ok && typeof result.code === "string") console.info("[igseek-browser] failed", result.code, typeof result.diagnostic === "string" && /^ERR_[A-Z_]{1,60}$/.test(result.diagnostic) ? result.diagnostic : "");

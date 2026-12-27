@@ -32,6 +32,7 @@ import { researchEnabled } from "@/lib/research-notebook";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { backgroundRunning, backgroundStatus, cancelBackgroundChat, forgetBackgroundJob, watchBackgroundRecovery, saveBackgroundLocalResult, type BackgroundState } from "@/lib/background-chat-client";
 import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
+import { DialogBrowserResume, markDialogBrowser } from "@/components/assistant/DialogBrowserResume";
 import { AssistantBrowserPreview, type BrowserControlReply } from "@/components/assistant/AssistantBrowserPreview";
 import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
@@ -2369,7 +2370,9 @@ function Index() {
       const response=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({...values,threadId}),keepalive});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||data.ok!==true)return {ok:false,code:data.code};
-      return {ok:true,preview:readBrowserPreview(JSON.stringify(data.preview)),controlId:data.controlId,frameId:data.frameId};
+      const preview=readBrowserPreview(JSON.stringify(data.preview));
+      if(preview)markDialogBrowser(current.uid,threadId,preview.status);
+      return {ok:true,preview,controlId:data.controlId,frameId:data.frameId};
     }catch{return {ok:false,code:"browser_unavailable"};}
   };
 
@@ -2937,7 +2940,7 @@ function Index() {
               }
               if (currentEvent === "browser_preview") {
                 const frame=readBrowserPreview(raw);
-                if(frame){currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
+                if(frame){if(!isGuest)markDialogBrowser(user?.id,chatId,frame.status);currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
               } else if (currentEvent === "delta") {
                 try {
                   contentBuf += readTextDelta(raw);
@@ -4743,6 +4746,7 @@ function Index() {
                             onStopBackground={stopStreaming}
                           />
                         ))}
+                        {verifiedOwner && activeChatId && !messages.some(m=>m.browserPreview) && <DialogBrowserResume key={JSON.stringify([verifiedOwner,activeChatId])} owner={verifiedOwner} dialog={activeChatId} en={lang!=="ru"} control={normalBrowserControl} onManualChange={active=>{if(active)stopStreaming();}}/>}
                         <div aria-hidden="true" />
                       </div>
                     ))}
