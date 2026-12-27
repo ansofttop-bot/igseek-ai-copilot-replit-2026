@@ -27,6 +27,20 @@
   --drawer-edge: clamp(.85rem, 4vw, 1.25rem);
   width: min(91vw, 22rem);
 }
+/* The rest of the drawer follows text scaling. Match the closed search action
+   and its input; both used to stay at 16px with large text. At small inline
+   sizes give the input the decorative lens's slot, not the clear button's. */
+.seek-drawer .seek-drawer-foot > :is(.seek-history-search,.seek-search) {
+  height: auto; min-height: max(46px, calc(1.5rem + 4px)); font-size: max(1rem, 16px);
+}
+.seek-drawer .seek-drawer-foot > .seek-search { container: drawer-search / inline-size; }
+.seek-drawer .seek-drawer-foot > .seek-search input {
+  font-size: max(1rem, 16px); line-height: 1.5;
+}
+@container drawer-search (max-width: 9rem) {
+  .seek-drawer-foot > .seek-search > svg { display: none; }
+  .seek-drawer-foot > .seek-search input { margin-inline-start: 6px; }
+}
 .seek-drawer .seek-drawer-head { padding-block-end: 1rem; }
 .seek-drawer .seek-drawer-body { padding-block-start: .25rem; }
 .seek-drawer .seek-drawer-body nav {
@@ -62,6 +76,9 @@
 .seek-drawer .seek-history-reveal svg { inline-size: .9rem; }
 .seek-drawer .seek-history-reveal[aria-expanded=true] svg { transform: rotate(180deg); }
 @media (min-width: 1080px) {
+  /* Only stable navigation labels may wrap; conversations use dir=auto and
+     keep their one-line previews. */
+  .ig-chat-rail button > span:not([dir=auto]) { white-space: normal; }
   .ig-chat-rail .ig-chat-rail-body { padding: 1.125rem .875rem; }
   .ig-chat-rail .ig-chat-rail-body button { min-block-size: max(44px, 2.75rem); border-radius: .6rem; }
   .ig-chat-rail .ig-chat-rail-body nav {
@@ -82,6 +99,15 @@
 .ig-fox-menu > header {
   display: flex; align-items: center; min-block-size: 2rem;
   padding-inline-end: 2.8rem;
+}
+/* Keep the existing gaps at normal size. Enlarging type must not also
+   allocate 40px to each edge and displace the localized tool names. */
+@media (max-width: 639px) {
+  [role=dialog].ig-fox-menu {
+    --ig-space-3: min(.75rem, 12px);
+    --ig-space-5: min(1.25rem, 20px);
+  }
+  .ig-fox-menu > header { flex-shrink: 0; padding-inline-end: min(2.8rem, 48px); }
 }
 .ig-fox-menu > header h2 { font-size: 1.125rem; line-height: 1.4; }
 .ig-fox-menu > button.absolute {
@@ -106,8 +132,8 @@
 [role=dialog].ig-fox-menu .ig-fox-menu-tools { margin: 0; gap: .2rem; }
 [role=dialog].ig-fox-menu .ig-fox-menu-tools > button,
 [role=dialog].ig-fox-menu .ig-fox-menu-tools > div:not(.ig-fox-menu-effort) > button {
-  min-block-size: max(46px, 2.85rem); padding: .65rem .55rem;
-  gap: .8rem; border-radius: .65rem;
+  min-block-size: max(46px, 2.85rem); padding: .65rem min(.55rem, 12px);
+  gap: min(.8rem, 16px); border-radius: .65rem;
   font-size: .9375rem; line-height: 1.4; overflow-wrap: normal; word-break: normal;
 }
 .ig-fox-menu .ig-fox-menu-tools > button > svg,

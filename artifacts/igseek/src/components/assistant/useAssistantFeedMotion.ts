@@ -1,5 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
+// Leave the most recent action row reachable. Small gestures still stop
+// following immediately; this hysteresis only controls the floating button.
+const SHOW_JUMP_GAP = 120;
+const HIDE_JUMP_GAP = 80;
+
 /** Follow a growing *pane*, never the page. A new token changes the destination
  * of one running frame loop rather than restarting a native smooth scroll. */
 export function useAssistantFeedMotion() {
@@ -9,6 +14,10 @@ export function useAssistantFeedMotion() {
   const lastTime = useRef(0);
   const lastWrite = useRef<number | null>(null);
   const [awayFromLatest, setAway] = useState(false);
+  const updateJumpVisibility = useCallback((gap: number) => {
+    const following = follows.current;
+    setAway(shown => !following && (shown ? gap > HIDE_JUMP_GAP : gap >= SHOW_JUMP_GAP));
+  }, []);
 
   const stop = useCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -17,7 +26,13 @@ export function useAssistantFeedMotion() {
   }, []);
   const follow = useCallback((animate: boolean) => {
     const feed = feedRef.current;
-    if (!feed || !follows.current) return;
+    if (!feed) return;
+    if (!follows.current) {
+      // New stream content or a resized viewport can grow the distance while
+      // the reader remains perfectly still. Refresh the affordance, not scrollTop.
+      updateJumpVisibility(feed.scrollHeight - feed.clientHeight - feed.scrollTop);
+      return;
+    }
     if (!animate || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       stop();
       feed.scrollTop = feed.scrollHeight;
@@ -40,7 +55,7 @@ export function useAssistantFeedMotion() {
       else lastTime.current = 0;
     };
     frame.current = requestAnimationFrame(step);
-  }, [stop]);
+  }, [stop, updateJumpVisibility]);
   const jumpToLatest = useCallback(() => {
     follows.current = true;
     setAway(false);
@@ -59,9 +74,9 @@ export function useAssistantFeedMotion() {
     lastWrite.current = y;
     const near = goal - y <= 2 || (follows.current && !readingUp && goal - y <= 48);
     follows.current = near;
-    setAway(!near);
+    updateJumpVisibility(goal - y);
     if (!near) stop();
-  }, [stop]);
+  }, [stop, updateJumpVisibility]);
   useLayoutEffect(() => {
     const feed = feedRef.current;
     if (!feed) return;

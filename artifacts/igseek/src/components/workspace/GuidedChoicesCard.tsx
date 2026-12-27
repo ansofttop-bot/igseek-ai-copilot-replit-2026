@@ -19,6 +19,27 @@ import {
 } from "@/lib/guided-tree";
 import "./guided-choices.css";
 
+/** Reveal one explicit choice in the Assistant's own pane. Native focus/scroll
+ * does not account for the floating fox; never move the outer page or composer. */
+export function revealAssistantChoice(anchor: HTMLElement) {
+  const feed = anchor.closest<HTMLElement>("[data-fox-float-feed]");
+  const header = feed?.closest('.seek-shell')?.querySelector(':scope > .seek-head');
+  if (!feed || !header) return;
+  const pane = feed.getBoundingClientRect();
+  // The scrim has a painted tail below the header that changes with the IME.
+  const tail = Math.max(0, -(parseFloat(getComputedStyle(header, "::before").bottom) || 0));
+  const top = Math.max(pane.top, header.getBoundingClientRect().bottom + tail) + 8;
+  const bottom = pane.bottom - 12;
+  if (bottom <= top) return;
+  const question = anchor.getBoundingClientRect();
+  const first = anchor.closest("[data-guided-card]")?.querySelector("[data-guided-choice]");
+  const end = first?.getBoundingClientRect().bottom ?? question.bottom;
+  // Prioritize the question when a very long option can't fit at once.
+  const delta = question.top < top ? question.top - top
+    : Math.min(question.top - top, Math.max(0, end - bottom));
+  if (Math.abs(delta) > 1) feed.scrollTop += delta;
+}
+
 export function GuidedChoicesCard({
   artifactId,
   messageId,
@@ -77,10 +98,14 @@ function GuidedRun({
   const [gone, setGone] = useState(false),
     revision = useRef(0);
   const focusHeading = useRef<HTMLHeadingElement>(null),
+    focusQuestion = useRef<HTMLParagraphElement>(null),
     [focusEpoch, setFocusEpoch] = useState(0);
   useLayoutEffect(() => {
-    if (focusEpoch) focusHeading.current?.focus({ preventScroll: true });
-  }, [focusEpoch]);
+    if (!focusEpoch) return;
+    const target = focusQuestion.current ?? focusHeading.current;
+    target?.focus({ preventScroll: true });
+    if (target && context.workspace === "assistant") revealAssistantChoice(target);
+  }, [focusEpoch, context.workspace]);
   const [pending, setPending] = useState<{
     parentId: string;
     input: string;
@@ -200,6 +225,11 @@ function GuidedRun({
       );
       return;
     }
+    // A reply may finish after the reader has scrolled up or started typing a
+    // different draft. Preserve their position/focus rather than pulling them back.
+    const feed = context.workspace === "assistant" ? focusHeading.current?.closest<HTMLElement>("[data-fox-float-feed]") : null;
+    const startScroll = feed?.scrollTop ?? 0;
+    const startFocus = document.activeElement;
     const ctl = new AbortController(),
       startSeq = seq.current;
     flight.current = ctl;
@@ -219,7 +249,10 @@ function GuidedRun({
         prev[parent.id]?.trim() === input ? { ...prev, [parent.id]: "" } : prev,
       );
       if (follow) {
-        setFocusEpoch((x) => x + 1);
+        if (!feed || (Math.abs(feed.scrollTop - startScroll) < 3 &&
+            (document.activeElement === startFocus || document.activeElement === document.body))) {
+          setFocusEpoch((x) => x + 1);
+        }
         setDetails(false);
         setCompare(false);
         setVersions(false);
@@ -319,7 +352,7 @@ function GuidedRun({
     >
       <header>
         <GitFork size={16} aria-hidden="true" />
-        <h3 ref={focusHeading} tabIndex={-1} data-guided-heading="">
+        <h3 ref={focusHeading} tabIndex={-1} data-guided-heading={context.workspace === "chat" || node.step.final ? "" : undefined}>
           {l("Перемотка решения", "Decision rewind")}
         </h3>
       </header>
@@ -331,7 +364,12 @@ function GuidedRun({
       </div>
       {!node.step.final && (
         <div className="ig-rewind-options">
-          <p>
+          <p ref={context.workspace === "assistant" ? focusQuestion : undefined}
+            className={context.workspace === "assistant" ? "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-current focus-visible:outline-offset-2" : undefined}
+            role={context.workspace === "assistant" ? "heading" : undefined}
+            aria-level={context.workspace === "assistant" ? 4 : undefined}
+            data-guided-heading={context.workspace === "assistant" ? "" : undefined}
+            tabIndex={context.workspace === "assistant" ? -1 : undefined}>
             <strong>{node.step.question}</strong>
           </p>
           {node.step.options.map((o, i) => {

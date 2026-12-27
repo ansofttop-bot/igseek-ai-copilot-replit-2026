@@ -33,6 +33,7 @@ import { useAssistantThreads } from "./useAssistantThreads";
 import { saveAssistantTurn, watchAssistantHistory } from "@/lib/assistant-history";
 import { AssistantSources } from "./AssistantSources";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
+import { revealAssistantChoice } from "@/components/workspace/GuidedChoicesCard";
 import type { CastCardContext } from "@/components/workspace/CastCard";
 import { guidedGoal, isGuidedRequest } from "@/lib/guided-choices";
 import { isGuidedHistoryText, requestGuidedRoot } from "@/lib/guided-client";
@@ -318,6 +319,7 @@ function AssistantThreadView({
     request?.controller.abort();
   }, []);
   const { feedRef, awayFromLatest, follow, jumpToLatest, onFeedScroll } = useAssistantFeedMotion();
+  const revealedGuidedTurn = useRef<string | null>(null);
   const arrivingTurns = useRef<{user:string; assistant:string} | null>(null);
   const floatHostRef = useRef<HTMLDivElement>(null);
   const hasTurns = messages.length > 0;
@@ -369,8 +371,31 @@ function AssistantThreadView({
   // back keeps their place even as more stream frames arrive.
   useLayoutEffect(() => {
     // Restored history opens at its true position without playing an entrance.
-    if (messages.length) follow(Boolean(arrivingTurns.current && messages.at(-1)?.id === arrivingTurns.current.assistant));
-  }, [messages, streaming, browserPreviews, follow]);
+    const last = messages.at(-1);
+    if (!last) return;
+    const arriving = last.id === arrivingTurns.current?.assistant;
+    if (arriving && last.artifacts?.some(a => a.kind === "guided_choices")) {
+      const feed = feedRef.current;
+      const turn = feed?.querySelector('[data-assistant-turn][data-guided-latest]');
+      const anchor = turn?.querySelector<HTMLElement>('[data-guided-heading]');
+      // Re-rendering a saved path, a late sync, or a reader scrolling away
+      // must not replay the entrance. The explicit down button still works.
+      if (anchor) {
+        if (revealedGuidedTurn.current !== last.id) {
+          revealedGuidedTurn.current = last.id;
+          if (feed && document.activeElement !== inputRef.current) {
+            follow(false); // settles to the end only if the reader still approves auto-follow
+            if (feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 1) {
+              revealAssistantChoice(anchor);
+              onFeedScroll();
+            }
+          }
+        }
+        return;
+      }
+    }
+    follow(arriving);
+  }, [messages, streaming, browserPreviews, follow, onFeedScroll, feedRef]);
 
   const stopStreaming = useCallback(() => {
     const request = active.current;
@@ -501,6 +526,7 @@ function AssistantThreadView({
       // Later stream/background frames must never steal a newly focused draft.
       if (!overridePrompt) {
         dismissChatKeyboard(inputRef.current);
+        revealedGuidedTurn.current = null;
         arrivingTurns.current = {user:userMsg.id, assistant:assistantId};
         jumpToLatest();
       }
@@ -1075,6 +1101,7 @@ function AssistantThreadView({
             return (
               <div
                 key={m.id}
+                data-guided-latest={isLast && m.role==="assistant" && m.artifacts?.some(a => a.kind==="guided_choices") ? "" : undefined}
                 data-guided-message={m.role==="assistant" ? "" : undefined}
                 data-assistant-turn={m.role}
                 data-assistant-arrival={arrivingTurns.current?.[m.role] === m.id || undefined}

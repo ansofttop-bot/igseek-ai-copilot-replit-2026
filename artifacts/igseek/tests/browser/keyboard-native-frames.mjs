@@ -64,9 +64,9 @@ for (const [mode,appearance] of [["no-preference","classic"],["reduce","kitsun"]
   assert.ok(Math.abs(last.welcome-closed.welcome)<10,JSON.stringify({rest,almost,mid,open,halfClosed,last,closed}));
 });
 
-// A soft keyboard can stay open across rotation. Browser toolbars can also
-// reserve a different visual viewport gap in the new orientation.
-test("rotation with nonzero toolbar inset releases keyboard tracking after blur", async t => {
+// System chrome may return with a taller toolbar after keyboard dismissal,
+// including on a phone that stayed in portrait throughout the interaction.
+for (const rotate of [true,false]) test((rotate ? "rotated" : "portrait") + " toolbar change releases keyboard tracking after blur", async t => {
   const ctx=await browser.newContext({viewport:{width:393,height:873},hasTouch:true,isMobile:true,serviceWorkers:"block"}); t.after(()=>ctx.close());
   await ctx.addInitScript(()=>{
     const uid="local_keyboard_rotate";
@@ -88,13 +88,22 @@ test("rotation with nonzero toolbar inset releases keyboard tracking after blur"
     return {tracking:root.hasAttribute("data-ig-keyboard-open"),progress:Number(root.style.getPropertyValue("--ig-ime-compact"))};
   },[ime,chrome]);
   assert.equal((await frame(240,36)).progress,1);
-  await page.setViewportSize({width:873,height:393});
+  if(rotate) await page.setViewportSize({width:873,height:393});
   // A width change alone did not turn the original 36px toolbar into an IME.
   assert.ok(Math.abs((await frame(90,36)).progress-.5)<.01);
   await input.evaluate(el=>el.blur());
-  // This orientation has 10px more browser chrome. No more viewport events
+  // A full keyboard may be held open during a native dismissal animation.
+  // Never infer that a large, stable occlusion is a new browser toolbar.
+  await frame(240,36);
+  await page.waitForTimeout(380);
+  assert.equal(await page.locator("html").getAttribute("data-ig-keyboard-open"),"");
+  // The settled toolbar now uses 10px more chrome. No more viewport events
   // are required to remove stale keyboard-only styling.
   await frame(0,46);
   await page.waitForFunction(()=>!document.documentElement.hasAttribute("data-ig-keyboard-open"),null,{timeout:2000});
   assert.equal(await input.inputValue(),"Keep during rotation");
+  // The next edit with the new toolbar must not reopen keyboard-only layout.
+  await input.focus();
+  assert.equal((await frame(0,46)).tracking,false);
+  assert.ok(Math.abs((await frame(90,46)).progress-.5)<.01);
 });

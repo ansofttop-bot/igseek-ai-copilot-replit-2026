@@ -234,55 +234,16 @@ type Props = {
   stopped?: boolean;
 };
 
-function formatCompletedHeadline(
-  items: ToolActivity[] | undefined,
-  language: number,
-  isRu: boolean,
-): string {
-  if (!items || items.length === 0) {
-    return isRu ? "Обдумывание завершено" : "Thinking complete";
-  }
-  const last = items.at(-1)!;
-  if (items.length === 1) {
-    if (last.tool === "debian_terminal") {
-      const cmd = last.detail ? last.detail.slice(0, 34) : "";
-      return isRu
-        ? cmd
-          ? `Выполнена команда ${cmd} в терминале`
-          : "Выполнена команда в терминале"
-        : cmd
-          ? `Ran ${cmd} in terminal`
-          : "Ran terminal command";
-    }
-    return last.detail
-      ? `${names[last.tool][language]} · ${last.detail.slice(0, 36)}`
-      : names[last.tool][language];
-  }
-  return isRu
-    ? `Выполнено действий: ${items.length}`
-    : `Completed ${items.length} actions`;
-}
-
-function formatRunningHeadline(
-  active: ToolActivity | undefined,
-  last: ToolActivity | undefined,
-  language: number,
-  isRu: boolean,
-  reasoning: boolean,
-): string {
-  // Once a receipt arrives, do not claim that a finished tool is still running.
-  if (active) {
-    if (active.tool === "debian_terminal") {
-      return isRu ? "Выполняется команда в терминале" : "Running terminal command";
-    }
-    return names[active.tool][language];
-  }
-  if (last) return replyPending[language];
-  if (reasoning) {
-    return isRu ? "Обдумывание" : "Thinking";
-  }
-  return isRu ? "Выполняется" : "Working";
-}
+// Keep execution details in the sheet. In particular a command is never
+// needed in a completed chat headline (and may include a private filename).
+const compactCopy = {
+  complete: ["Actions completed", "Действия выполнены", "Acciones completadas", "Actions terminées", "اكتملت الإجراءات"],
+  failed: ["Actions failed", "Не удалось выполнить действия", "Las acciones fallaron", "Les actions ont échoué", "تعذّر تنفيذ الإجراءات"],
+  partial: ["Some actions failed", "Не все действия удалось выполнить", "Algunas acciones fallaron", "Certaines actions ont échoué", "تعذّر تنفيذ بعض الإجراءات"],
+  unconfirmed: ["Some results are unconfirmed", "Есть неподтверждённые результаты", "Hay resultados sin confirmar", "Certains résultats restent à confirmer", "هناك نتائج غير مؤكدة"],
+  cancelled: ["Actions stopped", "Выполнение остановлено", "Acciones detenidas", "Exécution interrompue", "أُوقف التنفيذ"],
+};
+const liveIssue = ["Earlier action failed", "Предыдущее действие не удалось", "Una acción anterior falló", "Une action précédente a échoué", "تعذّر تنفيذ إجراء سابق"];
 
 export const ToolProgress = memo(function ToolProgress({
   items,
@@ -358,56 +319,36 @@ export const ToolProgress = memo(function ToolProgress({
     : hasUnconfirmed ? "unconfirmed"
     : stopped || displayStates.includes("cancelled") || displayStates.includes("running") ? "cancelled"
     : "complete";
-  // Report only observed tool receipts. A later successful file action does not
-  // retroactively make an earlier terminal action successful (or vice versa).
-  const finalHeadline = (() => {
-    if (finalState === "complete") return formatCompletedHeadline(items, language, isRu);
-    if (!items?.length || (stopped && items.every(item => item.state === "complete"))) return statusLabels[finalState][language];
-    if (items.length === 1) return `${names[items[0].tool][language]} · ${statusLabels[finalState][language]}`;
-    const counts = { failed: 0, unconfirmed: 0, cancelled: 0, complete: 0 };
-    for (const st of displayStates) counts[st === "running" ? "cancelled" : st]++;
-    return (["failed", "unconfirmed", "cancelled", "complete"] as const)
-      .filter(state => counts[state] > 0)
-      .map(state => `${statusLabels[state][language]}: ${counts[state]}`).join(" · ");
-  })();
+  const failedCount = displayStates.filter(state => state === "failed").length;
+  const finalHeadline = items?.length === 1 && !(stopped && items[0].state === "complete")
+    ? `${names[items[0].tool][language]} · ${statusLabels[finalState][language]}`
+    : compactCopy[finalState === "failed" && failedCount < displayStates.length ? "partial" : finalState][language];
+  const runningHeadline = active ? names[active.tool][language]
+    : last ? replyPending[language] : reasoning ? names.thinking[language] : statusLabels.running[language];
+  // These are activity receipts, not proof of answer accuracy. The detail
+  // sheet retains each distinct outcome rather than flattening mixed results.
+  const tally = (["failed", "unconfirmed", "cancelled", "running", "complete"] as const)
+    .map(state => ({ state, count: displayStates.filter(value => value === state).length }))
+    .filter(({count}) => count > 0)
+    .map(({state, count}) => `${statusLabels[state][language]}: ${count}`).join(" · ");
 
-  const stepPreview = active ?? last;
+  const liveContent = live && <>
+    <MiniFox />
+    <span className="ig-exec-copy" role="status" aria-atomic="true">
+      <span className="ig-exec-label is-shimmer">{runningHeadline}</span>
+      {failedCount > 0 && <span className="ig-exec-notice">{liveIssue[language]}</span>}
+    </span>
+    {elapsedSec > 0 && <span aria-hidden="true" className="ig-exec-timer">· {secSuffix}</span>}
+    {hasItems && <ChevronRight className="ig-exec-chevron" size={14} aria-hidden="true" />}
+  </>;
 
   return (
     <div className="ig-exec-wrap" ref={wrap}>
       {live ? (
         <div className="ig-exec-live-block">
-          <button
-            type="button"
-            className="ig-exec-trigger is-live"
-            {...dialogControl}
-          >
-            <MiniFox />
-            <span role="status" className="ig-exec-label is-shimmer">
-              {formatRunningHeadline(active, last, language, isRu, reasoning)}
-            </span>
-            {elapsedSec > 0 && (
-              <span className="ig-exec-timer">· {secSuffix}</span>
-            )}
-          </button>
-
-          {stepPreview && (
-            <button
-              type="button"
-              className="ig-exec-step-row"
-              data-state={activityState(stepPreview, streaming, stopped)}
-              {...dialogControl}
-            >
-              <ActivityGlyph kind={stepPreview.tool} active={stepPreview.state === "running"} />
-              <span className="ig-exec-step-text">
-                {names[stepPreview.tool][language]}
-                {stepPreview.state !== "running" && ` · ${statusLabels[activityState(stepPreview, streaming, stopped)][language]}`}
-                {stepPreview.detail ? (
-                  <code className="ig-exec-step-code"> · {stepPreview.detail}</code>
-                ) : null}
-              </span>
-            </button>
-          )}
+          {hasItems
+            ? <button type="button" className="ig-exec-trigger is-live" {...dialogControl}>{liveContent}</button>
+            : <div className="ig-exec-trigger is-live">{liveContent}</div>}
         </div>
       ) : hasItems ? (
         <button
@@ -428,9 +369,6 @@ export const ToolProgress = memo(function ToolProgress({
           <span className="ig-exec-label">
             {finalHeadline}
           </span>
-          {elapsedSec > 0 && (
-            <span className="ig-exec-timer">· {secSuffix}</span>
-          )}
           <ChevronRight className="ig-exec-chevron" size={14} aria-hidden="true" />
         </button>
       ) : stopped ? (
@@ -444,7 +382,7 @@ export const ToolProgress = memo(function ToolProgress({
           <Dialog.Content id={dialogId} className="ig-summary-sheet" aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
               // The live step can be replaced by a final receipt while this is open.
-              const target = opener.current?.isConnected ? opener.current : wrap.current?.querySelector<HTMLButtonElement>(".ig-exec-trigger");
+              const target = opener.current?.isConnected ? opener.current : wrap.current?.querySelector<HTMLButtonElement>("button.ig-exec-trigger");
               if (target) { event.preventDefault(); target.focus({ preventScroll: true }); }
             }}>
             <div className="ig-summary-head">
@@ -462,7 +400,7 @@ export const ToolProgress = memo(function ToolProgress({
                   <Lightbulb size={16} strokeWidth={1.6} className="ig-summary-meta-ico" />
                 )}
                 <span className="ig-summary-meta-text">
-                  {live ? formatRunningHeadline(active, last, language, isRu, reasoning) : finalHeadline}
+                  {items && items.length > 1 ? tally : live ? runningHeadline : finalHeadline}
                 </span>
                 {elapsedSec > 0 && (
                   <span className="ig-summary-meta-time">{secSuffix}</span>

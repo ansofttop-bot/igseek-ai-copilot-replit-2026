@@ -1002,7 +1002,8 @@
   cursor: pointer;
   transition: color 150ms ease, background-color 150ms ease;
 }
-.ig-exec-trigger:hover {
+.ig-exec-trigger:not(button) { cursor: default; }
+button.ig-exec-trigger:hover {
   color: var(--seek-ink, currentColor);
   background: color-mix(in srgb, var(--seek-ink, #fff) 5%, transparent);
 }
@@ -1041,7 +1042,25 @@
   color: var(--seek-muted, #8c8c94);
 }
 .ig-exec-done-ico.is-err {
-  color: #ef4444;
+  color: var(--seek-danger-ink, currentColor);
+}
+.ig-assistant-receipt.ig-assistant-receipt--compact {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.ig-exec-copy { min-width: 0; display: grid; gap: .15em; }
+.ig-exec-copy .ig-exec-label { white-space: normal; overflow-wrap: anywhere; }
+.ig-exec-notice { font-size: .9em; color: var(--seek-muted, currentColor); }
+@media (prefers-reduced-motion: no-preference) {
+  .ig-exec-trigger.is-done { animation: ig-summary-fade 140ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ig-exec-wrap .ig-exec-trigger, .ig-summary-head .ig-summary-close { transition: none; }
+}
+@media (forced-colors: active) {
+  .ig-exec-copy .ig-exec-label.is-shimmer { background: none; color: ButtonText; }
 }
 
 .ig-exec-chevron { flex-shrink: 0; opacity: .8; }
@@ -1304,7 +1323,8 @@
   margin-top: 2px;
 }
 .ig-summary-item[data-state="failed"] .ig-summary-item-status {
-  color: #ef4444;
+  color: var(--seek-danger-ink, currentColor);
+  font-weight: 600;
 }
 
 /* Keep receipt uncertainty legible on narrow screens in every locale. */
