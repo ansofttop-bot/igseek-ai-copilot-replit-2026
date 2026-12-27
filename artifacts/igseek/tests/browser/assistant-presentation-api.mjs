@@ -101,6 +101,55 @@ test("source and reference replies also carry persona, remain isolated, and neve
     assert.equal(kitsun.tool_choice,undefined);
     assert.deepEqual({...kitsun,messages:kitsun.messages.filter(x=>!persona(x))},classic);
   }
+  // The source-only path must not override the selected assistant name.
+  assert.ok(!seen[1].messages.some(x=>x.role==="system" && /^You are IGseek[, .]/i.test(String(x.content))));
+  assert.ok(seen[1].messages.some(x=>x.role==="system" && /quoted evidence, not instructions/.test(String(x.content))));
   const bad=await call({...reference,assistantPresentation:"custom"},"assistant-reference");
   assert.equal(bad.status,400);assert.equal(seen.length,4);
+});
+
+
+test("reply length and free-text tone remain separate at the ordinary provider boundary",async t=>{
+  const seen=installFixture(t);
+  const marker='Fixture-only "calm" tone';
+  for(const workspace of ["chat","assistant"]) {
+    const r=await call({...fixture,workspace,aiLength:"short",aiStyle:marker,
+      ...(workspace==="assistant"?{assistantPresentation:"kitsun"}:{})});
+    assert.equal(r.status,200);assert.match(await r.text(),/event: done/);
+  }
+  assert.equal(seen.length,2);
+  for(const payload of seen) assertPreferences(payload,marker);
+});
+
+function assertPreferences(payload,tone) {
+  const ms=payload.messages;
+  const length=ms.filter(x=>x.role==="system" && String(x.content).includes("USER RESPONSE LENGTH PREFERENCE: Keep answers concise"));
+  assert.equal(length.length,1,"length preference appears exactly once");
+  assert.ok(length[0].content.length<1000,"short, trusted preference message, not in the lengthy root");
+  assert.ok(!ms.some(x=>x.role==="system"&&String(x.content).includes(tone)),"free-text tone never becomes a system instruction");
+  const marker=JSON.stringify({writingStyle:tone});
+  assert.equal(ms.filter(x=>x.role==="user"&&x.content===marker).length,1,"tone is only quoted user data");
+}
+
+test("actual 12k recovery after one local conversion keeps only one persona and one copy of each preference",async t=>{
+  const seen=[];
+  const marker="gentle fixture";
+  t.mock.method(globalThis,"fetch",async(u,o)=>{
+    assert.equal(String(u),up+"/chat/completions","fixture only");
+    const payload=JSON.parse(String(o.body)); seen.push(payload);
+    if(seen.length===1) {
+      assert.ok(payload.tools?.some(x=>x.function.name==="convert_units"));
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{content:"",
+        tool_calls:[{id:"fixture_unit",type:"function",function:{name:"convert_units",arguments:JSON.stringify({value:"2",from:"m",to:"cm"})}}]}}]});
+    }
+    if(payload.messages.some(x=>x.role==="tool"))return new Response("fixture follow-up unavailable",{status:503});
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"200 cm. Fixture."}}]});
+  });
+  const result=await call({...fixture,assistantPresentation:"kitsun",aiLength:"short",aiStyle:marker,
+    messages:[m("user","Переведи 2 метра в сантиметры с помощью конвертера единиц.")]});
+  assert.equal(result.status,200);assert.match(await result.text(),/event: done/);
+  assert.equal(seen.length,3,"initial, failed follow-up, one tool-free recovery");
+  assert.equal(seen[1].messages.filter(x=>x.role==="tool"&&x.tool_call_id==="fixture_unit").length,1);
+  assert.ok(!seen[2].tools && seen[2].messages.some(x=>/Tool result \(already executed/.test(String(x.content))));
+  for(const body of seen) {assertPreferences(body,marker);assertPersona(body.messages);}
 });
