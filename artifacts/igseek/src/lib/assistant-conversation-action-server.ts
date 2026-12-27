@@ -11,7 +11,6 @@ import { getUserFromToken } from "./memory-server";
 import { resolveEffectiveUserTier } from "./subscription-server";
 import { getAiKeysApiKey, isValidUltraModelId, SUPPORTED_REASONING_EFFORTS, type ReasoningEffort, type UiModel } from "./deepseek-models";
 import { buildEffectiveWorkspacePrompt } from "./system-prompts";
-import { getModelRuntimeInstruction } from "./model-instructions";
 
 const schema=z.object({workspace:z.literal("assistant"),agent:z.literal("universal").optional(),
   assistantPresentation:assistantPresentationSchema.optional(),
@@ -96,7 +95,7 @@ export async function serveAssistantConversationAction(req:Request,raw:unknown,d
     if(b.ultraModel&&!tier.isUltra)return json(403,"Selected model unavailable on this plan.");
     signal.throwIfAborted();
     const upstream=await bounded(dispatch(key,[{role:"system",content:buildEffectiveWorkspacePrompt("universal","assistant")},
-      {role:"system",content:getModelRuntimeInstruction(b.model)},{role:"user",content:latest}],assistantActionTool(b.assistantConversationAction),
+      {role:"user",content:latest}],assistantActionTool(b.assistantConversationAction),
       b.model,b.ultraModel,tier.isUltra?"ultra":tier.isPro?"pro":"free",tier.isPro?b.reasoningEffort:"low",signal),signal);
     if(!upstream.ok){void upstream.body?.cancel().catch(()=>{});return upstream.status===429?json(429,"AI temporarily unavailable."):failed();}
     const action=validateCompletion(await readJson(upstream,192*1024,signal),b.assistantConversationAction,latest);

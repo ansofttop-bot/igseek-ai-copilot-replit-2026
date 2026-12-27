@@ -3,7 +3,6 @@ import { getUserFromToken } from "./memory-server";
 import { resolveEffectiveUserTier } from "./subscription-server";
 import { getAiKeysApiKey, isValidUltraModelId, SUPPORTED_REASONING_EFFORTS, type ReasoningEffort, type UiModel } from "./deepseek-models";
 import { buildEffectiveWorkspacePrompt } from "./system-prompts";
-import { getModelRuntimeInstruction } from "./model-instructions";
 import { assistantPresentationMessages, assistantPresentationSchema } from "./assistant-presentation";
 import { checkContent } from "./content-filters";
 import { isChinaSensitive } from "./sensitive-topics";
@@ -91,7 +90,7 @@ export async function serveGuidedTurn(req:Request,dispatch:Dispatch,parsedBody?:
     if(!release)return fail(429,"Please wait before starting another turn.");
     const upstream=await bounded(dispatch(key,[
       {role:"system",content:buildEffectiveWorkspacePrompt("universal",b.workspace)},
-      {role:"system",content:getModelRuntimeInstruction(b.model)},
+
       ...assistantPresentationMessages(b.workspace,b.assistantPresentation),
       {role:"system",content:INSTRUCTION},
       {role:"user",content:userText}

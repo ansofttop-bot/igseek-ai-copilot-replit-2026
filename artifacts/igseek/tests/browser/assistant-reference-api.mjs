@@ -21,7 +21,7 @@ test("real bundled endpoint: exactly one authorized model transport, no tools/ex
  seen=[];const b=fixture();const res=await call(b);assert.equal(res.status,200);assert.equal(res.headers.get("cache-control"),"no-store, no-transform");
  assert.match(await res.text(),/event: delta\ndata: "Reply from offline fixture\."\n\nevent: done/);assert.equal(seen.length,1);
  const p=seen[0];assert.equal(p.model,"deepseek-v4-flash-0731");assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);assert.equal(p.stream,false);
- assert.equal(p.messages.filter(m=>m.role==="system").length,2);
+ assert.equal(p.messages.filter(m=>m.role==="system").length,1);
  assert.ok(!p.messages.filter(m=>m.role==="system").some(m=>m.content.includes("Budget: 70")));
  assert.deepEqual(p.messages.filter(m=>m.role!=="system"),[
   m("user",JSON.stringify({quotedEarlierUserMessage:b.assistantContextPin.text})),...b.messages.slice(-3)]);

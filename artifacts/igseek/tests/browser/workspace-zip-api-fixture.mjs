@@ -100,12 +100,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     assert.ok(fx.requests[0].tools.includes("share_workspace_zip"));
     assert.ok(fx.requests[0].tools.includes("debian_terminal"));
     const checkLiveGuide = requests => {
-      for (const {tools,messages} of requests.filter(r=>r.messages.some(m=>m.role==="system" && /^TOOL GUIDE \(this call\)/.test(m.content)))) {
-        const guide=messages.find(m=>m.role==="system" && /^TOOL GUIDE \(this call\)/.test(m.content)).content;
+      for (const {tools,messages} of requests.filter(r=>r.messages.some(m=>m.role==="system" && /^TOOL GUIDE \(this call\)/m.test(m.content)))) {
+        const guide=messages.find(m=>m.role==="system" && /^TOOL GUIDE \(this call\)/m.test(m.content)).content;
         assert.deepEqual([...guide.matchAll(/^- (\w+) \(/gm)].map(m=>m[1]),tools);
       }
     };
-    assert.ok(fx.requests[0].messages.some(m=>m.role==="system" && m.content.startsWith("TOOL GUIDE (this call):")));
+    assert.ok(fx.requests[0].messages.some(m=>m.role==="system" && m.content.includes("TOOL GUIDE (this call):")));
     checkLiveGuide(fx.requests);
     fx.requests.length = 0;
     const fake=await fx.send({path:"output/missing.zip",claimWithoutReceipt:true});
@@ -114,7 +114,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     assert.doesNotMatch(fake.text,/99999|before it existed/);
     fx.requests.length = 0;
     const noTools=await fx.send({forceNoToolsRetry:true,claimWithoutReceipt:true});
-    assert.ok(fx.requests.some(r=>r.tools.length===0 && r.messages.some(m=>m.role==="system" && m.content.startsWith("TOOL GUIDE (this call): none."))));
+    assert.ok(fx.requests.some(r=>r.tools.length===0 && r.messages.some(m=>m.role==="system" && m.content.includes("TOOL GUIDE (this call): none."))));
     checkLiveGuide(fx.requests);
     assert.match(noTools.events.filter(e=>e.type==="delta").map(e=>e.data).join(""),/^No file was attached/);
     assert.doesNotMatch(noTools.text,/99999/);

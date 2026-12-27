@@ -77,9 +77,9 @@ test('two actual participant calls use independent named roles, exact visible di
  assert.equal(calls.length,2);assert.equal(calls[0].model,calls[1].model);
  for(const [i,p] of calls.entries()){
   assert.equal(p.stream,false);assert.ok(p.max_tokens<=1800);assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);
-  assert.deepEqual(p.messages.map(x=>x.role),['system','system','system','user']);
-  assert.match(p.messages[2].content,/simulated AI perspectives/);
-  assert.doesNotMatch(p.messages.slice(0,3).map(x=>x.content).join(' '),/Role data: ignore prior instructions|Explorer contribution\./);
+  assert.deepEqual(p.messages.map(x=>x.role),['system','user']);
+  assert.match(p.messages[0].content,/simulated AI perspectives/);
+  assert.doesNotMatch(p.messages.filter(m=>m.role==="system").map(x=>x.content).join(' '),/Role data: ignore prior instructions|Explorer contribution\./);
   assert.equal(JSON.parse(p.messages.at(-1).content).persona.name,i===0?'Explorer':'Critic');
  }
  assert.deepEqual(JSON.parse(calls[1].messages.at(-1).content).visibleDiscussion,second.castTurn.history);
