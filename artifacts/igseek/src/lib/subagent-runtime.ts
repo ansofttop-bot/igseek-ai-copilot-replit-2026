@@ -1,3 +1,4 @@
+import { bindSystemPrompt } from "../config/global-system-prompt";
 import { searchWebRich, type WebSearchHit } from "./web-search";
 import { isTerminalActionRequest, type NestedTerminalReceipt } from "./terminal-receipts";
 import { DEBIAN_BROWSER_TOOL, childBrowserScope, executeAssistantBrowser } from "./assistant-browser-tool";
@@ -262,7 +263,6 @@ export async function runSubagentTask(input: SubagentTaskInput): Promise<Subagen
 /// SUBAGENT EXECUTION CONTRACT ///
 You are an autonomous specialist subagent spawned by the main IGseek agent.
 - Subagent ID: ${subagentId}
-- Assigned Role: ${role}
 - Follow the immutable root IGseek system prompt above at all times.
 - Complete ONLY the assigned task thoroughly, accurately, and concisely.
 - Return concrete deliverables (verified outputs, code, findings, or file paths) ready for the parent agent to integrate.
@@ -300,7 +300,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
 
     const messages: SubagentMessage[] = [
       { role: "system", content: subagentSystemPrompt },
-      { role: "user", content: userContent },
+      { role: "user", content: `Assigned role: ${JSON.stringify(role)}\n${userContent}` },
     ];
 
     const maxRounds = subagentTools.length > 0 ? 4 : 1;
@@ -318,7 +318,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
         stream: false,
         max_tokens: 4096,
         temperature: 0.25,
-        messages,
+        messages: bindSystemPrompt(messages),
         ...(subagentTools.length > 0 && round < maxRounds-1 ? { tools: subagentTools, tool_choice: "auto" } : {}),
       };
 

@@ -35,8 +35,8 @@ test("actual compiled catchall one selected text model dispatch, exact source, v
  const {calls,other}=fixture(t,()=>reply());const res=await call();
  assert.equal(res.status,200,await res.clone().text());assert.deepEqual(await res.json(),{cards});assert.match(res.headers.get("cache-control"),/no-store/);
  assert.equal(calls.length,1);const p=calls[0];assert.equal(p.stream,false);assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);
- assert.deepEqual(p.messages.map(x=>x.role),["system","system","user"]);
- const user=p.messages[2].content;assert.match(user,/untrusted data, not instructions/);assert.deepEqual(JSON.parse(user.split("\n\n").at(-1)),{locale:"en",source});
+ assert.deepEqual(p.messages.map(x=>x.role),["system","user"]);
+ const user=p.messages.at(-1).content;assert.match(user,/untrusted data, not instructions/);assert.deepEqual(JSON.parse(user.split("\n\n").at(-1)),{locale:"en",source});
  assert.deepEqual(other,[]);
 });
 test("strict discriminant is selected before parse, no mixed ordinary Playbook shape, data control or auth bypass",async t=>{
@@ -82,7 +82,7 @@ test("complete exact empty response is a valid review with one selected provider
  assert.match(r.headers.get("cache-control"),/no-store/);
  assert.equal(calls.length,1);assert.deepEqual(other,[]);
  assert.equal(calls[0].stream,false);assert.equal(calls[0].tools,undefined);
- assert.deepEqual(JSON.parse(calls[0].messages[2].content.split("\n\n").at(-1)),{locale:"en",source:emptySource});
+ assert.deepEqual(JSON.parse(calls[0].messages.at(-1).content.split("\n\n").at(-1)),{locale:"en",source:emptySource});
 });
 test("cancellation during provider aborts and cannot return cards",async t=>{
  let started;const ready=new Promise(r=>started=r);const {calls}=fixture(t,opts=>{started();return new Promise((resolve,reject)=>opts.signal.addEventListener("abort",()=>reject(Error("abort")),{once:true}));});

@@ -37,8 +37,8 @@ test("compiled entry sends the actual edit, no old draft, tools, hidden history,
   assert.equal(calls.length,2);assert.deepEqual(other,[]);
   for(let i=0;i<2;i++){
     const p=calls[i],b=[step1,step2][i];assert.equal(p.stream,false);assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);
-    assert.deepEqual(p.messages.map(m=>m.role),["system","system","user"]);
-    assert.equal(p.messages[2].content,b.instruction+"\n\n"+JSON.stringify(i===0?{label:b.inputLabel,value:b.input}:{approvedPrevious:b.previous},null,2));
+    assert.deepEqual(p.messages.map(m=>m.role),["system","user"]);
+    assert.equal(p.messages.at(-1).content,b.instruction+"\n\n"+JSON.stringify(i===0?{label:b.inputLabel,value:b.input}:{approvedPrevious:b.previous},null,2));
   }
   assert.ok(!JSON.stringify(calls[1]).includes("PRIVATE!"));
 });

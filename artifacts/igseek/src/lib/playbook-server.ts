@@ -5,7 +5,6 @@ import {isChinaSensitive} from "./sensitive-topics";
 import {checkContent} from "./content-filters";
 import {getAiKeysApiKey,isValidUltraModelId,SUPPORTED_REASONING_EFFORTS,type ReasoningEffort,type UiModel} from "./deepseek-models";
 import {buildEffectiveWorkspacePrompt} from "./system-prompts";
-import {getModelRuntimeInstruction} from "./model-instructions";
 import {bounded,readJson} from "./isolated-text-http";
 import {PLAYBOOK_LIMITS as L,formatPlaybookStep,isPlaybookText,type PlaybookStepInput} from "./playbook";
 import {DECISION_LIMITS,decisionUserTurn,parseDecisionOutput,validDecisionSource,type DecisionCard} from "./decision-inbox";
@@ -59,7 +58,7 @@ export async function servePlaybookStep(req:Request,dispatch:Dispatch):Promise<R
     signal.throwIfAborted();
     const upstream=await bounded(dispatch(key,[
       {role:"system",content:buildEffectiveWorkspacePrompt("universal","chat")},
-      {role:"system",content:getModelRuntimeInstruction(b.model)},{role:"user",content:userTurn},
+      {role:"user",content:userTurn},
     ],b.model,b.ultraModel,tier.isUltra?"ultra":tier.isPro?"pro":"free",tier.isPro?b.reasoningEffort:"low",signal),signal);
     if(!upstream.ok){void upstream.body?.cancel().catch(()=>{});return result(upstream.status===429?429:upstream.status===504?504:502,{error:"Step did not complete."});}
     const data=await readJson(upstream,192*1024,signal) as {choices?:Array<{finish_reason?:unknown;message?:{role?:unknown;content?:unknown;tool_calls?:unknown;function_call?:unknown;refusal?:unknown}}>}|null;

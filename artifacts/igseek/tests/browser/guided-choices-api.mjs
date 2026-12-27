@@ -62,7 +62,7 @@ test('real catchall: root + two sibling choices = three actual, independent text
  assert.deepEqual(paths,[{goal,decisions:[],finish:false},turn(root.options[0].label),turn(root.options[1].label)]);
  assert.ok(!JSON.stringify(paths[2]).includes(a.draft));assert.ok(!JSON.stringify(paths[1]).includes(b.draft));
  for(const p of calls){assert.equal(p.stream,false);assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);assert.ok(p.max_tokens<=2500);
- assert.deepEqual(p.messages.map(m=>m.role),['system','system','system','user']);assert.match(p.messages[2].content,/PROPOSED consequence/);}
+ assert.deepEqual(p.messages.map(m=>m.role),['system','user']);assert.match(p.messages[0].content,/PROPOSED consequence/);}
  assert.deepEqual(other,[]);
 });
 test('both workspaces and URL variants, explicit Russian invocation and literal video goal stay text-only',async t=>{

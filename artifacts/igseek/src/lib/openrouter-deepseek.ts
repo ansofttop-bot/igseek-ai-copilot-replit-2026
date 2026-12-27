@@ -1,3 +1,4 @@
+import { bindSystemPrompt } from "../config/global-system-prompt";
 import { AIKEYS_DEFAULT_BASE_URL, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
@@ -190,7 +191,15 @@ function normalizeMessagesForOpenRouter(
   }
 
   if (tier === "free") {
-    const systemMsgs = out.filter((m) => m.role === "system").slice(0, 1);
+    // Keep the trusted task/format and persona on compatibility retries, within
+    // the same aggregate cap that previously applied to just the first message.
+    let remaining = FREE_TIER_MAX_SYSTEM_CHARS;
+    const systemMsgs = out.filter(m => m.role === "system").flatMap(m => {
+      if (!remaining) return [];
+      const value = String(m.content).slice(0, remaining);
+      remaining -= value.length;
+      return [{ ...m, content: value }];
+    });
     const convMsgs = out.filter((m) => m.role !== "system");
     const recentConv = convMsgs.slice(-FREE_TIER_MAX_HISTORY_MESSAGES).map((m, idx, arr) => {
       if (typeof m.content !== "string" || m.role === "tool") return m;
@@ -244,7 +253,7 @@ function buildOpenRouterPayload(params: {
     top_p: execProfile.top_p,
     ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
     ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
-    messages: normalizedMessages,
+    messages: bindSystemPrompt(normalizedMessages),
     max_tokens: effectiveMaxTokens,
     ...(hasTools ? { tools: params.tools, tool_choice: "auto" } : {}),
     ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),

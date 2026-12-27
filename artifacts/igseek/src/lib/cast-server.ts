@@ -3,7 +3,6 @@ import { getUserFromToken } from "./memory-server";
 import { resolveEffectiveUserTier } from "./subscription-server";
 import { getAiKeysApiKey, isValidUltraModelId, type ReasoningEffort, type UiModel } from "./deepseek-models";
 import { buildEffectiveWorkspacePrompt } from "./system-prompts";
-import { getModelRuntimeInstruction } from "./model-instructions";
 import { isChinaSensitive } from "./sensitive-topics";
 import { checkContent } from "./content-filters";
 import { bounded, readJson } from "./isolated-text-http";
@@ -64,7 +63,7 @@ export async function serveCastTurn(req:Request, dispatch:Dispatch):Promise<Resp
     if(!release)return result(429,{error:"Cast is busy. Please wait and try again."});
     const upstream=await bounded(dispatch(key,[
       {role:"system",content:buildEffectiveWorkspacePrompt("universal",b.workspace)},
-      {role:"system",content:getModelRuntimeInstruction(b.model)},
+
       {role:"system",content:CAST_TURN_INSTRUCTION},
       {role:"user",content:input}
     ],b.model,b.ultraModel?.trim(),tier.isUltra?"ultra":tier.isPro?"pro":"free",tier.isPro?effort:"low",signal),signal);
