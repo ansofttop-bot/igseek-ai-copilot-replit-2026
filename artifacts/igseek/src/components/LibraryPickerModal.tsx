@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { BookOpen, Check, Code2, FileText, Image as ImageIcon, Loader2, Search, Upload, X } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "./ui/button";
 import {
   addFileToUnifiedLibrary,
   fetchUnifiedLibraryItems,
@@ -75,7 +76,7 @@ export function LibraryPickerModal({
     setUploading(true);
     try {
       const added = await addFileToUnifiedLibrary(file, { taskTitle: t("Library") });
-      toast.success(`${t("Added to Library:")} ${file.name}`);
+      toast.success(t("Added to Library:"), { description: file.name });
       await reload();
       const resolvedDataUrl = toBase64DataUrlFromItem(added);
       onSelect({ ...added, resolvedDataUrl });
@@ -90,7 +91,7 @@ export function LibraryPickerModal({
   return (
     <Dialog.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 backdrop-blur-md sm:p-4 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0">
+        <Dialog.Overlay className="ig-window-backdrop ig-library-backdrop">
           <Dialog.Content
             onOpenAutoFocus={event => {
               event.preventDefault();
@@ -102,100 +103,64 @@ export function LibraryPickerModal({
               if (openerRef.current?.isConnected && document.activeElement === document.body)
                 openerRef.current.focus({ preventScroll: true });
             }}
-            className="flex h-[80vh] max-h-[640px] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#141416] shadow-2xl motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95"
+            className="ig-window ig-library-picker"
           >
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/10 px-4 py-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-100 dark:bg-[var(--brand-soft)] text-zinc-900 dark:text-[var(--brand)] border border-zinc-200 dark:border-[var(--brand-border)]">
-                  <BookOpen className="h-4 w-4" />
-                </div>
-                <div>
-                  <Dialog.Title className="text-sm font-semibold text-zinc-900 dark:text-white leading-tight">
-                    {t("Library")}
-                  </Dialog.Title>
-                  <Dialog.Description className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {t("Select a file, report, artifact, or image from your Library")}
-                  </Dialog.Description>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
+            <header className="ig-window-header">
+              <Dialog.Title>{t("Library")}</Dialog.Title>
+              <Dialog.Close className="ig-window-close" aria-label={t("Close")}>
+                <X size={18} aria-hidden />
+              </Dialog.Close>
+              <Dialog.Description className="ig-window-description">
+                {t("Select a file, report, artifact, or image from your Library")}
+              </Dialog.Description>
+            </header>
+            <div className="ig-library-picker-actions">
+              <label>
+                <Search size={16} aria-hidden />
                 <input
-                  ref={uploadInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={handleUpload}
-                />
-                <button
-                  type="button"
-                  disabled={uploading}
-                  onClick={() => uploadInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 dark:border-white/15 bg-zinc-100 hover:bg-zinc-200 dark:bg-white/5 dark:hover:bg-white/10 px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                  <span>{t("Upload")}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("Close")}
-                  onClick={onClose}
-                  className="rounded-xl p-1.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="border-b border-zinc-200 dark:border-white/10 p-3 space-y-2.5">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
-                <input
+                  type="search"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={event => setQuery(event.target.value)}
                   placeholder={t("Search Library files…")}
-                  className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/5 pl-9 pr-3 py-2 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-[var(--brand-border)]"
                   ref={searchRef}
                   aria-label={t("Search Library files…")}
                 />
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto">
-                {[
-                  { id: "all", label: t("All") },
-                  { id: "doc", label: t("Documents") },
-                  { id: "artifact", label: t("Code & Data") },
-                  { id: "image", label: t("Images") },
-                ].map((tabItem) => (
-                  <button
-                    key={tabItem.id}
-                    type="button"
-                    aria-pressed={category === tabItem.id}
-                    onClick={() => setCategory(tabItem.id as any)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-                      category === tabItem.id
-                        ? "bg-zinc-900 text-white dark:bg-[var(--brand)]"
-                        : "bg-zinc-100 dark:bg-white/5 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-                    }`}
-                  >
-                    {tabItem.label}
-                  </button>
-                ))}
-              </div>
+              </label>
+              <input ref={uploadInputRef} type="file" hidden onChange={handleUpload} />
+              <Button type="button" variant="outline" aria-label={t("Upload")} title={t("Upload")}
+                disabled={uploading} aria-busy={uploading} onClick={() => uploadInputRef.current?.click()}>
+                {uploading ? <Loader2 className="animate-spin" aria-hidden /> : <Upload aria-hidden />}
+                <span>{t("Upload")}</span>
+              </Button>
             </div>
-
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            <div className="ig-library-filters">
+              {([
+                { id: "all", label: t("All") },
+                { id: "doc", label: t("Documents") },
+                { id: "artifact", label: t("Code & Data") },
+                { id: "image", label: t("Images") },
+              ] as const).map(tabItem => (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  aria-pressed={category === tabItem.id}
+                  onClick={() => setCategory(tabItem.id)}
+                >
+                  {tabItem.label}
+                </button>
+              ))}
+            </div>
+            <div className="ig-library-results" aria-busy={loading}>
               {loading ? (
-                <div className="flex items-center justify-center py-12 text-xs text-zinc-500 gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                <div role="status" className="ig-library-empty">
+                  <Loader2 className="animate-spin" aria-hidden />
                   <span>{t("Loading Library…")}</span>
                 </div>
               ) : filtered.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-200 dark:border-white/10 p-8 text-center">
-                  <BookOpen className="mx-auto h-7 w-7 text-zinc-400 mb-2" />
-                  <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-                    {t("No files found in Library")}
-                  </div>
-                  <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {t("Upload a file above or create one in Chat, Assistant plans or Engine.")}
-                  </p>
+                <div role="status" className="ig-library-empty">
+                  <BookOpen size={26} aria-hidden />
+                  <strong>{t("No files found in Library")}</strong>
+                  <p>{t("Upload a file above or create one in Chat, Assistant plans or Engine.")}</p>
                 </div>
               ) : (
                 filtered.map((item) => {
@@ -210,34 +175,22 @@ export function LibraryPickerModal({
                         onSelect({ ...item, resolvedDataUrl });
                         onClose();
                       }}
-                      className="group w-full flex items-center gap-3 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.03] hover:border-zinc-400 dark:hover:border-[var(--brand-border)] hover:bg-zinc-100/80 dark:hover:bg-white/[0.06] p-2.5 text-left transition-all cursor-pointer"
+                      className="ig-library-item"
                     >
                       {item.type === "image" && item.dataUrl ? (
-                        <img
-                          src={item.dataUrl}
-                          alt={item.name}
-                          className="h-10 w-10 shrink-0 rounded-lg object-cover border border-zinc-200 dark:border-white/10"
-                        />
+                        <img src={item.dataUrl} alt="" className="ig-library-icon" />
                       ) : (
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-200/70 dark:bg-white/10 text-zinc-700 dark:text-zinc-300">
-                          <Icon className="h-4 w-4" />
-                        </div>
+                        <span className="ig-library-icon"><Icon size={18} aria-hidden /></span>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-xs font-semibold text-zinc-900 dark:text-white">
-                            {item.name}
-                          </span>
-                          <span className="shrink-0 rounded bg-zinc-200/80 dark:bg-white/10 px-1.5 py-0.5 text-[9px] uppercase font-medium text-zinc-600 dark:text-zinc-400">
-                            {item.source}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                          {item.snippet || item.chatTitle}
-                        </div>
-                      </div>
-                      <span className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-[var(--brand)] px-2.5 py-1 text-[11px] font-medium text-white opacity-90 group-hover:opacity-100">
-                        <Check className="h-3 w-3" />
+                      <span className="min-w-0">
+                        <span className="ig-library-name">
+                          <strong dir="auto">{item.name}</strong>
+                          <small>{item.source}</small>
+                        </span>
+                        <span className="ig-library-snippet" dir="auto">{item.snippet || item.chatTitle}</span>
+                      </span>
+                      <span className="ig-library-select">
+                        <Check size={16} aria-hidden />
                         <span>{actionLabel || t("Select")}</span>
                       </span>
                     </button>

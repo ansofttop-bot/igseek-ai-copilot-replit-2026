@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { Toaster } from './components/ui/sonner';
 import { applyAccent, syncSystemChromeForTheme } from './lib/theme';
 import { applyAppRuntime } from './lib/app-runtime';
 import { MotionConfig } from 'motion/react';
@@ -14,6 +15,7 @@ import './styles/linear-system.css';
 import './styles/linear-chat.css';
 import './styles/linear-studio.css';
 import './styles/linear-settings.css';
+import './styles/overlays.css';
 import './styles/linear-landing.css';
 import './styles/motion-system.css';
 import './styles/motion-welcome.css';
@@ -68,13 +70,14 @@ if (launch) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <div className="igseek-visual-shell">
-    <div className="igseek-app-layer">
-      <MotionConfig reducedMotion="user">
+  <MotionConfig reducedMotion="user">
+    <div className="igseek-visual-shell">
+      <div className="igseek-app-layer">
         <App />
-      </MotionConfig>
+      </div>
     </div>
-  </div>,
+    <Toaster />
+  </MotionConfig>,
 );
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

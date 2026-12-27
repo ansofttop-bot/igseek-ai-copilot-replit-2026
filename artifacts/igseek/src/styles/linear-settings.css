@@ -19,8 +19,12 @@
 .seek-settings[role=dialog] section button[data-accent=true] {background:var(--ig-ui-selected);color:var(--ig-ui-text);}
 .seek-settings[role=dialog] .seek-search {background:var(--ig-ui-panel);border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);box-shadow:none;backdrop-filter:none;}
 .ig-profile-panel[role=dialog] {background:var(--ig-ui-panel);box-shadow:0 14px 40px #0002;border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);backdrop-filter:none;max-height:min(90dvh,var(--ig-keyboard-height,100dvh));}
+.ig-profile-panel[role=dialog] > button.absolute {min-width:44px;min-height:44px;inset-block-start:8px;inset-inline-end:8px;inset-inline-start:auto;}
 .ig-profile-panel[role=dialog] .ig-profile-modes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:3px;background:var(--ig-ui-sunken);padding:3px;border-radius:var(--ig-ui-radius-md);border:1px solid var(--ig-ui-border);}
 .ig-profile-panel[role=dialog] .ig-profile-modes button {margin:0;border-radius:var(--ig-ui-radius-sm);font-size:0.75rem;line-height:1.25;white-space:normal;}
+@media (max-width: 479px) {
+  .ig-profile-panel[role=dialog] .ig-profile-modes {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
 .ig-profile-panel[role=dialog] .ig-profile-modes button[aria-pressed=true] {background:var(--ig-ui-panel);color:var(--ig-ui-text);box-shadow:0 0 0 1px var(--ig-ui-border);}
 html.apk-shell .ig-settings-mobile,.ig-settings-mobile {background:var(--ig-ui-bg);color:var(--ig-ui-text);}
 html.apk-shell .apk-settings-screen .apk-settings-header {background:var(--ig-ui-bg);border-bottom:1px solid var(--ig-ui-border);box-shadow:none;}

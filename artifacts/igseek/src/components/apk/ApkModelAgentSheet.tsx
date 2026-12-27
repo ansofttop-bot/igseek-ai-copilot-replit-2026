@@ -106,7 +106,7 @@ export function ApkModelAgentSheet({
       className="seek-choice-link"
       onClick={() => changePage(target)}
     >
-      {t(pages[target])}
+      <span>{t(pages[target])}</span>
       <small>{detail}</small>
       <ChevronRight aria-hidden="true" />
     </button>

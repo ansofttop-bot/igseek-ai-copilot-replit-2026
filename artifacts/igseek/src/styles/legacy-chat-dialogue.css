@@ -93,7 +93,27 @@ html.apk-shell.light .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
 }
 .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-reply-options {
   margin: 8px 0 0;
-  margin-inline-start: -10px;
+  margin-inline-start: -8px;
+  gap: 4px;
+}
+.seek-shell[data-page="chat"] .seek-feed .seek-reply-options > button,
+.seek-shell[data-page="chat"] .seek-feed .seek-bubble button {
+  min-height: 44px;
+  padding-inline: 8px;
+  color: inherit;
+  font-size: .8125rem;
+  line-height: 1.35;
+  gap: 6px;
+  border-radius: 10px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.seek-shell[data-page="chat"] .seek-feed .seek-reply-options > button svg { width: 15px; height: 15px; flex: none; }
+.seek-shell[data-page="chat"] .seek-feed .seek-buttons button:disabled { opacity: .48; }
+.seek-shell[data-page="chat"] .seek-feed .seek-buttons button > .lucide-check { color: var(--ig-ui-success); }
+@media (pointer:coarse) {
+  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-reply-options .seek-buttons button,
+  .ig-a-feed .ig-a-turn-actions button { min-width: 44px; min-height: 44px; }
 }
 .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-buttons button {
   min-width: 0;

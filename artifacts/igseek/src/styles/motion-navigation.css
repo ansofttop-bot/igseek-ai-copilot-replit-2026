@@ -18,13 +18,32 @@
     animation-duration: var(--ig-motion-fast, 125ms);
   }
 
+  /* Animate scale separately from Tailwind's centering translate. Backdrops
+     outlive the content for the same interval, including nested Radix portals. */
+  :is(.ig-window,.ig-ui-dialog,.igseek-dialog-content)[data-state=open] {
+    animation: ig-dialog-enter var(--ig-motion-normal) var(--ig-motion-ease-out);
+  }
+  :is(.ig-window,.ig-ui-dialog,.igseek-dialog-content)[data-state=closed] {
+    animation: ig-dialog-exit var(--ig-motion-dismiss) var(--ig-motion-release);
+  }
+  :is(.ig-window-backdrop,.ig-ui-overlay,.igseek-dialog-overlay)[data-state=open] {
+    animation: ig-veil-enter var(--ig-motion-normal) ease-out;
+  }
+  :is(.ig-window-backdrop,.ig-ui-overlay,.igseek-dialog-overlay)[data-state=closed] {
+    animation: ig-veil-exit var(--ig-motion-dismiss) ease-in;
+  }
+  @keyframes ig-dialog-enter { from { opacity: .4; scale: .984; } }
+  @keyframes ig-dialog-exit { to { opacity: 0; scale: .99; } }
+  @keyframes ig-veil-enter { from { opacity: 0; } }
+  @keyframes ig-veil-exit { to { opacity: 0; } }
+
   /* Leave native side-specific enter/exit keyframes and transform origins
      intact. This is especially important for centered dialogs/Select poppers. */
-  :is(.seek-menu,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state="open"] {
+  :is(.seek-menu,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet)[data-state="open"] {
     animation-duration: var(--ig-motion-normal, 185ms);
     animation-timing-function: cubic-bezier(.2,.8,.18,1);
   }
-  :is(.seek-menu,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state="closed"] {
+  :is(.seek-menu,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet)[data-state="closed"] {
     animation-duration: var(--ig-motion-fast, 125ms);
     animation-timing-function: ease-in;
   }
@@ -48,6 +67,24 @@
    not from the fully open position. Older engines keep the keyframes above. */
 @media (prefers-reduced-motion: no-preference) {
   @supports (transition-behavior: allow-discrete) {
+    :is(.ig-window,.ig-window-backdrop,.ig-ui-dialog,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state] {
+      transition: opacity var(--ig-motion-normal) var(--ig-motion-ease-out),
+                  scale var(--ig-motion-normal) var(--ig-motion-ease-out);
+    }
+    :is(.ig-window,.ig-window-backdrop,.ig-ui-dialog,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state=open] {
+      animation: ig-nav-presence-in var(--ig-motion-normal) linear;
+    }
+    :is(.ig-window,.ig-window-backdrop,.ig-ui-dialog,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state=closed] {
+      animation: ig-nav-presence-out var(--ig-motion-dismiss) linear;
+      transition-duration: var(--ig-motion-dismiss);
+      transition-timing-function: var(--ig-motion-release);
+      opacity: 0;
+    }
+    :is(.ig-window,.ig-ui-dialog,.igseek-dialog-content)[data-state=closed] { scale: .99; }
+    @starting-style {
+      :is(.ig-window-backdrop,.igseek-dialog-overlay,.ig-ui-overlay)[data-state=open] { opacity: 0; }
+      :is(.ig-window,.ig-ui-dialog,.igseek-dialog-content)[data-state=open] { opacity: .5; scale: .984; }
+    }
     :is(.seek-drawer,.seek-drawer-shade,.seek-choice,.seek-choice-shade,.seek-menu)[data-state] {
       --ig-nav-enter: var(--ig-motion-normal);
       --ig-nav-exit: var(--ig-motion-dismiss);
@@ -88,7 +125,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.seek-drawer,.seek-choice,.seek-menu,.seek-drawer-shade,.seek-choice-shade,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state],
+  :is(.ig-window,.ig-window-backdrop,.ig-ui-dialog,.ig-ui-tip,.seek-drawer,.seek-choice,.seek-menu,.seek-drawer-shade,.seek-choice-shade,.ig-ui-menu,.ig-ui-popover,.ig-ui-sheet,.igseek-dialog-content,.igseek-dialog-overlay,.ig-ui-overlay)[data-state],
   .ig-model-sheet .seek-choice-body,
   .ig-chat-rail nav button > span {
     animation: none !important;

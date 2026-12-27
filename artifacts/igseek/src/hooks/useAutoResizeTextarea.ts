@@ -55,6 +55,14 @@ export function useAutoResizeTextarea(
 
     lastWidthRef.current = el.clientWidth;
 
+    // Mobile browsers often emit both window and visualViewport resize for
+    // a single IME frame. Never force two scrollHeight layouts in that frame.
+    // Text edits still measure synchronously in useLayoutEffect above.
+    let resizeFrame = 0;
+    const onViewportResize = () => {
+      if (!resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; syncHeight(); });
+    };
+
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver((entries) => {
@@ -63,19 +71,13 @@ export function useAutoResizeTextarea(
         const nextWidth = Math.round(entry.contentRect.width);
         if (nextWidth !== lastWidthRef.current) {
           lastWidthRef.current = nextWidth;
-          syncHeight();
+          // A synchronous height write during delivery can trigger another
+          // observation of the same editor in the current layout pass.
+          onViewportResize();
         }
       });
       ro.observe(el);
     }
-
-    // Mobile browsers often emit both window and visualViewport resize for
-    // a single IME frame. Never force two scrollHeight layouts in that frame.
-    // Text edits still measure synchronously in useLayoutEffect above.
-    let resizeFrame = 0;
-    const onViewportResize = () => {
-      if (!resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; syncHeight(); });
-    };
 
     window.addEventListener("resize", onViewportResize);
     window.visualViewport?.addEventListener("resize", onViewportResize);
