@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- User-controlled Android PackageInstaller updates from the verified release channel. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -29,7 +31,7 @@
         android:theme="@style/Theme.IGseek">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.igseek.app.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
@@ -43,7 +45,7 @@
         <!-- The digital assistant is a system voice-interaction service, separate
              from the normal WebView launcher. Only Android can bind these two services. -->
         <service
-            android:name=".IGseekVoiceService"
+            android:name="com.igseek.app.IGseekVoiceService"
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
             <intent-filter>
@@ -53,7 +55,7 @@
         </service>
 
         <service
-            android:name=".IGseekVoiceSessionService"
+            android:name="com.igseek.app.IGseekVoiceSessionService"
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION"
             android:process=":assist" />
@@ -61,7 +63,7 @@
         <!-- Older platform versions require a real RecognitionService in voice
              interactor metadata. It forwards consented recognition to an installed
              Android provider; it never implements its own recording loop. -->
-        <service android:name=".IGseekRecognitionService"
+        <service android:name="com.igseek.app.IGseekRecognitionService"
             android:exported="true"
             android:permission="android.permission.RECORD_AUDIO"
             android:process=":assist">
@@ -73,10 +75,10 @@
         </service>
 
         <!-- OEM/legacy activity-only assist: same native panel, without screen access. -->
-        <activity android:name=".AssistOverlayActivity"
+        <activity android:name="com.igseek.app.AssistOverlayActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:taskAffinity="com.igseek.app.assist"
+            android:taskAffinity="${applicationId}.assist"
             android:launchMode="singleTask"
             android:theme="@style/Theme.IGseek.AssistOverlay"
             android:windowSoftInputMode="adjustResize"
@@ -91,17 +93,18 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".AssistPermissionActivity"
+        <activity android:name="com.igseek.app.AssistPermissionActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.IGseek.AssistOverlay" />
 
-        <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name="com.igseek.app.ReminderReceiver" android:exported="false" />
+        <receiver android:name="com.igseek.app.NativeUpdateResultReceiver" android:exported="false" />
 
         <!-- Home-screen widget: opens IGseek or starts a new chat. The WebView
              itself stays a thin shell; the widget is a plain AppWidgetProvider. -->
         <receiver
-            android:name=".IGseekWidgetProvider"
+            android:name="com.igseek.app.IGseekWidgetProvider"
             android:exported="true"
             android:label="@string/widget_label">
             <intent-filter>

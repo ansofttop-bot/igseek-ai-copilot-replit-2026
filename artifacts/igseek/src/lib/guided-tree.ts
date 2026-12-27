@@ -27,7 +27,8 @@ export type GuidedSlot = { key: string; durable: boolean };
 type Receipt = { raw: string; hadDisk: boolean; unsaved: boolean };
 const memory = new Map<string, Receipt>();
 const listeners = new Map<string, Set<() => void>>();
-const lockName = "igseek:rewind:storage";
+export const GUIDED_LOCK_NAME = "igseek:rewind:storage";
+const lockName = GUIDED_LOCK_NAME;
 function locks(): LockManager | null {
   try {
     return typeof navigator !== "undefined" ? (navigator.locks ?? null) : null;
@@ -58,6 +59,11 @@ export function watchGuidedDeletion(slot: GuidedSlot, listener: () => void) {
     if (!group!.size) listeners.delete(slot.key);
     window.removeEventListener("storage", onStorage);
   };
+}
+/** Migration must not replace a receipt which only exists in this tab's memory. */
+export function guidedTreeMemoryState(slot: GuidedSlot): {present:boolean;unsaved:boolean} {
+  const receipt=memory.get(slot.key);
+  return {present:!!receipt,unsaved:!!receipt&&(!receipt.hadDisk||receipt.unsaved)};
 }
 export function guidedTreeIsDurable(slot: GuidedSlot) {
   const receipt = memory.get(slot.key);

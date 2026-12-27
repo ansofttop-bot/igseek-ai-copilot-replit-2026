@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_update_available">Доступно обновление IGseek</string>
+    <string name="native_update_details">Версия %1$s · %2$.1f МБ. Ваши чаты и настройки останутся на устройстве.</string>
+    <string name="native_update_download">Скачать</string>
+    <string name="native_update_later">Позже</string>
+    <string name="native_update_downloading">Загрузка проверенного обновления</string>
+    <string name="native_update_preparing">Подготовка установщика Android</string>
+    <string name="native_update_ready">Обновление готово</string>
+    <string name="native_update_system_confirmation">Android запросит подтверждение установки. IGseek не установит обновление без вашего согласия.</string>
+    <string name="native_update_install">Установить</string>
+    <string name="native_update_failed">Не удалось обновить</string>
+    <string name="native_update_download_failed">Не удалось завершить загрузку или проверить файл. Можно повторить без изменения текущего приложения.</string>
+    <string name="native_update_install_failed">Android не смог установить обновление. Текущая версия остаётся установленной. Не удаляйте приложение для обхода ошибки.</string>
+    <string name="native_update_retry">Повторить</string>
+    <string name="native_update_permission_title">Разрешение на установку обновлений</string>
+    <string name="native_update_permission_denied">Android не разрешил установку из IGseek. Можно обновиться позже.</string>
+    <string name="native_update_permission_explanation">Для установки проверенного APK разрешите IGseek как источник установки в настройках Android. Затем Android запросит подтверждение.</string>
+    <string name="native_update_open_settings">Открыть настройки</string>
+    <string name="native_update_continue">Продолжить</string>
+</resources>

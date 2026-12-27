@@ -8,7 +8,7 @@ permissions:
 jobs:
   webview:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -16,7 +16,7 @@ jobs:
           version: '10'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: pnpm
       - name: Package this commit's frontend as test-only WebView assets
         env:
@@ -27,6 +27,26 @@ jobs:
           pnpm --filter @workspace/igseek run build
           mkdir -p android-wrapper/app/src/androidTest/assets/site
           cp -R artifacts/igseek/dist/public/. android-wrapper/app/src/androidTest/assets/site/
+      - name: Local transfer regression (offline synthetic accounts)
+        env:
+          PORT: '5173'
+          BASE_PATH: '/'
+        run: |
+          set -euo pipefail
+          pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/local-transfer.test.ts
+          chromium=""
+          for executable in google-chrome-stable google-chrome chromium chromium-browser; do
+            if command -v "$executable" >/dev/null 2>&1; then
+              chromium="$(command -v "$executable")"
+              break
+            fi
+          done
+          if [[ -z "$chromium" || ! -x "$chromium" ]]; then
+            echo "::error::Migration browser regression requires a real preinstalled Chrome/Chromium executable."
+            exit 1
+          fi
+          "$chromium" --version
+          IGSEEK_TEST_CHROMIUM="$chromium" node --test artifacts/igseek/tests/browser/local-transfer.mjs
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -34,7 +54,48 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
-      - run: gradle -p android-wrapper assembleDebug assembleDebugAndroidTest
+      - name: Build current debug APK and instrumentation tests
+        run: gradle -p android-wrapper assembleDebug assembleDebugAndroidTest
+      - name: Build isolated debug migration fixtures
+        env:
+          # Exact legacy source from before the application-ID migration.
+          LEGACY_COMMIT: bad5b567acf51db5808a3d91fa8bd15ad0c62437
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$LEGACY_COMMIT"
+          git worktree add --detach "$RUNNER_TEMP/igseek-legacy-debug" "$LEGACY_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/igseek-legacy-debug" rev-parse HEAD)" = "$LEGACY_COMMIT"
+          mkdir "$RUNNER_TEMP/igseek-next-debug"
+          # The committed source at this CI run, not the staged build outputs.
+          git archive HEAD android-wrapper | tar -xf - -C "$RUNNER_TEMP/igseek-next-debug"
+          # Bump only the throwaway copy. All three builds use this runner's
+          # ordinary ephemeral debug signer, never the release signing key.
+          python3 - <<'PYTHON'
+          import os, re
+          from pathlib import Path
+          gradle_file = Path(os.environ["RUNNER_TEMP"]) / "igseek-next-debug/android-wrapper/app/build.gradle"
+          source = gradle_file.read_text()
+          codes = re.findall(r'(?m)^\s*versionCode\s+(\d+)\s*$', source)
+          names = re.findall(r'(?m)^\s*versionName\s+"([0-9]{1,6}(?:\.[0-9]{1,6}){1,3})"\s*$', source)
+          assert len(codes) == 1 and len(names) == 1
+          assert 7 <= int(codes[0]) < 2_100_000_000
+          assert re.search(r'applicationId\s+"com\.igseek\.mobile"', source)
+          parts = [int(part) for part in names[0].split(".")]
+          for i in range(len(parts) - 1, -1, -1):
+              if parts[i] < 999999:
+                  parts[i] += 1
+                  break
+              parts[i] = 0
+          else:
+              raise AssertionError("test versionName cannot be advanced")
+          next_name = ".".join(map(str, parts))
+          source, ncode = re.subn(r'(?m)^(\s*versionCode\s+)\d+(\s*)$', lambda m: m[1]+str(int(codes[0])+1)+m[2], source)
+          source, nname = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"(\s*)$', lambda m: m[1]+'"'+next_name+'"'+m[2], source)
+          assert ncode == nname == 1
+          gradle_file.write_text(source)
+          PYTHON
+          gradle -p "$RUNNER_TEMP/igseek-legacy-debug/android-wrapper" assembleDebug
+          gradle -p "$RUNNER_TEMP/igseek-next-debug/android-wrapper" assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: IGseek-WebView-debug
@@ -52,5 +113,8 @@ jobs:
           script: |
             gradle -p android-wrapper connectedDebugAndroidTest
             bash android-wrapper/scripts/assist-emulator-smoke.sh android-wrapper/app/build/outputs/apk/debug/app-debug.apk
+            # adb verifies package coexistence, same-signer upgrade and data
+            # persistence. It is not the native installer consent dialog test.
+            bash android-wrapper/scripts/native-update-emulator-smoke.sh "$RUNNER_TEMP/igseek-legacy-debug/android-wrapper/app/build/outputs/apk/debug/app-debug.apk" android-wrapper/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/igseek-next-debug/android-wrapper/app/build/outputs/apk/debug/app-debug.apk"
       - if: failure()
         run: cat android-wrapper/app/build/outputs/androidTest-results/connected/debug/*xml | head -c 9000

@@ -2,7 +2,9 @@
 
 This is the active Android host for https://igseekai.vercel.app/. The APK in
 `.migration-backup` predates live theme updates and microphone permissions.
-The current app ID is `com.igseek.app`. Keep the original signing key for upgrades.
+The stable app ID is `com.igseek.mobile` (2.2.2, code 7). The older
+`com.igseek.app` remains a separate installation. Use a single authorized
+stable signing key for all future upgrades; see [native updates](NATIVE_UPDATE.md).
 
 Use JDK 17, Gradle 8.5 and Android SDK 34. From the repository root run
 
@@ -86,8 +88,8 @@ It selects IGseek temporarily only on an emulator and invokes Android's voice
 session service, then checks the native sheet's visible controls. It does not
 submit a question, record or upload any screen content.
 
-Version 2.2.1 (code 6) is the native assistant fix. Use the same APK signing key
-as the installed app for an in-place update. The existing CI artifact is a
-debug build; an APK signed with a different key cannot update the installed
-copy. Do not uninstall the existing app unless the user understands that local
+Version 2.2.1 (code 6) was the legacy native assistant fix. Use the same APK signing key
+as the installed app for an in-place update within the same application ID.
+A debug CI artifact is not a permanent public release; an APK signed with a
+different key cannot update the installed copy. Do not uninstall the existing app unless the user understands that local
 WebView data may be removed; a web deployment alone cannot install this feature.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_update_available">IGseek update available</string>
+    <string name="native_update_details">Version %1$s · %2$.1f MB. Your chats and settings will stay on this device.</string>
+    <string name="native_update_download">Download</string>
+    <string name="native_update_later">Later</string>
+    <string name="native_update_downloading">Downloading verified update</string>
+    <string name="native_update_preparing">Preparing Android installer</string>
+    <string name="native_update_ready">Update ready</string>
+    <string name="native_update_system_confirmation">Android will ask you to confirm installation. IGseek will never install an update without your approval.</string>
+    <string name="native_update_install">Install</string>
+    <string name="native_update_failed">Could not update</string>
+    <string name="native_update_download_failed">The download failed verification or could not finish. You can retry without changing your installed app.</string>
+    <string name="native_update_install_failed">Android could not install this update. Your current app remains installed. Do not uninstall it to bypass the error.</string>
+    <string name="native_update_retry">Retry</string>
+    <string name="native_update_permission_title">Allow update installation</string>
+    <string name="native_update_permission_denied">Android did not grant permission to install from IGseek. You can update later.</string>
+    <string name="native_update_permission_explanation">To install this verified APK, allow IGseek as an installation source in Android Settings. Android will still require confirmation.</string>
+    <string name="native_update_open_settings">Open Settings</string>
+    <string name="native_update_continue">Continue</string>
+</resources>

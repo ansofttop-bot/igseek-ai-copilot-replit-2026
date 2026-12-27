@@ -31,6 +31,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private val deviceBridge by lazy { DeviceBridge(this) }
+    private val nativeUpdater = lazy {
+        NativeApkUpdater(this,
+            canPresent = { splashHidden && biometricUnlocked && biometricLockOverlay == null &&
+                activePopupDialog == null && pendingAudio == null },
+            useDark = ::isDarkThemeChosen)
+    }
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var activePopupDialog: Dialog? = null
@@ -247,6 +253,7 @@ class MainActivity : AppCompatActivity() {
                     rootLayout.removeView(overlay)
                 } catch (_: Exception) {
                 }
+                if (nativeUpdater.isInitialized()) nativeUpdater.value.onVisible()
             }
             .start()
     }
@@ -447,6 +454,7 @@ class MainActivity : AppCompatActivity() {
                     rootLayout.removeView(overlay)
                 } catch (_: Exception) {
                 }
+                if (nativeUpdater.isInitialized()) nativeUpdater.value.onVisible()
             }
             .start()
     }
@@ -509,52 +517,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleNonHttpScheme(url: String?, targetView: WebView?): Boolean {
-        if (url.isNullOrBlank()) return false
-        val lower = url.lowercase()
+        if (url.isNullOrBlank()) return true
+        val webUrl = NativeWebNavigation.webUrl(url)
         // Third-party pages must not inherit the main window's storage bridge.
-        if (targetView === webView && !isAppOrigin(Uri.parse(url))) {
-            if (lower.startsWith("https://") || lower.startsWith("mailto:") || lower.startsWith("tel:")) {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        if (targetView === webView) {
+            if (webUrl != null && isAppOrigin(Uri.parse(webUrl))) return false
+            NativeWebNavigation.externalIntent(url)?.let { intent ->
+                runCatching { startActivity(intent) }
             }
             return true
         }
-        if (
-            lower.startsWith("http://") ||
-            lower.startsWith("https://") ||
-            lower.startsWith("about:") ||
-            lower.startsWith("blob:") ||
-            lower.startsWith("data:") ||
-            lower.startsWith("javascript:")
-        ) {
-            return false
+        // Keep ordinary web-based sign-in in its bridge-free popup. For
+        // intent: links only a verified web URL may be loaded: never dispatch
+        // arbitrary parsed actions/components/flags (including APK install).
+        if (webUrl != null || url == "about:blank" || url.startsWith("blob:") ||
+            url.startsWith("data:")) return false
+        if (url.startsWith("intent:", true)) {
+            NativeWebNavigation.webFallback(url)?.let { targetView?.loadUrl(it) }
+            return true
         }
-        if (lower.startsWith("intent:")) {
-            try {
-                val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-                val fallbackUrl = intent.getStringExtra("browser_fallback_url")
-                val dataStr = intent.dataString
-                val innerWebUrl = when {
-                    !dataStr.isNullOrBlank() && (dataStr.startsWith("http://", true) || dataStr.startsWith("https://", true)) -> dataStr
-                    !fallbackUrl.isNullOrBlank() && (fallbackUrl.startsWith("http://", true) || fallbackUrl.startsWith("https://", true)) -> fallbackUrl
-                    else -> null
-                }
-                if (innerWebUrl != null) {
-                    targetView?.loadUrl(innerWebUrl)
-                    return true
-                }
-                startActivity(intent)
-                return true
-            } catch (_: Exception) {
-                return true
-            }
+        NativeWebNavigation.externalIntent(url)?.let { intent ->
+            runCatching { startActivity(intent) }
         }
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            startActivity(intent)
-            true
-        } catch (_: Exception) {
-            true
-        }
+        return true
     }
 
     private fun openInAppPopup(resultMsg: Message?): Boolean {
@@ -859,9 +844,16 @@ class MainActivity : AppCompatActivity() {
             shouldRequireUnlockOnResume = false
             if (isBiometricLockEnabled()) showBiometricLock() else biometricUnlocked = true
         }
+        nativeUpdater.value.onResume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && nativeUpdater.isInitialized()) nativeUpdater.value.onVisible()
     }
 
     override fun onPause() {
+        if (nativeUpdater.isInitialized()) nativeUpdater.value.onPause()
         super.onPause()
         try {
             CookieManager.getInstance().flush()
@@ -870,6 +862,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (nativeUpdater.isInitialized()) nativeUpdater.value.close()
         if (::webView.isInitialized) deviceBridge.shutdown()
         super.onDestroy()
     }

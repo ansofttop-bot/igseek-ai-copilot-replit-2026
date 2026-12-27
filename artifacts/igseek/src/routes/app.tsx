@@ -1,3 +1,4 @@
+import { LocalTransferSetting } from "@/components/LocalTransferSetting";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
 import { readActiveChatSession, writeActiveChatSession } from "@/lib/active-chat-session";
 import { isInteractiveFeatureLanguage } from "@/lib/interactive-feature-intent";
@@ -11965,6 +11966,7 @@ function ProfileModal({
           <Sparkles className="h-5 w-5 shrink-0 text-brand" />
           <span><span className="block text-sm font-medium">{lang === "ru" ? "Помощник Pro" : "Pro Assistant"}</span><span className="block text-xs text-muted-foreground">{lang === "ru" ? "Брифинг · Inbox Zero · Автопилот" : "Briefing · Inbox Zero · Autopilot"}</span></span>
         </button>
+        {isFirebaseCloudAccount && <LocalTransferSetting key={user.id} owner={user.id} ru={lang === "ru"} />}
         <div data-push-settings><PushNotificationSettingsSection /></div>
       </ApkSettingsScreen>
     );
@@ -12429,6 +12431,7 @@ function ProfileModal({
             />
           ) : (
             <>
+              {isFirebaseCloudAccount && <LocalTransferSetting key={user.id} owner={user.id} ru={lang === "ru"} />}
               <div className="glass-card rounded-xl border border-border/80 bg-surface-elevated/40 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-medium text-foreground">
