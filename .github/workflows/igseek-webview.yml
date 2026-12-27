@@ -1,7 +1,14 @@
 name: IGseek Android WebView
 on:
   push:
-    paths: ['android-wrapper/**', '.github/workflows/igseek-webview.yml']
+    paths:
+      - 'android-wrapper/**'
+      - '.github/workflows/igseek-webview.yml'
+      - 'artifacts/igseek/src/components/LocalTransferSetting.tsx'
+      - 'artifacts/igseek/src/lib/local-transfer.ts'
+      - 'artifacts/igseek/src/lib/guided-tree.ts'
+      - 'artifacts/igseek/tests/local-transfer.test.ts'
+      - 'artifacts/igseek/tests/browser/local-transfer.mjs'
   workflow_dispatch:
 permissions:
   contents: read

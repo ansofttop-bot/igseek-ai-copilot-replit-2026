@@ -63,11 +63,14 @@ async function fixture(t,{old=false,other=false,width=390,theme="dark",apk=true}
   return r.continue();
  });
  const page=await ctx.newPage();page.setDefaultTimeout(15000);page.on("pageerror",e=>errors.push(e.message));
+ const label=old?"old-webview":other?"other-account":"new-client";
+ try {
  await page.goto(origin+"/__transfer_fixture_sign_in");
  await page.evaluate(async({email})=>{const f=await import("/src/lib/firebase.ts");await f.signInWithEmailAndPassword(f.auth,email,"local-fixture-only");},{email});
  await page.goto(origin+"/app?tab=chat",{waitUntil:"domcontentloaded"});
  await page.locator(".seek-welcome .seek-signal").waitFor({timeout:30000});
  await page.locator("#ig-launch").waitFor({state:"detached"});
+ await page.waitForFunction(async owner=>{const f=await import("/src/lib/firebase.ts");return f.auth.currentUser?.uid===owner;},owner);
  if(!other)await page.evaluate(async({chatRow,messageRow})=>{
    const f=await import("/src/lib/firebase-service.ts");
    f.writeLocalCollection("chats",{...f.readLocalCollection("chats"),[chatRow.id]:chatRow});
@@ -84,18 +87,47 @@ async function fixture(t,{old=false,other=false,width=390,theme="dark",apk=true}
  await page.locator("[data-workspace-menu]").first().click();
  await page.locator(".seek-drawer").waitFor();
  await page.locator(".seek-drawer").getByRole("button",{name:"Настройки",exact:true}).click();
- if(!apk)await page.getByRole("button",{name:"Аккаунт",exact:true}).click();
+ // The drawer opens SettingsView, a list of sections, for BOTH runtimes.
+ // Transfer lives in ProfileModal; the user must enter the Account section.
+ const settings=page.locator(".seek-settings");
+ await settings.waitFor();
+ await settings.getByText("Аккаунт",{exact:true}).click();
+ if(apk)await page.locator(".apk-settings-screen").waitFor();
  const panel=page.getByTestId("local-transfer");
  await panel.waitFor();
  await panel.getByRole("button",{name:/Перенос между версиями/}).click();
- return{page,panel,calls:()=>calls,errors};
+ return{page,panel,calls:()=>calls,errors,label,owner};
+ }catch(err){await diagnose(page,label,owner,"open-settings");throw err;}
 }
 async function shot(page,name){
  if(!process.env.IGSEEK_VISUAL_DIR)return;
  await mkdir(process.env.IGSEEK_VISUAL_DIR,{recursive:true});await page.screenshot({path:join(process.env.IGSEEK_VISUAL_DIR,name+".png"),animations:"disabled"});
 }
+// Only synthetic fixture pages are inspected. Record structural UI state and
+// auth matches as booleans; never log auth storage, tokens, input or archive text.
+async function diagnose(page,label,owner,stage){
+ try{
+  const result=await page.evaluate(async({owner})=>{
+   const f=await import("/src/lib/firebase.ts");
+   const safeText=el=>(el.getAttribute("aria-label")||el.innerText||"").replace(/IGSEEK1\.[A-Za-z0-9._-]+/g,"[encrypted package]").replace(/\s+/g," ").trim().slice(0,120);
+   const roots=[...document.querySelectorAll(".seek-drawer,.seek-settings,.apk-settings-screen,[data-testid=local-transfer],main[data-page]")].map(el=>{
+    const rect=el.getBoundingClientRect();
+    return {tag:el.tagName,className:typeof el.className==="string"?el.className.slice(0,120):"",visible:rect.width>0&&rect.height>0,page:el.getAttribute("data-page"),state:el.getAttribute("data-state"),
+     headings:[...el.querySelectorAll("h1,h2,[role=heading]")].slice(0,6).map(safeText),
+     buttons:[...el.querySelectorAll("button")].slice(0,20).map(b=>({label:safeText(b),disabled:b.disabled}))};
+   });
+   return {path:location.pathname,tab:new URLSearchParams(location.search).get("tab"),runtime:document.documentElement.dataset.runtime,
+    authMatchesOwner:f.auth.currentUser?.uid===owner,authPresent:!!f.auth.currentUser,ready:document.readyState,roots};
+  },{owner});
+  console.error("TRANSFER_DIAGNOSTIC",JSON.stringify({label,stage,...result}));
+  // Optional CI artifact: all user data on this page is a disposable local fixture.
+  await shot(page,label+"-"+stage+"-failure");
+ }catch(err){console.error("TRANSFER_DIAGNOSTIC unavailable",label,stage,err instanceof Error?err.message:"");}
+}
 test("old WebView export; separate new client reads copies and restores matching Rewind", {timeout:180000},async t=>{
- const old=await fixture(t,{old:true,width:320}),oldPanel=old.panel;
+ const clients=[];
+ try{
+ const old=await fixture(t,{old:true,width:320}),oldPanel=old.panel;clients.push(old);
  await oldPanel.getByText("Доступных записей: 4",{exact:true}).waitFor();
  const boxes=oldPanel.getByRole("checkbox");
  assert.equal(await boxes.count(),4);
@@ -112,7 +144,7 @@ test("old WebView export; separate new client reads copies and restores matching
  await oldPanel.getByTestId("local-transfer-status").filter({hasText:"Сохранение не подтверждено"}).waitFor();
  assert.equal(await old.page.evaluate(k=>localStorage.getItem(k),draftKey),sourceDraft);
  assert.equal(await old.page.evaluate(()=>localStorage.getItem("igseek:assistant-chat:v1:transfer-unrelated-account:draft")),"NEVER_INCLUDE");
- const target=await fixture(t,{theme:"light",width:390});
+ const target=await fixture(t,{theme:"light",width:390});clients.push(target);
  await target.panel.getByRole("button",{name:"Принять пакет",exact:true}).click();
  await target.panel.getByTestId("local-transfer-input").fill(packageText);
  await target.panel.getByTestId("local-transfer-password").fill(pass);
@@ -141,7 +173,7 @@ test("old WebView export; separate new client reads copies and restores matching
  await target.page.locator("[data-guided-draft]").filter({hasText:childStep.draft}).waitFor();
  await shot(target.page,"rewind-visible-restored");
  assert.equal(old.calls()+target.calls(),0);assert.deepEqual(old.errors,[]);assert.deepEqual(target.errors,[]);
- const other=await fixture(t,{other:true,width:390});
+ const other=await fixture(t,{other:true,width:390});clients.push(other);
  await other.panel.getByRole("button",{name:"Принять пакет",exact:true}).click();
  await other.panel.getByTestId("local-transfer-input").fill(packageText);
  await other.panel.getByTestId("local-transfer-password").fill(pass);
@@ -150,4 +182,8 @@ test("old WebView export; separate new client reads copies and restores matching
  assert.equal(await other.panel.getByTestId("local-transfer-commit").count(),0);
  assert.equal(await other.page.evaluate(k=>localStorage.getItem(k),draftKey),null);
  assert.equal(other.calls(),0);
+ }catch(err){
+   await Promise.all(clients.map(client=>diagnose(client.page,client.label,client.owner,"transfer-flow")));
+   throw err;
+ }
 });
