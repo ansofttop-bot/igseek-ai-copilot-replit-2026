@@ -9,17 +9,17 @@
  * --primary-foreground belong to the accent preference; never reset them globally.
  */
 :root {
-  --ig-ui-bg: #fff;
+  --ig-ui-bg: #f8f9fb;
   --ig-ui-panel: #fff;
-  --ig-ui-sunken: #f7f7f8;
-  --ig-ui-hover: #efeff0;
-  --ig-ui-selected: #e8e8ec;
-  --ig-ui-border: #e4e4e8;
-  --ig-ui-border-strong: #c5c6cd;
+  --ig-ui-sunken: #f0f2f5;
+  --ig-ui-hover: #e9edf2;
+  --ig-ui-selected: #e1e6ed;
+  --ig-ui-border: #dde1e7;
+  --ig-ui-border-strong: #c3c9d2;
   --ig-ui-field-edge: #868791;
-  --ig-ui-text: #181818;
-  --ig-ui-secondary: #39393e;
-  --ig-ui-muted: #595b65;
+  --ig-ui-text: #191b20;
+  --ig-ui-secondary: #383e48;
+  --ig-ui-muted: #555e6c;
   --ig-ui-inverse: #fff;
   --ig-ui-focus: #1642d0;
   --ig-ui-danger: #af2435;
@@ -27,9 +27,15 @@
   --ig-ui-success: #236548;
   --ig-ui-scrim: rgb(19 19 24 / 32%);
   --ig-ui-shadow: 0 2px 6px rgb(22 22 28 / 5%), 0 12px 30px rgb(22 22 28 / 9%);
-  --ig-ui-radius-sm: 6px;
-  --ig-ui-radius-md: 8px;
-  --ig-ui-radius-lg: 10px;
+  --ig-ui-edge: rgb(36 48 69 / 12%);
+  --ig-ui-sheen: rgb(255 255 255 / 84%);
+  --ig-ui-elevation: inset 0 1px var(--ig-ui-sheen), 0 2px 4px rgb(22 31 52 / 3%), 0 8px 24px -12px rgb(22 31 52 / 15%);
+  --ig-ui-haze: rgb(255 255 255 / 84%);
+  --ig-ui-rim: rgb(255 255 255 / 95%);
+  --ig-ui-lift: 0 2px 6px rgb(15 23 43 / 6%), 0 14px 42px -10px rgb(15 23 43 / 23%);
+  --ig-ui-radius-sm: 9px;
+  --ig-ui-radius-md: 12px;
+  --ig-ui-radius-lg: 18px;
   --ig-ui-control: 2rem;
   --ig-ui-touch: max(44px, 2.75rem);
   --ig-ui-gap-1: .25rem;
@@ -44,17 +50,23 @@
   --ig-ui-motion: var(--ig-motion-fast, 120ms) var(--ig-motion-ease-out, ease-out);
 }
 :root.dark {
-  --ig-ui-bg: #141415;
-  --ig-ui-panel: #1d1d1e;
-  --ig-ui-sunken: #111112;
-  --ig-ui-hover: #27272a;
-  --ig-ui-selected: #333337;
-  --ig-ui-border: #353539;
-  --ig-ui-border-strong: #4b4b52;
+  --ig-ui-bg: #141518;
+  --ig-ui-panel: #202226;
+  --ig-ui-sunken: #101114;
+  --ig-ui-hover: #2b2e34;
+  --ig-ui-selected: #353942;
+  --ig-ui-border: #34383f;
+  --ig-ui-edge: rgb(220 229 255 / 12%);
+  --ig-ui-sheen: rgb(245 248 255 / 5%);
+  --ig-ui-elevation: inset 0 1px var(--ig-ui-sheen), 0 2px 4px rgb(0 0 0 / 8%), 0 10px 24px -12px rgb(0 0 0 / 25%);
+  --ig-ui-haze: rgb(37 39 44 / 84%);
+  --ig-ui-rim: rgb(255 255 255 / 9%);
+  --ig-ui-lift: 0 3px 8px rgb(0 0 0 / 12%), 0 18px 48px -10px rgb(0 0 0 / 47%);
+  --ig-ui-border-strong: #505661;
   --ig-ui-field-edge: #797981;
   --ig-ui-text: #f7f7f8;
-  --ig-ui-secondary: #dedee2;
-  --ig-ui-muted: #b2b2ba;
+  --ig-ui-secondary: #dbdee5;
+  --ig-ui-muted: #afb6c2;
   --ig-ui-inverse: #181819;
   --ig-ui-focus: #8caaff;
   --ig-ui-danger: #ff9a9d;
@@ -117,7 +129,7 @@ html:root:is(.web-shell, .apk-shell, .light, .dark) {
   --seek-edge: var(--ig-ui-border-strong);
   --seek-satin: var(--ig-ui-panel);
   --seek-floating: var(--ig-ui-panel);
-  --seek-rim: inset 0 0 0 1px var(--ig-ui-border);
+  --seek-rim: inset 0 0 0 1px var(--ig-ui-edge), var(--ig-ui-elevation);
   --seek-shadow: var(--ig-ui-shadow);
   --seek-radius: var(--ig-ui-radius-lg);
   --seek-accent: var(--ig-ui-accent);
@@ -240,31 +252,12 @@ html [data-slot="input-group"] [data-slot="input-group-control"]:focus-visible {
   outline: 2px solid var(--ig-ui-focus);
   outline-offset: 2px;
 }
-:is(.ig-ui-menu, .ig-ui-popover, .ig-ui-sheet, .ig-ui-dialog, .igseek-dialog-content) {
-  background-color: var(--ig-ui-panel);
+.ig-ui-sheet {
+  background: var(--ig-ui-panel);
   color: var(--ig-ui-text);
   border-color: var(--ig-ui-border);
   box-shadow: var(--ig-ui-shadow);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
-:is(.ig-ui-menu, .ig-ui-popover) {
-  border-radius: var(--ig-ui-radius-md);
-  max-inline-size: min(calc(100vw - 1rem), var(--radix-popper-available-width, 100vw));
-}
-:is(.ig-ui-dialog, .igseek-dialog-content) {
-  border-radius: var(--ig-ui-radius-lg);
-  /* Keep each dialog’s authored width: editors legitimately open wider than confirmations. */
-}
-.ig-ui-menu { padding: .25rem; }
-.ig-ui-menu :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]) {
-  min-block-size: 2rem;
-  border-radius: var(--ig-ui-radius-sm);
-  font-size: var(--ig-ui-body);
-  line-height: 1.35;
-}
-.ig-ui-menu [data-highlighted] { background-color: var(--ig-ui-hover); color: var(--ig-ui-text); }
-.ig-ui-menu [aria-checked="true"] { font-weight: 600; }
 .ig-ui-tip {
   background: var(--ig-ui-text);
   color: var(--ig-ui-inverse);

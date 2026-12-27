@@ -58,7 +58,9 @@ for(const [width,height,theme] of [[320,660,"light"],[360,800,"dark"],[390,844,"
   assert.ok(await menu.locator(".ig-fox-menu-modes button").first().evaluate(e=>e.matches(":focus-visible")&&parseFloat(getComputedStyle(e).outlineWidth)>=2));
   assert.ok(await menu.evaluate(e=>e.clientWidth>=e.scrollWidth-1&&e.getBoundingClientRect().right<=innerWidth+1));
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  await capture("fox");await p.keyboard.press("Escape");await menu.waitFor({state:"hidden"});assert.ok(await fox.evaluate(e=>e===document.activeElement));
+  await capture("fox");await p.keyboard.press("Escape");await menu.waitFor({state:"hidden"});
+  // Radix restores focus in the unmount callback, after the portal disappears.
+  await fox.and(p.locator(":focus")).waitFor({timeout:1500});
   await go("more");
   const tiles=p.locator(".seek-directory .seek-grid button"); await tiles.first().waitFor();
   const wordBreaks=nodes=>{

@@ -126,12 +126,13 @@
 .seek-shell .ig-ux-shortcut {
   flex: 1;
   background: var(--seek-secondary);
-  padding: 10px 14px;
-  min-height: 46px;
+  padding: 10px 16px;
+  min-height: 48px;
+  box-shadow: var(--seek-rim);
   min-width: 0;
   gap: 8px;
-  border-radius: 16px;
-  font-size: 14px;
+  border-radius: var(--ig-ui-radius-lg);
+  font-size: .9375rem;
 }
 .seek-shell .ig-ux-shortcut > span {
   white-space: normal;
@@ -142,29 +143,28 @@
   flex: 1.2;
 }
 .seek-quick-dialog {
-  --border: transparent;
-  --surface: var(--seek-panel);
-}
-html body .igseek-dialog-content.seek-quick-dialog {
-  border: none;
-  background: var(--seek-panel);
+  --border: var(--ig-ui-border);
+  --surface: var(--ig-ui-panel);
 }
 .seek-quick-dialog [cmdk-root] {
-  background: var(--seek-secondary);
-  border-radius: 16px;
+  background: var(--ig-ui-panel);
+  border: 1px solid var(--ig-ui-edge);
+  border-radius: var(--ig-ui-radius-md);
 }
 .seek-quick-dialog [cmdk-item] {
-  min-height: 42px;
+  min-height: var(--ig-ui-touch);
   padding-inline: 12px;
-  font-size: 15px;
+  gap: 12px;
+  border-radius: var(--ig-ui-radius-sm);
+  font-size: var(--ig-ui-body);
 }
 .seek-quick-dialog [cmdk-item][data-selected="true"] {
-  background: var(--seek-tint);
-  color: var(--seek-link);
+  background: var(--ig-ui-hover);
+  color: var(--ig-ui-text);
 }
 .seek-quick-dialog [cmdk-list] {
   max-height: min(320px, 36dvh);
-  background: var(--seek-secondary);
+  padding: 5px;
 }
 .seek-quick-dialog [cmdk-input-wrapper] {
   border: none;
@@ -187,7 +187,11 @@ html body .igseek-dialog-content.seek-quick-dialog {
   flex-shrink: 0;
 }
 .seek-shell .ig-ux-shortcut kbd {
-  font-size: 12px;
+  font-size: .75rem;
+  color: var(--ig-ui-muted);
+  background: var(--ig-ui-sunken);
+  padding: 3px 6px;
+  border-radius: 6px;
 }
 :is(.seek-shell, .seek-drawer, .seek-settings, .seek-menu) button {
   cursor: pointer;
@@ -659,105 +663,6 @@ html .seek-suggestions::-webkit-scrollbar-track {
   color: var(--seek-link);
   background: var(--seek-secondary);
 }
-.seek-picker,
-.seek-menu {
-  max-height: max(100px, calc(var(--ig-keyboard-height, 100dvh) - 204px));
-  overflow: auto;
-  border-radius: var(--seek-radius);
-  padding: 7px;
-  background: var(--seek-floating);
-  backdrop-filter: blur(24px);
-  box-shadow: var(--seek-rim), var(--seek-shadow);
-}
-.seek-shell:has(.seek-picker) .seek-scroll {
-  opacity: .52;
-}
-.seek-picker {
-  position: absolute;
-  inset-inline-start: 0;
-  bottom: calc(100% + 11px);
-  width: 100%;
-  z-index: 5;
-  overscroll-behavior: contain;
-}
-.seek-picker h2 {
-  font-size: 15px;
-  line-height: 1.4;
-  color: var(--seek-muted);
-  margin: 8px 12px;
-}
-.seek-picker button,
-.seek-menu button {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  text-align: start;
-  padding: 8px 14px;
-  min-height: 51px;
-  border-radius: 16px;
-  font-size: 17px;
-}
-.seek-picker button[aria-pressed="true"] {
-  background: var(--seek-tint);
-  color: var(--seek-link);
-}
-.seek-picker button > span {
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.seek-picker button svg,
-.seek-menu button svg {
-  width: 23px;
-  height: 23px;
-  flex-shrink: 0;
-}
-.seek-picker button > span + svg {
-  margin-inline-start: auto;
-}
-.seek-plugins {
-  max-height: clamp(100px, calc(var(--ig-keyboard-height, 100dvh) - 244px), 362px);
-}
-.seek-plugins [data-research-menu],
-.seek-option {
-  display: contents;
-}
-.seek-plugins [data-research-menu] button {
-  color: inherit;
-}
-.seek-picker button > span svg,
-.seek-plugins [data-research-menu] svg {
-  color: var(--seek-icon);
-}
-.seek-attach {
-  width: min(282px, 100%);
-  max-height: max(100px, calc(var(--ig-keyboard-height, 100dvh) - 200px));
-}
-.seek-attach button {
-  min-height: 48px;
-  padding: 5px 9px;
-}
-.seek-attach button > span {
-  width: 40px;
-  height: 40px;
-  background: var(--seek-raised);
-  border-radius: 50%;
-}
-.seek-menu {
-  z-index: 155;
-  min-width: 195px;
-  max-width: calc(100vw - 28px);
-  border-radius: var(--seek-radius);
-}
-.seek-menu button {
-  font-size: 16px;
-  min-height: 46px;
-}
-.seek-menu button svg {
-  width: 19px;
-  height: 19px;
-}
 .seek-search {
   min-height: 56px;
   justify-content: space-between;
@@ -811,14 +716,12 @@ html .seek-suggestions::-webkit-scrollbar-track {
 .seek-shade {
   position: fixed;
   inset: 0;
-  background: #0006;
+  background: var(--ig-ui-scrim);
   z-index: 100;
-  backdrop-filter: blur(19px);
 }
 /* Workspace drawer. Keep its header and actions outside the scrolling history. */
 .seek-drawer-shade {
-  background: #0005;
-  backdrop-filter: blur(5px);
+  background: var(--ig-ui-scrim);
 }
 .seek-drawer {
   --drawer-line: color-mix(in srgb, var(--seek-ink) 10%, transparent);
@@ -1287,7 +1190,8 @@ html .seek-suggestions::-webkit-scrollbar-track {
 }
 .seek-files article {
   background: var(--seek-secondary);
-  border-radius: 20px;
+  border-radius: var(--ig-ui-radius-lg);
+  box-shadow: inset 0 0 0 1px var(--ig-ui-edge);
   overflow: hidden;
   min-width: 0;
 }
@@ -1372,9 +1276,12 @@ html .seek-suggestions::-webkit-scrollbar-track {
   height: 44px;
 }
 .seek-project {
-  padding: 0;
   gap: 13px;
-  margin-bottom: 15px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: var(--ig-ui-panel);
+  border: 1px solid var(--ig-ui-edge);
+  border-radius: var(--ig-ui-radius-lg);
 }
 .seek-project > span {
   display: grid;
@@ -1386,7 +1293,7 @@ html .seek-suggestions::-webkit-scrollbar-track {
   background: var(--seek-tint);
 }
 .seek-project button {
-  font-size: 17px !important;
+  font-size: .9375rem;
 }
 .seek-create {
   display: flex;
@@ -1488,15 +1395,13 @@ html .seek-suggestions::-webkit-scrollbar-track {
   :is(
       .seek-head,
       .seek-actions,
-      .seek-menu,
-      .seek-picker,
       .seek-settings section,
-      .seek-compose,
       .seek-search,
-      .seek-buttons,
-      .seek-filters
+      .seek-buttons
     )
     button:enabled:hover,
+  .seek-compose > button:enabled:hover,
+  .seek-filters button[aria-pressed=false]:hover,
   .seek-shell .ig-ux-shortcut:hover {
     background-color: var(--seek-raised);
   }
@@ -1551,13 +1456,12 @@ html .seek-suggestions::-webkit-scrollbar-track {
   .seek-pages {
     display: none;
   }
-  .seek-grid,
   .seek-files {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .seek-settings {
     height: min(90dvh, 860px);
-    border-radius: 30px;
+    border-radius: 24px;
   }
   .seek-head {
     max-width: 1360px;
@@ -1702,8 +1606,8 @@ html .seek-suggestions::-webkit-scrollbar-track {
   box-shadow: none !important;
 }
 .ig-auth-screen .igseek-auth-card {
-  --border: transparent;
-  --surface: var(--seek-panel);
+  --border: var(--ig-ui-border);
+  --surface: var(--ig-ui-panel);
   --surface-elevated: var(--seek-raised);
 }
 .ig-auth-screen .ig-auth-modes {
@@ -2136,18 +2040,7 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   .seek-start article { font-size: 14px; margin-block: 10px; }
 }
 
-/* The More grid keeps its existing layout and surrounding chrome. */
-:root.dark .seek-shell:has(.seek-grid) {
-  --seek-panel: #1d1d20;
-}
-.seek-shell:has(.seek-grid) .seek-head svg {
-  width: 23px;
-  height: 23px;
-  stroke-width: 2;
-}
-.seek-grid button,
-.seek-shell .ig-ux-shortcut,
-.seek-files article,
+/* Shared surfaces for lists and controls outside the conversation. */
 .seek-shell .ig-task-grid button,
 .seek-root .seek-secondary :is(.glass-card, .ig-page-card),
 .seek-library .glass-card,
@@ -2158,17 +2051,16 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   background: var(--seek-secondary);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--seek-ink) 4%, transparent);
 }
-.seek-grid .seek-tile-icon,
 .seek-shell .ig-task-grid button > span:first-child,
 .seek-project > span {
   color: var(--seek-ink);
   background: var(--seek-line);
   box-shadow: inset 0 1px 1px #ffffff08;
 }
-.seek-shell:not(:has(.seek-grid)) .seek-round,
-.seek-shell:not(:has(.seek-grid)) .seek-actions,
+.seek-shell .seek-head > .seek-round,
+.seek-shell .seek-head > .seek-actions:not(:empty),
 .seek-settings :is(.seek-round, .seek-actions),
-.seek-shell:not(:has(.seek-grid)) > .seek-search,
+.seek-shell > .seek-search,
 .seek-settings .seek-search,
 .seek-shell .ig-flow-header > div:first-child > button,
 .seek-shell .ig-flow-actions > button[aria-label="GitHub"],
@@ -2176,6 +2068,13 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   background: var(--seek-satin);
   box-shadow: var(--seek-rim);
 }
+.seek-shell > .seek-search {
+  border-radius: var(--ig-ui-radius-lg);
+  min-height: 52px;
+  gap: 2px;
+}
+.seek-shell > .seek-search input { font-size: 1rem; text-align: start; }
+.seek-shell > .seek-search > svg { padding: 12px; }
 .seek-shell .seek-suggestion {
   border-radius: 22px;
   border-color: transparent;
@@ -2187,14 +2086,6 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   background: var(--seek-line);
 }
 .seek-round { -webkit-touch-callout: none; user-select: none; }
-.seek-picker button > span svg,
-.seek-plugins [data-research-menu] svg {
-  color: var(--seek-ink);
-  stroke-width: 1.65;
-  width: 20px;
-  height: 20px;
-}
-
 /* Mini actions scroll independently of the conversation. */
 .seek-chips {
   display: flex;
@@ -2230,10 +2121,23 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   color: var(--seek-muted);
   stroke-width: 1.7;
 }
-.seek-chips button[aria-pressed="true"], .seek-filters button[aria-pressed="true"] {
+.seek-chips button[aria-pressed="true"] {
   color: var(--seek-link);
   background: var(--seek-tint);
   box-shadow: inset 0 0 0 1px var(--seek-tint);
+}
+.seek-filters button {
+  box-shadow: inset 0 0 0 1px var(--ig-ui-edge);
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  padding: 7px 14px;
+}
+.seek-filters button[aria-pressed="true"] {
+  color: var(--ig-ui-on-accent);
+  background: var(--ig-ui-accent);
+  font-weight: 550;
 }
 .seek-chips button[aria-pressed="true"] svg { color: inherit; }
 .seek-shell .seek-chips button:focus-visible { outline-offset: -3px; }
@@ -2261,8 +2165,7 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 .seek-choice-shade {
   position: fixed;
   inset: 0;
-  background: #0003;
-  backdrop-filter: blur(3px);
+  background: var(--ig-ui-scrim);
   z-index: 125;
 }
 .seek-choice {
@@ -2276,11 +2179,9 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   width: min(calc(100vw - 28px), 382px);
   max-height: calc(var(--ig-keyboard-height, 100dvh) - max(env(safe-area-inset-top), 8dvh) - 30px - env(safe-area-inset-bottom));
   border-radius: 22px;
-  background: var(--seek-floating);
-  box-shadow: var(--seek-rim), var(--seek-shadow);
-  backdrop-filter: blur(30px);
+  border: 1px solid var(--ig-ui-edge);
   color: var(--seek-ink);
-  font: 400 16px/1.35 var(--seek-font);
+  font: 450 .9375rem/1.4 var(--seek-font);
   overflow: hidden;
 }
 .seek-choice header,
@@ -2291,7 +2192,7 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 }
 .seek-choice header {
   flex: none;
-  padding: 9px 10px 6px 21px;
+  padding: 8px 8px 6px 20px;
 }
 .seek-choice header:has(button:first-child) { padding-inline-start: 9px; }
 .seek-choice h2 {
@@ -2325,9 +2226,10 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 }
 .seek-choice-body button {
   width: 100%;
-  min-height: 51px;
-  padding: 12px 14px;
-  border-radius: 16px;
+  min-height: var(--ig-ui-touch);
+  padding: 10px 12px;
+  gap: 12px;
+  border-radius: var(--ig-ui-radius-md);
   overflow-wrap: anywhere;
 }
 .seek-choice small {
@@ -2335,21 +2237,16 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   font-size: 13px;
   color: var(--seek-muted);
 }
-.seek-choice span small { margin-top: 4px; }
+.seek-choice span small { margin-top: 2px; font-weight: 400; }
 .seek-choice svg {
   width: 19px;
   height: 19px;
   flex: none;
   stroke-width: 1.7;
 }
-.seek-choice-body svg { margin-inline-start: auto; color: var(--seek-muted); }
+.seek-choice-body svg:last-child { margin-inline-start: auto; color: var(--seek-muted); }
 .seek-choice-body img { width: 24px; height: 24px; object-fit: contain; }
 :root.dark .seek-choice-body img[src*="kimi"] { filter: brightness(0) invert(1); }
-.seek-choice-body button[aria-pressed="true"] { background: var(--seek-line); }
-.seek-choice button[aria-pressed="true"] svg { color: var(--seek-link); stroke-width: 2.2; }
-@media (hover: hover) {
-  .seek-choice-body button:hover { background: var(--seek-line); }
-}
 .seek-choice-links {
   border-top: 1px solid var(--seek-line);
   margin-top: 8px;
@@ -2361,19 +2258,20 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   text-align: end;
   max-width: 42%;
 }
-.seek-choice-link svg { margin: 0; width: 16px; }
+.seek-choice-body .seek-choice-link svg:last-child { margin: 0; width: 16px; }
 .seek-choice-body button > span, .seek-choice-link small { overflow-wrap: anywhere; min-width: 0; }
 @container model-list (max-width: 19rem) {
   .seek-choice .seek-choice-link {
     display: grid;
-    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-columns: auto minmax(0,1fr) auto;
     gap: 2px 8px;
     padding-block: 9px;
   }
   .seek-choice-link small { margin: 0; max-width: none; text-align: start; }
-  .seek-choice-link svg { grid-area: 1 / 2 / 3; }
+  .seek-choice-link svg:first-child { grid-area: 1 / 1 / 3; }
+  .seek-choice-link svg:last-child { grid-area: 1 / 3 / 3; }
 }
-[dir="rtl"] :is(.seek-choice-link, .seek-choice header button:first-child) svg { transform: scaleX(-1); }
+[dir="rtl"] :is(.seek-choice-link, .seek-choice header button:first-child) svg:last-child { transform: scaleX(-1); }
 /* Keep the conversation and portalled sheets inside the same visible viewport.
    Follow the OS resize directly; a second height transition trails the keyboard. */
 .seek-root, .seek-settings, .seek-drawer { top: var(--ig-keyboard-top, 0px); }
@@ -2408,7 +2306,6 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   .seek-settings > .seek-scroll, html.apk-shell .seek-shell .ig-tab-content {
     animation: seek-shade-in 170ms ease-out;
   }
-  .seek-picker { transform-origin: bottom; animation: seek-panel-in 140ms ease-out; }
   .seek-plus svg { transition: transform 155ms ease-out; }
   .seek-compose > :is(.seek-model, .seek-send) { animation: seek-shade-in 140ms ease-out; }
   @keyframes seek-float-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
@@ -2453,43 +2350,114 @@ html body .ig-skills-search input:focus-visible { outline: none; }
 /* Don't stack a square text-field focus ring inside a rounded search bar. */
 .seek-search:focus-within { outline: 2px solid var(--seek-link); outline-offset: -2px; }
 .seek-search input:focus-visible { outline: none; }
-.seek-directory { width: min(calc(100% - 2 * var(--seek-gutter)), var(--seek-content)); margin-inline: auto; }
-.seek-directory section + section { margin-block-start: 1.4rem; }
-.seek-directory h2 { font-size: .9375rem; font-weight: 600; letter-spacing: -.015em; margin: 0 0 .65rem 2px; }
-.seek-directory .seek-grid { width: 100%; gap: .5rem; grid-auto-rows: auto; padding: 0; }
-.seek-directory .seek-grid button {
+/* The same list works for browsing and a filtered result. Keep the two
+   short groups together on wide displays, in source order on phones. */
+.seek-directory {
   display: grid;
-  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: start;
+  gap: 20px;
+  width: min(calc(100% - 2 * var(--seek-gutter)), var(--seek-content));
+  margin-inline: auto;
+  padding-bottom: 12px;
+}
+.seek-directory section { min-width: 0; }
+.seek-directory h2 {
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--ig-ui-secondary);
+  margin: 0 0 8px;
+  padding-inline: 8px;
+}
+.seek-directory .seek-grid {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+  gap: 0;
+  padding: 5px;
+  background: var(--ig-ui-panel);
+  border-radius: var(--ig-ui-radius-lg);
+  border: 1px solid var(--ig-ui-edge);
+  box-shadow: var(--ig-ui-elevation);
+}
+.seek-directory .seek-grid button {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: .65rem;
-  min-height: 3.75rem;
-  padding: .65rem .75rem;
-  border-radius: 15px;
-  font-weight: 500;
+  gap: 12px;
+  min-height: max(48px, 3rem);
+  padding: 8px 10px;
+  border-radius: var(--ig-ui-radius-md);
+  text-align: start;
+  font-weight: 480;
   font-size: .9375rem;
+  line-height: 1.4;
+  color: var(--ig-ui-text);
+  background: transparent;
+  box-shadow: none;
 }
-.seek-directory .seek-grid button > svg { position: static; width: .875rem; height: .875rem; }
-.seek-directory .seek-tile-icon { width: 32px; height: 32px; border-radius: 10px; }
-.seek-directory .seek-tile-icon svg { width: 18px; height: 18px; }
-@media (min-width: 700px) {
-  .seek-directory .seek-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .seek-directory .seek-grid:has(> button:nth-child(4):last-child) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.seek-directory .seek-grid button + button::before {
+  position: absolute;
+  content: "";
+  inset: 0;
+  inset-inline: 46px 10px;
+  height: 1px;
+  background: var(--ig-ui-edge);
 }
-@media (max-width: 420px) {
-  .seek-directory .seek-grid button { grid-template-columns: auto minmax(0,1fr); gap: .5rem; padding-inline: .55rem; font-size: .875rem; }
-  .seek-directory .seek-grid button > svg { display: none; }
+.seek-directory .seek-grid button > svg {
+  position: static;
+  width: 16px;
+  height: 16px;
+  color: var(--ig-ui-muted);
+}
+.seek-directory .seek-tile-icon {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ig-ui-secondary);
+}
+.seek-directory .seek-tile-icon svg { width: 19px; height: 19px; stroke-width: 1.7; }
+:dir(rtl) :is(.seek-directory .seek-grid button, .seek-settings section button) > svg:last-child { transform: scaleX(-1); }
+@media (min-width: 43rem) {
+  .seek-directory:has(section + section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seek-directory:has(section:nth-child(3)) section:nth-child(2) { grid-area: 1 / 2 / span 2; }
+}
+@media (hover: hover) {
+  .seek-directory .seek-grid button:hover { background: var(--ig-ui-hover); }
+}
+.seek-directory .seek-grid button:active { background: var(--ig-ui-selected); }
+@media (forced-colors: active) {
+  .seek-directory .seek-grid { border-color: CanvasText; }
 }
 
 /* Separate the editable prompt from the sample answer, not just by font weight. */
 .seek-intro h1 { max-width: 27ch; font-size: clamp(1.5rem, 3.3vw, 2.45rem); line-height: 1.11; }
 .seek-guest-open { display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:44px;margin-top:.75rem;padding:0 1.15rem;border-radius:2rem;background:var(--seek-ink);color:var(--seek-bg);font-size:.94rem;font-weight:650;text-decoration:none; }
 .seek-guest-open:focus-visible { outline:2px solid var(--seek-accent);outline-offset:3px; }
-.seek-intro .seek-start { padding: .5rem; border-radius: 22px; }
-.seek-start article { margin: .5rem 0; padding: 1rem; border-radius: 14px; background: var(--seek-bg); }
+.seek-intro .seek-start {
+  padding: .5rem;
+  border-radius: 22px;
+  border: 1px solid var(--ig-ui-edge);
+  background: var(--ig-ui-panel);
+  box-shadow: var(--ig-ui-elevation);
+}
+.seek-start > [role=group] {
+  background: var(--ig-ui-sunken);
+  padding: 4px;
+  border-radius: 15px;
+}
+.seek-start > [role=group] button { border-radius: var(--ig-ui-radius-md); }
+.seek-start > [role=group] button[aria-pressed=true] {
+  background: var(--ig-ui-panel);
+  box-shadow: var(--seek-rim);
+}
+.seek-start article { margin: .25rem 0; padding: 1rem; }
 .seek-start article strong { font-size: 1rem; line-height: 1.4; letter-spacing: -.015em; }
-.seek-start article small { margin-top: .55rem; font-size: .75rem; font-weight: 600; color: var(--seek-link); }
+.seek-start article small { margin-top: .55rem; font-size: .8125rem; font-weight: 600; color: var(--ig-ui-secondary); }
 .seek-start article span { line-height: 1.45; color: var(--seek-muted); }
-.seek-start footer button { border-radius: 14px; }
+.seek-start footer button { border-radius: var(--ig-ui-radius-md); }
+.seek-start footer button:last-child { box-shadow: inset 0 0 0 1px var(--ig-ui-edge); }
 
 /* Shared reading target for the three "nothing here yet" collections. */
 .seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state {
@@ -2497,13 +2465,15 @@ html body .ig-skills-search input:focus-visible { outline: none; }
   min-height: clamp(9rem, 23dvh, 14rem);
   padding: 1.5rem;
   gap: .35rem;
-  background: var(--seek-secondary);
-  border: 1px solid var(--seek-line);
-  border-radius: var(--seek-radius);
+  background: var(--ig-ui-panel);
+  border: 1px solid var(--ig-ui-edge);
+  border-radius: var(--ig-ui-radius-lg);
+  box-shadow: var(--ig-ui-elevation);
 }
 .seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state > svg {
   box-sizing: content-box; padding: .65rem; width: 1.25rem; height: 1.25rem;
-  margin-bottom: .35rem; background: var(--seek-line); color: var(--seek-icon); border-radius: 14px;
+  margin-bottom: .5rem; background: var(--ig-ui-sunken); color: var(--ig-ui-secondary); border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--ig-ui-edge); stroke-width: 1.7;
 }
 .seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state strong { font-size: 1rem; font-weight: 600; }
 .seek-shell :is(.seek-library, .seek-secondary) .ig-ux-state p { font-size: .875rem; line-height: 1.5; color: var(--seek-muted); text-wrap: pretty; }

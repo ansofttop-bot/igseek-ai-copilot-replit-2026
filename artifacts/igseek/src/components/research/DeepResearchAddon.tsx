@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { createPortal } from "react-dom";
 import { isUserProStatus } from "@/lib/prompt-limits";
 
@@ -248,7 +249,9 @@ export function DeepResearchAddon({scope}:{scope:string}) {
               enabled ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <TelescopeIcon size={21} className={enabled ? "text-primary" : ""} />{menuHost.hasAttribute("data-research-menu") && researchLabel}
+            <TelescopeIcon size={21} className={enabled ? "text-primary" : ""} />{menuHost.hasAttribute("data-research-menu") && (
+              <><span>{researchLabel}</span>{enabled && <Check size={18} aria-hidden="true" />}</>
+            )}
           </button>,
           menuHost,
         )}

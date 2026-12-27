@@ -108,8 +108,7 @@ function makePreset(
 
 /**
  * Curated IGseek accent presets.
- * The base theme always remains pure Black (#09090b) or pure White (#ffffff);
- * accents tint interactive elements, focus highlights, badges, and live shaders.
+ * Surface colors come from the theme. Accents tint interactive elements, focus highlights, badges, and live shaders.
  */
 const SIGNATURE_PRESET: AccentPreset = makePreset(
   "default",
@@ -315,7 +314,7 @@ export function syncSystemChromeForTheme(theme: Theme) {
   if (typeof document === "undefined") return;
   const isDark = theme === "dark";
   const root = document.documentElement;
-  const bg = isDark ? "#09090B" : root.classList.contains("apk-shell") ? "#F8F8FA" : "#FFFFFF";
+  const bg = isDark ? "#141518" : "#F8F9FB";
   root.style.setProperty("--ig-window-bg", bg);
 
   root.style.colorScheme = isDark ? "dark" : "only light";

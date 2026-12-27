@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import "@/styles/model-sheet-legacy.css";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeft, Check, ChevronRight, Lock, X } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronRight, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
@@ -25,6 +24,8 @@ const hints: Record<string, string> = {
 };
 const pages = { main: "AI Model", models: "More models", effort: "Reasoning level", agent: "Agent" };
 type Page = keyof typeof pages;
+const modelIcons: Record<string, typeof Orbit> = { instinct: Orbit, chat: MessageCircle, f1: Zap };
+const linkIcons = { models: Layers, effort: SlidersHorizontal, agent: Bot };
 
 export function ApkModelAgentSheet({
   open,
@@ -101,16 +102,17 @@ export function ApkModelAgentSheet({
   };
   const currentModel = isUltra && ULTRA_FLAGSHIP_MODELS.find((item) => item.id === ultraModel);
   const activeLevel = isPro ? effort : "low";
-  const link = (target: Page, detail: string) => (
-    <button
-      className="seek-choice-link"
-      onClick={() => changePage(target)}
-    >
-      <span>{t(pages[target])}</span>
-      <small>{detail}</small>
-      <ChevronRight aria-hidden="true" />
-    </button>
-  );
+  const link = (target: keyof typeof linkIcons, detail: string) => {
+    const Icon = linkIcons[target];
+    return (
+      <button className="seek-choice-link" onClick={() => changePage(target)}>
+        <Icon className="seek-choice-icon" aria-hidden="true" />
+        <span>{t(pages[target])}</span>
+        <small>{detail}</small>
+        <ChevronRight aria-hidden="true" />
+      </button>
+    );
+  };
 
   return (
     <Dialog.Root
@@ -158,19 +160,19 @@ export function ApkModelAgentSheet({
           <div className="seek-choice-body" ref={bodyRef} key={page} data-level={page === "main" ? "root" : "detail"}>
             {page === "main" && (
               <>
-                {models.map((item) => (
-                  <button
-                    key={item.id}
-                    aria-pressed={model === item.id}
-                    onClick={() => onSelectModel(item.id)}
-                  >
-                    <span>
-                      {item.name}
-                      <small>{t(hints[item.id] ?? item.tag)}</small>
-                    </span>
-                    {model === item.id && <Check />}
-                  </button>
-                ))}
+                {models.map((item) => {
+                  const Icon = modelIcons[item.id] ?? Layers;
+                  return (
+                    <button key={item.id} aria-pressed={model === item.id} onClick={() => onSelectModel(item.id)}>
+                      <Icon className="seek-choice-icon" aria-hidden="true" />
+                      <span>
+                        {item.name}
+                        <small>{t(hints[item.id] ?? item.tag)}</small>
+                      </span>
+                      {model === item.id && <Check aria-hidden="true" />}
+                    </button>
+                  );
+                })}
                 <div className="seek-choice-links">
                   {onSelectUltraModel && link("models", currentModel ? currentModel.name : t("Auto"))}
                   {onSelectEffort && link("effort", t(levels[activeLevel]))}

@@ -1,0 +1,229 @@
+/* One material for body-mounted portals and the inline attachment picker.
+   Persistent surfaces stay matte. Without filters all panels start opaque. */
+:root {
+  --ig-float-fill: var(--ig-ui-panel);
+  --ig-float-filter: none;
+  --ig-float-shine: none;
+  --ig-menu-row: max(40px, 2.5rem);
+  --ig-menu-type: .90625rem;
+  --ig-menu-ink: color-mix(in srgb, var(--ig-ui-text) 68%, var(--ig-ui-accent));
+  --ig-menu-highlight: color-mix(in srgb, var(--ig-ui-accent) 9%, transparent);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not (forced-colors: active) {
+    :root {
+      --ig-float-fill: var(--ig-ui-haze);
+      --ig-float-filter: blur(26px) saturate(135%);
+      --ig-float-shine: linear-gradient(150deg, var(--ig-ui-sheen), transparent 46%);
+    }
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --ig-float-fill: var(--ig-ui-panel);
+    --ig-float-filter: none;
+    --ig-float-shine: none;
+  }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  :root { --ig-menu-row: var(--ig-ui-touch); --ig-menu-type: .9375rem; }
+}
+
+html body :is(.seek-picker, .seek-menu, .ig-ui-menu, .ig-ui-popover, .ig-model-sheet,
+  .ig-window, .ig-ui-dialog, .igseek-dialog-content, .ig-terms-sheet, .ig-reply-versions,
+  .ig-profile-panel[role=dialog], .ig-key-sheet) {
+  color: var(--ig-ui-text);
+  background: var(--ig-float-shine), var(--ig-float-fill);
+  border-color: var(--ig-ui-edge);
+  box-shadow: inset 0 1px var(--ig-ui-rim), var(--ig-ui-lift);
+  -webkit-backdrop-filter: var(--ig-float-filter);
+  backdrop-filter: var(--ig-float-filter);
+}
+html.web-shell body .igseek-dialog-overlay, .ig-ui-overlay { background: var(--ig-ui-scrim); }
+:is(.ig-ui-popover, .ig-ui-menu, .seek-picker, .seek-menu) {
+  border: 1px solid var(--ig-ui-edge);
+  border-radius: var(--ig-ui-radius-lg);
+  max-inline-size: min(calc(100vw - 1.5rem), var(--radix-popper-available-width, 100vw));
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding: 7px;
+}
+:is(.ig-ui-menu, .seek-picker, .seek-menu) {
+  padding: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font: 450 var(--ig-menu-type)/1.4 var(--ig-ui-font);
+  letter-spacing: -.01em;
+}
+.ig-ui-menu {
+  max-block-size: min(var(--ig-window-room), var(--radix-popper-available-height, 100dvh));
+}
+.ig-ui-menu :is([role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]) {
+  min-block-size: var(--ig-menu-row);
+  border-radius: var(--ig-ui-radius-md);
+  font-size: inherit;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ig-ui-menu [aria-checked=true] { background-color: var(--ig-menu-highlight); font-weight: 600; }
+.ig-ui-menu [data-highlighted] { background-color: var(--ig-ui-hover); color: var(--ig-ui-text); }
+.ig-language-list { z-index: 155; width: 12rem; }
+.ig-language-list [role=menuitemradio] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  color: var(--ig-menu-ink);
+  cursor: pointer;
+  outline-offset: -2px;
+}
+.seek-menu {
+  z-index: 155;
+  min-inline-size: min(14rem, calc(100vw - 28px));
+  max-inline-size: min(21rem, calc(100vw - 28px));
+  max-block-size: min(var(--ig-window-room), var(--radix-popover-content-available-height, 100dvh));
+}
+.seek-picker {
+  position: absolute;
+  z-index: 5;
+  inset-inline-start: 0;
+  bottom: calc(100% + 10px);
+  inline-size: min(100%, 17rem);
+  /* An absolute child's 100% is the actual form height, including draft
+     lines and file previews. Reserve the gap and bottom inset separately. */
+  --picker-room: max(64px, calc(var(--ig-window-room) - 100% - 24px));
+  max-block-size: min(30.5rem, var(--picker-room));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform-origin: bottom left;
+}
+.seek-picker:dir(rtl) { transform-origin: bottom right; }
+.seek-picker.seek-plugins {
+  inline-size: min(100%, 20.5rem);
+}
+.seek-picker-items {
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding: 5px;
+}
+html[data-ig-keyboard-open] .seek-compose:has(> .seek-picker) > textarea {
+  max-block-size: clamp(36px, calc(var(--ig-view-height) - 330px), 164px);
+  overflow-y: auto !important; /* override the editor's inline fit while the picker is open */
+}
+.seek-option, .seek-plugins [data-research-menu] { display: contents; }
+.seek-picker-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  min-height: 36px;
+  padding-inline: 10px;
+}
+.seek-picker-title:has(button) { padding-inline-start: 0; }
+.seek-picker-title h2 {
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--ig-ui-secondary);
+}
+.seek-picker-title button {
+  display: grid;
+  place-items: center;
+  width: var(--ig-menu-row);
+  height: var(--ig-menu-row);
+  border-radius: var(--ig-ui-radius-md);
+}
+.seek-menu-divider, .ig-ui-menu [role=separator] {
+  height: 1px;
+  border: 0;
+  margin: 5px 8px;
+  background: var(--ig-ui-edge);
+}
+.seek-menu > button, .seek-picker .seek-option button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: var(--ig-menu-row);
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--ig-ui-radius-md);
+  line-height: 1.4;
+  text-align: start;
+  color: var(--ig-ui-text);
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+  scroll-margin-block: 4px;
+}
+:is(.seek-picker, .seek-menu) button > span { min-inline-size: 0; flex: 1; }
+:is(.seek-picker, .seek-menu) button > svg {
+  flex: none;
+  inline-size: 19px;
+  block-size: 19px;
+  color: var(--ig-ui-secondary);
+  stroke-width: 1.7;
+}
+.seek-picker [data-disclosure] svg:last-child { width: 16px; color: var(--ig-ui-muted); }
+.seek-picker:dir(rtl) :is(.seek-picker-title button, [data-disclosure]) svg:last-child { transform: scaleX(-1); }
+.seek-picker .seek-option button:disabled { opacity: .5; }
+:is(.seek-picker, .seek-menu, .ig-model-sheet) button[aria-pressed=true] {
+  background: var(--ig-menu-highlight);
+  font-weight: 560;
+  color: var(--ig-menu-ink);
+}
+:is(.seek-picker, .seek-menu, .ig-model-sheet) button[aria-pressed=true] svg.lucide-check {
+  color: var(--ig-menu-ink);
+  stroke-width: 2.25;
+}
+.seek-menu button[data-danger], .seek-menu button[data-danger] svg { color: var(--ig-ui-danger); }
+@media (hover: hover) {
+  :is(.seek-menu, .seek-picker, .ig-model-sheet) button:enabled:hover {
+    background-color: var(--ig-menu-highlight);
+  }
+  .seek-menu button[data-danger]:enabled:hover {
+    background-color: color-mix(in srgb, var(--ig-ui-danger) 11%, transparent);
+  }
+}
+:is(.seek-menu, .seek-picker, .ig-model-sheet) button:enabled:active {
+  background-color: var(--ig-ui-selected);
+}
+html :is(.seek-menu, .seek-picker, .ig-model-sheet) button:focus-visible,
+.ig-ui-menu [role]:focus-visible {
+  outline: 2px solid var(--ig-ui-focus);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.seek-menu, .seek-picker, .ig-model-sheet) button {
+    transition: color var(--ig-ui-motion), background-color var(--ig-ui-motion);
+  }
+  .seek-picker { animation: seek-panel-in 150ms var(--ig-motion-ease-out); }
+}
+.ig-model-sheet header small {
+  padding: 3px 8px;
+  border-radius: 8px;
+  color: var(--ig-ui-secondary);
+  background: var(--ig-ui-edge);
+  font-size: .75rem;
+  font-weight: 550;
+}
+.ig-model-sheet header button { background: transparent; }
+.ig-model-sheet .seek-choice-icon { color: var(--ig-ui-secondary); }
+.ig-model-sheet .seek-choice-links { border-color: var(--ig-ui-edge); }
+.ig-model-sheet .seek-choice-body { scroll-padding-block: 8px; }
+.ig-model-sheet .seek-choice-body button + button { margin-block-start: 2px; }
+
+@media (forced-colors: active) {
+  html body :is(.seek-menu, .seek-picker, .ig-model-sheet, .ig-ui-menu, .ig-ui-popover,
+    .ig-window, .ig-ui-dialog, .igseek-dialog-content, .ig-reply-versions, .ig-key-sheet) {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .seek-menu-divider { background: CanvasText; }
+  :is(.seek-menu, .seek-picker, .ig-model-sheet) button[aria-pressed=true],
+  .ig-ui-menu [data-highlighted] { outline: 1px solid Highlight; outline-offset: -2px; }
+}

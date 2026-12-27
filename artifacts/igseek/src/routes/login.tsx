@@ -1,6 +1,7 @@
 import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Sun, Moon, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Sun, Moon, Languages, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
 import { getRedirectResult, signInWithRedirect } from "firebase/auth";
 import { auth, googleProvider, signInWithPopup, signOut } from "@/lib/firebase";
 import { firebaseClient } from "@/lib/firebase-service";
@@ -415,61 +416,36 @@ function LoginPage() {
   const [theme, setTheme] = useTheme();
   const lang = useLang();
   const t = useT();
-  const langButton = useRef<HTMLButtonElement>(null);
-  const [langOpen, setLangOpen] = useState(false);
 
   const changeLang = (code: LangCode) => {
     window.localStorage.setItem("igseek:lang", code);
     syncDocumentLang(code);
     window.dispatchEvent(new Event("igseek:lang-change"));
-    setLangOpen(false);
   };
 
   return (
     <main className="ig-auth-screen ig-account-page ig-linear-access">
       <header className="ig-account-tools">
         <Link to="/"><ArrowLeft size={17} aria-hidden="true" />IGseek</Link>
-        <div className="relative"
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setLangOpen(false); }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              setLangOpen(false);
-              langButton.current?.focus();
-            }
-          }}>
-          <button
-            ref={langButton}
-            type="button"
-            aria-expanded={langOpen}
-            onClick={() => setLangOpen((v) => !v)}
-            className="glass-button flex h-9 px-2.5 items-center gap-1 rounded-xl text-xs font-medium text-foreground hover:bg-foreground/5 transition-colors cursor-pointer"
-            title={t("Language")}
-            aria-label={t("Change language")}
-          >
-            <span>文A</span>
-            <ChevronDown className="h-3 w-3 opacity-70" />
-          </button>
-          {langOpen && (
-            <div className="ig-language-list absolute right-0 top-full mt-1.5 w-40 rounded-2xl border border-border bg-surface p-1 shadow-xl z-50">
-              {LOGIN_LANGUAGES.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  aria-pressed={lang === l.code}
-                  onClick={() => { changeLang(l.code); langButton.current?.focus(); }}
-                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs rounded-xl transition-colors cursor-pointer ${
-                    lang === l.code
-                      ? "bg-foreground/10 font-semibold text-foreground"
-                      : "text-muted-foreground hover:text-foreground hover:bg-foreground/5"
-                  }`}
-                >
-                  <span>{l.native}</span>
-                  {lang === l.code && <Check className="h-3.5 w-3.5" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <Menu.Root dir={lang === "ar" ? "rtl" : "ltr"}>
+          <Menu.Trigger className="ig-language-trigger flex items-center gap-1 px-2.5"
+            title={t("Language")} aria-label={t("Change language")}>
+            <Languages size={18} aria-hidden="true" />
+            <ChevronDown size={14} aria-hidden="true" />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content className="ig-ui-menu ig-language-list" sideOffset={6} align="end" collisionPadding={12}>
+              <Menu.RadioGroup value={lang} onValueChange={(code) => changeLang(code as LangCode)}>
+                {LOGIN_LANGUAGES.map((l) => (
+                  <Menu.RadioItem key={l.code} value={l.code}>
+                    <span lang={l.code} dir="auto">{l.native}</span>
+                    <Menu.ItemIndicator><Check size={17} aria-hidden="true" /></Menu.ItemIndicator>
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
         <button
           onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
           className="glass-button flex h-9 w-9 items-center justify-center rounded-xl text-foreground hover:bg-foreground/5 transition-colors cursor-pointer"

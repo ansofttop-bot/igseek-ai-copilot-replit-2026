@@ -1,34 +1,14 @@
-/*
- * Ordinary conversation appearance from C26 (e292912).
- * Restore the transcript, not the UI tree: current message actions, artifacts,
- * Markdown renderer, stream arrivals, accessibility and navigation remain.
- * Welcome, Assistant, composer controls, header controls and portals are excluded.
- */
+/* Keep the reading column and message typography independent of the menu scale. */
 .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
-  --ig-dialogue-canvas: #fff;
-  --ig-dialogue-ink: #101011;
-  --ig-dialogue-heading: #09090b;
-  --ig-dialogue-muted: #66666b;
-  --ig-dialogue-bubble: #eeeef0;
-  --ig-dialogue-hover: #e4e4e7;
-  --ig-dialogue-link: #09090b;
-  --ig-dialogue-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --ig-dialogue-canvas: var(--ig-ui-bg);
+  --ig-dialogue-ink: var(--ig-ui-text);
+  --ig-dialogue-heading: var(--ig-ui-text);
+  --ig-dialogue-muted: var(--ig-ui-muted);
+  --ig-dialogue-bubble: var(--ig-ui-hover);
+  --ig-dialogue-hover: var(--ig-ui-selected);
+  --ig-dialogue-link: var(--ig-ui-link);
+  --ig-dialogue-font: var(--ig-ui-font);
   background-color: var(--ig-dialogue-canvas);
-}
-
-html.apk-shell.light .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
-  --ig-dialogue-canvas: #f8f8fa;
-  --ig-dialogue-hover: #e1e1e5;
-}
-
-.dark .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
-  --ig-dialogue-canvas: #09090b;
-  --ig-dialogue-ink: #f7f7f8;
-  --ig-dialogue-heading: #f7f7f8;
-  --ig-dialogue-muted: #a4a4ab;
-  --ig-dialogue-bubble: #272727;
-  --ig-dialogue-hover: #303030;
-  --ig-dialogue-link: color-mix(in srgb, var(--brand, #e52430) 72%, white);
 }
 
 :root[data-accent]:not([data-accent="default"]) .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
@@ -58,7 +38,8 @@ html.apk-shell.light .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
 .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-feed .seek-bubble {
   background: var(--ig-dialogue-bubble);
   border: 0;
-  border-radius: 18px;
+  border-radius: var(--ig-ui-radius-lg);
+  box-shadow: inset 0 0 0 1px var(--ig-ui-edge);
   padding: 10px 15px;
   color: var(--ig-dialogue-ink);
   font-size: 1.0625rem;

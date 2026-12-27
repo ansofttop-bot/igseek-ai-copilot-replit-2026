@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Zap, Star, X } from "lucide-react";
+import { Zap, Star, X, type LucideIcon } from "lucide-react";
 
-type Action = { id: string; label: string; run: () => void };
+type Action = { icon: LucideIcon; id: string; label: string; run: () => void };
 type Props = { uid: string; t: (key: string) => string; actions: Action[] };
 
 export function WorkspaceShortcuts({ uid, t, actions }: Props) {
@@ -49,7 +49,13 @@ export function WorkspaceShortcuts({ uid, t, actions }: Props) {
             <CommandInput aria-label={t("Search tools")} placeholder={t("Search tools")} />
             <CommandList>
               <CommandEmpty>{t("No tools found")}</CommandEmpty>
-              {actions.map((action) => <CommandItem key={action.id} value={action.id + " " + action.label} onSelect={() => run(action)}>{action.label}</CommandItem>)}
+              {actions.map((action) => (
+                <CommandItem key={action.id} value={action.id + " " + action.label} onSelect={() => run(action)}>
+                  <action.icon size={18} aria-hidden="true" />
+                  <span>{action.label}</span>
+                  {action.id === favorite && <Star size={15} className="ms-auto" fill="currentColor" aria-hidden="true" />}
+                </CommandItem>
+              ))}
             </CommandList>
           </Command>
           <label className="grid gap-2 text-sm"><span>{t("Pinned tool")}</span><select className="rounded-lg border border-border bg-background p-2" value={favorite} onChange={(e) => pin(e.target.value)}><option value="">{t("None")}</option>{actions.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></label>

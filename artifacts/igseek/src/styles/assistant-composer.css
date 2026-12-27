@@ -1,16 +1,16 @@
 /* Only the Assistant opts into this dock; other workspaces keep their glass composer. */
 form.seek-compose[data-assistant-composer] {
   --dock-surface: var(--ig-ui-panel,var(--seek-bg));
-  --dock-line: var(--ig-ui-border-strong,var(--seek-edge));
+  --dock-line: var(--ig-ui-edge,var(--seek-edge));
   flex-wrap: wrap;
   gap: 2px;
   min-inline-size: 0;
   padding: 6px;
   border: 1px solid var(--dock-line);
-  border-radius: 10px;
+  border-radius: 22px;
   background: var(--dock-surface);
   color: var(--seek-ink);
-  box-shadow: none;
+  box-shadow: var(--ig-ui-elevation);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -44,7 +44,7 @@ form.seek-compose[data-assistant-composer] > .seek-model strong {
   text-overflow: ellipsis;
 }
 form.seek-compose[data-assistant-composer] :is(.seek-plus, .seek-mic, .ig-compose-attachment) {
-  border-radius: 6px;
+  border-radius: var(--ig-ui-radius-md);
 }
 form.seek-compose[data-assistant-composer] .ig-compose-attachment {
   position: relative;
@@ -81,17 +81,8 @@ form.seek-compose[data-assistant-composer] .ig-compose-voice-status:empty { disp
 form.seek-compose[data-assistant-composer] .seek-picker {
   inline-size: min(100%, 22rem);
   bottom: calc(100% + 6px);
-  max-block-size: min(18rem, max(5rem, calc(var(--ig-keyboard-height, 100dvh) - 13rem)));
-  padding: 5px;
-  border: 1px solid var(--dock-line);
-  border-radius: 8px;
-  background: var(--seek-bg);
-  color: var(--seek-ink);
-  scroll-padding: 5px;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  max-block-size: min(22rem, var(--picker-room));
 }
-form.seek-compose[data-assistant-composer] .seek-picker button { min-block-size: 44px; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   form.seek-compose[data-assistant-composer] { background: Canvas; border-color: CanvasText; }
   form.seek-compose[data-assistant-composer] :where(button):focus-visible { outline-color: Highlight; }

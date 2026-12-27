@@ -10,12 +10,12 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  background: var(--seek-bg, #09090b);
+  background: var(--seek-bg, #141518);
   color: var(--seek-ink, #fafafa);
   font: 700 31px/1.2 "Plus Jakarta Sans", system-ui, sans-serif;
   letter-spacing: -.055em;
 }
-.light #ig-launch { background: var(--seek-bg, #fff); color: var(--seek-ink, #101011); }
+.light #ig-launch { background: var(--seek-bg, #f8f9fb); color: var(--seek-ink, #101011); }
 .ig-launch-symbol {
   position: relative;
   display: grid;

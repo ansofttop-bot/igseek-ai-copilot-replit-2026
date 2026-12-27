@@ -38,9 +38,9 @@ for(const width of [360,390,768,1440]) for(const theme of ["light","dark"]) test
   await p.waitForFunction(choice=>document.documentElement.classList.contains(choice),theme);
   assert.equal(await card.getByRole("heading",{level:1}).innerText(),"Sign in");
   assert.ok(await card.locator(".ig-account-mark").evaluate(el=>getComputedStyle(el).maskImage!=="none"));
-  assert.equal(await card.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"10px");
+  assert.equal(await card.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"18px");
   const email=card.getByRole("button",{name:"Sign in with email",exact:true});
-  assert.equal(await email.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"8px");
+  assert.equal(await email.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"12px");
   const edge=await email.evaluate(el=>{const s=getComputedStyle(el);return [s.borderTopWidth,s.borderTopStyle,s.borderTopColor]});
   assert.equal(edge[0],"1px"); assert.equal(edge[1],"solid"); assert.notEqual(edge[2],"rgba(0, 0, 0, 0)");
   await email.focus(); await p.keyboard.press("Enter");

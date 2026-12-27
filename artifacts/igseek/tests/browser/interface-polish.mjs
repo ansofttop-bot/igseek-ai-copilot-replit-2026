@@ -197,3 +197,85 @@ test("permission prompt yields to dialogs and can be dismissed without requestin
   await prompt.waitFor({ state: "detached" });
   assert.ok(await page.evaluate(() => !window.promptCalled && Number(localStorage.getItem("igseek:notif_prompt_dismissed_at")) > 0));
 });
+
+test("attachment menu, back navigation and @ tools fit above the keyboard", async t => {
+  const page = await open(t, 320, "ru", "dark", "reduce");
+  const plus = page.locator("form.seek-compose .seek-plus");
+  const attachment = page.locator(".seek-attach");
+  const tools = page.locator(".seek-plugins");
+  const disclosure = attachment.locator("[data-disclosure]");
+  const first = tools.locator(".seek-option button:enabled").first();
+  const focus = page.locator(":focus");
+  await plus.press("Enter");
+  await attachment.locator("button").first().and(focus).waitFor();
+  await page.keyboard.press("End");
+  await disclosure.and(focus).waitFor();
+  await page.keyboard.press("Enter");
+  await first.and(focus).waitFor();
+  await page.keyboard.press("ArrowUp");
+  await tools.getByRole("button", { name: "Назад" }).and(focus).waitFor();
+  await page.keyboard.press("Enter");
+  await disclosure.and(focus).waitFor();
+  await page.keyboard.press("Escape");
+  await plus.and(focus).waitFor();
+  assert.equal(await plus.getAttribute("aria-expanded"), "false");
+
+  const field = page.locator("form.seek-compose textarea").first();
+  await field.fill("@");
+  await tools.waitFor();
+  assert.equal(await tools.locator("header button").count(), 0);
+  await frame(page, 330);
+  await page.keyboard.press("ArrowDown");
+  await first.and(focus).waitFor();
+  await page.keyboard.press("End");
+  const last = tools.locator("button:enabled").last();
+  await last.and(focus).waitFor();
+  assert.ok(await last.evaluate(el => {
+    const row = el.getBoundingClientRect();
+    const box = el.closest(".seek-picker").getBoundingClientRect();
+    return box.top >= visualViewport.offsetTop && box.bottom <= visualViewport.offsetTop + visualViewport.height &&
+      row.top >= box.top && row.bottom <= box.bottom && box.left >= 0 && box.right <= innerWidth;
+  }));
+  await page.keyboard.press("Escape");
+  await field.and(focus).waitFor();
+  assert.equal(await field.inputValue(), "@");
+
+  const draft = "Длинный черновик\n".repeat(12);
+  await field.fill(draft);
+  await frame(page, 365);
+  await plus.click();
+  await disclosure.click();
+  await tools.waitFor();
+  assert.ok(await tools.locator(".seek-picker-items").evaluate(el => el.clientHeight >= 3 * 44));
+  await page.keyboard.press("End");
+  assert.ok(await tools.locator("header button").evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= visualViewport.offsetTop && rect.bottom < visualViewport.offsetTop + visualViewport.height;
+  }));
+  await page.keyboard.press("Escape");
+  assert.equal(await field.inputValue(), draft);
+});
+
+test("desktop history actions return focus and support keyboard renaming", async t => {
+  const page = await open(t, 1280, "ru", "light", "reduce");
+  const entry = page.locator(".ig-rail-entry").first();
+  const trigger = entry.locator("[aria-haspopup]");
+  const menu = page.locator(".seek-menu");
+  const focus = page.locator(":focus");
+  await trigger.press("Enter");
+  await menu.locator("button").first().and(focus).waitFor();
+  await page.keyboard.press("ArrowUp");
+  await menu.locator("button[data-danger]").and(focus).waitFor();
+  await page.keyboard.press("Escape");
+  await trigger.and(focus).waitFor();
+  await page.emulateMedia({ forcedColors: "active" });
+  await trigger.press("Enter");
+  await menu.waitFor();
+  assert.equal(await menu.evaluate(e => getComputedStyle(e).backdropFilter), "none");
+  await menu.getByRole("button", { name: "Переименовать" }).press("Enter");
+  const editor = entry.locator("input");
+  await editor.and(focus).waitFor();
+  await editor.fill("Новый заголовок");
+  await editor.press("Enter");
+  await entry.getByText("Новый заголовок", { exact: true }).waitFor();
+});

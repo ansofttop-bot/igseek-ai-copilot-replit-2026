@@ -10,14 +10,20 @@
 :is(.ig-connections,.ig-key-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.seek-settings,.ig-profile-panel) :is(button,input,select,textarea):disabled {cursor:not-allowed;}
 :is(.ig-connections,.ig-key-sheet,.ig-device-sheet,.ig-settings-mobile,.ig-license,.ig-repo-inline) {overflow-wrap:anywhere; min-width:0;}
 /* Settings index: readable unified list instead of a pile of pill cards. */
-.seek-settings[role=dialog] {background:var(--ig-ui-bg); color:var(--ig-ui-text); border-inline-end:1px solid var(--ig-ui-border); box-shadow:none;}
+.seek-settings[role=dialog] {background:var(--ig-ui-bg); color:var(--ig-ui-text); box-shadow:var(--ig-ui-lift);}
 .seek-settings[role=dialog] .seek-scroll {padding-block:8px;}
-.seek-settings[role=dialog] section {border-radius:var(--ig-ui-radius-md); margin-block:0 16px; border:1px solid var(--ig-ui-border);background:var(--ig-ui-panel);box-shadow:none;}
-.seek-settings[role=dialog] section button {min-height:48px; font-size:0.875rem; padding:10px 12px;}
-.seek-settings[role=dialog] section button + button::before {background:var(--ig-ui-border);inset-inline:12px;}
-.seek-settings[role=dialog] section button small,.seek-settings[role=dialog] section em {color:var(--ig-ui-muted);font-size:0.75rem;}
-.seek-settings[role=dialog] section button[data-accent=true] {background:var(--ig-ui-selected);color:var(--ig-ui-text);}
-.seek-settings[role=dialog] .seek-search {background:var(--ig-ui-panel);border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);box-shadow:none;backdrop-filter:none;}
+.seek-settings[role=dialog] section {
+  border-radius: var(--ig-ui-radius-lg);
+  margin-block: 0 16px;
+  border: 1px solid var(--ig-ui-edge);
+  background: var(--ig-ui-panel);
+  box-shadow: var(--ig-ui-elevation);
+}
+.seek-settings[role=dialog] section button {min-height:50px; font-size:.9375rem; padding:10px 14px;}
+.seek-settings[role=dialog] section button + button::before {background:var(--ig-ui-edge);inset-inline:47px 14px;}
+.seek-settings[role=dialog] section button small,.seek-settings[role=dialog] section em {color:var(--ig-ui-muted);font-size:.8125rem;}
+.seek-settings[role=dialog] section button[data-accent=true] {background:var(--ig-menu-highlight);color:var(--ig-menu-ink);font-weight:550;}
+.seek-settings[role=dialog] .seek-search {background:var(--ig-ui-panel);border-radius:var(--ig-ui-radius-lg);box-shadow:var(--seek-rim);gap:2px;min-height:52px;}
 .ig-profile-panel[role=dialog] {background:var(--ig-ui-panel);box-shadow:0 14px 40px #0002;border:1px solid var(--ig-ui-border-strong);border-radius:var(--ig-ui-radius-lg);backdrop-filter:none;max-height:min(90dvh,var(--ig-keyboard-height,100dvh));}
 .ig-profile-panel[role=dialog] > button.absolute {min-width:44px;min-height:44px;inset-block-start:8px;inset-inline-end:8px;inset-inline-start:auto;}
 .ig-profile-panel[role=dialog] .ig-profile-modes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:3px;background:var(--ig-ui-sunken);padding:3px;border-radius:var(--ig-ui-radius-md);border:1px solid var(--ig-ui-border);}
@@ -64,7 +70,14 @@ html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";positi
 .ig-provider-list button > span {flex:1;font-weight:500;}
 .ig-provider-list button[aria-pressed=true] {color:var(--ig-ui-text);background:var(--ig-ui-selected);}
 .ig-provider-count {margin:12px 10px 0;font-size:0.75rem;color:var(--ig-ui-muted);}
-.ig-provider-detail {background:var(--ig-ui-panel);padding:16px;border:1px solid var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);min-width:0;}
+.ig-provider-detail {
+  background: var(--ig-ui-panel);
+  padding: clamp(14px, 2.25vw, 22px);
+  border: 1px solid var(--ig-ui-edge);
+  border-radius: var(--ig-ui-radius-lg);
+  box-shadow: var(--ig-ui-elevation);
+  min-width: 0;
+}
 .ig-provider-detail[hidden] {display:none;}
 .ig-provider-detail h3 {font-size:1rem;letter-spacing:-.015em;}
 .ig-provider-detail button,.ig-provider-detail [class*=rounded-2xl],.ig-provider-detail a[class*=border] {border-radius:var(--ig-ui-radius-sm);box-shadow:none;}

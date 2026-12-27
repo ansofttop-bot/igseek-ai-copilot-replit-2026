@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import * as Popover from "@radix-ui/react-popover";
+import { ActionMenu, navigateActions, type WorkspaceAction as Action } from "./ActionMenu";
 import {
   ArrowLeft,
-  ArrowUpRight,
   ChevronDown,
   ArrowUp,
   AudioLines,
@@ -46,6 +45,8 @@ import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
 import logo from "@/assets/igseek-logo.png";
 
+export { ActionMenu };
+
 // Only render responsive navigation when it is actually reachable. This
 // avoids duplicate accessible names from CSS-hidden navigation/shortcuts.
 export function useWorkspaceMedia(query: string) {
@@ -78,16 +79,6 @@ export type Destination =
   | "memory"
   | "settings";
 type Go = (target: Destination) => void;
-type Action = {
-  label: string;
-  icon: LucideIcon;
-  run: () => void;
-  selected?: boolean;
-  chip?: true | string;
-  disabled?: boolean;
-  spacePublish?: "chat";
-};
-
 // Shared, static IGseek navigation glyph. The animated fox is exclusive to
 // the Assistant header, not its tab icon or any other workspace.
 export function AssistantBrandIcon() {
@@ -194,28 +185,6 @@ export function Header({
   );
 }
 
-export function ActionMenu({ actions, label }: { actions: Action[]; label?: string }) {
-  const t = useT();
-  return (
-    <Popover.Root>
-      <Popover.Trigger aria-label={label ?? t("More")}>
-        <EllipsisVertical />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content className="seek-menu" align="end" sideOffset={8} collisionPadding={14}>
-          {actions.map(({ label, icon: Icon, run, selected, disabled, spacePublish }) => (
-            <Popover.Close key={label} data-space-publish={spacePublish} disabled={disabled} onClick={run}>
-              <Icon />
-              {label}
-              {selected && <Check />}
-            </Popover.Close>
-          ))}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
 export function SearchField({
   value,
   setValue,
@@ -316,7 +285,7 @@ export function More({ go, menu, extra }: { go: Go; menu: () => void; extra?: Re
               {tiles.map(([id, label, Icon]) => <button key={id} type="button" data-destination={id} onClick={() => go(id)}>
                 <span className="seek-tile-icon">{id === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}</span>
                 <span>{t(label)}</span>
-                <ArrowUpRight aria-hidden="true" />
+                <ChevronRight aria-hidden="true" />
               </button>)}
             </div>
           </section>)}
@@ -379,6 +348,7 @@ export function Composer({
 }: ComposerProps) {
   const t = useT();
   const [menu, setMenu] = useState<"attach" | "plugins" | null>(null);
+  const [fromAttachments, setFromAttachments] = useState(false);
   const [focus, setFocus] = useState(false);
   const root = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -393,14 +363,20 @@ export function Composer({
   const inputPlaceholder = busy ? t("Add") : assistantName
     ? t("Ask IGseek").replace("IGseek", () => assistantName) : t("Ask IGseek");
   const focusPickerOnOpen = useRef(false);
-  const focusChoice = () => picker.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  const focusChoice = () => picker.current?.querySelector<HTMLButtonElement>(".seek-option button:enabled")?.focus({ preventScroll: true });
   useEffect(() => {
     if (menu && focusPickerOnOpen.current) {
       focusPickerOnOpen.current = false;
-      focusChoice();
+      if (menu === "attach" && fromAttachments) {
+        const disclosure = picker.current?.querySelector<HTMLButtonElement>("[data-disclosure]");
+        disclosure?.focus({ preventScroll: true });
+        disclosure?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        setFromAttachments(false);
+      } else focusChoice();
     }
-  }, [menu]);
+  }, [menu, fromAttachments]);
   useEffect(() => {
+    if (!menu) setFromAttachments(false);
     if (!menu && restoreMoreFocus.current) {
       restoreMoreFocus.current = false;
       (moreTrigger.current || trigger.current)?.focus({ preventScroll: true });
@@ -445,6 +421,7 @@ export function Composer({
           e.preventDefault();
           if (document.activeElement !== field.current) {
             if (openedFromMore.current) restoreMoreFocus.current = true;
+            else if (menu === "plugins" && typed && !fromAttachments) field.current?.focus({ preventScroll: true });
             else trigger.current?.focus({ preventScroll: true });
           }
         }
@@ -458,10 +435,10 @@ export function Composer({
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
     };
-  }, [menu, field]);
+  }, [menu, field, typed, fromAttachments]);
   const openPlugins = () => {
-    openedFromMore.current = false;
-    field.current?.focus();
+    setFromAttachments(true);
+    focusPickerOnOpen.current = true;
     setMenu("plugins");
   };
   const run = (action: () => void) => {
@@ -540,50 +517,52 @@ export function Composer({
           <div
             ref={picker}
             id={pickerId}
-            onBlur={assistant ? event => {
-              if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setMenu(null);
-            } : undefined}
-            onKeyDown={event => {
-              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-              const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-              if (!buttons.length || at < 0) return;
-              const key = event.key;
-              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
-              event.preventDefault();
-              const i = key === "Home" ? 0 : key === "End" ? buttons.length - 1 : (at + (key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
-              buttons[i].focus();
+            onBlur={event => {
+              if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setMenu(null);
             }}
+            onKeyDown={navigateActions}
             className={"seek-picker seek-" + menu}
             role="group"
             aria-label={t(menu === "attach" ? "Attachments" : assistant ? "Tools" : "Plugins")}
           >
-            {menu === "plugins" && <h2>{t(assistant ? "Tools" : "Plugins")}</h2>}
-            {(menu === "attach" ? options : plugins).map(
-              ({ icon: Icon, label, run: action, selected, disabled }, i) => (
-                <div className="seek-option" key={label}>
-                  {menu === "plugins" && i === 1 && research && (
-                    <div
-                      data-research-menu
-                      onClick={() => {
-                        run(() => {});
-                      }}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={selected}
-                    onClick={() => run(action)}
-                  >
-                    <span>
-                      <Icon />
-                    </span>
-                    {label}
-                    {selected && <Check size={18} />}
-                  </button>
-                </div>
-              ),
+            {menu === "plugins" && (
+              <header className="seek-picker-title">
+                {fromAttachments && <button type="button" aria-label={t("Back")} onClick={() => {
+                  focusPickerOnOpen.current = true;
+                  setMenu("attach");
+                }}><ArrowLeft aria-hidden="true" /></button>}
+                <h2>{t(assistant ? "Tools" : "Plugins")}</h2>
+              </header>
             )}
+            <div className="seek-picker-items" key={menu}>
+              {(menu === "attach" ? options : plugins).map(
+                ({ icon: Icon, label, run: action, selected, disabled, divider }, i) => (
+                  <div className="seek-option" key={label}>
+                    {menu === "plugins" && i === 1 && research && (
+                      <div
+                        data-research-menu
+                        onClick={() => {
+                          run(() => {});
+                        }}
+                      />
+                    )}
+                    {(divider || action === openPlugins) && <hr className="seek-menu-divider" />}
+                    <button
+                      type="button"
+                      data-disclosure={action === openPlugins || undefined}
+                      disabled={disabled}
+                      aria-pressed={selected}
+                      onClick={() => run(action)}
+                    >
+                      <Icon aria-hidden="true" />
+                      <span>{label}</span>
+                      {action === openPlugins && <ChevronRight aria-hidden="true" />}
+                      {selected && <Check aria-hidden="true" />}
+                    </button>
+                  </div>
+                ),
+              )}
+            </div>
           </div>
         )}
         {tray}
@@ -606,6 +585,7 @@ export function Composer({
           onChange={(e) => {
             const s = e.target.value;
             change(s);
+            setFromAttachments(false);
             setMenu(s === "@" ? "plugins" : null);
           }}
           onKeyDown={(e) => {

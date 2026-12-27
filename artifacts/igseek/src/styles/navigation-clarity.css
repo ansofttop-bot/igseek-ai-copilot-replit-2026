@@ -16,11 +16,6 @@
   max-inline-size: 100%;
   white-space: normal;
 }
-@media (max-width: 32rem) {
-  /* The number of tools per row adapts to their longest localized labels. */
-  .seek-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
-}
-
 /* The drawer has a single scrolling region; keep its search and account actions
    pinned, even when text is enlarged or the soft keyboard has opened. */
 .seek-drawer {
@@ -79,11 +74,11 @@
   /* Only stable navigation labels may wrap; conversations use dir=auto and
      keep their one-line previews. */
   .ig-chat-rail button > span:not([dir=auto]) { white-space: normal; }
-  .ig-chat-rail .ig-chat-rail-body { padding: 1.125rem .875rem; }
+  .ig-chat-rail .ig-chat-rail-body { padding: 1rem .875rem; }
   .ig-chat-rail .ig-chat-rail-body button { min-block-size: max(44px, 2.75rem); border-radius: .6rem; }
   .ig-chat-rail .ig-chat-rail-body nav {
-    display: grid; gap: .1875rem; margin-block: .75rem;
-    padding-block: .875rem; border-block-start: 0;
+    display: grid; gap: .1875rem; margin-block: .5rem;
+    padding-block: .75rem;
   }
 }
 
@@ -150,10 +145,6 @@
 .ig-assistant-panel .ig-profile-modes button {
   min-block-size: 44px; padding: .5rem .3rem;
   white-space: normal; word-break: normal; overflow-wrap: normal;
-}
-@media (max-width: 39rem) {
-  .seek-directory .seek-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.75rem), 1fr)); }
-  .seek-directory .seek-grid button { overflow-wrap: normal; }
 }
 /* A secondary value must never steal the last few letters of the setting's
    title. In narrow settings (also when text is enlarged), stack the value

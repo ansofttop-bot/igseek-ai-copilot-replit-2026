@@ -11,23 +11,18 @@
   display:flex; align-items:center; flex:none; width:100%; min-width:0; max-width:76rem;
   margin:0 auto 1.25rem; gap:.3rem; padding:0; z-index:2;
 }
+.ig-linear-access .ig-language-trigger { margin-inline-start: auto; }
 .ig-linear-access .ig-account-tools > a { font-size:.9375rem; gap:.5rem; padding-inline:.25rem .75rem; }
 .ig-linear-access .ig-account-tools :is(a,button) {
   min-height:44px; border:0; border-radius:var(--ig-ui-radius-sm,6px);
   background:transparent; color:inherit; box-shadow:none; backdrop-filter:none;
 }
 .ig-linear-access .ig-account-tools :is(a,button):hover { background:var(--ig-ui-hover,var(--muted)); }
-.ig-linear-access .ig-language-list {
-  border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-md,8px);
-  background:var(--ig-ui-panel,var(--background)); color:var(--ig-ui-text,var(--foreground));
-  box-shadow:0 6px 20px rgb(0 0 0 / .09); inset-inline-end:0; inset-inline-start:auto;
-}
-.ig-language-list button[aria-pressed=true] { background:var(--ig-ui-selected,var(--muted)); font-weight:600; }
 .igseek-visual-shell .ig-linear-account.igseek-auth-card, .ig-linear-access .ig-linear-account.igseek-auth-card {
   width:100%; max-width:26rem; min-width:0; flex:none; gap:0;
   color:var(--ig-ui-text,var(--foreground)); background:var(--ig-ui-panel,var(--background));
   border:1px solid var(--ig-ui-border,var(--border)); border-radius:var(--ig-ui-radius-lg,10px);
-  padding:clamp(1.25rem,3vw,2rem); box-shadow:none; backdrop-filter:none; transform:none;
+  padding:clamp(1.25rem,3vw,2rem); box-shadow:var(--ig-ui-elevation); backdrop-filter:none; transform:none;
   margin-inline:auto; margin-block:auto; overflow-wrap:anywhere; text-align:start;
 }
 .ig-account-intro {
@@ -129,7 +124,7 @@
 .igseek-visual-shell .ig-linear-account.igseek-auth-card, .ig-linear-access .ig-linear-account.igseek-auth-card {
   --border:var(--ig-ui-border,#d4d4d8);
   background:var(--ig-ui-panel,var(--background)) !important; color:var(--ig-ui-text,var(--foreground)) !important;
-  border:1px solid var(--ig-ui-border,var(--border)) !important; border-radius:var(--ig-ui-radius-lg,10px) !important; box-shadow:none !important;
+  border:1px solid var(--ig-ui-border,var(--border)) !important; border-radius:var(--ig-ui-radius-lg,18px) !important; box-shadow:var(--ig-ui-elevation) !important;
 }
 .dark .ig-linear-account.igseek-auth-card { --border:var(--ig-ui-border,#353539); }
 .ig-linear-access.ig-auth-screen .ig-linear-account.igseek-auth-card :is(input:not([type=checkbox]),button.w-full) {

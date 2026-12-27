@@ -20,6 +20,8 @@ import { discardWorkspaceZipsExcept, readWorkspaceZipFrame } from "@/lib/workspa
 import { ZIP_FRAME_EVENT } from "@/lib/workspace-zip";
 import { downloadBrowserFile } from "@/lib/download-browser-file";
 import { generatedPictureFile, saveChatFile } from "@/lib/save-chat-file";
+import * as MessagePopover from "@radix-ui/react-popover";
+import { ActionMenuContent, type WorkspaceAction } from "@/components/workspace/ActionMenu";
 import * as MemoryDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
 import { AssistantFoxMascot, type FoxActivityState } from "@/components/assistant/AssistantFoxMascot";
@@ -4436,7 +4438,7 @@ function Index() {
         if (activeChatId) void toggleSaveChat(activeChatId, !saved);
       },
     },
-    { icon: Download, label: t("Export chat") + " (.md)", run: exportChat },
+    { icon: Download, divider: true, label: t("Export chat") + " (.md)", run: exportChat },
     { icon: Share2, label: lang === "ru" ? "Опубликовать в Space" : "Publish to Space", spacePublish: "chat" as const,
       disabled: !activeChatId || !messages.length || isSending || isLocked,
       run: async () => {
@@ -4466,7 +4468,7 @@ function Index() {
         openSpaceDraft({title:lang === "ru" ? "Диалог IGseek" : "IGseek conversation", snapshot});
       },
     },
-    { icon: Bot, label: t("AI Model"), run: showModel },
+    { icon: Bot, divider: true, label: t("AI Model"), run: showModel },
   ];
 
   return (
@@ -4645,10 +4647,11 @@ function Index() {
           uid={user.id}
           t={t}
           actions={[
-            ...navPrimary.map(({ id, label }) => ({ id, label: t(label), run: () => go(id) })),
-            { id: "flow", label: t("Assistant: Plans"), run: () => setTab("assistant", "plans") },
+            ...navPrimary.map(({ id, label, icon }) => ({ id, icon, label: t(label), run: () => go(id) })),
+            { id: "flow", icon: List, label: t("Assistant: Plans"), run: () => setTab("assistant", "plans") },
             ...(["projects", "skills", "assistant", "video", "memory", "settings"] as const).map((id, i) => ({
               id,
+              icon: [FolderClosed, BookOpen, Bot, Film, Brain, SlidersHorizontal][i],
               label: t(["Projects", "Skills", "Assistant", "Video Studio", "Memory", "Settings"][i]),
               run: () => go(id),
             })),
@@ -5240,14 +5243,14 @@ function Index() {
                       selected: webSearch,
                       run: () => setWebSearch((v) => !v),
                     },
-                    { icon: Library, label: t("Library"), chip: true, run: chooseFromLibrary },
+                    { icon: Library, divider: true, label: t("Library"), chip: true, run: chooseFromLibrary },
                     { icon: BookOpen, label: t("Skills"), chip: true, run: () => go("skills") },
                     { icon: BookOpen, label: lang==="ru"?"IGseek Ученик":"IGseek Teachback", disabled: isSending || isLocked, run: () => setTeachback({owner:user.id,chat:activeChatId}) },
                     { icon: Layers, label: "IGseek Playbook", disabled: isSending || isLocked, run: () => setPlaybook({owner:user.id,chat:activeChatId}) },
-                    { icon: Brain, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
+                    { icon: Brain, divider: true, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
                     { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
                     { icon: Film, label: t("Video Studio"), chip: true, run: () => go("video") },
-                    { icon: Bot, label: t("AI Model"), run: showModel },
+                    { icon: Bot, divider: true, label: t("AI Model"), run: showModel },
                     {
                       icon: Sparkles,
                       label: t("Enhance prompt"),
@@ -7122,22 +7125,12 @@ const MessageBubble = memo(function MessageBubble({
       ttsListeners.delete(listener);
     };
   }, [message.id]);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{
-    mode: "above" | "below" | "floating";
-    anchorTop: number;
-    anchorLeft: number;
-    anchorRight: number;
-  }>({ mode: "above", anchorTop: 0, anchorLeft: 12, anchorRight: 12 });
+  const [menuAnchor, setMenuAnchor] = useState<"button" | { current: { getBoundingClientRect: () => DOMRect } } | null>(null);
+  const menuOpen = menuAnchor !== null;
   const [isHolding, setIsHolding] = useState(false);
-  const bubbleWrapRef = useRef<HTMLDivElement>(null);
-  const menuPortalRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<number | null>(null);
-  const armTimerRef = useRef<number | null>(null);
   const holdOriginRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = useRef(false);
-  const pointerDownActiveRef = useRef(false);
-  const backdropArmedRef = useRef(false);
   const suppressContextMenuUntilRef = useRef(0);
   const regenHoldTimerRef = useRef<number | null>(null);
   const regenLongPressedRef = useRef(false);
@@ -7159,7 +7152,7 @@ const MessageBubble = memo(function MessageBubble({
       : Math.max(0, variants.length - 1);
 
   const openVariantHistory = () => {
-    setMenuOpen(false);
+    setMenuAnchor(null);
     if (!isPro) {
       toast.info(isRu ? "Возврат к прошлым вариантам при зажатии доступен в IGseek Pro" : "Long-press reply history is available in IGseek Pro");
       onOpenSubscription?.();
@@ -7202,122 +7195,24 @@ const MessageBubble = memo(function MessageBubble({
     setIsHolding(false);
   };
 
-  const scheduleBackdropArm = (delayMs: number) => {
-    if (armTimerRef.current !== null) {
-      window.clearTimeout(armTimerRef.current);
-      armTimerRef.current = null;
-    }
-    backdropArmedRef.current = false;
-    armTimerRef.current = window.setTimeout(() => {
-      armTimerRef.current = null;
-      backdropArmedRef.current = true;
-    }, delayMs);
-  };
-
+  // Keep the native text / link interactions. Only a deliberate hold or
+  // context click anchors the popover at a point within the message.
   useEffect(() => {
+    if (!isHolding) return;
+    window.addEventListener("pointerup", clearHoldTimer, true);
+    window.addEventListener("pointercancel", clearHoldTimer, true);
     return () => {
+      window.removeEventListener("pointerup", clearHoldTimer, true);
+      window.removeEventListener("pointercancel", clearHoldTimer, true);
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
-      if (armTimerRef.current !== null) window.clearTimeout(armTimerRef.current);
     };
-  }, []);
+  }, [isHolding]);
 
-  useEffect(() => {
-    const onGlobalRelease = () => {
-      if (holdTimerRef.current !== null) {
-        clearHoldTimer();
-      }
-      if (pointerDownActiveRef.current) {
-        pointerDownActiveRef.current = false;
-        if (menuOpen) {
-          scheduleBackdropArm(240);
-        }
-      }
-    };
-    window.addEventListener("pointerup", onGlobalRelease, true);
-    window.addEventListener("pointercancel", onGlobalRelease, true);
-    window.addEventListener("touchend", onGlobalRelease, true);
-    return () => {
-      window.removeEventListener("pointerup", onGlobalRelease, true);
-      window.removeEventListener("pointercancel", onGlobalRelease, true);
-      window.removeEventListener("touchend", onGlobalRelease, true);
-    };
-  }, [menuOpen]);
-
-  useEffect(() => {
-    if (!menuOpen) {
-      backdropArmedRef.current = false;
-      if (armTimerRef.current !== null) {
-        window.clearTimeout(armTimerRef.current);
-        armTimerRef.current = null;
-      }
-      return;
-    }
-    if (menuOpen && !pointerDownActiveRef.current && !backdropArmedRef.current && armTimerRef.current === null) {
-      scheduleBackdropArm(200);
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
-
-  useLayoutEffect(() => {
-    if (!menuOpen || menuPos.mode === "floating") return;
-    const el = menuPortalRef.current;
-    if (!el || typeof window === "undefined") return;
-    const vw = window.innerWidth;
-    const width = el.offsetWidth || 220;
-    const topPx =
-      menuPos.mode === "above"
-        ? Math.max(64, Math.min(window.innerHeight - 16, menuPos.anchorTop))
-        : Math.max(12, Math.min(window.innerHeight - 64, menuPos.anchorTop));
-    let leftPx = isUser ? menuPos.anchorRight - width : menuPos.anchorLeft;
-    leftPx = Math.max(12, Math.min(vw - width - 12, leftPx));
-    el.style.top = `${topPx}px`;
-    el.style.left = `${leftPx}px`;
-  }, [menuOpen, menuPos, isUser]);
-
-  const openActionMenu = (fromLongPress = false) => {
-    if (isEditing) return;
-    if (!isUser && isStreamingLast && !message.content) return;
-    const rect = bubbleWrapRef.current?.getBoundingClientRect();
-    if (!rect || typeof window === "undefined") {
-      setMenuPos({ mode: "floating", anchorTop: 0, anchorLeft: 12, anchorRight: 12 });
-    } else if (rect.height > window.innerHeight * 0.58) {
-      setMenuPos({ mode: "floating", anchorTop: 0, anchorLeft: rect.left, anchorRight: rect.right });
-    } else if (rect.top >= 88) {
-      setMenuPos({
-        mode: "above",
-        anchorTop: rect.top - 8,
-        anchorLeft: rect.left,
-        anchorRight: rect.right,
-      });
-    } else if (window.innerHeight - rect.bottom >= 88) {
-      setMenuPos({
-        mode: "below",
-        anchorTop: rect.bottom + 8,
-        anchorLeft: rect.left,
-        anchorRight: rect.right,
-      });
-    } else {
-      setMenuPos({ mode: "floating", anchorTop: 0, anchorLeft: rect.left, anchorRight: rect.right });
-    }
-    try {
-      window.getSelection()?.removeAllRanges();
-    } catch {
-    }
-    try {
-      navigator.vibrate?.(12);
-    } catch {
-    }
-    backdropArmedRef.current = false;
-    if (armTimerRef.current !== null) {
-      window.clearTimeout(armTimerRef.current);
-      armTimerRef.current = null;
-    }
-    scheduleBackdropArm(fromLongPress ? 500 : 250);
-    setMenuOpen(true);
+  const openActionMenu = (x: number, y: number) => {
+    if (isEditing || (!isUser && isStreamingLast && !message.content)) return;
+    setMenuAnchor({ current: { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) } });
+    window.getSelection()?.removeAllRanges();
+    try { navigator.vibrate?.(12); } catch { /* Optional in embedded webviews. */ }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -7327,7 +7222,7 @@ const MessageBubble = memo(function MessageBubble({
     if (target?.closest("button, a, input, textarea, [data-no-longpress]")) return;
 
     clearHoldTimer();
-    pointerDownActiveRef.current = true;
+    const { clientX, clientY } = e;
     holdOriginRef.current = { x: e.clientX, y: e.clientY };
     setIsHolding(true);
     holdTimerRef.current = window.setTimeout(() => {
@@ -7339,7 +7234,7 @@ const MessageBubble = memo(function MessageBubble({
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 450);
-      openActionMenu(true);
+      openActionMenu(clientX, clientY);
     }, 420);
   };
 
@@ -7360,11 +7255,11 @@ const MessageBubble = memo(function MessageBubble({
     e.stopPropagation();
     if (menuOpen || Date.now() < suppressContextMenuUntilRef.current) return;
     clearHoldTimer();
-    openActionMenu(false);
+    openActionMenu(e.clientX, e.clientY);
   };
 
   const handleCopyAction = async () => {
-    setMenuOpen(false);
+    setMenuAnchor(null);
     const ok = await copyTextToClipboard(copyableText);
     if (ok) {
       setCopiedInline(true);
@@ -7375,85 +7270,34 @@ const MessageBubble = memo(function MessageBubble({
 
   const handleEditAction = () => {
     suppressClickRef.current = false;
-    setMenuOpen(false);
+    setMenuAnchor(null);
     setDraft(displayTextForCount);
     setIsEditing(true);
   };
 
   const handleDeleteAction = () => {
-    setMenuOpen(false);
+    setMenuAnchor(null);
     onDeleteRef.current?.(message.id);
   };
 
-  const menuBarNode = (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.94, y: menuPos.mode === "below" ? -6 : 6 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.94, y: menuPos.mode === "below" ? -6 : 6 }}
-      transition={{ duration: 0.14 }}
-      onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-      className="flex items-center gap-1 rounded-2xl border border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#18181c]/95 p-1.5 shadow-2xl backdrop-blur-xl select-none"
-    >
-      {isUser && onEdit && (
-        <button
-          type="button"
-          onClick={handleEditAction}
-          className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <Pencil className="h-3.5 w-3.5 text-[var(--brand)]" />
-          <span>{t("Edit message")}</span>
-        </button>
-      )}
-      {copyableText.trim().length > 0 && (
-        <button
-          type="button"
-          onClick={() => void handleCopyAction()}
-          className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <Copy className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-300" />
-          <span>{t("Copy")}</span>
-        </button>
-      )}
-      {!isUser && onRegenerate && !isStreamingLast && (
-        <button
-          type="button"
-          onClick={() => {
-            setMenuOpen(false);
-            if (!disableRegenerate) onRegenerateRef.current?.(message.id);
-          }}
-          className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-300" />
-          <span>{isRu ? "Ещё раз" : t("Retry")}</span>
-        </button>
-      )}
-      {!isUser && !isStreamingLast && (isPro ? variants.length > 1 : Boolean(onRegenerate)) && (
-        <button
-          type="button"
-          onClick={openVariantHistory}
-          className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--brand)] hover:bg-[var(--brand-soft)] transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <HistoryIcon className="h-3.5 w-3.5" />
-          <span>
-            {isPro && variants.length > 1
-              ? (isRu ? `Варианты (${variants.length})` : `Versions (${variants.length})`)
-              : (isRu ? "Варианты (Pro)" : "Versions (Pro)")}
-          </span>
-        </button>
-      )}
-      {onDelete && (
-        <button
-          type="button"
-          onClick={handleDeleteAction}
-          className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          <span>{t("Delete")}</span>
-        </button>
-      )}
-    </motion.div>
-  );
+  const messageActions = () => {
+    const actions: WorkspaceAction[] = [];
+    if (isUser && onEdit) actions.push({ label: t("Edit message"), icon: Pencil, run: handleEditAction });
+    if (copyableText.trim()) actions.push({ label: t("Copy"), icon: Copy, run: handleCopyAction });
+    if (!isUser && !isStreamingLast) {
+      if (onRegenerate) actions.push({
+        label: isRu ? "Ещё раз" : t("Retry"), icon: RefreshCw, disabled: disableRegenerate,
+        run: () => onRegenerateRef.current?.(message.id),
+      });
+      if (isPro ? variants.length > 1 : onRegenerate) actions.push({
+        label: isPro ? (isRu ? `Варианты (${variants.length})` : `Versions (${variants.length})`)
+          : (isRu ? "Варианты (Pro)" : "Versions (Pro)"),
+        icon: HistoryIcon, run: openVariantHistory,
+      });
+    }
+    if (onDelete) actions.push({ label: t("Delete"), icon: Trash2, danger: true, run: handleDeleteAction });
+    return actions;
+  };
 
   const submitEdit = () => {
     if (editComposing.current) return;
@@ -7497,43 +7341,10 @@ const MessageBubble = memo(function MessageBubble({
       data-role={message.role}
       className={`group flex w-full min-w-0 ${isUser ? "justify-end" : "justify-start"}`}
     >
-      {menuOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[1px]"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              if (backdropArmedRef.current) setMenuOpen(false);
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (backdropArmedRef.current) setMenuOpen(false);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-          />,
-          document.body,
-        )}
-      {menuOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          menuPos.mode === "floating" ? (
-            <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-3">
-              <AnimatePresence>{menuBarNode}</AnimatePresence>
-            </div>
-          ) : (
-            <div
-              ref={menuPortalRef}
-              className={`fixed z-50 ${menuPos.mode === "above" ? "-translate-y-full" : ""}`}
-            >
-              <AnimatePresence>{menuBarNode}</AnimatePresence>
-            </div>
-          ),
-          document.body,
-        )}
+      <MessagePopover.Root open={menuOpen} onOpenChange={open => setMenuAnchor(open ? "button" : null)}>
+        {menuAnchor && menuAnchor !== "button" && <MessagePopover.Anchor virtualRef={menuAnchor} />}
+        {menuOpen && <ActionMenuContent label={t("More")} actions={messageActions()}
+          side="top" align={isUser ? "end" : "start"} />}
 
       {variantPickerOpen &&
         typeof document !== "undefined" &&
@@ -7544,7 +7355,7 @@ const MessageBubble = memo(function MessageBubble({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#141418] p-4 sm:p-5 shadow-2xl max-h-[82vh] flex flex-col"
+              className="ig-reply-versions w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border p-4 sm:p-5 max-h-[82vh] flex flex-col"
             >
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-200/80 dark:border-white/10">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -7656,7 +7467,6 @@ const MessageBubble = memo(function MessageBubble({
       />
 
       <div
-        ref={bubbleWrapRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={clearHoldTimer}
@@ -8092,7 +7902,9 @@ const MessageBubble = memo(function MessageBubble({
                         <span className="sr-only">{isRu ? "Ещё раз" : t("Retry")}</span>
                       </button>
                     )}
-                    <button title={t("More")} aria-label={t("More")} onClick={()=>openActionMenu()}><EllipsisVertical/></button>
+                    <MessagePopover.Trigger title={t("More")} aria-label={t("More")}>
+                      <EllipsisVertical aria-hidden="true" />
+                    </MessagePopover.Trigger>
                   </div>
                   {onRevision && !isStreamingLast && <button type="button" aria-haspopup="dialog" className="mx-1 inline-flex min-h-9 items-center gap-1.5 rounded-xl px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand)]" onClick={e=>onRevision(message.id,e.currentTarget)}>
                     <SlidersHorizontal size={14} aria-hidden="true"/>{isRu?"Проверить правку":"Check a revision"}
@@ -8145,6 +7957,7 @@ const MessageBubble = memo(function MessageBubble({
           </div>
         )}
       </div>
+      </MessagePopover.Root>
     </div>
   );
 }, (prev, next) =>
@@ -8986,7 +8799,7 @@ function LibraryView({
                               run: () => void handleDownload(file),
                             },
                             { label: t("Rename"), icon: Pencil, run: () => startInlineRename(file) },
-                            { label: t("Delete"), icon: Trash2, run: () => handleDelete(file) },
+                            { label: t("Delete"), icon: Trash2, danger: true, run: () => handleDelete(file) },
                           ]}
                         />
                       </div>
@@ -9066,6 +8879,7 @@ function LibraryView({
                         },
                         {
                           icon: Trash2,
+                          danger: true,
                           label: t("Delete"),
                           run: () => {
                             if (onRequestConfirm) {
