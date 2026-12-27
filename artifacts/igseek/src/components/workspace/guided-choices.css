@@ -1,0 +1,175 @@
+.ig-rewind {
+  box-sizing: border-box;
+  container-type: inline-size;
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--ig-ui-border, currentColor);
+  border-radius: 1rem;
+  background: var(--ig-ui-panel, transparent);
+  color: inherit;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ig-rewind * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.ig-rewind p,
+.ig-rewind strong {
+  margin: 0;
+}
+.ig-rewind header,
+.ig-rewind-tools,
+.ig-rewind-versions button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.ig-rewind header {
+  font-size: 0.87rem;
+}
+.ig-rewind .ig-rewind-hint,
+.ig-rewind :is(span, small) {
+  color: var(--ig-ui-muted, var(--muted-foreground, currentColor));
+}
+.ig-rewind .ig-rewind-hint,
+.ig-rewind small {
+  font-size: 0.8rem;
+}
+.ig-rewind-draft,
+.ig-rewind-compare p {
+  white-space: pre-wrap;
+  user-select: text;
+}
+.ig-rewind-options,
+.ig-rewind-input,
+.ig-rewind-versions,
+.ig-rewind-compare,
+.ig-rewind-compare > div,
+.ig-rewind-compare label {
+  display: grid;
+  gap: 0.45rem;
+}
+.ig-rewind button,
+.ig-rewind textarea,
+.ig-rewind select {
+  max-width: 100%;
+  min-height: 44px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  color: inherit;
+  font: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 0.7rem;
+  padding: 0.45rem 0.65rem;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ig-rewind button {
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.ig-rewind button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ig-rewind button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ig-rewind :is(button, select, textarea):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ig-rewind .ig-rewind-option {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+}
+.ig-rewind-option span {
+  font-size: 0.88rem;
+}
+.ig-rewind .ig-rewind-text {
+  justify-self: start;
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ig-rewind-tools:empty,
+.ig-rewind [role="status"]:empty {
+  display: none;
+}
+.ig-rewind-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  flex-wrap: wrap;
+}
+.ig-rewind svg {
+  flex-shrink: 0;
+}
+.ig-rewind .ig-rewind-result {
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  padding-top: 0.6rem;
+}
+.ig-rewind .ig-rewind-versions button {
+  justify-content: space-between;
+}
+.ig-rewind .ig-rewind-versions button[aria-current="true"],
+.ig-rewind .ig-rewind-result button[aria-pressed="true"] {
+  border-color: currentColor;
+}
+.ig-rewind .ig-rewind-compare > div {
+  align-content: start;
+  border-inline-start: 2px solid
+    color-mix(in srgb, currentColor 25%, transparent);
+  padding-inline-start: 0.6rem;
+}
+.ig-rewind [role="status"] {
+  font-size: 0.85rem;
+}
+.ig-rewind select {
+  width: 100%;
+}
+.ig-rewind textarea {
+  resize: vertical;
+  width: 100%;
+}
+@container (min-width:32rem) {
+  .ig-rewind-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ig-rewind button {
+    transition: none;
+  }
+}
+
+.ig-rewind h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 650;
+}
+.ig-rewind h3:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.ig-rewind select {
+  white-space: nowrap;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+[data-guided-message]:has([data-guided-card]) [data-guided-fallback] {
+  display: none;
+}

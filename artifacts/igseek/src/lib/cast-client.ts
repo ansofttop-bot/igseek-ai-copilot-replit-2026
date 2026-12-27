@@ -8,6 +8,11 @@ import { CAST_LIMITS, castHistoryEntrySchema, castProposalSchema, castReplySchem
 export interface CastCardContext {
   ownerId: string | null;
   scopeId?: string | null;
+  /** Optional synchronous owner recheck for private, authenticated inline tools. */
+  isCurrentOwner?: () => boolean;
+  assistantPresentation?: "kitsun";
+  /** Explicit transfer only. Returning false leaves the existing composer untouched. */
+  useGuidedDraft?: (text:string) => boolean;
   workspace: "chat" | "assistant";
   model: "instinct" | "chat" | "f1";
   reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";

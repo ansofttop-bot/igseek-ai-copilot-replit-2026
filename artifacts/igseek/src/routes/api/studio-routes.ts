@@ -1,3 +1,4 @@
+import { isGuidedChatBody } from "../../lib/guided-choices.js";
 import { handleChatPost } from "./chat.js";
 import { verifyVideoProof } from "../../lib/video-access.js";
 import { z } from "zod";
@@ -27,13 +28,14 @@ function extractBearerToken(request: Request): string {
 }
 
 export async function handleChatWithVideoOrTextPost(request: Request): Promise<Response> {
+  if(new URL(request.url).searchParams.get("purpose")==="guided") return handleChatPost(request);
   const rawBody = await request.text();
   let parsedBody: any = null;
   try {
     parsedBody = JSON.parse(rawBody);
   } catch {}
 
-  const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined;
+  const isolatedAssistant = isGuidedChatBody(parsedBody) || parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined;
   const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
   if (videoReq) {
     const token = extractBearerToken(request);

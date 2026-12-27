@@ -551,7 +551,7 @@ export async function listAllLibraryFilesServer(
         }
         if (Array.isArray(msg.artifacts)) {
           for (const art of msg.artifacts) {
-            if (art?.content === undefined) continue;
+            if (art?.content === undefined || art.kind === "guided_choices") continue;
             const name = art.title
               ? art.title.includes(".")
                 ? art.title

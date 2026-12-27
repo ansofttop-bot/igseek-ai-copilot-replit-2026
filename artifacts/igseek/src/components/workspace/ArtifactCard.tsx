@@ -19,16 +19,22 @@ import { isApkRuntime } from "@/lib/app-runtime";
 import { VectorAnimationCard } from "./VectorAnimationCard";
 import { VECTOR_ANIMATION_LANGUAGE } from "@/lib/vector-animation";
 import { useLang } from "@/lib/i18n";
+import { GuidedChoicesCard } from "./GuidedChoicesCard";
+import { GUIDED_LANGUAGE } from "@/lib/guided-choices";
 import { ScheduleScenarioCard } from "./ScheduleScenarioCard";
 import { SCHEDULE_SCENARIO_LANGUAGE } from "@/lib/schedule-scenario";
 import { CAST_LANGUAGE } from "@/lib/cast-contract";
 import { CastCard, type CastCardContext } from "./CastCard";
 export type { CastCardContext } from "./CastCard";
 
-export function ArtifactCard({ artifact, t, archiveOwner, castContext }: {
-  artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null; castContext?: CastCardContext;
+export function ArtifactCard({ artifact, t, archiveOwner, castContext, messageId }: {
+  artifact: Artifact; t: (s: string) => string; archiveOwner?: string | null; messageId?:string; castContext?: CastCardContext;
 }) {
   const ru = useLang() === "ru";
+  if (artifact.kind === "guided_choices" || (typeof artifact.language === "string" && artifact.language.trim().toLowerCase() === GUIDED_LANGUAGE)) {
+    if (artifact.kind !== "guided_choices" || artifact.language !== GUIDED_LANGUAGE) return null;
+    return <GuidedChoicesCard messageId={messageId} artifactId={artifact.id} content={artifact.content} ru={ru} context={castContext} />;
+  }
   if (!artifact.kind && artifact.language === CAST_LANGUAGE) return <CastCard artifactId={artifact.id} content={artifact.content} ru={ru} context={castContext}/>;
   if(!artifact.kind && artifact.language===LEARNING_QUIZ_LANGUAGE)return <LearningQuizCard content={artifact.content} ru={ru}/>;
   if(!artifact.kind && artifact.language===DOCUMENT_EDITOR_LANGUAGE)return <DocumentEditorCard content={artifact.content} ru={ru}/>;

@@ -34,6 +34,10 @@ import { saveAssistantTurn, watchAssistantHistory } from "@/lib/assistant-histor
 import { AssistantSources } from "./AssistantSources";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import type { CastCardContext } from "@/components/workspace/CastCard";
+import { guidedGoal, isGuidedRequest } from "@/lib/guided-choices";
+import { isGuidedHistoryText, requestGuidedRoot } from "@/lib/guided-client";
+import { guidedSlot, registerGuidedRoot } from "@/lib/guided-tree";
+import { toast } from "sonner";
 import { castIntent } from "@/lib/cast-intent";
 import { isCastText, CAST_LIMITS } from "@/lib/cast-contract";
 import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
@@ -199,9 +203,18 @@ function AssistantThreadView({
   history,
 }: AssistantChatProps & { history: ReturnType<typeof useAssistantThreads> }) {
   const threadId = history.activeId;
+  const assistantAppearance = useAssistantAppearance(isGuest ? null : uid);
   const castContext: CastCardContext = {
+    ...assistantPresentationPayload(assistantAppearance),
+    useGuidedDraft:(draft:string)=>{
+      if(isGuest || !uid || auth.currentUser?.uid!==uid || input.length || sources.length || reference ||
+        actionRef.current || manualActiveRef.current || active.current || streaming || backgroundPending ||
+        !inputRef.current || inputRef.current.value.length)return false;
+      setInput(prev=>prev.length?prev:draft);return true;
+    },
     ownerId: !isGuest && uid && auth.currentUser?.uid === uid && !auth.currentUser.isAnonymous ? uid : null,
     scopeId: threadId,
+    isCurrentOwner:()=>!!uid && !isGuest && auth.currentUser?.uid===uid && !auth.currentUser?.isAnonymous,
     model: model === "chat" || model === "f1" ? model : "instinct",
     reasoningEffort: isPro ? effort : "low",
     freeBasic: !isPro&&!isUltra,
@@ -220,7 +233,6 @@ function AssistantThreadView({
   const localKey = transcriptKey(uid, threadId);
   const isEn = lang === "en";
   const assistantDisplayName = useAssistantDisplayName(isGuest ? null : uid);
-  const assistantAppearance = useAssistantAppearance(isGuest ? null : uid);
   const t = useT();
   const [workspaceTab, setWorkspaceTab] = useState<AssistantPanelTab | null>(null);
   const workspaceTrigger = useRef<HTMLButtonElement | null>(null);
@@ -427,19 +439,24 @@ function AssistantThreadView({
       if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
-      const compoundTurn = !reference&&!sources.length&&Boolean(compoundToolIntent(text));
-      const explicitCast = !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
-      const featureIntent = compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
+      const guided=isGuidedRequest(text);
+      if(guided&&(reference||sources.length)){
+        toast.info(isEn?"Start a decision rewind without sources or a reference.":"Для развилки отправьте цель без источников и опоры.");return;
+      }
+      if(guided&&guidedGoal(text)&&!castContext.ownerId){onRequireAuth();return;}
+      const compoundTurn = !guided && !reference&&!sources.length&&Boolean(compoundToolIntent(text));
+      const explicitCast = !guided && !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
+      const featureIntent = guided||compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
       const photos = retryId ? [] : sources.flatMap(({name,dataUrl}) => dataUrl ? [{name,dataUrl,type:"image/jpeg"}] : []);
       if(photos.length&&featureIntent!=="quiz")return;
       const sourceTurn = evidence.length > 0;
       // Only a fresh, explicit natural-language action, with no reference or files,
       // opts into the isolated selected-model native tool route. No background replay.
-      const requestedAction=!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
+      const requestedAction=!guided&&!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
       const actionOwner=requestedAction?auth.currentUser:null;
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
-      if (!explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
+      if (!guided && !explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         if (!overridePrompt) dismissChatKeyboard(inputRef.current);
         setGithubRequest(text);
@@ -500,6 +517,16 @@ function AssistantThreadView({
       let latestPreview:BrowserPreview|undefined;
 
       try {
+        if(guided) {
+          const {step,artifact,text:reply}=await requestGuidedRoot(castContext,text,controller.signal,isEn);
+          if(active.current?.controller!==controller || controller.signal.aborted)return;
+          const ready=!!(step && artifact && await registerGuidedRoot(guidedSlot(castContext,assistantId,artifact.id),step));
+          if(active.current?.controller!==controller || controller.signal.aborted || castContext.isCurrentOwner?.()===false)return;
+          const content=reply || (isEn?"Your fork is ready. Try a path below.":"Развилка готова. Откройте вариант ниже.");
+          void saveAssistantTurn(uid,threadId,{...placeholder,content});
+          setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,content,pending:false,...(ready?{artifacts:[artifact!]}:{})}:m));
+          setFoxState("success");setFoxDetail("");return;
+        }
         let token = "";
         if(requestedAction) {
           token=await actionOwner!.getIdToken();
@@ -854,7 +881,7 @@ function AssistantThreadView({
         }
       }
     },
-    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope, jumpToLatest],
+    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope, jumpToLatest, assistantAppearance],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -1048,6 +1075,7 @@ function AssistantThreadView({
             return (
               <div
                 key={m.id}
+                data-guided-message={m.role==="assistant" ? "" : undefined}
                 data-assistant-turn={m.role}
                 data-assistant-arrival={arrivingTurns.current?.[m.role] === m.id || undefined}
                 className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
@@ -1066,6 +1094,7 @@ function AssistantThreadView({
                 {preview && <AssistantBrowserPreview frame={preview} en={isEn} control={!isGuest && messages.filter(x=>browserPreviews.some(p=>p.id===x.id)||x.browserPreview).at(-1)?.id===m.id ? browserControl : undefined} onManualChange={manualChanged} />}
                 {(m.content || m.role === "user") && (
                   <div
+                    data-guided-fallback={m.role==="assistant" && isGuidedHistoryText(m.content) ? "" : undefined}
                     data-assistant-bubble={m.role}
                     data-deck-source={m.role === "assistant" ? "" : undefined}
                     className={`max-w-[88%] min-w-0 rounded-xl px-4 py-3 text-[14px] leading-relaxed break-words [overflow-wrap:anywhere] ${
@@ -1074,7 +1103,7 @@ function AssistantThreadView({
                         : "border border-border bg-surface text-foreground"
                     }`}
                   >
-                    {m.role === "assistant" ? <AssistantMarkdown content={m.content} streaming={isMsgStreaming} /> : m.content}
+                    {m.role === "assistant" && isGuidedHistoryText(m.content) ? <span className="whitespace-pre-wrap">{m.content}</span> : m.role === "assistant" ? <AssistantMarkdown content={m.content} streaming={isMsgStreaming} /> : m.content}
                   </div>
                 )}
                 {m.role==="assistant"&&currentAction?.assistantId===m.id&&!m.pending&&!m.stopped&&!m.error&&
@@ -1091,7 +1120,7 @@ function AssistantThreadView({
                 ) : null}
                 {m.role === "assistant" && m.artifacts?.length ? (
                   <div className="mt-2 w-full min-w-0 space-y-2">
-                    {m.artifacts.map(a => <ArtifactCard key={a.id} artifact={a} t={t} archiveOwner={castContext.ownerId} castContext={castContext} />)}
+                    {m.artifacts.map(a => <ArtifactCard key={a.id} messageId={m.id} artifact={a} t={t} archiveOwner={castContext.ownerId} castContext={castContext} />)}
                   </div>
                 ) : null}
                 {m.role === "assistant" && !m.actionTurn && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id} en={isEn} />}

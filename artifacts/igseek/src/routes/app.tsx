@@ -5,6 +5,9 @@ import { createWorkspaceFileReceiver, selectFileOwner } from "@/lib/workspace-fi
 import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
 import { ArtifactCard } from "@/components/workspace/ArtifactCard";
 import type { CastCardContext } from "@/components/workspace/CastCard";
+import { guidedGoal, isGuidedRequest } from "@/lib/guided-choices";
+import { isGuidedHistoryText, requestGuidedRoot } from "@/lib/guided-client";
+import { forgetGuided, guidedSlot, registerGuidedRoot } from "@/lib/guided-tree";
 import { castIntent } from "@/lib/cast-intent";
 import { isCastText, CAST_LIMITS } from "@/lib/cast-contract";
 import type { ImportSpaceChat } from "@/components/space/SpaceMarket";
@@ -2566,6 +2569,7 @@ function Index() {
       return;
     }
     forgetBackgroundJob(user.id,{chatId});
+    forgetGuided(user.id,"chat",chatId);
     toast.success(t("Chat deleted"));
   };
 
@@ -2625,7 +2629,7 @@ function Index() {
       setGeneratingChatIds((prev) => new Set(prev).add(chatId));
     }
 
-    let durableBackground = false,backgroundDispatched=false;
+    let durableBackground = false,backgroundDispatched=false,validatedGuidedRoot=false;
     let rafFlushId: number | null = null;
     let flushedFirstToken = false;
     const flushLiveUiNow = () => {
@@ -2670,6 +2674,24 @@ function Index() {
     };
 
     try {
+      const currentPrompt=baseMessages.findLast(m=>m.role==="user")?.content??"";
+      if(!sentAttachments.length && isGuidedRequest(currentPrompt)){
+        // Enforce the capture, including regenerated turns. A root is never a generic tool or background job.
+        const captured={...castContext,scopeId:chatId};
+        if(!chatId || (guidedGoal(currentPrompt)&&!captured.ownerId))throw Error(lang==="ru"?"Войдите в аккаунт.":"Sign in to continue.");
+        const {step,artifact,text}=await requestGuidedRoot(captured,currentPrompt,controller.signal,lang!=="ru");
+        if(controller.signal.aborted || ownerRef.current!==user?.id || discardedMsgIdsRef.current.has(assistantMsg.id) ||
+            deletedChatIdsRef.current.has(chatId) || backgroundJobsRef.current.get(jobKey)?.controller!==controller)return;
+        currentAssistantMsg.content=text;
+        if(step&&artifact&&await registerGuidedRoot(guidedSlot(captured,assistantMsg.id,artifact.id),step)){
+          if(controller.signal.aborted || ownerRef.current!==user?.id || discardedMsgIdsRef.current.has(assistantMsg.id) ||
+            deletedChatIdsRef.current.has(chatId) || backgroundJobsRef.current.get(jobKey)?.controller!==controller)return;
+          validatedGuidedRoot=true;
+          currentAssistantMsg.artifacts=[artifact];
+          currentAssistantMsg.content ||= lang==="ru"?"Развилка готова. Откройте вариант ниже.":"Your fork is ready. Try a path below.";
+        }
+        updateLiveUi(true);return;
+      }
       const cachedTok = accessTokenRef.current;
       const hasFreshCachedToken = Boolean(cachedTok.token) && Date.now() - cachedTok.fetchedAt < 45 * 60_000;
       if (cachedTok.token && !hasFreshCachedToken) {
@@ -3387,31 +3409,12 @@ function Index() {
                   }
                   updateLiveUi(true);
                 }
-                if (preSavePromise) {
-                  await preSavePromise.catch(() => {});
-                }
-                if (!user.id.startsWith("local_") && subscriptionFirebaseAuth.currentUser?.uid !== user.id) return;
-                if (deletedChatIdsRef.current.has(chatId) || discardedMsgIdsRef.current.has(asst.id)) return;
-                if (chatEnsureMeta?.title) {
-                  await supabase.from("chats").insert({
-                    id: chatId,
-                    user_id: user.id,
-                    title: chatEnsureMeta.title,
-                    chat_type: "chat",
-                    updated_at: nowIso,
-                  });
-                }
-                if (chatEnsureMeta?.userMsg) {
-                  await supabase.from("chat_messages").insert({
-                    id: chatEnsureMeta.userMsg.id,
-                    chat_id: chatId,
-                    user_id: user.id,
-                    role: "user",
-                    content: chatEnsureMeta.userMsg.content,
-                    position: chatEnsureMeta.userPosition ?? Math.max(0, assistantPosition - 1),
-                  });
-                }
-                const { error: saveErr } = await supabase.from("chat_messages").insert({
+                const sameReply = () =>
+                  (user.id.startsWith("local_") || subscriptionFirebaseAuth.currentUser?.uid === user.id) &&
+                  ownerRef.current===user.id && !deletedChatIdsRef.current.has(chatId) &&
+                  !discardedMsgIdsRef.current.has(asst.id) && !getDeletedDocIds("chats").has(chatId) &&
+                  !getDeletedDocIds("chat_messages").has(asst.id);
+                const insertReply = () => supabase.from("chat_messages").insert({
                   id: asst.id,
                   chat_id: chatId,
                   user_id: user.id,
@@ -3431,9 +3434,41 @@ function Index() {
                   active_variant_index: typeof asst.activeVariantIndex === "number" ? asst.activeVariantIndex : null,
                   position: assistantPosition,
                 });
+                if(!sameReply()) return;
+                // Firebase adapter records the exact reply in the local cache and
+                // owner-scoped durable outbox synchronously, before waiting for
+                // its network acknowledgement. Header and prompt were queued
+                // at send time. Immediate reload cannot lose the root.
+                const earlyReply=validatedGuidedRoot ? insertReply() : null;
+                if (preSavePromise) {
+                  await preSavePromise.catch(() => {});
+                }
+                if (!sameReply()) return;
+                if (chatEnsureMeta?.title) {
+                  await supabase.from("chats").insert({
+                    id: chatId,
+                    user_id: user.id,
+                    title: chatEnsureMeta.title,
+                    chat_type: "chat",
+                    updated_at: nowIso,
+                  });
+                }
+                if (chatEnsureMeta?.userMsg && sameReply() && !getDeletedDocIds("chat_messages").has(chatEnsureMeta.userMsg.id)) {
+                  await supabase.from("chat_messages").insert({
+                    id: chatEnsureMeta.userMsg.id,
+                    chat_id: chatId,
+                    user_id: user.id,
+                    role: "user",
+                    content: chatEnsureMeta.userMsg.content,
+                    position: chatEnsureMeta.userPosition ?? Math.max(0, assistantPosition - 1),
+                  });
+                }
+                if (!sameReply()) return;
+                const { error: saveErr } = await (earlyReply ?? insertReply());
                 if (saveErr) {
                   console.error("Cloud save assistant message error:", saveErr);
                 }
+                if (!sameReply()) return;
                 await supabase.from("chats").update({ updated_at: nowIso }).eq("id", chatId);
                 if (user.id.startsWith("local_")) void refreshChats();
               } catch (e) {
@@ -3467,9 +3502,14 @@ function Index() {
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
 
+    const guided=isGuidedRequest(trimmed);
+    if(guided && (attachments.length || webSearch || researchEnabled() || (councilMode && subscriptionState.isPro))){
+      toast.info(lang==="ru"?"Для развилки отправьте цель без вложений и других режимов.":"Start a decision rewind without attachments or other modes.");return;
+    }
+    if(guided && guidedGoal(trimmed) && !verifiedOwner){requireSpaceAuth();return;}
     const setupCast = !attachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
       !researchEnabled() && isCastText(trimmed, CAST_LIMITS.topic) && castIntent(trimmed) === "explicit";
-    if (!setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
+    if (!guided && !setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
       if (!user || isGuest) { setAuthOpen(true); return; }
       dismissChatKeyboard(composerRef.current);
       setGithubRequest(trimmed);
@@ -3645,6 +3685,7 @@ function Index() {
     pendingLocalMsgIdsRef.current.add(assistantMsg.id);
     for (const id of removedIds) {
       if(user?.id)forgetBackgroundJob(user.id,{id});
+      if(user?.id&&activeChatId)forgetGuided(user.id,"chat",activeChatId,id);
       pendingLocalMsgIdsRef.current.delete(id);
       discardedMsgIdsRef.current.add(id);
     }
@@ -3969,6 +4010,7 @@ function Index() {
 
     for (const id of ids) {
       if(user?.id)forgetBackgroundJob(user.id,{id});
+      if(user?.id&&activeChatId)forgetGuided(user.id,"chat",activeChatId,id);
       pendingLocalMsgIdsRef.current.delete(id);
       discardedMsgIdsRef.current.add(id);
     }
@@ -4045,7 +4087,17 @@ function Index() {
     // edits). Never hydrate from listing text or dispatch the composer/model.
     await loadChat(chatId,true);
   };
+  const guidedComposer=useRef({input,hasFiles:!!attachments.length,busy:isSending});
+  guidedComposer.current={input,hasFiles:!!attachments.length,busy:isSending};
   const castContext: CastCardContext = useMemo(() => ({
+    useGuidedDraft:(draft:string)=>{
+      const state=guidedComposer.current;
+      if(!verifiedOwner || editScope.current.tab!=="chat" || editScope.current.chat!==activeChatId ||
+        ownerRef.current!==verifiedOwner || subscriptionFirebaseAuth.currentUser?.uid!==verifiedOwner ||
+        state.input.length || state.hasFiles || state.busy || !composerRef.current || composerRef.current.value.length) return false;
+      setInput(prev=>prev.length?prev:draft);return true;
+    },
+    isCurrentOwner:()=>!!verifiedOwner && ownerRef.current===verifiedOwner && subscriptionFirebaseAuth.currentUser?.uid===verifiedOwner && !subscriptionFirebaseAuth.currentUser?.isAnonymous,
     getToken:getSpaceToken, ownerId:verifiedOwner, scopeId:activeChatId, onRequireAuth:requireSpaceAuth,
     model, reasoningEffort:subscriptionState.isPro ? effort : "low",
     freeBasic:!subscriptionState.isPro&&!subscriptionState.isUltra,
@@ -7138,7 +7190,7 @@ const MessageBubble = memo(function MessageBubble({
   const copyableText = isUser
     ? displayTextForCount || message.content
     : message.content ||
-      message.artifacts?.map((a) => a.content).filter(Boolean).join("\n\n") ||
+      message.artifacts?.filter(a=>a.kind!=="guided_choices").map((a) => a.content).filter(Boolean).join("\n\n") ||
       "";
 
   const clearHoldTimer = () => {
@@ -7784,7 +7836,7 @@ const MessageBubble = memo(function MessageBubble({
             )}
           </div>
         ) : (
-          <div className="flex flex-col items-start min-w-0 w-full">
+          <div className="flex flex-col items-start min-w-0 w-full" data-guided-message="">
             <div className="min-w-0 w-full">
               <ToolProgress
                 items={message.activities}
@@ -7798,6 +7850,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.browserPreview&&<AssistantBrowserPreview frame={message.browserPreview} en={!isRu} control={browserControl} onManualChange={onBrowserManualChange}/>}
               {shouldRenderBubble && (
                 <div
+                  data-guided-fallback={isGuidedHistoryText(message.content)?"":undefined}
                   className="seek-answer"
                 >
                   {message.reasoning && (
@@ -7821,7 +7874,7 @@ const MessageBubble = memo(function MessageBubble({
                   {message.content ? (
                     <div data-no-longpress="" className="min-w-0 max-w-full select-text">
                       <div className="prose prose-sm dark:prose-invert max-w-none min-w-0 text-[15px] leading-[1.6] break-words [overflow-wrap:anywhere] [word-break:break-word] prose-p:my-2 prose-p:leading-[1.6] prose-headings:mt-3 prose-headings:mb-1.5 prose-headings:font-semibold prose-headings:tracking-tight prose-headings:break-words prose-h1:text-lg prose-h2:text-base prose-h3:text-[15px] prose-a:text-brand">
-                        <MemoMarkdown content={message.content} streaming={isStreamingLast} />
+                        {isGuidedHistoryText(message.content) ? <span className="whitespace-pre-wrap">{message.content}</span> : <MemoMarkdown content={message.content} streaming={isStreamingLast} />}
                         {isStreamingLast && !message.activities?.some(item => item.state === "running") && (
                           <span className="inline-block h-3.5 w-1.5 -mb-0.5 ml-0.5 animate-pulse rounded-[1px] bg-brand" />
                         )}
@@ -7841,7 +7894,7 @@ const MessageBubble = memo(function MessageBubble({
               {message.artifacts?.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
                   {message.artifacts.map((a) => (
-                    <ArtifactCard key={a.id} artifact={a} archiveOwner={archiveOwner} t={t} castContext={castContext} />
+                    <ArtifactCard key={a.id} messageId={message.role==="assistant"?message.id:undefined} artifact={a} archiveOwner={archiveOwner} t={t} castContext={castContext} />
                   ))}
                 </div>
               ) : null}
@@ -8350,7 +8403,7 @@ function LibraryView({
         const msgs = store.messages[c.id] ?? [];
         for (const m of msgs) {
           if (Array.isArray(m.artifacts)) {
-            for (const a of m.artifacts) flat.push({ ...a, chatId: c.id });
+            for (const a of m.artifacts) if (a.kind !== "guided_choices") flat.push({ ...a, chatId: c.id });
           }
         }
       }
@@ -8369,7 +8422,7 @@ function LibraryView({
       const flat: Array<Artifact & { chatId: string }> = [];
       for (const row of data) {
         const arr = (row.artifacts as Artifact[] | null) ?? [];
-        for (const a of arr) flat.push({ ...a, chatId: row.chat_id as string });
+        for (const a of arr) if (a.kind !== "guided_choices") flat.push({ ...a, chatId: row.chat_id as string });
       }
       setArtifacts(flat);
     })();
@@ -8482,7 +8535,7 @@ function LibraryView({
         }
         if (Array.isArray(m.artifacts)) {
           for (const art of m.artifacts) {
-            if (art.kind === "workspace_zip" || art.kind === "workspace_file" || art.kind === "schedule_scenario") continue; // live downloads are not plaintext Library items
+            if (art.kind === "workspace_zip" || art.kind === "workspace_file" || art.kind === "schedule_scenario" || art.kind === "guided_choices") continue; // live downloads are not plaintext Library items
             list.push({
               id: art.id || `${m.id}_art`,
               name: art.title

@@ -1,3 +1,4 @@
+import { admitIsolatedTextTurn } from "./isolated-text-admission";
 import { getUserFromToken } from "./memory-server";
 import { resolveEffectiveUserTier } from "./subscription-server";
 import { getAiKeysApiKey, isValidUltraModelId, type ReasoningEffort, type UiModel } from "./deepseek-models";
@@ -22,26 +23,6 @@ export const CAST_TURN_INSTRUCTION = "Cast is an explicitly launched, text-only 
   "Do not speak on behalf of the user or another participant, do not claim that you are a distinct underlying model or an autonomous real-world agent. " +
   "No tool use, function calls, links purporting to prove an action, or fabricated external actions. " +
   "Give just this participant's contribution, in the conversation language, concise plain text (up to 1500 characters). Do not add a speaker prefix or a simulation summary.";
-
-// A bounded, per-warm-process protection in addition to the existing model
-// provider's rate and entitlement limits. No claim of a distributed quota;
-// four rounds are enforced by the local Cast UI, not across devices.
-const castWindows=new Map<string,{startedAt:number;count:number;active:boolean}>();
-const WINDOW_MS=60_000, WINDOW_LIMIT=24, OWNER_LIMIT=2048;
-function admitCastTurn(owner:string):(()=>void)|null {
-  const now=Date.now();
-  for(const [id,entry] of castWindows)if(!entry.active&&now-entry.startedAt>=WINDOW_MS)castWindows.delete(id);
-  let entry=castWindows.get(owner);
-  if(entry?.active || (entry&&entry.count>=WINDOW_LIMIT))return null;
-  if(!entry) {
-    if(castWindows.size>=OWNER_LIMIT)return null;
-    entry={startedAt:now,count:0,active:false};
-    castWindows.set(owner,entry);
-  }
-  entry.count++;entry.active=true;
-  const admitted=entry;
-  return ()=>{admitted.active=false;};
-}
 
 export async function serveCastTurn(req:Request, dispatch:Dispatch):Promise<Response> {
   if(req.method!=="POST")return result(405,{error:"POST required."});
@@ -79,7 +60,7 @@ export async function serveCastTurn(req:Request, dispatch:Dispatch):Promise<Resp
     } catch {return signal.aborted?interrupted():result(503,{error:"Plan could not be verified."});}
     if(b.ultraModel&&!tier.isUltra)return result(403,{error:"Selected model unavailable on this plan."});
     signal.throwIfAborted();
-    release=admitCastTurn(user.id)??undefined;
+    release=admitIsolatedTextTurn(user.id)??undefined;
     if(!release)return result(429,{error:"Cast is busy. Please wait and try again."});
     const upstream=await bounded(dispatch(key,[
       {role:"system",content:buildEffectiveWorkspacePrompt("universal",b.workspace)},

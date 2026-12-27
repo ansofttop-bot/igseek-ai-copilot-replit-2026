@@ -1,3 +1,5 @@
+import { serveGuidedTurn } from "../../lib/guided-choices-server";
+import { GUIDED_LANGUAGE, isGuidedChatBody } from "../../lib/guided-choices";
 import { compoundToolIntent, CompoundReceipts } from "../../lib/compound-tool-turn";
 import { ANALYZE_DATA_TOOL, runAnalyzeData } from "../../lib/analyze-data";
 import { receiptHits, type ResearchHit } from "../../lib/research-notebook";
@@ -870,7 +872,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -899,7 +901,7 @@ async function callKeyVault24DeepSeek(
       { role: "system", content: buildChatToolGuide(tools) });
   }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
-  const safeMaxTokens = options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
+  const safeMaxTokens = options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
     : tier === "ultra"
       ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
@@ -955,6 +957,7 @@ async function callKeyVault24DeepSeek(
       authorization: `Bearer ${apiKey}`,
     },
     body: serializedBody,
+    ...(options?.guidedGeneration ? {redirect:"error" as const} : {}),
     signal: externalSignal?AbortSignal.any([externalSignal,headerController.signal]):headerController.signal,
   }).finally(()=>clearTimeout(headerTimer));
   console.info(
@@ -1113,6 +1116,10 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
+  const guided=(body?:unknown)=>serveGuidedTurn(request,(key,messages,model,override,tier,effort,signal)=>
+    callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,model,false,0,override,false,false,
+      {signal,headerTimeoutMs:25_000,tier,effort,plainText:true,nonStreaming:true,guidedGeneration:true}),body);
+  if(new URL(request.url).searchParams.get("purpose")==="guided")return guided();
   // Dedicated inline participant turn: read a bounded body before generic
   // chat parsing and never enter the ordinary tools or video pipelines.
   if(new URL(request.url).searchParams.get("purpose")==="cast") {
@@ -1123,6 +1130,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
         let parsed: z.infer<typeof BodySchema>;
         try {
           const raw:unknown=await request.json();
+          if(isGuidedChatBody(raw))return guided(raw);
           if(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.hasOwn(raw,"castTurn"))
             return Response.json({error:"Use the dedicated Cast participant endpoint."},{status:400});
           // Strict explicit composer opt-in: no generic tool recovery or account
@@ -3256,7 +3264,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           typeof parsedArgs.language !== "string" || !parsedArgs.language.trim() || typeof parsedArgs.content !== "string") {
                         throw new Error("Provide complete JSON with a title, language and full text content; no file was attached.");
                       }
-                      if (isInteractiveFeatureLanguage(parsedArgs.language.trim().toLowerCase())) throw Error("Interactive feature cards require their dedicated validated generation path.");
+                      if (parsedArgs.language.trim().toLowerCase() === GUIDED_LANGUAGE || isInteractiveFeatureLanguage(parsedArgs.language.trim().toLowerCase())) throw Error("Interactive feature cards require their dedicated validated generation path.");
                       if (parsedArgs.language.trim().toLowerCase() === SCHEDULE_SCENARIO_LANGUAGE) {
                         throw new Error("Schedule scenarios are produced only by a successful optimize_schedule calculation.");
                       }

@@ -1,3 +1,4 @@
+import { isGuidedChatBody } from "./guided-choices";
 import { isBrowserChatId } from "./space-chat-import";
 import { privateBackgroundSyncStore } from "./sync-server";
 import firebaseConfig from "../../firebase-applet-config.json";
@@ -100,7 +101,7 @@ function parseMeta(raw:unknown,owner:string,payload:unknown):JobMeta|null {
   if(typeof id!=="string"||!UUID.test(id)||typeof chatId!=="string"||chatId.length>128||
     !Number.isSafeInteger(position)||position<0||typeof createdAt!=="string"||
     !Number.isFinite(Date.parse(createdAt))||Math.abs(Date.now()-Date.parse(createdAt))>300_000||
-    p.assistantSources!==undefined||p.assistantTask!==undefined||p.assistantConversationAction!==undefined||p.castTurn!==undefined||p.enhancePrompt||
+    p.assistantSources!==undefined||p.assistantTask!==undefined||p.assistantConversationAction!==undefined||p.castTurn!==undefined||isGuidedChatBody(p)||p.enhancePrompt||
     !(p.workspace===undefined||p.workspace==="chat"||p.workspace==="assistant"))return null;
   if(p.workspace==="assistant" ? !belongsToAssistant(owner,chatId)||p.browserThreadId!==chatId : !isBrowserChatId(chatId)||p.browserChatId!==chatId)return null;
   if(!Array.isArray(p.messages)||!p.messages.some(m=>m&&m.role==="user"&&typeof m.content==="string"&&m.content.trim()))return null;

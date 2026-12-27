@@ -19,6 +19,7 @@ if (handlers.IGSEEK_HANDLER_BUILD_ID !== EXPECTED_HANDLER_BUILD_ID) {
 }
 const REQUIRED_HANDLER_EXPORTS = [
   'handleChatPost',
+  'isGuidedChatBody',
   'handleMemoryRequest',
   'handleLibraryRequest',
   'handleFlowRequest',
@@ -299,7 +300,7 @@ async function dispatch(request) {
     if (path === '/api/chat' && request.method.toUpperCase() === 'POST') {
       // Preserve the bounded standalone Cast body. Generic chat video
       // detection and payload normalization must not consume this request.
-      if(url.searchParams.get('purpose')==='cast')return await handlers.handleChatPost(buildForwarded());
+      if(['cast','guided'].includes(url.searchParams.get('purpose')))return await handlers.handleChatPost(buildForwarded());
       const pristine = request.clone();
       let parsedBody = null;
       let chatReq;
@@ -307,6 +308,9 @@ async function dispatch(request) {
         const raw = await request.text();
         parsedBody = JSON.parse(raw);
 
+        if(handlers.isGuidedChatBody(parsedBody))return handlers.handleChatPost(new Request(url,{
+          method:'POST',headers:request.headers,body:raw,signal:request.signal,
+        }));
         const isolatedAssistant = parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined || parsedBody?.castTurn !== undefined;
         const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
         if (videoReq) {

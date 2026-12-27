@@ -30,3 +30,5 @@ export { handleSkillsRequest, loadSkillsCatalog, getSkillById, listSkillsSummary
 export { searchWebImages, handlePhotoSearch } from "./lib/photo-search";
 
 export { handleBackgroundChat } from "./lib/background-chat-server";
+
+export { isGuidedChatBody } from "./lib/guided-choices";
