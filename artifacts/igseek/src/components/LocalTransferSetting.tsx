@@ -14,6 +14,7 @@ export function LocalTransferSetting({owner,ru}:{owner:string;ru:boolean}){
  const [password,setPassword]=useState(""),[text,setText]=useState(""),[preview,setPreview]=useState<TransferPreview[]>([]),[notice,setNotice]=useState("");
  const [busy,setBusy]=useState(false),[readyFile,setReadyFile]=useState(false);
  const mounted=useRef(true),epoch=useRef(0);
+ const encryptedOutput=useRef<HTMLTextAreaElement>(null);
  const current=(op?:number)=>mounted.current&&validOwner(owner)&&auth.currentUser?.uid===owner&&(op===undefined||op===epoch.current);
  const reset=()=>{
   epoch.current++;setEntries([]);setSelected([]);setReviewed([]);setPassword("");setText("");setPreview([]);setNotice("");setReadyFile(false);setBusy(false);
@@ -85,7 +86,23 @@ export function LocalTransferSetting({owner,ru}:{owner:string;ru:boolean}){
  async function copy(raw:string,encrypted:boolean){
   if(!current())return;const op=epoch.current;
   try{await navigator.clipboard.writeText(raw);if(current(op))setNotice(encrypted?l("Зашифрованный пакет скопирован.","Encrypted package copied."):l("Обычный текст скопирован. Не вставляйте личное в чужие чаты.","Plain text copied. Keep private data out of other chats."));}
-  catch{if(current(op))setNotice(l("Выделите нужный текст и скопируйте через системное меню.","Select the text and copy using the system menu."));}
+  catch{
+   if(!current(op))return;
+   if(encrypted){
+    // Older Android WebViews have neither navigator.clipboard nor Web Share.
+    // Keep the entire ciphertext visible/selectable for native manual copying.
+    const output=encryptedOutput.current;
+    let selected=false;
+    try{
+     if(output&&output.value===raw){
+      try{output.focus({preventScroll:true});}catch{output.focus();}
+      output.select();
+      selected=output.selectionStart===0&&output.selectionEnd===output.value.length;
+     }
+    }catch{/* Leave the manual-selection instruction visible. */}
+    setNotice(selected?l("Зашифрованный пакет выделен. Скопируйте его через системное меню.","Encrypted package selected. Copy it using the system menu."):l("Выделите текст пакета и скопируйте через системное меню.","Select the package text and copy using the system menu."));
+   }else setNotice(l("Выделите нужный текст и скопируйте через системное меню.","Select the text and copy using the system menu."));
+  }
  }
  async function save(){
   if(!current())return;const op=epoch.current;
@@ -137,7 +154,7 @@ export function LocalTransferSetting({owner,ru}:{owner:string;ru:boolean}){
     onClick={()=>void(mode==="export"?exportData():inspect())}>{busy?l("Выполняется…","Working…"):mode==="export"?l("Зашифровать выбранное","Encrypt selected data"):l("Проверить пакет","Review package")}</button>
    {mode==="export"&&readyFile&&text&&<>
     <label className="block text-sm">{l("Зашифрованный текст. Можно выделить и скопировать вручную.","Encrypted text. You can select and copy it manually.")}
-     <textarea readOnly rows={4} spellCheck={false} autoComplete="off" className={inputClass+" break-all"} value={text} data-testid="local-transfer-output" onFocus={e=>e.target.select()}/>
+     <textarea ref={encryptedOutput} readOnly rows={4} spellCheck={false} autoComplete="off" className={inputClass+" break-all"} value={text} data-testid="local-transfer-output" onFocus={e=>e.target.select()}/>
     </label>
     <div className="grid grid-cols-2 gap-2">
      <button type="button" className={buttonClass} onClick={()=>void copy(text,true)}>{l("Копировать","Copy")}</button>

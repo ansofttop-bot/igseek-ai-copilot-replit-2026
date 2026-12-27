@@ -117,7 +117,9 @@ async function diagnose(page,label,owner,stage){
      buttons:[...el.querySelectorAll("button")].slice(0,20).map(b=>({label:safeText(b),disabled:b.disabled}))};
    });
    return {path:location.pathname,tab:new URLSearchParams(location.search).get("tab"),runtime:document.documentElement.dataset.runtime,
-    authMatchesOwner:f.auth.currentUser?.uid===owner,authPresent:!!f.auth.currentUser,ready:document.readyState,roots};
+    authMatchesOwner:f.auth.currentUser?.uid===owner,authPresent:!!f.auth.currentUser,ready:document.readyState,
+    clipboard:typeof navigator.clipboard?.writeText,share:typeof navigator.share,
+    transferStatus:[...document.querySelectorAll("[data-testid=local-transfer-status]")].map(safeText),roots};
   },{owner});
   console.error("TRANSFER_DIAGNOSTIC",JSON.stringify({label,stage,...result}));
   // Optional CI artifact: all user data on this page is a disposable local fixture.
@@ -138,8 +140,15 @@ test("old WebView export; separate new client reads copies and restores matching
  const output=oldPanel.getByTestId("local-transfer-output");await output.waitFor();
  const packageText=await output.inputValue();
  assert.match(packageText,/^IGSEEK1\./);assert.ok(!packageText.includes(sourceDraft)&&!packageText.includes("NEVER_INCLUDE"));
+ // Verify the OLD-WebView fixture actually lacks both APIs. The fallback must
+ // select the complete encrypted package, not just announce that copying worked.
+ const support=await old.page.evaluate(()=>({clipboard:typeof navigator.clipboard?.writeText,share:typeof navigator.share}));
+ assert.deepEqual(support,{clipboard:"undefined",share:"undefined"});
  await oldPanel.getByRole("button",{name:"Копировать",exact:true}).click();
- await oldPanel.getByTestId("local-transfer-status").filter({hasText:"Выделите текст пакета"}).waitFor();
+ await oldPanel.getByTestId("local-transfer-status").filter({hasText:"Зашифрованный пакет выделен"}).waitFor();
+ const selection=await output.evaluate(el=>({start:el.selectionStart,end:el.selectionEnd,length:el.value.length,readOnly:el.readOnly,focused:document.activeElement===el}));
+ assert.deepEqual(selection,{start:0,end:packageText.length,length:packageText.length,readOnly:true,focused:true});
+ assert.equal(await output.inputValue(),packageText,"manual selection must preserve complete ciphertext");
  await oldPanel.getByRole("button",{name:"Сохранить файл",exact:true}).click();
  await oldPanel.getByTestId("local-transfer-status").filter({hasText:"Сохранение не подтверждено"}).waitFor();
  assert.equal(await old.page.evaluate(k=>localStorage.getItem(k),draftKey),sourceDraft);

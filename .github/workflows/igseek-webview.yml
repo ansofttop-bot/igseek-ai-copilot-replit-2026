@@ -34,13 +34,21 @@ jobs:
           pnpm --filter @workspace/igseek run build
           mkdir -p android-wrapper/app/src/androidTest/assets/site
           cp -R artifacts/igseek/dist/public/. android-wrapper/app/src/androidTest/assets/site/
-      - name: Local transfer regression (offline synthetic accounts)
+      # The migration web suite is independent of native Android packaging.
+      # Run both tests even if one fails; the final required gate below
+      # reports their actual outcomes after Android has had its own chance.
+      - name: Local transfer unit regression (offline synthetic accounts)
+        id: migration_unit
+        continue-on-error: true
+        run: pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/local-transfer.test.ts
+      - name: Local transfer browser regression (offline synthetic accounts)
+        id: migration_web
+        continue-on-error: true
         env:
           PORT: '5173'
           BASE_PATH: '/'
         run: |
           set -euo pipefail
-          pnpm --filter @workspace/scripts exec tsx --test ../artifacts/igseek/tests/local-transfer.test.ts
           chromium=""
           for executable in google-chrome-stable google-chrome chromium chromium-browser; do
             if command -v "$executable" >/dev/null 2>&1; then
@@ -123,5 +131,28 @@ jobs:
             # adb verifies package coexistence, same-signer upgrade and data
             # persistence. It is not the native installer consent dialog test.
             bash android-wrapper/scripts/native-update-emulator-smoke.sh "$RUNNER_TEMP/igseek-legacy-debug/android-wrapper/app/build/outputs/apk/debug/app-debug.apk" android-wrapper/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/igseek-next-debug/android-wrapper/app/build/outputs/apk/debug/app-debug.apk"
-      - if: failure()
-        run: cat android-wrapper/app/build/outputs/androidTest-results/connected/debug/*xml | head -c 9000
+      - name: Report Android instrumentation results
+        if: always()
+        run: |
+          shopt -s globstar nullglob
+          reports=(android-wrapper/app/build/outputs/androidTest-results/connected/debug/**/*.xml)
+          if (( ${#reports[@]} == 0 )); then
+            echo "No Android instrumentation XML results were produced; check the preceding build and emulator logs."
+          else
+            for report in "${reports[@]}"; do
+              printf '\n--- %s ---\n' "$report"
+              head -c 9000 "$report"
+              printf '\n'
+            done
+          fi
+      - name: Require both migration web test outcomes
+        if: always()
+        env:
+          MIGRATION_UNIT: ${{ steps.migration_unit.outcome }}
+          MIGRATION_WEB: ${{ steps.migration_web.outcome }}
+        run: |
+          printf 'Migration unit outcome: %s\nMigration browser outcome: %s\n' "$MIGRATION_UNIT" "$MIGRATION_WEB"
+          if [[ "$MIGRATION_UNIT" != success || "$MIGRATION_WEB" != success ]]; then
+            echo "::error::Migration tests must both pass; this independent test gate cannot be bypassed."
+            exit 1
+          fi
