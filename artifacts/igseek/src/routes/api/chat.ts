@@ -30,6 +30,7 @@ import { chatVisualIntent, currentVisualRequest } from "../../lib/chat-visual-in
 import { stripPhotoCreationDenial, wikiPhotoScope, boundedPhotoLookupQuery } from "../../lib/photo-relevance";
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
 import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
+import { buildReplyPreferences, withReplyPreferences } from "../../lib/reply-preferences";
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { createToolReporter, isToolName } from "../../lib/tool-activity";
@@ -113,7 +114,6 @@ import {
   getModelExecutionProfile,
   KEYVAULT24_NO_REASONING_PARAMS,
   normalizeKeyVault24ApiKey,
-  buildPersonalizationDirective,
   getKeyVault24FallbackChain,
   markKeyVault24ModelHealthy,
   markKeyVault24ModelUnhealthy,
@@ -872,7 +872,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -908,13 +908,19 @@ async function callKeyVault24DeepSeek(
       : hasHeavyTool
         ? Math.max(8_192, execProfile.maxTokens)
         : Math.max(2_048, execProfile.maxTokens);
+  // Preferences are attached only after all history/retry trimming and image
+  // conversion. A free-text tone setting can never become system text or media.
+  const providerMessages = withReplyPreferences(
+    options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
+    options?.replyPreferences,
+  );
   const bodyPayload: Record<string, unknown> = isNonDeepSeekModel
     ? {
         model: targetModel,
         stream: !options?.nonStreaming,
         max_tokens: safeMaxTokens,
         temperature: execProfile.temperature,
-        messages: options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
+        messages: providerMessages,
         ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
       }
     : {
@@ -925,7 +931,7 @@ async function callKeyVault24DeepSeek(
         top_p: execProfile.top_p,
         ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
         ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
-        messages: options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
+        messages: providerMessages,
         ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
       };
   if (!omitNoReasoningParams && !isNonDeepSeekModel) {
@@ -2235,12 +2241,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 agentId: parsed.agent || "unset"
               }));
             }
-            const personalizationBlock = isEngineRequest
-              ? ""
-              : buildPersonalizationDirective({
-                  aiStyle: parsed.aiStyle,
-                  aiLength: parsed.aiLength,
-                });
+            const replyPreferences = isEngineRequest ? undefined : buildReplyPreferences(parsed);
             const effectiveTemperature = resolveEffectiveTemperature(
               parsed.model,
               parsed.aiCreativity,
@@ -2353,7 +2354,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               role: "system",
               content: isEngineRequest
                 ? `${effectiveSystemCore}${engineContextBlock}${memoryBlock}${libraryCatalogBlock}${userAttachmentsBlock}`
-                : `${effectiveSystemCore}${currentTimeBlock}${personalizationBlock}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
+                : `${effectiveSystemCore}${currentTimeBlock}${memoryBlock}${councilSynthesisBlock}${libraryCatalogBlock}${userAttachmentsBlock}`,
             };
 
             // Stage 1 Cognitive Verification Pass for IGseek Instinct (non-effort intelligence upgrade)
@@ -2707,7 +2708,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   fastTextOnly: fastTextOnlyRequest,
                   tier: effectiveTierTag,
                   effort: parsed.reasoningEffort,
-                  chatToolGuide: true,
+                  chatToolGuide: true, replyPreferences,
                 },
               );
             }
@@ -2771,7 +2772,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         fastTextOnly: fastTextOnlyRequest,
                         tier: effectiveTierTag,
                         effort: parsed.reasoningEffort,
-                        chatToolGuide: true,
+                        chatToolGuide: true, replyPreferences,
                       },
                     );
                   }
@@ -2802,7 +2803,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
-                          chatToolGuide: true,
+                          chatToolGuide: true, replyPreferences,
                         },
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
@@ -2835,7 +2836,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
-                          chatToolGuide: true,
+                          chatToolGuide: true, replyPreferences,
                         },
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
@@ -2850,7 +2851,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     // Never substitute internal reasoning for the final answer. Try a fast JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true,replyPreferences});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
