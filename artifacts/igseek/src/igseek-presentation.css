@@ -40,13 +40,6 @@ html.web-shell .igseek-app-layer :is(input, textarea, select):focus {
 }
 }
 
-html.web-shell .igseek-app-layer .igseek-button {
-  border-radius: var(--ig-radius-control);
-  transition: transform var(--ig-motion-fast) var(--ig-ease), background-color var(--ig-motion-fast) var(--ig-ease), border-color var(--ig-motion-fast) var(--ig-ease), box-shadow var(--ig-motion-fast) var(--ig-ease);
-}
-
-html.web-shell .igseek-app-layer .igseek-button:not(:disabled):active { transform: translateY(1px) scale(.99); }
-
 html.web-shell .glass-button-brand {
   color: var(--primary-foreground);
 }

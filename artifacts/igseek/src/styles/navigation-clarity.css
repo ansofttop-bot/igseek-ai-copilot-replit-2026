@@ -1,7 +1,7 @@
 /* Only navigation chrome and labelled actions. Preserve emergency wrapping in
    messages, files, receipts, and user-provided titles. Components that render a
    logo, editor, code or icon alone must keep their existing geometry. */
-.ig-ui-button:not(.ig-ui-button--icon),
+.ig-ui-button:not(.ig-ui-button--icon) { overflow-wrap: anywhere; word-break: normal; hyphens: none; }
 [data-testid="workspace-file-card"] > button,
 .ig-profile-modes button,
 .seek-choice .seek-choice-body button,

@@ -1,0 +1,199 @@
+// Run after vite build. The fixture never contacts a model or a live account.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { preview } from "vite";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+let server, origin, browser;
+before(async () => {
+  server = await preview({
+    root, configFile: root + "vite.config.ts", logLevel: "error",
+    preview: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  origin = "http://127.0.0.1:" + server.httpServer.address().port;
+  browser = await chromium.launch({
+    executablePath: process.env.IGSEEK_TEST_CHROMIUM || undefined,
+    args: ["--disable-gpu", "--disable-dev-shm-usage", "--disable-background-networking"],
+  });
+});
+after(async () => { await browser?.close(); await server?.close(); });
+
+async function open(t, width, lang, theme, reducedMotion, prompt = false) {
+  const ctx = await browser.newContext({
+    viewport: { width, height: width === 320 ? 568 : 800 },
+    isMobile: width < 600, hasTouch: width < 600, reducedMotion, serviceWorkers: "block",
+  });
+  t.after(() => ctx.close());
+  await ctx.addInitScript(({ lang, theme, prompt }) => {
+    const uid = "local_ui_test";
+    const history = [{ id: "sample", user_id: uid, title: "Тема_".repeat(34),
+      updated_at: "2026-07-12T10:00:00Z", is_saved: false, project_id: null }];
+    const user = { uid, email: "layout@example.invalid", displayName: "UI", token: "fixture" };
+    for (const [k,v] of Object.entries({
+      local_user: JSON.stringify(user), "local_db:chats": JSON.stringify(history),
+      clean_slate_v6: "1", has_logged_in: "1", lang, theme, accent: "default",
+      notif_prompt_dismissed_at: String(Date.now()),
+    })) localStorage.setItem("igseek:" + k, v);
+    if (prompt) {
+      localStorage.removeItem("igseek:notif_prompt_dismissed_at");
+      Object.defineProperty(window, "Notification", { configurable: true, value: {
+        permission: "default", requestPermission: async () => { window.promptCalled = true; return "default"; },
+      } });
+    }
+  }, { lang, theme, prompt });
+  const errors = [];
+  await ctx.route("**/*", route => {
+    const u = new URL(route.request().url());
+    if (u.origin !== origin) return route.abort();
+    if (u.pathname === "/api/chat" || u.pathname === "/api/background-chat") errors.push(u.pathname);
+    if (!u.pathname.startsWith("/api/")) return route.continue();
+    return route.fulfill({ json: { ok: true, data: {}, items: [], messages: [], projects: [], files: [] } });
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(7500);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto(origin + "/app?tab=chat", { waitUntil: "domcontentloaded" });
+  await page.locator(".seek-chips").waitFor();
+  await page.locator("#ig-launch").waitFor({ state: "detached" });
+  t.after(() => assert.deepEqual(errors, []));
+  return page;
+}
+
+async function frame(page, height) {
+  // Exercise the real viewport listener, with the offset of a panned WebView.
+  await page.evaluate(h => {
+    const vv = window.visualViewport;
+    Object.defineProperty(vv, "height", { configurable: true, value: h || innerHeight });
+    Object.defineProperty(vv, "offsetTop", { configurable: true, value: h ? 9 : 0 });
+    vv.dispatchEvent(new Event("resize"));
+  }, height);
+  await page.waitForFunction(h => document.documentElement.hasAttribute("data-ig-keyboard-open") === !!h, height);
+}
+
+async function fits(window) {
+  const problems = await window.evaluate(el => {
+    const vv = visualViewport;
+    const rect = el.getBoundingClientRect();
+    const bad = [];
+    if (rect.top < vv.offsetTop - 1 || rect.bottom > vv.offsetTop + vv.height + 1) bad.push("viewport");
+    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) bad.push("outer scroll");
+    for (const child of el.querySelectorAll("h2, button, [role=status], [data-title], [data-description]")) {
+      if (child.clientWidth > 1 && child.scrollWidth > child.clientWidth + 1) bad.push(child.textContent);
+    }
+    return bad;
+  });
+  assert.deepEqual(problems, []);
+}
+
+for (const [width, lang, theme, motion] of [
+  [320, "ru", "light", "reduce"], [360, "ru", "dark", "no-preference"],
+  [390, "ar", "dark", "reduce"], [1280, "en", "light", "no-preference"],
+]) {
+  test("chat shortcuts, picker and editor " + [width, lang, motion].join(" / "), async t => {
+    const page = await open(t, width, lang, theme, motion);
+    const rail = page.locator(".seek-chips");
+    const chips = rail.locator("button:enabled");
+    assert.equal(await rail.locator(":scope > button").count(), 8);
+    if (width > 600) {
+      await page.locator(".ig-tool-next").click();
+      await page.locator(".ig-tool-prev").waitFor();
+      await page.locator(".ig-tool-prev").click();
+      await page.locator(".ig-tool-prev").waitFor({ state: "hidden" });
+    }
+    await chips.first().focus();
+    await page.keyboard.press(lang === "ar" ? "ArrowLeft" : "ArrowRight");
+    assert.ok(await chips.nth(1).evaluate(el => el === document.activeElement));
+    for (const [key, chip] of [["End", chips.last()], ["Home", chips.first()]]) {
+      await page.keyboard.press(key);
+      assert.ok(await chip.evaluate(el => {
+        const r = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect();
+        return el === document.activeElement && r.left >= parent.left - 1 && r.right <= parent.right + 1;
+      }), key + " should focus a fully visible tool");
+    }
+
+    const libraryChip = rail.locator("button:has(.lucide-library)");
+    await libraryChip.press("Enter");
+    const picker = page.locator(".ig-library-picker");
+    await picker.locator("input[type=search]:focus").waitFor();
+    if (width < 600) await frame(page, 330);
+    await fits(picker);
+    await picker.locator(".ig-library-filters button").last().click();
+    assert.equal(await picker.locator(".ig-library-filters [aria-pressed=true]").count(), 1);
+    if (width < 600) await frame(page, 0);
+    await page.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+    await libraryChip.and(page.locator(":focus")).waitFor();
+
+    const field = page.locator("form.seek-compose textarea").first();
+    const draft = "Пример без пробелов\n" + "длиннаястрока".repeat(33);
+    await field.fill(draft);
+    const expand = page.locator("form.seek-compose button:has(.lucide-maximize-2)");
+    await expand.press("Enter");
+    const editor = page.locator(".ig-reader");
+    const area = editor.locator("textarea");
+    await area.and(page.locator(":focus")).waitFor();
+    if (motion === "reduce") assert.equal(await editor.evaluate(el => getComputedStyle(el).animationName), "none");
+    await area.fill(draft + "!");
+    if (width < 600) await frame(page, 330);
+    await fits(editor);
+    assert.ok(await area.evaluate(el => el.clientHeight >= 90 && el.scrollWidth <= el.clientWidth + 1));
+    if (width < 600) await frame(page, 0);
+    await area.press("Control+Enter");
+    await editor.waitFor({ state: "detached" });
+    assert.equal(await field.inputValue(), draft + "!");
+    await expand.and(page.locator(":focus")).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  });
+}
+
+test("long push title and confirmation on a narrow phone", async t => {
+  const page = await open(t, 320, "ru", "dark", "reduce");
+  await page.evaluate(() => {
+    for (const title of ["Событие", "Срок сдачи контрольной по математике приближается"]) {
+      window.dispatchEvent(new CustomEvent("igseek:inapp-push", {
+        detail: { id: "sample", title, source: "calendar", body: "Напоминание".repeat(6) },
+      }));
+    }
+  });
+  const notice = page.locator(".ig-notices [data-sonner-toast]").filter({ hasText: "контрольной" });
+  await notice.waitFor();
+  await fits(notice);
+  assert.equal(await page.locator(".ig-notices [data-sonner-toast]").count(), 1);
+  assert.equal(await notice.evaluate(el => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--ig-ui-panel)";
+    el.append(probe);
+    const matches = getComputedStyle(probe).backgroundColor === getComputedStyle(el).backgroundColor;
+    probe.remove();
+    return matches;
+  }), true);
+  await notice.getByRole("button", { name: "Закрыть" }).click();
+  await notice.waitFor({ state: "detached" });
+  const menu = page.locator("main > .seek-head .seek-round");
+  await menu.press("Enter");
+  await page.locator(".seek-drawer .seek-history [aria-haspopup]").first().press("Enter");
+  await page.locator(".seek-menu button:has(.lucide-trash-2)").click();
+  const confirm = page.getByRole("alertdialog");
+  await confirm.getByRole("button", { name: "Отменить" }).waitFor();
+  await fits(confirm);
+  assert.ok(await confirm.locator(".ig-window-actions button").first().evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Escape");
+  await confirm.waitFor({ state: "detached" });
+  await menu.and(page.locator(":focus")).waitFor();
+});
+
+test("permission prompt yields to dialogs and can be dismissed without requesting access", async t => {
+  const page = await open(t, 320, "ru", "light", "reduce", true);
+  const prompt = page.getByRole("dialog", { name: "Включить уведомления?" });
+  await prompt.waitFor();
+  await fits(prompt);
+  await page.locator(".seek-model-trigger").click();
+  await page.locator(".ig-model-sheet").waitFor();
+  assert.equal(await page.locator(".ig-notification-prompt").isVisible(), false);
+  await page.keyboard.press("Escape");
+  await prompt.getByRole("button", { name: "Не сейчас" }).click();
+  await prompt.waitFor({ state: "detached" });
+  assert.ok(await page.evaluate(() => !window.promptCalled && Number(localStorage.getItem("igseek:notif_prompt_dismissed_at")) > 0));
+});

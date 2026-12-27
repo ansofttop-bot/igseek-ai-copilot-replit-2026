@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, X, ExternalLink, FileText } from "lucide-react";
 import { isEmbeddedWebView } from "@/lib/firebase-service";
+import { Button } from "../ui/button";
 import { useT } from "@/lib/i18n";
 
 export type LegalDocType = "terms" | "privacy" | "ai";
@@ -81,27 +82,28 @@ export function LegalDocModal({
       }}
     >
       <div
-        className="relative flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-border bg-surface text-left text-foreground shadow-2xl dark:border-white/15 dark:bg-[#141416]"
+        className="relative flex max-h-[min(85dvh,var(--ig-window-room))] w-full max-w-lg flex-col overflow-auto text-start"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5 dark:border-white/10">
+        <div className="flex items-center justify-between gap-3 border-b border-border ps-5 pe-2 py-2">
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="h-4 w-4 shrink-0 text-[var(--brand)]" />
-            <h3 className="truncate text-sm font-semibold text-foreground">{title}</h3>
+            <h3 className="ig-window-title text-base font-semibold">{title}</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={t("Close")}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-colors"
+            className="ig-window-close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap">
+        <div tabIndex={0} role="region" aria-label={title} aria-busy={loading}
+          className="flex-1 min-h-20 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2">
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
+            <div role="status" className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-[var(--brand)]" />
               <span>{t("Loading document...")}</span>
             </div>
@@ -110,25 +112,16 @@ export function LegalDocModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3 dark:border-white/10">
+        <div className="ig-window-actions border-t border-border px-4 py-3">
           {!inWebView && (
-            <a
-              href={externalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <span>{t("Open")}</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+            <Button asChild variant="outline">
+              <a href={externalUrl} target="_blank" rel="noopener noreferrer">
+                <span>{t("Open")}</span>
+                <ExternalLink aria-hidden />
+              </a>
+            </Button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full bg-[var(--brand)] px-4 py-1.5 text-xs font-semibold text-white hover:brightness-110 transition-all"
-          >
-            {t("Close")}
-          </button>
+          <Button type="button" onClick={onClose}>{t("Close")}</Button>
         </div>
       </div>
     </dialog>

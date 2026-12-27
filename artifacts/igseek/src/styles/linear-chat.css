@@ -39,7 +39,10 @@
 .seek-shell[data-page="chat"] .seek-pages button { width: 44px; height: 44px; }
 .seek-shell[data-page="chat"] .seek-pages button::before { height: 4px; width: 7px; background: var(--ig-ui-border-strong); }
 .seek-shell[data-page="chat"] .seek-pages button[aria-current]::before { width: 18px; background: var(--ig-ui-secondary); }
-.seek-shell[data-page="chat"] .seek-input-area { padding-top: 8px; }
+.seek-shell[data-page="chat"] .seek-input-area {
+  --composer-inset: max(0px, calc(clamp(16px,5vw,24px) - var(--seek-gutter)));
+  padding-top: 8px;
+}
 .seek-shell[data-page="chat"] .seek-chips { gap: 5px; margin-block-end: 5px; mask-image: none; }
 .seek-shell[data-page="chat"] .seek-chips button {
   min-height: 44px; padding-inline: 10px; border-radius: 7px; font-size: 0.8125rem;
@@ -54,11 +57,14 @@
   --ig-chip-pill: #f5f5f6;
   --ig-chip-pill-hover: #e4e4e7;
   gap: 8px;
-  mask-image: linear-gradient(90deg, transparent, black 4px, black calc(100% - 4px), transparent);
+  mask-image: linear-gradient(var(--rail-direction, to right), transparent, black var(--rail-start, 0px),
+    black calc(100% - var(--rail-end, 0px)), transparent);
+  scroll-padding-inline: var(--rail-start, 0px) var(--rail-end, 0px);
+  margin-block-end: 0;
 }
 .dark .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips {
   /* Match the old capsule-to-background separation on the current matte canvas. */
-  --ig-chip-pill: #282828;
+  --ig-chip-pill: #2e2e2e;
   --ig-chip-pill-hover: #3b3b3b;
 }
 html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips {
@@ -75,6 +81,9 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   font-weight: 450;
   background: var(--ig-chip-pill);
   color: var(--ig-ui-text);
+  line-height: 1.35;
+  padding-block: 6px;
+  max-inline-size: 100%;
 }
 .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips > button > svg {
   width: 17px;
@@ -82,8 +91,48 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   flex: 0 0 17px;
 }
 .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips > button[aria-pressed="true"] {
-  background: var(--ig-ui-selected);
-  color: var(--ig-ui-text);
+  background: var(--ig-ui-accent);
+  color: var(--ig-ui-on-accent);
+  font-weight: 550;
+}
+.ig-tool-rail {
+  --rail-fade: 26px;
+  position: relative;
+  min-inline-size: 0;
+  margin-inline: var(--composer-inset, 0);
+  margin-block-end: 10px;
+}
+.ig-tool-rail:dir(rtl) { --rail-direction: to left; }
+.ig-tool-rail[data-start=true] { --rail-start: var(--rail-fade); }
+.ig-tool-rail[data-end=true] { --rail-end: var(--rail-fade); }
+.ig-tool-rail .seek-chips > button > span {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.ig-tool-rail .ig-tool-page { display: none; }
+@media (hover:hover) and (pointer:fine) {
+  .ig-tool-rail { --rail-fade: 64px; }
+  .ig-tool-rail .ig-tool-page:enabled {
+    position: absolute;
+    inset-block: 0;
+    margin-block: auto;
+    inline-size: 44px;
+    block-size: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    cursor: pointer;
+    color: var(--ig-ui-text);
+    background-color: var(--ig-ui-panel);
+    border: 1px solid var(--ig-ui-border);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+  }
+  .ig-tool-rail .ig-tool-page:enabled:hover { background-color: var(--ig-ui-hover); }
+  .ig-tool-prev { inset-inline-start: 0; }
+  .ig-tool-next { inset-inline-end: 0; }
+  .ig-tool-page:dir(rtl) svg { transform: scaleX(-1); }
 }
 @media (hover:hover) {
   .seek-shell[data-page="chat"][data-new-chat="true"] .seek-chips > button { padding-inline: 12px; }
@@ -116,15 +165,25 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 .seek-shell[data-page="chat"] .ig-chat-find { background: var(--ig-ui-bg); border-bottom: 1px solid var(--ig-ui-border); }
 .seek-shell[data-page="chat"] .ig-chat-find-field { border-radius: 7px; background: var(--ig-ui-sunken); }
 .seek-shell[data-page="chat"] .seek-picker, .seek-menu {
-  border: 1px solid var(--ig-ui-border-strong); border-radius: 10px; background: var(--ig-ui-panel);
+  border: 1px solid var(--ig-ui-border); border-radius: 16px; background: var(--ig-ui-panel);
   color: var(--ig-ui-text); backdrop-filter: none; -webkit-backdrop-filter: none;
   box-shadow: 0 6px 20px rgb(0 0 0 / 10%);
 }
 .seek-shell[data-page="chat"] .seek-picker :is(h2,button), .seek-menu button { font-size: 0.875rem; }
 .seek-shell[data-page="chat"] .seek-picker button, .seek-menu button {
-  min-height: 44px; border-radius: 6px; color: var(--ig-ui-text);
+  min-height: 46px; border-radius: 10px; color: var(--ig-ui-text);
+  line-height: 1.4; overflow-wrap: anywhere; scroll-margin-block: 5px;
+  padding: 6px 10px; gap: 12px;
 }
-.seek-shell[data-page="chat"] .seek-picker button > span { border-radius: 6px; background: var(--ig-ui-sunken); }
+.seek-shell[data-page="chat"] .seek-picker button > span {
+  width: 34px; height: 34px; border-radius: 9px; background: var(--ig-ui-sunken);
+}
+.seek-shell[data-page="chat"] .seek-picker button > span svg { width: 19px; height: 19px; }
+.seek-picker button:disabled, .ig-tool-rail button:disabled { opacity: .52; }
+.seek-shell[data-page="chat"] .seek-picker button[aria-pressed=true] > span {
+  background: var(--ig-ui-accent);
+}
+.seek-shell[data-page="chat"] .seek-picker button[aria-pressed=true] > span svg { color: var(--ig-ui-on-accent); }
 .seek-shell[data-page="chat"] .seek-picker button[aria-pressed="true"] { background-color: var(--ig-ui-selected); }
 .seek-drawer-shade { background: rgb(0 0 0 / 28%); backdrop-filter: none; }
 .seek-drawer { --drawer-edge: 12px; background: var(--ig-ui-panel); width: min(87vw, 320px); font-size: 0.875rem; border-inline-end: 1px solid var(--ig-ui-border); }
@@ -220,7 +279,13 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 }
 
 /* Respect enlarged text without hiding tools. */
-.seek-shell[data-page="chat"] .seek-welcome h1 { overflow-wrap:anywhere; }
+.seek-shell[data-page="chat"] .seek-welcome h1,
+.ig-welcome-copy strong, .seek-answer .prose :is(h1,h2,h3,h4), .ig-section-heading h1 {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ig-welcome-copy small, .ig-a-lead, .seek-answer:has(.seek-reply-options) .prose :is(p,li) { text-wrap: pretty; }
+.ig-welcome-pick, .ig-welcome-next { transition: background-color var(--ig-ui-motion); }
 .seek-shell[data-page="chat"] .seek-suggestion { height:auto; min-height:max(66px,4.125rem); }
 .seek-shell[data-page="chat"] .seek-suggestion :is(strong,small) { overflow-wrap:anywhere; white-space:normal; }
 .seek-shell[data-page="chat"] .seek-chips[data-compact="true"] { flex-wrap:wrap; }
@@ -231,7 +296,7 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
    first message. Keep Assistant and other workspaces out of this scope.
    [data-expanded] preserves the exact specificity of the previous welcome style. */
 .seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
-  margin-inline: max(0px,calc(clamp(16px,5vw,24px) - var(--seek-gutter)));
+  margin-inline: var(--composer-inset);
   --seek-bg: #fff;
   --seek-panel: #f0f0f2;
   --seek-secondary: #f5f5f6;
@@ -240,12 +305,12 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   --seek-line: color-mix(in srgb,var(--seek-ink) 8%,transparent);
   --seek-edge: color-mix(in srgb,var(--seek-ink) 16%,transparent);
   --composer-solid: color-mix(in srgb,var(--seek-panel) 74%,var(--seek-bg));
-  --composer-clear: rgb(255 255 255 / 8%);
+  --composer-clear: rgb(247 247 249 / 84%);
   color: var(--seek-ink);
   background-color: var(--composer-solid);
   background-image: none;
-  border-color: transparent;
-  box-shadow: none;
+  border-color: var(--seek-line);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 4%);
 }
 .dark .seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
   --seek-bg: #09090b;
@@ -253,14 +318,45 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   --seek-secondary: #1d1d1d;
   --seek-ink: #f7f7f8;
   --seek-muted: #a4a4ab;
-  --composer-clear: rgb(255 255 255 / 3.5%);
+  --composer-clear: rgb(36 36 38 / 88%);
 }
 .seek-shell[data-page="chat"] form.seek-compose[data-expanded]:focus-within {
-  border-color: transparent;
-  box-shadow: none;
+  border-color: var(--ig-ui-field-edge);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 7%);
 }
 .seek-shell[data-page="chat"] form.seek-compose[data-expanded] > :is(.seek-plus,.seek-mic[aria-pressed="false"]):enabled {
-  background: var(--seek-secondary);
+  background: var(--ig-ui-panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 7%);
+}
+@media (hover: hover) {
+  .seek-shell[data-page="chat"] form.seek-compose[data-expanded] > :is(.seek-plus, .seek-mic[aria-pressed=false]):enabled:hover {
+    background-color: var(--ig-ui-selected);
+  }
+}
+.seek-shell[data-page="chat"] form.seek-compose > .seek-model {
+  height: auto;
+  min-height: 44px;
+  padding-block: 3px;
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  justify-content: start;
+  align-content: center;
+  gap: 1px 5px;
+  text-align: start;
+}
+.seek-shell[data-page="chat"] form.seek-compose > .seek-model strong {
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.seek-shell[data-page="chat"] form.seek-compose > .seek-model span {
+  grid-column: 1 / -1;
+  font-size: .75rem;
+  color: var(--ig-ui-muted);
+}
+@media (max-width: 380px) {
+  .seek-shell[data-page="chat"] form.seek-compose > .seek-model { margin-inline-start: 5px; font-size: .8125rem; }
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .seek-shell[data-page="chat"] form.seek-compose[data-expanded] {
@@ -322,6 +418,16 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 [dir="rtl"] .ig-welcome-next svg { transform: scaleX(-1); }
 @media (hover:hover) { .ig-welcome-pick:hover,.ig-welcome-next:hover { background-color: var(--ig-ui-hover); } }
 @media (max-height:520px) { .ig-welcome-deck { margin-block-start: 14px; } }
+/* Keep the current suggestion within the scroll area above a long draft. */
+@media (max-height: 650px) {
+  .seek-shell[data-new-chat=true]:has(.seek-compose[data-expanded=true]) .seek-signal {
+    height: 62px;
+    margin-bottom: 6px;
+  }
+  .seek-shell[data-new-chat=true]:has(.seek-compose[data-expanded=true]) .ig-welcome-deck {
+    margin-block-start: 12px;
+  }
+}
 @media (forced-colors:active) { .ig-welcome-card,.ig-welcome-underlay,.ig-welcome-underlay::after { background: Canvas; border-color: CanvasText; } }
 
 /* Shared chat chrome: each control is a separate capsule/circle in both

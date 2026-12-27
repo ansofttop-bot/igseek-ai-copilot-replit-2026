@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Check, Copy, Eye, Maximize2, Pencil, Save, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Button } from "./button";
+import { Check, Copy, Eye, Maximize2, Pencil, RotateCcw, Save, X } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import { AssistantMarkdown } from "../workspace/AssistantMarkdown";
 
@@ -64,7 +65,8 @@ export function LongTextButton({
         e.stopPropagation();
         onClick();
       }}
-      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer shadow-xs shrink-0 ${styles} ${className}`}
+      aria-haspopup="dialog"
+      className={`ig-read-more inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${styles} ${className}`}
       title={displayLabel}
     >
       <Maximize2 className="h-3 w-3 shrink-0" />
@@ -76,17 +78,7 @@ export function LongTextButton({
   );
 }
 
-export function LongTextModal({
-  isOpen,
-  title,
-  subtitle,
-  initialText,
-  onClose,
-  onSave,
-  onSaveAndRegenerate,
-  readOnly = false,
-  monospace = false,
-}: {
+type LongTextProps = {
   isOpen: boolean;
   title: string;
   subtitle?: string;
@@ -96,203 +88,140 @@ export function LongTextModal({
   onSaveAndRegenerate?: (nextText: string) => void;
   readOnly?: boolean;
   monospace?: boolean;
-}) {
+};
+
+export function LongTextModal(props: LongTextProps) {
+  // Each message has a reader. Allocate the editor and count lines only
+  // inside the visible portal, including its short closing transition.
+  return (
+    <Dialog.Root open={props.isOpen} onOpenChange={open => { if (!open) props.onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="ig-window-backdrop">
+          <TextWindow {...props} />
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function TextWindow({
+  title, subtitle, initialText, onClose, onSave, onSaveAndRegenerate, readOnly, monospace,
+}: LongTextProps) {
   const t = useT();
+  const opener = useRef<HTMLElement | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(initialText);
-  const [mode, setMode] = useState<"edit" | "view">(readOnly ? "view" : "edit");
-  const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(!readOnly);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
 
+  useEffect(() => { setDraft(initialText); }, [initialText]);
   useEffect(() => {
-    if (isOpen) {
-      setDraft(initialText);
-      setMode(readOnly ? "view" : "edit");
-      setCopied(false);
-    }
-  }, [isOpen, initialText, readOnly]);
+    if (copyState === "idle") return;
+    const timeout = window.setTimeout(() => setCopyState("idle"), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copyState]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !readOnly && onSave) {
-        e.preventDefault();
-        onSave(draft);
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, draft, readOnly, onSave, onClose]);
-
-  if (!isOpen || typeof document === "undefined") return null;
-
-  const lineCount = countTextLines(draft);
-  const explicitLines = draft ? draft.split(/\r?\n/).length : 0;
-  const charCount = draft.length;
-  const hasChanges = draft !== initialText;
-  // Read-only messages come from Chat/Engine; drafts and source files stay literal.
-  const formattedReply = readOnly && !monospace;
-
+  const save = () => {
+    if (!onSave || readOnly) return;
+    onSave(draft);
+    onClose();
+  };
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(draft);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      setCopyState("copied");
     } catch {
+      setCopyState("error");
     }
   };
 
-  const modal = (
-    <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-3 sm:p-6 backdrop-blur-sm"
-      onClick={onClose}
+  const formattedReply = readOnly && !monospace;
+  const lines = draft ? draft.split(/\r?\n/).length : 0;
+  const copyLabel = copyState === "copied" ? t("Copied") : t("Copy");
+  return (
+    <Dialog.Content className="ig-window ig-reader"
+      onOpenAutoFocus={event => {
+        event.preventDefault();
+        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        (editor.current ?? preview.current)?.focus({ preventScroll: true });
+      }}
+      onCloseAutoFocus={event => {
+        event.preventDefault();
+        if (opener.current?.isConnected && document.activeElement === document.body)
+          opener.current.focus({ preventScroll: true });
+      }}
+      onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.repeat || event.key !== "Enter") return;
+        if ((event.metaKey || event.ctrlKey) && !readOnly && onSave) {
+          event.preventDefault();
+          event.stopPropagation();
+          save();
+        }
+      }}
     >
-      <div
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#141416] text-zinc-900 dark:text-zinc-100 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 dark:border-white/10 px-4 sm:px-6 py-3.5 bg-zinc-50/80 dark:bg-white/[0.02]">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm sm:text-base font-bold truncate">{title}</h3>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
-              {subtitle && <span className="truncate max-w-[200px] sm:max-w-xs">{subtitle}</span>}
-              {subtitle && <span>•</span>}
-              <span>{t("Lines:")} {explicitLines} ({t("vis. ~")}{lineCount})</span>
-              <span>•</span>
-              <span>{t("Chars:")} {charCount}</span>
-            </div>
-          </div>
+      <header className="ig-window-header">
+        <Dialog.Title>{title}</Dialog.Title>
+        <Dialog.Close className="ig-window-close" aria-label={t("Close (Esc)")}>
+          <X size={18} aria-hidden />
+        </Dialog.Close>
+        <Dialog.Description className="ig-reader-stats">
+          {subtitle && <span dir="auto">{subtitle}</span>}
+          <span>{t("Lines:")} {lines} ({t("vis. ~")}{countTextLines(draft)})</span>
+          <span>{t("Chars:")} {draft.length}</span>
+        </Dialog.Description>
+      </header>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!readOnly && (
-              <div className="flex items-center rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setMode("view")}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer ${
-                    mode === "view"
-                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs"
-                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-                  }`}
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>{t("Preview")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("edit")}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer ${
-                    mode === "edit"
-                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs"
-                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-                  }`}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>{t("Edit")}</span>
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
-              title={t("Close (Esc)")}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      {!readOnly && (
+        <div className="ig-reader-modes" role="group" aria-label={title}>
+          <button type="button" onClick={() => setEditing(false)} aria-pressed={!editing}>
+            <Eye size={16} aria-hidden />{t("Preview")}
+          </button>
+          <button type="button" onClick={() => setEditing(true)} aria-pressed={editing}>
+            <Pencil size={16} aria-hidden />{t("Edit")}
+          </button>
         </div>
+      )}
 
-        <div className="flex-1 min-h-0 overflow-hidden p-4 sm:p-6 flex flex-col">
-          {mode === "view" || readOnly ? (
-            <div
-              role="region"
-              aria-label={title}
-              className={`flex-1 min-w-0 min-h-[45vh] max-h-[65vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-950/70 p-4 text-[13.5px] sm:text-[14.5px] leading-relaxed break-words [overflow-wrap:anywhere] select-text ${formattedReply ? "whitespace-normal" : "whitespace-pre-wrap"} ${
-                monospace ? "font-mono text-[12.5px]" : "font-sans"
-              }`}
-            >
-              {!draft ? <span className="text-zinc-400 italic">{t("No text")}</span>
-                : formattedReply ? <AssistantMarkdown content={draft} /> : draft}
-            </div>
-          ) : (
-            <textarea
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={t("Type or edit text…")}
-              className={`flex-1 min-h-[45vh] sm:min-h-[55vh] w-full resize-none rounded-2xl border border-zinc-300 dark:border-white/15 bg-zinc-50 dark:bg-zinc-950/80 p-4 text-[13.5px] sm:text-[14.5px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-zinc-500 dark:focus:border-[var(--brand)] focus:outline-none ${
-                monospace ? "font-mono text-[12.5px]" : "font-sans"
-              }`}
-            />
+      {editing && !readOnly ? (
+        <textarea ref={editor} className="ig-reader-body" data-mono={!!monospace}
+          aria-label={title} value={draft} dir="auto" onChange={event => setDraft(event.target.value)}
+          placeholder={t("Type or edit text…")} />
+      ) : (
+        <div ref={preview} tabIndex={0} role="region" aria-label={title}
+          className="ig-reader-body" data-mono={!!monospace} data-literal={!formattedReply}>
+          {!draft ? <span className="text-muted-foreground">{t("No text")}</span>
+            : formattedReply ? <AssistantMarkdown content={draft} /> : draft}
+        </div>
+      )}
+
+      {copyState === "error" && <p className="ig-window-error" role="alert">{t("Could not copy text")}</p>}
+      <footer className="ig-window-actions">
+        <div className="ig-reader-utilities">
+          <Button type="button" variant="ghost" onClick={() => void handleCopy()} title={copyLabel} aria-label={copyLabel}>
+            {copyState === "copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
+            <span>{copyLabel}</span>
+          </Button>
+          {!readOnly && draft !== initialText && (
+            <Button type="button" variant="ghost" title={t("Reset")} aria-label={t("Reset")}
+              onClick={() => setDraft(initialText)}>
+              <RotateCcw aria-hidden /><span>{t("Reset")}</span>
+            </Button>
           )}
+          <span className="sr-only" role="status">{copyState === "copied" ? copyLabel : ""}</span>
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 dark:border-white/10 px-4 sm:px-6 py-3.5 bg-zinc-50/80 dark:bg-white/[0.02]">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 hover:bg-zinc-100 dark:hover:bg-white/10 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? t("Copied") : t("Copy")}</span>
-            </button>
-            {hasChanges && !readOnly && (
-              <button
-                type="button"
-                onClick={() => setDraft(initialText)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 hover:bg-zinc-100 dark:hover:bg-white/10 px-3 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
-              >
-                {t("Reset")}
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 hover:bg-zinc-100 dark:hover:bg-white/10 px-4 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
-            >
-              {readOnly ? t("Close") : t("Cancel")}
-            </button>
-
-            {!readOnly && onSaveAndRegenerate && (
-              <button
-                type="button"
-                disabled={!draft.trim()}
-                onClick={() => {
-                  onSaveAndRegenerate(draft);
-                  onClose();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-[var(--brand-border)] bg-zinc-100 dark:bg-[var(--brand-soft)] hover:bg-zinc-200 dark:hover:brightness-110 px-3.5 py-2 text-xs font-semibold text-zinc-900 dark:text-[var(--brand)] transition-all disabled:opacity-40 cursor-pointer"
-              >
-                <span>{t("Save & regenerate")}</span>
-              </button>
-            )}
-
-            {!readOnly && onSave && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSave(draft);
-                  onClose();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-black dark:bg-[var(--brand)] hover:bg-zinc-800 dark:hover:brightness-110 px-4 py-2 text-xs font-semibold text-white shadow-md transition-all active:scale-95 cursor-pointer"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{t("Save")}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+        <Button type="button" variant="outline" onClick={onClose}>{readOnly ? t("Close") : t("Cancel")}</Button>
+        {!readOnly && onSaveAndRegenerate && (
+          <Button type="button" variant="secondary" disabled={!draft.trim()}
+            onClick={() => { onSaveAndRegenerate(draft); onClose(); }}>
+            {t("Save & regenerate")}
+          </Button>
+        )}
+        {!readOnly && onSave && (
+          <Button type="button" onClick={save}><Save aria-hidden /><span>{t("Save")}</span></Button>
+        )}
+      </footer>
+    </Dialog.Content>
   );
-
-  return createPortal(modal, document.body);
 }

@@ -1,23 +1,23 @@
 import { Toaster as Sonner } from "sonner";
+import { useT } from "@/lib/i18n";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
-const Toaster = ({ ...props }: ToasterProps) => {
+export function Toaster(props: ToasterProps) {
+  const t = useT();
+  const top = "calc(var(--ig-view-top) + var(--ig-window-start))";
   return (
     <Sonner
-      className="toaster group"
-      toastOptions={{
-        classNames: {
-          toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
-          actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
-          cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
-        },
-      }}
+      className="ig-notices"
+      position="top-center"
+      offset={{ top }}
+      mobileOffset={{ top, left: 12, right: 12 }}
+      dir="auto"
+      visibleToasts={3}
+      containerAriaLabel={t("Notifications")}
+      closeButton
+      toastOptions={{ closeButtonAriaLabel: t("Close") }}
       {...props}
     />
   );
-};
-
-export { Toaster };
+}

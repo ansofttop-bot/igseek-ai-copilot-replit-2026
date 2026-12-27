@@ -3,14 +3,14 @@
    and no translation of page containers (fixed descendants stay anchored). */
 :root {
   --ig-motion-fast: 120ms;
-  --ig-motion-normal: 220ms;
-  --ig-motion-slow: 340ms;
+  --ig-motion-normal: 200ms;
+  --ig-motion-slow: 290ms;
   --ig-motion-ease-out: cubic-bezier(.20,.75,.22,1);
   --ig-motion-ease-in-out: cubic-bezier(.4,0,.2,1);
   /* Travel and removal have different distances: short fade for local feedback,
      enough runway for a full-width drawer without a slow tail. */
-  --ig-motion-travel: 280ms;
-  --ig-motion-dismiss: 170ms;
+  --ig-motion-travel: 260ms;
+  --ig-motion-dismiss: 155ms;
   --ig-motion-release: cubic-bezier(.32,0,.64,1);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -25,10 +25,23 @@
   @keyframes ig-motion-page-arrival { from {opacity:.78} to {opacity:1} }
   /* Button press feedback on shared design primitives. Individual menus and
      composers retain their own exact geometry and native interactions. */
-  .ig-ui-button:not(:disabled,[aria-disabled=true]) {
-    transition:background-color var(--ig-motion-fast),border-color var(--ig-motion-fast),color var(--ig-motion-fast),scale var(--ig-motion-fast) var(--ig-motion-ease-out);
+  :is(.ig-ui-button,.ig-tool-page,.ig-reader-modes button,.ig-library-filters button,.ig-dialog-actions button,
+    .ig-window-close,.ig-ui-dialog > button,.seek-settings section button,.ig-profile-modes button):enabled {
+    transition: background-color var(--ig-ui-motion), border-color var(--ig-ui-motion),
+                color var(--ig-ui-motion), scale var(--ig-ui-motion);
   }
-  .ig-ui-button:not(:disabled,[aria-disabled=true]):active {scale:.98}
+  :is(.ig-ui-button,.ig-tool-page,.ig-window-close,.ig-ui-dialog > button):enabled:not([aria-disabled=true]):active {
+    scale: .98;
+    transition-duration: 75ms;
+  }
+  .seek-shell > .seek-scroll { transition: opacity var(--ig-ui-motion); }
+  .ig-reader-body[role=region], .ig-ux-skill-chip, .ig-window-error, .ig-notification-prompt {
+    animation: ig-motion-page-arrival var(--ig-motion-normal) var(--ig-motion-ease-out);
+  }
+  :is(.ig-tool-rail,.ig-window,.ig-ui-dialog) button > .lucide-check {
+    animation: ig-action-done var(--ig-motion-normal) var(--ig-motion-ease-out);
+  }
+  @keyframes ig-action-done { from { opacity: .65; scale: .8; } to { opacity: 1; scale: 1; } }
 }
 @media (prefers-reduced-motion: reduce) {
   :root {--ig-motion-fast:0ms;--ig-motion-normal:0ms;--ig-motion-slow:0ms;--ig-motion-travel:0ms;--ig-motion-dismiss:0ms;}

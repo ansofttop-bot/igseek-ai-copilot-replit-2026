@@ -2,7 +2,7 @@
    React grants a one-use ticket to the outgoing row and its corresponding reply;
    neither history hydration nor streamed markdown mounts trigger another entrance. */
 @media (prefers-reduced-motion: no-preference) {
-  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) {
+  .seek-shell[data-page="chat"] {
     --ig-chat-settle: var(--ig-motion-ease-out, cubic-bezier(.2,.8,.2,1));
   }
 
@@ -10,11 +10,7 @@
     animation: ig-chat-line-arrive var(--ig-motion-normal, 175ms) var(--ig-chat-settle);
   }
 
-  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose {
-    transition: border-color var(--ig-motion-fast, 120ms) ease;
-  }
-
-  .seek-shell[data-page="chat"]:not([data-new-chat="true"]) .seek-compose .seek-picker {
+  .seek-shell[data-page="chat"] .seek-compose .seek-picker {
     animation: ig-chat-picker-open var(--ig-motion-normal, 175ms) var(--ig-chat-settle);
   }
 
@@ -39,8 +35,7 @@
 
   .seek-shell[data-page="chat"]:not([data-new-chat="true"])
   :is(.seek-compose, .seek-buttons, .seek-user-options, .ig-analysis) button:enabled {
-    transition: background-color var(--ig-motion-fast, 120ms) ease,
-                color var(--ig-motion-fast, 120ms) ease;
+    transition: background-color var(--ig-ui-motion), color var(--ig-ui-motion), transform var(--ig-ui-motion);
   }
 
   .seek-shell[data-page="chat"]:not([data-new-chat="true"])
@@ -52,7 +47,7 @@
 
   .seek-shell[data-page="chat"]:not([data-new-chat="true"])
   :is(.seek-compose, .seek-buttons, .seek-user-options, .ig-analysis) button:enabled:active > svg {
-    scale: .9;
+    scale: .96;
   }
 
   @keyframes ig-chat-line-arrive {

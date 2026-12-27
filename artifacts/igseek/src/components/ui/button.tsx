@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "igseek-button ig-ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium cursor-pointer disabled:pointer-events-none disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "igseek-button ig-ui-button inline-flex items-center justify-center gap-2 whitespace-normal text-sm font-medium cursor-pointer disabled:pointer-events-none disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -19,9 +19,9 @@ const buttonVariants = cva(
         link: "ig-ui-button--link underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-lg px-3 text-xs",
-        lg: "h-10 rounded-xl px-7 text-sm",
+        default: "min-h-9 px-4 py-2",
+        sm: "min-h-8 rounded-lg px-3 py-1 text-xs",
+        lg: "min-h-10 rounded-xl px-7 py-2 text-sm",
         icon: "ig-ui-button--icon h-9 w-9 rounded-xl",
       },
     },

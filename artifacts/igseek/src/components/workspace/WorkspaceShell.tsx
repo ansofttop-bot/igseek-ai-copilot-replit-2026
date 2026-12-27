@@ -41,6 +41,7 @@ import { useT, useLang, localeFor } from "@/lib/i18n";
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { shouldSubmitTextareaOnEnter } from "@/lib/chat-composer-motion";
 import { OfflineIndicator } from "@/components/PWAInstallButton";
+import { ToolRail } from "./ToolRail";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
 import logo from "@/assets/igseek-logo.png";
@@ -486,17 +487,10 @@ export function Composer({
   const allChips = [...(shortcuts ?? []), ...plugins.filter((item) => item.chip)];
   const compact = !!compactShortcuts && narrow;
   const visibleChips = compact ? allChips.slice(0, 3) : allChips;
+  const activeTools = [deep && t("Deep Research"), ...plugins.filter((item) => item.selected).map((item) => item.label)]
+    .filter(Boolean).join(" · ");
   const chips = shortcuts && !busy && !value && !tray && !focus && !menu && (
-    <div
-      className="seek-chips"
-      data-compact={compact || undefined}
-      role="group"
-      aria-label={t("Tools")}
-      onWheel={({ currentTarget, deltaX, deltaY, ctrlKey }) => {
-        if (!deltaX && !ctrlKey)
-          currentTarget.scrollLeft += deltaY * (currentTarget.matches(":dir(rtl)") ? -1 : 1);
-      }}
-    >
+    <ToolRail compact={compact} label={t("Tools")}>
       {visibleChips.map(
         ({ icon: Icon, label, chip, run, selected, disabled }) => (
           <button
@@ -507,7 +501,7 @@ export function Composer({
             disabled={disabled}
             title={label}
           >
-            <Icon aria-hidden="true" />
+            {selected ? <Check aria-hidden="true" /> : <Icon aria-hidden="true" />}
             <span>{typeof chip === "string" ? chip : label}</span>
           </button>
         ),
@@ -522,7 +516,7 @@ export function Composer({
           <EllipsisVertical aria-hidden="true" />
         </button>
       )}
-    </div>
+    </ToolRail>
   );
   return (
     <>
@@ -643,14 +637,11 @@ export function Composer({
         </button>
         {assistant?.attachment}
         {(assistant || expanded) && (
-          <button type="button" className="seek-model" onClick={choose} title={t("AI Model")}>
+          <button type="button" className="seek-model" onClick={choose} aria-haspopup="dialog"
+            title={[t("AI Model"), model, activeTools].filter(Boolean).join(" · ")}>
             <strong>{model}</strong>
             <ChevronDown size={14} />
-            <span>
-              {[deep && t("Deep Research"), ...plugins.filter((p) => p.selected).map((p) => p.label)]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+            <span>{activeTools}</span>
           </button>
         )}
         {expand && value.length > 100 && (
