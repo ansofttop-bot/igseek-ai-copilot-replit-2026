@@ -176,6 +176,7 @@ import { WorkspaceState } from "@/components/workspace/WorkspaceState";
 import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
+import { AccountSettingsScreen } from "@/components/account/AccountSettingsScreen";
 import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
@@ -2152,8 +2153,8 @@ function Index() {
 
   const updateUser = async (patch: Partial<NonNullable<User>>) => {
     if (!user) return;
-    const next = { ...user, ...patch };
-    setUser(next);
+    const ownerId = user.id;
+    setUser((previous) => previous?.id === ownerId ? { ...previous, ...patch } : previous);
     if (patch.plan) {
       await supabase.from("profiles").update({ plan: patch.plan }).eq("id", user.id);
     }
@@ -11682,7 +11683,7 @@ function ProfileModal({
 }) {
   const t = useT();
   const lang = useLang();
-  const { isPro: isProLimits } = usePromptLimits(usageUid);
+  const { isPro: isProLimits, usage: accountUsage, limits: accountLimits } = usePromptLimits(usageUid);
   const isProPlan = Boolean(subscription?.isPro || isProLimits);
   const [activeTab, setActiveTab] = useState<"settings" | "personalization" | "subscription" | "account">(initialTab);
   useEffect(() => {
@@ -11736,10 +11737,6 @@ function ProfileModal({
   };
 
   const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
-  const memberSince = new Date(user.since).toLocaleDateString(localeFor(lang), {
-    year: "numeric",
-    month: "long",
-  });
 
   const handleSave = () => {
     window.localStorage.setItem("igseek:model", selectedModel);
@@ -11787,6 +11784,73 @@ function ProfileModal({
       });
     }
   };
+
+  const handleAccountReset = () => {
+    const doReset = async () => {
+      try {
+        await supabase.auth.signOut();
+      } catch {}
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (k && k.startsWith("igseek:") && !k.startsWith("igseek:device_usage:") && k !== "igseek:device-fp") {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+        window.sessionStorage.clear();
+      } catch {}
+      window.location.href = "/";
+    };
+    onRequestConfirm?.({
+      title: t("Reset app data"),
+      description: t("Reset all data and start fresh? This will clear local storage and sign out."),
+      confirmLabel: t("Reset"),
+      cancelLabel: t("Cancel"),
+      variant: "warning",
+      onConfirm: doReset,
+    });
+  };
+
+  if (activeTab === "account") {
+    const verifiedUser = subscriptionFirebaseAuth.currentUser;
+    const verifiedPhoto = !isGuest && verifiedUser?.uid === user.id &&
+      !verifiedUser.isAnonymous && verifiedUser.photoURL?.startsWith("https://")
+      ? verifiedUser.photoURL : null;
+    return (
+      <AccountSettingsScreen
+        key={user.id}
+        user={user}
+        isGuest={isGuest}
+        canEditName={!isGuest && (!isFirebaseCloudAccount ||
+          (verifiedUser?.uid === user.id && !verifiedUser.isAnonymous))}
+        photoUrl={verifiedPhoto}
+        subscription={subscription}
+        isCloudAccount={isFirebaseCloudAccount}
+        sync={cloudSync}
+        syncing={manualSyncing}
+        imageUsage={accountUsage.image}
+        imageLimit={accountLimits.image}
+        lang={lang}
+        t={t}
+        onClose={onClose}
+        onSignOut={onSignOut}
+        onLanguageChange={onLanguageChange}
+        onChangeName={onUpdate ? async (name) => {
+          if (isFirebaseCloudAccount && subscriptionFirebaseAuth.currentUser?.uid !== user.id) {
+            throw new Error(t("Sign in"));
+          }
+          await onUpdate({ name });
+        } : undefined}
+        onSync={() => void handleManualCloudSync()}
+        onOpenPlan={() => setActiveTab("subscription")}
+        onOpenAppearance={() => setActiveTab("personalization")}
+        onReset={handleAccountReset}
+        onSignIn={onRequestAuth}
+      />
+    );
+  }
 
   if (nativeLayout) {
     if (activeTab === "subscription") {
@@ -11912,11 +11976,9 @@ function ProfileModal({
               {t("Subscription")}
             </button>
             <button
-              aria-pressed={activeTab === "account"}
+              aria-pressed={false}
               onClick={() => setActiveTab("account")}
-              className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
-                activeTab === "account" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
+              className="flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate text-muted-foreground hover:text-foreground"
             >
               {t("Account")}
             </button>
@@ -12303,156 +12365,7 @@ function ProfileModal({
               onSubscriptionChange={(next) => onSubscriptionChange?.(next)}
               onRequestAuth={onRequestAuth}
             />
-          ) : (
-            <>
-              <div className="glass-card rounded-xl border border-border/80 bg-surface-elevated/40 p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                    {isFirebaseCloudAccount ? (
-                      <Cloud className="h-4 w-4 text-brand" />
-                    ) : (
-                      <CloudOff className="h-4 w-4 text-amber-500" />
-                    )}
-                    <span>{t("Cloud sync")}</span>
-                  </div>
-                  {isFirebaseCloudAccount ? (
-                    <button
-                      type="button"
-                      disabled={manualSyncing || cloudSync.status === "syncing"}
-                      onClick={() => void handleManualCloudSync()}
-                      className="glass-button inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-surface-elevated transition-colors disabled:opacity-50 cursor-pointer"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${manualSyncing || cloudSync.status === "syncing" ? "animate-spin" : ""}`} />
-                      {manualSyncing || cloudSync.status === "syncing" ? t("Syncing…") : t("Sync now")}
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                      {t("Local-only mode")}
-                    </span>
-                  )}
-                </div>
-
-                {isFirebaseCloudAccount ? (
-                  <>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {[
-                        { label: t("Projects"), value: cloudSync.counts.projects },
-                        { label: t("Chats"), value: cloudSync.counts.chats },
-                        { label: t("Library"), value: cloudSync.counts.library },
-                        { label: t("Memory"), value: cloudSync.counts.memories },
-                      ].map((stat) => (
-                        <div
-                          key={stat.label}
-                          className="rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-center"
-                        >
-                          <div className="font-mono text-sm font-semibold tabular-nums text-foreground">
-                            {stat.value}
-                          </div>
-                          <div className="text-[10px] text-muted-foreground truncate">{stat.label}</div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span role="status" className="flex items-center gap-1.5 font-medium">
-                        {cloudSync.status === "synced" ? (
-                          <><Check className="h-3 w-3 text-emerald-600" />{t("Cloud sync complete")}</>
-                        ) : cloudSync.status === "syncing" ? t("Syncing…")
-                          : cloudSync.status === "error" ? t("Cloud sync failed")
-                          : cloudSync.status === "offline" ? (lang === "ru" ? "Ожидает подключения" : "Waiting for connection")
-                          : t("Cloud sync")}
-                      </span>
-                      {cloudSync.lastSyncedAt && (
-                        <span>
-                          {t("Last synced")}:{" "}
-                          {new Date(cloudSync.lastSyncedAt).toLocaleTimeString(localeFor(lang), {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    {t("Sign in with Firebase to sync Projects, Library, Memory, and Chats across devices.")}
-                  </p>
-                )}
-              </div>
-
-              <div className="glass-card rounded-xl border border-border/80 bg-surface-elevated/40 p-4 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Sparkles className="h-4 w-4 text-brand" />
-                  {t("Account capabilities")}
-                </div>
-                <ul className="space-y-2 text-[12px] text-foreground/90">
-                  {[
-                    t("Multi-model AI chat and reasoning"),
-                    t("Specialized agents and experts"),
-                    t("Code generation and interactive artifacts"),
-                    t("Semantic memory and web search"),
-                  ].map((f) => (
-                    <li key={f} className="flex items-center gap-2">
-                      <Check className="h-3.5 w-3.5 text-brand shrink-0" />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="pt-3 border-t border-border/60 flex items-center justify-between">
-                <span className="text-[11px] text-muted-foreground">{t("Clear all cached data and restart")}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const doReset = async () => {
-                      try {
-                        await supabase.auth.signOut();
-                      } catch {}
-                      try {
-                        const keysToRemove = [];
-                        for (let i = 0; i < window.localStorage.length; i++) {
-                          const k = window.localStorage.key(i);
-                          if (k && k.startsWith("igseek:") && !k.startsWith("igseek:device_usage:") && k !== "igseek:device-fp") {
-                            keysToRemove.push(k);
-                          }
-                        }
-                        keysToRemove.forEach((k) => window.localStorage.removeItem(k));
-                        window.sessionStorage.clear();
-                      } catch {}
-                      window.location.href = "/";
-                    };
-                    if (onRequestConfirm) {
-                      onRequestConfirm({
-                        title: t("Reset app data"),
-                        description: t("Reset all data and start fresh? This will clear local storage and sign out."),
-                        confirmLabel: t("Reset"),
-                        cancelLabel: t("Cancel"),
-                        variant: "warning",
-                        onConfirm: doReset,
-                      });
-                    } else {
-                      void doReset();
-                    }
-                  }}
-                  className="glass-button inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-500/15 transition-colors cursor-pointer"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  {t("Reset app data")}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
-                <span>{t("Member since")} {memberSince}</span>
-                <button
-                  onClick={onSignOut}
-                  className="glass-button inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-medium text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                >
-                  <LogIn className="h-3.5 w-3.5 rotate-180" />
-                  {t("Sign out")}
-                </button>
-              </div>
-            </>
-          )}
+          ) : null}
         </div>
 
         <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4 shrink-0">

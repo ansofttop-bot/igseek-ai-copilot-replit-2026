@@ -87,7 +87,7 @@ test("no-JS root is readable and crawlable, with first-party share artwork and j
 test("mobile Russian guest sees updated tools and can open the workspace", async t => {
   const ctx = await mobile(t, { locale: "ru-RU" });
   const page = await ctx.newPage(); await page.goto(origin);
-  await page.getByRole("heading", { name: "IGseek AI: чат, ассистент, код и голос" }).waitFor();
+  await page.getByRole("heading", { name: "От вопроса до проекта.", level:1 }).waitFor();
   assert.equal(await page.getByText(/Задавайте вопросы в Chat,.*Assistant.*Engine.*Wave/).count(), 1);
   await checkLandingMetadata(page);
   const capabilities = page.getByRole("region", {name:"Возможности после входа"});
@@ -96,7 +96,8 @@ test("mobile Russian guest sees updated tools and can open the workspace", async
   assert.match(await capabilities.innerText(), /не отдельно обученная языковая модель/);
   assert.match(await capabilities.innerText(), /без отправки таблиц модели/);
   assert.ok(await page.locator("#root").evaluate(el => el.scrollWidth <= document.documentElement.clientWidth + 1));
-  const link = page.getByRole("link", { name: "Открыть IGseek", exact: true });
+  assert.ok(await page.locator(".ig-fl-root").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const link = page.getByRole("link", { name: "Начать", exact: true });
   const rect = await link.boundingBox();
   assert.ok(rect && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= 361 && rect.y + rect.height <= 800);
   assert.equal(await page.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(), 0);

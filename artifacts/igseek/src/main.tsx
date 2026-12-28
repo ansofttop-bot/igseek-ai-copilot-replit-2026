@@ -28,6 +28,7 @@ import './styles/legacy-chat-dialogue.css';
 import './styles/navigation-clarity.css';
 import './styles/menus.css';
 import './styles/liquid-glass-controls.css';
+import './styles/figma-font.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();

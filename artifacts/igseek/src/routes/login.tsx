@@ -1,6 +1,6 @@
 import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Sun, Moon, Languages, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
+import { ArrowLeft, Sun, Moon, Languages, Globe, Home, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { getRedirectResult, signInWithRedirect } from "firebase/auth";
 import { auth, googleProvider, signInWithPopup, signOut } from "@/lib/firebase";
@@ -10,6 +10,7 @@ import { useTheme } from "@/lib/theme";
 
 import { syncDocumentLang, useLang, useT, type LangCode } from "@/lib/i18n";
 import { IgseekMark } from "@/components/auth/IgseekMark";
+import "@/styles/figma-auth.css";
 
 const LOGIN_LANGUAGES: { code: LangCode; native: string }[] = [
   { code: "en", native: "English" },
@@ -176,7 +177,7 @@ export const Route = createFileRoute("/login")({
   }),
   validateSearch: (
     s: Record<string, unknown>
-  ): { next: string; mobile_auth: string; state: string; redirect_uri?: string; lang?: string } => {
+  ): { next: string; mobile_auth: string; state: string; redirect_uri?: string; lang?: string; mode?: "signup" } => {
     const raw = readRawUrlBridgeParams();
     const mobileAuth = normalizeMobileAuthFlag(s.mobile_auth) || raw.mobileAuth;
     const state = s.state != null && String(s.state).trim() !== "" ? String(s.state) : raw.state;
@@ -191,6 +192,7 @@ export const Route = createFileRoute("/login")({
       state,
       ...(redirectUri ? { redirect_uri: redirectUri } : {}),
       ...(lang ? { lang } : {}),
+      ...(s.mode === "signup" ? { mode: "signup" as const } : {}),
     };
   },
   beforeLoad: async ({ search }) => {
@@ -409,7 +411,7 @@ function MobileGoogleAuthBridge({
 }
 
 function LoginPage() {
-  const { next, mobile_auth, state, redirect_uri, lang: queryLang } = Route.useSearch();
+  const { next, mobile_auth, state, redirect_uri, lang: queryLang, mode } = Route.useSearch();
   const isMobileBridge = isMobileBridgeSession(mobile_auth);
   const safeNext = isSafeNext(next) ? next : "/app";
   const navigate = useNavigate();
@@ -423,15 +425,17 @@ function LoginPage() {
     window.dispatchEvent(new Event("igseek:lang-change"));
   };
 
+  const backHome = { en: "Home", ru: "На главную", es: "Inicio", fr: "Accueil", ar: "الرئيسية" }[lang];
   return (
-    <main className="ig-auth-screen ig-account-page ig-linear-access">
-      <header className="ig-account-tools">
-        <Link to="/"><ArrowLeft size={17} aria-hidden="true" />IGseek</Link>
+    <main className={isMobileBridge ? "ig-auth-screen ig-account-page ig-linear-access" : "ig-login-redesign"}>
+      <header className={isMobileBridge ? "ig-account-tools" : "ig-account-tools ig-auth-public-header"}>
+        {isMobileBridge ? <Link to="/"><ArrowLeft size={17} aria-hidden="true" />IGseek</Link> : (
+          <Link to="/" className="ig-auth-brand" aria-label="IGseek AI"><IgseekMark /><span>IGseek AI</span></Link>
+        )}
         <Menu.Root dir={lang === "ar" ? "rtl" : "ltr"}>
           <Menu.Trigger className="ig-language-trigger flex items-center gap-1 px-2.5"
             title={t("Language")} aria-label={t("Change language")}>
-            <Languages size={18} aria-hidden="true" />
-            <ChevronDown size={14} aria-hidden="true" />
+            {isMobileBridge ? <><Languages size={18} aria-hidden="true" /><ChevronDown size={14} aria-hidden="true" /></> : <><Globe size={17} aria-hidden="true" /><span>{lang.toUpperCase()}</span></>}
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Content className="ig-ui-menu ig-language-list" sideOffset={6} align="end" collisionPadding={12}>
@@ -454,6 +458,7 @@ function LoginPage() {
         >
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </button>
+        {!isMobileBridge && <Link className="ig-auth-home" to="/"><span>{backHome}</span><Home size={17} aria-hidden="true" /></Link>}
       </header>
 
       {isMobileBridge ? (
@@ -463,11 +468,19 @@ function LoginPage() {
           preferredLang={queryLang}
         />
       ) : (
-        <AuthCard
-          onSuccess={() => {
-            void navigate({ to: safeNext as any, replace: true });
-          }}
-        />
+        <div className="ig-auth-public-layout">
+          <AuthCard
+            key={mode || "signin"}
+            publicLayout
+            defaultMode={mode === "signup" ? "signup" : "signin"}
+            onSuccess={() => {
+              void navigate({ to: safeNext as any, replace: true });
+            }}
+          />
+          <div className="ig-auth-art" aria-hidden="true">
+            <img src="/redesign/hero-knot.webp" alt="" fetchPriority="high" decoding="async" />
+          </div>
+        </div>
       )}
     </main>
   );

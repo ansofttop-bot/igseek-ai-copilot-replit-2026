@@ -1,3 +1,4 @@
+import { FigmaPublicLanding } from "@/components/landing/FigmaPublicLanding";
 import { LANDING_META_TITLE, LANDING_META_DESCRIPTION } from "@/components/landing/product-copy";
 import { saveWelcomeDraft } from "@/lib/launch";
 import { toast } from "sonner";
@@ -275,6 +276,7 @@ function Landing() {
   };
   const signIn = () => login();
   const example = () => setPage("demo");
+  if (page === "home") return <FigmaPublicLanding demo={example} about={about} onPick={(prompt) => login(undefined, draft.trim() ? draft + "\n" + prompt : prompt)} />;
   return (
     <div className="seek-root ig-public">
       <main className="seek-shell" data-view={page}>
@@ -319,7 +321,7 @@ function Landing() {
           </>
         ) : (
           <>
-            <Header hideNavigation={page === "home"} menu={page === "home" ? undefined : () => setMenu(true)} wave={() => login("wave")}>
+            <Header menu={() => setMenu(true)} wave={() => login("wave")}>
               <button className="seek-login" onClick={signIn}>
                 {t("Sign in")}
               </button>
