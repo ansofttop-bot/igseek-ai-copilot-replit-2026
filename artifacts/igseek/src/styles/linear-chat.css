@@ -1,6 +1,6 @@
 /*
  * IGseek chat adaptation of Goop.so's Linear-style UI Kit. The original fox,
- * wave, shortcuts and tools keep their meaning. No decorative runtime filters.
+ * wave, shortcuts and tools keep their meaning.
  * Global --ig-ui-* values are defined by the shared theme; logical properties
  * keep the same reading order in Arabic.
  */
@@ -15,6 +15,7 @@
   --seek-edge: var(--ig-ui-border-strong);
 }
 .seek-shell[data-page="chat"] {
+  --chat-header-height: 60px;
   --seek-gutter: clamp(16px, 3.4vw, 36px);
   color: var(--ig-ui-text);
   background: var(--ig-ui-bg);
@@ -453,7 +454,7 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
 /* Shared chat chrome: each control is a separate capsule/circle in both
    welcome and active dialogue; the latter retains its independent More button. */
 .seek-shell[data-page="chat"] > .seek-head {
-  min-height: 60px;
+  min-height: var(--chat-header-height);
   max-width: none;
   padding: 6px clamp(16px,5vw,24px);
   margin: 0;

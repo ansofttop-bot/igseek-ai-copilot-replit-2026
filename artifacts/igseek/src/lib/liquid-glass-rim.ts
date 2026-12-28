@@ -35,8 +35,8 @@ function supportsBackdropRefraction(): boolean {
 }
 
 function displacementMap(width: number, height: number, radius: number, rim: number): string | undefined {
-  // One sample per CSS pixel at normal composer sizes. Bound cost on very large displays.
-  const resolution = Math.min(1, 960 / width, 320 / height);
+  // Supersample the curved edge. The center stays optically neutral.
+  const resolution = Math.min(2, 720 / width, 240 / height);
   const canvas = document.createElement("canvas");
   const w = canvas.width = Math.max(1, Math.round(width * resolution));
   const h = canvas.height = Math.max(1, Math.round(height * resolution));
@@ -57,7 +57,7 @@ function displacementMap(width: number, height: number, radius: number, rim: num
       let red = 128, green = 128;
       if (inside >= -1 && inside < rim) {
         const t = 1 - Math.max(0, inside) / rim;
-        const shift = Math.pow(t * t * (3 - 2 * t), 1.6) * 127;
+        const shift = (1 - Math.sqrt(1 - t * t)) * 127;
         // RGB encodes the rounded outline's inward normal: red moves X, green Y.
         red -= Math.sign(px) * (corner ? qx / length : Number(qx > qy)) * shift;
         green -= Math.sign(py) * (corner ? qy / length : Number(qy >= qx)) * shift;
@@ -72,89 +72,127 @@ function displacementMap(width: number, height: number, radius: number, rim: num
   return canvas.toDataURL("image/png");
 }
 
-/** Install only while this composer is mounted; the CSS owns every fallback. */
-export function bindLiquidGlassRim(form: HTMLFormElement): (() => void) | undefined {
-  if (!supportsBackdropRefraction() || typeof ResizeObserver !== "function") return;
-
-  const preferences = [
-    window.matchMedia("(prefers-reduced-transparency: reduce)"),
-    window.matchMedia("(prefers-contrast: more)"),
-    window.matchMedia("(forced-colors: active)"),
-  ];
-  const id = `seek-glass-rim-${++nextFilter}`;
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("width", "0");
-  svg.setAttribute("height", "0");
-  svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
-  const defs = document.createElementNS(SVG_NS, "defs");
+/** One lens per distinct shape. A single SVG sits outside the interactive DOM. */
+function makeLens(width: number, height: number) {
+  const radius = Math.min(width, height) / 2;
+  const rim = Math.min(10, radius * .44);
+  const data = displacementMap(width, height, radius, rim);
+  if (!data) return;
   const filter = document.createElementNS(SVG_NS, "filter");
-  filter.id = id;
+  filter.id = `seek-glass-rim-${++nextFilter}`;
   filter.setAttribute("filterUnits", "userSpaceOnUse");
   filter.setAttribute("color-interpolation-filters", "sRGB");
   filter.setAttribute("x", "0");
   filter.setAttribute("y", "0");
-
   const map = document.createElementNS(SVG_NS, "feImage");
   map.setAttribute("result", "rim");
   map.setAttribute("preserveAspectRatio", "none");
+  for (const [name, value] of [["width", width], ["height", height]] as const) {
+    filter.setAttribute(name, String(value));
+    map.setAttribute(name, String(value));
+  }
+  map.setAttribute("href", data);
   const displace = document.createElementNS(SVG_NS, "feDisplacementMap");
   displace.setAttribute("in", "SourceGraphic");
   displace.setAttribute("in2", "rim");
   displace.setAttribute("xChannelSelector", "R");
   displace.setAttribute("yChannelSelector", "G");
+  displace.setAttribute("scale", String(rim * 1.65));
   filter.append(map, displace);
-  defs.append(filter);
-  svg.append(defs);
+  return filter;
+}
 
-  let dimensions = "";
-  const disable = () => {
-    dimensions = "";
-    form.style.removeProperty(REFRACTION);
-    map.removeAttribute("href");
-    svg.remove();
-  };
-  const update = () => {
-    if (preferences.some((query) => query.matches)) {
-      disable();
-      return;
+/** Only observe the two button rows, never the chat stream or the whole form's backdrop. */
+export function bindLiquidGlassRim(chat: HTMLElement) {
+  const header = chat.querySelector<HTMLElement>(":scope > .seek-head");
+  const form = chat.querySelector<HTMLFormElement>("form.seek-compose");
+  if (!header || !form) return;
+  const reduceTransparency = window.matchMedia("(forced-colors: active), (prefers-contrast: more), (prefers-reduced-transparency: reduce)");
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
+  const filters = new Map<string, SVGFilterElement>();
+  const refract = supportsBackdropRefraction();
+  const buttons = new Set<HTMLButtonElement>();
+  const refresh = () => {
+    const used = new Set<string>();
+    for (const button of buttons) {
+      // Layout size excludes the press transform. Never rebuild a map on pointer movement.
+      const width = button.offsetWidth, height = button.offsetHeight;
+      if (reduceTransparency.matches || !refract || width < 24 || height < 24) {
+        button.style.removeProperty(REFRACTION);
+        continue;
+      }
+      const key = width + "x" + height;
+      let filter = filters.get(key);
+      if (!filter) {
+        filter = makeLens(width, height);
+        if (!filter) continue;
+        filters.set(key, filter);
+        svg.append(filter);
+      }
+      used.add(key);
+      button.style.setProperty(REFRACTION, `url("#${filter.id}")`);
     }
-    const box = form.getBoundingClientRect();
-    const width = Math.round(box.width), height = Math.round(box.height);
-    if (width < 30 || height < 30) {
-      disable();
-      return;
+    for (const [key, filter] of filters) {
+      if (!used.has(key)) { filter.remove(); filters.delete(key); }
     }
-    const corner = parseFloat(window.getComputedStyle(form).borderTopLeftRadius) || 0;
-    const radius = Math.min(corner, width / 2, height / 2);
-    const key = `${width}:${height}:${Math.round(radius)}`;
-    if (key === dimensions) return;
-    const rim = Math.min(16, Math.max(10, radius * 0.55));
-    const data = displacementMap(width, height, radius, rim);
-    if (!data) return;
-    dimensions = key;
-    for (const [name, value] of [["width", width], ["height", height]] as const) {
-      filter.setAttribute(name, String(value));
-      map.setAttribute(name, String(value));
+    if (!used.size) svg.remove();
+    else if (!svg.isConnected) document.body.append(svg);
+  };
+  const size = typeof ResizeObserver === "function" ? new ResizeObserver(refresh) : null;
+  const reflect = (event: PointerEvent) => {
+    if (reduceTransparency.matches || motion.matches) return;
+    const target = event.currentTarget as HTMLButtonElement;
+    const rect = target.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    target.style.setProperty("--glass-x", (12 + x * 76) + "%");
+    target.style.setProperty("--glass-y", (5 + y * 75) + "%");
+  };
+  function reset(this: HTMLButtonElement) {
+    this.style.removeProperty("--glass-x");
+    this.style.removeProperty("--glass-y");
+  }
+  const detach = (button: HTMLButtonElement) => {
+    size?.unobserve(button);
+    button.removeEventListener("pointermove", reflect);
+    button.removeEventListener("pointerdown", reflect);
+    button.removeEventListener("pointerleave", reset);
+    button.removeEventListener("pointercancel", reset);
+    reset.call(button);
+    button.style.removeProperty(REFRACTION);
+    buttons.delete(button);
+  };
+  const sync = () => {
+    for (const button of buttons) if (!chat.contains(button)) detach(button);
+    const controls = [
+      ...header.querySelectorAll<HTMLButtonElement>(":scope > button, .seek-actions > button"),
+      ...form.querySelectorAll<HTMLButtonElement>(":scope > :is(.seek-plus, .seek-mic, .seek-expand, .seek-model)"),
+    ];
+    for (const button of controls) {
+      if (buttons.has(button)) continue;
+      buttons.add(button);
+      size?.observe(button, { box: "border-box" });
+      button.addEventListener("pointermove", reflect, { passive: true });
+      button.addEventListener("pointerdown", reflect, { passive: true });
+      button.addEventListener("pointerleave", reset);
+      button.addEventListener("pointercancel", reset);
     }
-    map.setAttribute("href", data);
-    displace.setAttribute("scale", String(rim * 1.75));
-    if (!svg.isConnected) document.body.append(svg);
-    form.style.setProperty(REFRACTION, `url("#${id}")`);
+    refresh();
   };
-
-  const resize = new ResizeObserver(update);
-  // Changed shape at the end of the existing compact/expanded transition.
-  const shapeSettled = (event: TransitionEvent) => {
-    if (event.target === form && event.propertyName === "border-top-left-radius") update();
-  };
-  form.addEventListener("transitionend", shapeSettled);
-  for (const query of preferences) query.addEventListener("change", update);
-  resize.observe(form, { box: "border-box" });
+  const changes = new MutationObserver(sync);
+  changes.observe(form, { childList: true });
+  const actions = header.querySelector(".seek-actions");
+  if (actions) changes.observe(actions, { childList: true });
+  reduceTransparency.addEventListener("change", refresh);
+  sync();
   return () => {
-    resize.disconnect();
-    form.removeEventListener("transitionend", shapeSettled);
-    for (const query of preferences) query.removeEventListener("change", update);
-    disable();
+    changes.disconnect();
+    size?.disconnect();
+    reduceTransparency.removeEventListener("change", refresh);
+    buttons.forEach(detach);
+    svg.remove();
   };
 }

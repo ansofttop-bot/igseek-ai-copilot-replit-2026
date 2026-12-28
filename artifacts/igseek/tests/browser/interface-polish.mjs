@@ -148,6 +148,47 @@ for (const [width, lang, theme, motion] of [
   });
 }
 
+test("chat lenses bend only the backdrop and respect accessibility settings", async t => {
+  const page = await open(t, 320, "ru", "dark", "no-preference");
+  const wave = page.locator(".seek-head .seek-wave");
+  const filters = page.locator("filter[id^=seek-glass-rim]");
+  const lens = el => getComputedStyle(el, "::before").backdropFilter;
+  await filters.first().waitFor({ state: "attached" });
+  assert.match(await wave.evaluate(lens), /url\(.*seek-glass-rim-/);
+  assert.equal(await wave.locator("svg").evaluate(el => getComputedStyle(el).filter), "none");
+
+  // The same blur and highlights, with and without displacement, on a patterned backdrop.
+  await page.addStyleTag({ content: ".seek-head { background: repeating-linear-gradient(90deg, teal 0 4px, gold 4px 8px) !important }" });
+  const refracted = await wave.screenshot({ animations: "disabled" });
+  const flat = await page.addStyleTag({ content: ".seek-head .seek-wave { --seek-glass-refraction: blur(0px) !important }" });
+  assert.ok(!refracted.equals(await wave.screenshot({ animations: "disabled" })));
+  await flat.evaluate(el => el.remove());
+  const spot = el => el.style.getPropertyValue("--glass-x");
+  await wave.dispatchEvent("pointermove");
+  assert.ok(await wave.evaluate(spot));
+  await wave.dispatchEvent("pointerleave");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await wave.dispatchEvent("pointermove");
+  assert.equal(await wave.evaluate(spot), "");
+
+  const form = page.locator("form.seek-compose");
+  await form.locator("textarea").fill("Длинный черновик ".repeat(10));
+  for (const selector of [".seek-plus", ".seek-model", ".seek-expand", ".seek-mic"]) {
+    assert.match(await form.locator(selector).evaluate(lens), /url\(.*seek-glass-rim-/);
+  }
+  assert.equal(await form.locator(".seek-send").evaluate(lens), "none");
+  assert.ok(await form.locator(".seek-model strong").evaluate(el =>
+    el.scrollHeight <= 2 * parseFloat(getComputedStyle(el).lineHeight) + 1 && el.scrollWidth <= el.clientWidth + 1));
+  await page.emulateMedia({ forcedColors: "active" });
+  await filters.first().waitFor({ state: "detached" });
+  assert.equal(await wave.evaluate(lens), "none");
+  await page.emulateMedia({ forcedColors: "none" });
+  await filters.first().waitFor({ state: "attached" });
+  await wave.click();
+  await page.locator('main[data-page="wave"]').waitFor();
+  await filters.first().waitFor({ state: "detached" });
+});
+
 test("long push title and confirmation on a narrow phone", async t => {
   const page = await open(t, 320, "ru", "dark", "reduce");
   await page.evaluate(() => {

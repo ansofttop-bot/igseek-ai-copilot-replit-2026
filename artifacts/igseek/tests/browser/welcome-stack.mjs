@@ -120,14 +120,18 @@ for (const [width,height,lang,theme] of [[360,800,"ru","dark"],[390,844,"ru","li
   await pick.click();const text=page.locator("form.seek-compose textarea");
   assert.ok((await text.inputValue()).length>12);
   assert.equal(modelCalls,0);
-  assert.equal(await form.evaluate(e=>parseFloat(getComputedStyle(e).borderRadius)),28);
+  const expandedRadius = await form.evaluate(e => getComputedStyle(e).borderRadius);
+  assert.equal(expandedRadius, "28px");
   assert.equal(await deck.getByText("исправление ошибки").count(),0);
   // New chat clicked with a draft and with an existing chat.
   if(width<1080){
     await page.locator("header [data-workspace-menu]").first().click();
     await page.locator(".seek-drawer").getByTitle("Python: исправление ошибки",{exact:true}).click();
     await page.waitForFunction(()=>!!document.querySelector(".seek-feed"));
-    assert.equal(await page.locator("main form.seek-compose").evaluate(e=>parseFloat(getComputedStyle(e).borderRadius)),12);
+    // Opening history with a draft keeps the same expanded composer as the welcome page.
+    const activeForm = page.locator("main[data-page=chat] form.seek-compose");
+    assert.equal(await activeForm.getAttribute("data-expanded"), "true");
+    assert.equal(await activeForm.evaluate(e => getComputedStyle(e).borderRadius), expandedRadius);
     await page.locator("header [data-workspace-menu]").first().click();
     await page.locator(".seek-drawer").getByRole("button",{name:lang==="ru"?"Новый чат":lang==="ar"?"محادثة جديدة":"New chat",exact:true}).click();
   } else {

@@ -43,6 +43,7 @@ import { OfflineIndicator } from "@/components/PWAInstallButton";
 import { ToolRail } from "./ToolRail";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
+import { bindLiquidGlassRim } from "@/lib/liquid-glass-rim";
 import logo from "@/assets/igseek-logo.png";
 
 export { ActionMenu };
@@ -162,7 +163,7 @@ export function Header({
       ) : chooseModel ? (
         <button
           className="seek-model-trigger"
-          aria-label={t("AI Model")}
+          aria-label={`IGseek · ${t("AI Model")}`}
           onClick={chooseModel}
           aria-haspopup="dialog"
         >
@@ -359,6 +360,10 @@ export function Composer({
   const pickerId = useId();
   const composing = useRef(false);
   const assistantMode = Boolean(assistant);
+  useEffect(() => {
+    const chat = root.current?.closest<HTMLElement>('.seek-shell[data-page="chat"]');
+    return chat && !assistantMode ? bindLiquidGlassRim(chat) : undefined;
+  }, [assistantMode]);
   const assistantName = assistant?.displayName;
   const inputPlaceholder = busy ? t("Add") : assistantName
     ? t("Ask IGseek").replace("IGseek", () => assistantName) : t("Ask IGseek");
@@ -625,7 +630,7 @@ export function Composer({
           </button>
         )}
         {expand && value.length > 100 && (
-          <button type="button" onClick={expand} aria-label={t("Full text")}>
+          <button type="button" className="seek-expand" onClick={expand} aria-label={t("Full text")}>
             <Maximize2 size={18} />
           </button>
         )}
