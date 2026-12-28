@@ -31,7 +31,7 @@ test("compiled Chat entry: exact selected bounded data once, enforced Free effor
   const b={...example(),reasoningEffort:"high",model:"f1",original:"x".repeat(4790)+" EXACT_END"};
   const r=await call(b);assert.equal(r.status,200);assert.match(r.headers.get("cache-control"),/no-store/);
   assert.deepEqual(await r.json(),{revision:"На завтра."});assert.equal(calls.length,1);assert.deepEqual(other,[]);
-  const p=calls[0];assert.equal(p.stream,false);assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);assert.equal(p.reasoning_effort,"low");assert.equal(p.model,"deepseek-v4-flash-0731");
+  const p=calls[0];assert.equal(p.stream,false);assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);assert.equal(p.reasoning_effort,"low");assert.equal(p.model,"deepseek-v4.1-flash");
   assert.deepEqual(p.messages.map(m=>m.role),["system","user"]);
   assert.deepEqual(JSON.parse(p.messages.at(-1).content.split("\n").slice(1).join("\n")),{question:b.question,original:b.original,correction:b.correction,criterion:b.criterion});
   assert.ok(!p.messages.filter(m=>m.role==="system").some(m=>m.content.includes("EXACT_END")));
@@ -53,7 +53,7 @@ test("whole request is strict and bounded; each reject has no model or external 
 test("real validation, not a client flag: no local, missing, anonymous or unauthorized premium selection",async t=>{
  const {calls,other}=fixture(t);
  for(const auth of ["","local_demo",credential("anonymous"),credential("")])assert.equal((await call(example(),auth)).status,401);
- assert.equal((await call({...example(),ultraModel:"gpt-6.3-astra"})).status,403);
+ assert.equal((await call({...example(),ultraModel:"glm-5.4"})).status,403);
  assert.deepEqual(calls,[]);assert.deepEqual(other,[]);
 });
 test("hosting session alone cannot authorize an AIR correction",async t=>{

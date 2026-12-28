@@ -1,12 +1,6 @@
-import { AIKEYS_DEFAULT_BASE_URL, getAiKeysApiKey, getAiKeysBaseUrl, normalizeKeyVault24ApiKey, resolveKeyVault24DeepSeekModel } from "./deepseek-models";
+import { AIKEYS_DEFAULT_BASE_URL, getAiKeysApiKey, getAiKeysBaseUrl, resolveKeyVault24DeepSeekModel } from "./deepseek-models";
 
 const IMAGE_ID_RE = /image|imagen|flux|seedream|dall|sdxl|stable-diffusion|midjourney|ideogram|recraft|kontext|nano-banana|grok-imagine|z-image|wan-.*image|qwen-image/i;
-
-function keySource(): string | null {
-  if (normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY)) return "AIKEYS_API_KEY";
-  if (normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY)) return "KEYVAULT24_API_KEY";
-  return null;
-}
 
 /** Public, secret-free description of the live text provider and keyless image routing. */
 export async function handleAiProviderDiagnostics(): Promise<Response> {
@@ -18,10 +12,10 @@ export async function handleAiProviderDiagnostics(): Promise<Response> {
   const out: Record<string, unknown> = {
     text: {
       configured: Boolean(apiKey),
-      keyFromEnv: keySource(),
+      keyFromEnv: apiKey ? "AIKEYS_API_KEY" : null,
       baseHost: host,
       defaultBaseHost: new URL(AIKEYS_DEFAULT_BASE_URL).host,
-      baseOverriddenByEnv: Boolean(process.env.AIKEYS_BASE_URL?.trim() || process.env.KEYVAULT24_BASE_URL?.trim()),
+      baseOverriddenByEnv: Boolean(process.env.AIKEYS_BASE_URL?.trim()),
       modelByUiMode: {
         instinct: resolveKeyVault24DeepSeekModel("instinct", false),
         chat: resolveKeyVault24DeepSeekModel("chat", false),

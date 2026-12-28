@@ -9,6 +9,7 @@ let calls = 0;
 globalThis.fetch = async (url, opts) => {
   calls++;
   assert.equal(String(url), "http://127.0.0.1:1/fixture/chat/completions");
+  assert.equal(new Headers(opts.headers).get("authorization"), "Bearer fixture-only");
   const payload = JSON.parse(opts.body);
   assert.equal(payload.tools, undefined);
   assert.equal(payload.tool_choice, undefined);
@@ -17,7 +18,7 @@ globalThis.fetch = async (url, opts) => {
   assert.equal(payload.messages[0].role, "system");
   assert.equal(payload.messages[1].role, "user");
   assert.ok(!payload.messages[0].content.includes("SOURCE_FIXTURE"));
-  assert.equal(payload.model, "deepseek-v4-flash-0731"); // free credentials cannot select Ultra
+  assert.equal(payload.model, "deepseek-v4.1-flash"); // free credentials cannot select Ultra
   const prompt = JSON.parse(payload.messages[1].content);
   assert.deepEqual(prompt.sources, body.assistantSources);
   assert.equal(prompt.question, body.messages[0].content);

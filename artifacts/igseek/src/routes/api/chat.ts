@@ -114,8 +114,6 @@ import {
   getAiKeysApiKey,
   getAiKeysBaseUrl,
   getModelExecutionProfile,
-  KEYVAULT24_NO_REASONING_PARAMS,
-  normalizeKeyVault24ApiKey,
   getKeyVault24FallbackChain,
   markKeyVault24ModelHealthy,
   markKeyVault24ModelUnhealthy,
@@ -821,7 +819,7 @@ async function streamFallbackToClient(
     signal,
   });
   const upstream = result.response;
-  if (!upstream.body) throw new Error("KeyVault24 returned an empty stream.");
+  if (!upstream.body) throw new Error("AIKeys returned an empty stream.");
 
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
@@ -956,7 +954,7 @@ async function callKeyVault24DeepSeek(
       }).join(",")
     : "none";
   console.info(
-    `[kv24] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`,
+    `[aikeys] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`,
   );
   const headerController=new AbortController();
   const headerTimer=setTimeout(()=>headerController.abort(new Error("keyvault24_header_timeout")),options?.headerTimeoutMs??30000);
@@ -971,7 +969,7 @@ async function callKeyVault24DeepSeek(
     signal: externalSignal?AbortSignal.any([externalSignal,headerController.signal]):headerController.signal,
   }).finally(()=>clearTimeout(headerTimer));
   console.info(
-    `[kv24] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`,
+    `[aikeys] headers_in_ms=${Date.now() - fetchStartedAt} model=${targetModel} tools=${tools?.length ?? 0} output_limit=${bodyPayload.max_tokens}`,
   );
   return response;
 }
@@ -2217,8 +2215,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 JSON.stringify(
                   isUltraUser
                     ? isRuPrompt
-                      ? "👑 Супер-Совет ИИ IGseek Ultra: 3 флагманские модели (GPT-6.3 Astra · Grok 4.7 · DeepSeek V4 Pro) анализируют запрос…\n\n"
-                      : "👑 IGseek Ultra Super Council: 3 flagship models (GPT-6.3 Astra · Grok 4.7 · DeepSeek V4 Pro) analyzing in parallel…\n\n"
+                      ? "👑 Супер-Совет ИИ IGseek Ultra: 3 флагманские модели (Qwen 4 Max · GLM 5.4 · DeepSeek V4 Pro) анализируют запрос…\n\n"
+                      : "👑 IGseek Ultra Super Council: 3 flagship models (Qwen 4 Max · GLM 5.4 · DeepSeek V4 Pro) analyzing in parallel…\n\n"
                     : isRuPrompt
                       ? "⚔️ Совет ИИ IGseek Pro: 2 эксперта независимо анализируют запрос…\n\n"
                       : "⚔️ IGseek Pro AI Council: 2 independent experts analyzing your request…\n\n",
@@ -2288,10 +2286,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               finishCouncil(Boolean(analystView || criticView || architectView));
               if (analystView || criticView || architectView) {
                 const analystSection = analystView
-                  ? `${isRuPrompt ? (isUltraUser ? "📐 Эксперт 1 · GPT-6.3 Astra (Аналитик)" : "📐 Эксперт 1 (Аналитик)") : (isUltraUser ? "📐 Expert 1 · GPT-6.3 Astra (Analyst)" : "📐 Expert 1 (Analyst)")}:\n${analystView.trim()}\n\n`
+                  ? `${isRuPrompt ? (isUltraUser ? "📐 Эксперт 1 · Qwen 4 Max (Аналитик)" : "📐 Эксперт 1 (Аналитик)") : (isUltraUser ? "📐 Expert 1 · Qwen 4 Max (Analyst)" : "📐 Expert 1 (Analyst)")}:\n${analystView.trim()}\n\n`
                   : "";
                 const criticSection = criticView
-                  ? `${isRuPrompt ? (isUltraUser ? "⚡ Эксперт 2 · Grok 4.7 (Стратег-критик)" : "⚡ Эксперт 2 (Стратег-критик)") : (isUltraUser ? "⚡ Expert 2 · Grok 4.7 (Strategist)" : "⚡ Expert 2 (Strategist & Critic)")}:\n${criticView.trim()}\n\n`
+                  ? `${isRuPrompt ? (isUltraUser ? "⚡ Эксперт 2 · GLM 5.4 (Стратег-критик)" : "⚡ Эксперт 2 (Стратег-критик)") : (isUltraUser ? "⚡ Expert 2 · GLM 5.4 (Strategist)" : "⚡ Expert 2 (Strategist & Critic)")}:\n${criticView.trim()}\n\n`
                   : "";
                 const architectSection = architectView
                   ? `${isRuPrompt ? "🏛️ Эксперт 3 · DeepSeek V4 Pro (Архитектор)" : "🏛️ Expert 3 · DeepSeek V4 Pro (Architect)"}:\n${architectView.trim()}\n\n`
@@ -2324,7 +2322,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             };
 
             // Stage 1 Cognitive Verification Pass for IGseek Instinct (non-effort intelligence upgrade)
-            // Runs silently on DeepSeek V4 Flash for substantive queries without altering system prompts.
+            // Runs silently on DeepSeek V4.1 Flash for substantive queries without altering system prompts.
             const instinctProfile = getModelExecutionProfile(
               parsed.model,
               isProUser ? "pro" : "free",
@@ -2696,7 +2694,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               forwardText: boolean,
             ): Promise<{ outcome: StreamOutcome | null; error?: unknown }> {
               if (!keyvault24Key) return { outcome: null };
-              // No-tool non-reasoning chat is pinned to the selected V4 Flash model.
+              // No-tool non-reasoning chat is pinned to the selected V4.1 Flash model.
               // Cooldown state must never silently promote ordinary Instinct to V4 Pro.
               const baseModelChain = !effectiveReasoning && !tools?.length
                 ? [resolveKeyVault24DeepSeekModel(parsed.model, false)]
@@ -2765,7 +2763,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     const isUltraPrimaryAttempt = Boolean(activeUltraModel && att.modelOverride === activeUltraModel);
                     // Recovery retry #1: omit reasoning_effort (skip for non-DeepSeek Ultra primary to avoid burning budget)
                     if (!isUltraPrimaryAttempt && !streamClosed && !streamAbort.signal.aborted) {
-                      console.warn(`[kv24] empty response from ${att.modelOverride}, retrying without reasoning_effort`);
+                      console.warn(`[aikeys] empty response from ${att.modelOverride}, retrying without reasoning_effort`);
                       const retryNoReasoning = await callKeyVault24DeepSeek(
                         keyvault24Key,
                         keyvault24BaseUrl,
@@ -2798,7 +2796,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     // Recovery retry #2: if tools were passed and still empty, retry without tools
                     if (!isUltraPrimaryAttempt && !streamClosed && !streamAbort.signal.aborted && att.useTools && att.useTools.length > 0) {
-                      console.warn(`[kv24] still empty with tools on ${att.modelOverride}, retrying without tools`);
+                      console.warn(`[aikeys] still empty with tools on ${att.modelOverride}, retrying without tools`);
                       const retryNoTools = await callKeyVault24DeepSeek(
                         keyvault24Key,
                         keyvault24BaseUrl,
@@ -2913,7 +2911,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               if (result.outcome) return result.outcome;
               throw result.error instanceof Error
                 ? result.error
-                : new Error("KeyVault24 is temporarily unavailable.");
+                : new Error("IGseek AI is temporarily unavailable.");
             }
 
             let finalAssistantText = "";

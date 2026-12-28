@@ -42,7 +42,7 @@ test("actual compiled catchall one selected text model dispatch, exact source, v
 test("strict discriminant is selected before parse, no mixed ordinary Playbook shape, data control or auth bypass",async t=>{
  const {calls,other}=fixture(t,()=>reply());
  for(const b of [input({instruction:"hidden"}),input({previous:"old"}),input({textOnly:false}),input({workspace:"assistant"}),input({messages:[]}),input({tools:[]}),input({tier:"ultra"}),
-   input({source:"x".repeat(2401)}),input({source:"data:image/png;base64,NA=="}),input({locale:"other"}),input({ultraModel:"gpt-6.3-astra"}),input({reasoningEffort:"high"})])
+   input({source:"x".repeat(2401)}),input({source:"data:image/png;base64,NA=="}),input({locale:"other"}),input({ultraModel:"glm-5.4"}),input({reasoningEffort:"high"})])
    assert.equal((await call(b)).status,400);
  assert.equal((await call(input(),credential(),{"x-google-access-token":"test"})).status,400);
  assert.equal((await call(input(),credential(),{"x-igseek-sub-proof":"proof"})).status,400);
@@ -50,7 +50,7 @@ test("strict discriminant is selected before parse, no mixed ordinary Playbook s
  assert.equal((await call({workspace:"chat",textOnly:true,model:"instinct",reasoningEffort:"low",instruction:"Do it",inputLabel:"Notes",input:"some text"})).status,400);
  assert.equal((await call(input(),credential(),{},undefined,"&purpose=decision-inbox","GET")).status,405);
  for(const cred of ["","local_unverified",credential("anonymous"),credential("")])assert.equal((await call(input(),cred,{cookie:"fixture_host_session=approved"})).status,401);
- const noBasic=input();delete noBasic.freeBasic;assert.equal((await call({...noBasic,ultraModel:"gpt-6.3-astra"})).status,403);
+ const noBasic=input();delete noBasic.freeBasic;assert.equal((await call({...noBasic,ultraModel:"glm-5.4"})).status,403);
  assert.deepEqual(calls,[]);assert.deepEqual(other,[]);
 });
 test("whole malformed/ambiguous/fabricated board fails closed, no synthetic results or retries",async t=>{
@@ -99,7 +99,7 @@ test("existing verified Ultra proof preserves selected model; foreign proof cann
     const now=Date.now(),payload={v:1,uid:sub,plan:"ultra",startedAt:now-1000,expiresAt:now+3600000,durationDays:1,txnId:"synthetic"};
     const encoded=pack(payload);return encoded+"."+createHmac("sha256",signing).update(encoded).digest("base64url");
   };
-  const b=input({reasoningEffort:"high",ultraModel:"gpt-6.3-astra"});delete b.freeBasic;
+  const b=input({reasoningEffort:"high",ultraModel:"glm-5.4"});delete b.freeBasic;
   assert.equal((await call(b,token,{"x-igseek-sub-proof":proof("other-account")})).status,403);
-  const r=await call(b,token,{"x-igseek-sub-proof":proof(uid)});assert.equal(r.status,200);assert.equal(calls.length,1);assert.equal(calls[0].model,"gpt-6.3-astra");assert.deepEqual(other,[]);
+  const r=await call(b,token,{"x-igseek-sub-proof":proof(uid)});assert.equal(r.status,200);assert.equal(calls.length,1);assert.equal(calls[0].model,"glm-5.4");assert.deepEqual(other,[]);
 });

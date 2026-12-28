@@ -1,55 +1,44 @@
 export type UiModel = "instinct" | "chat" | "f1";
 
-export const KEYVAULT24_DEEPSEEK_INSTINCT = "deepseek-v4-flash-0731";
-export const KEYVAULT24_DEEPSEEK_CHAT = "deepseek-v4-flash-0731";
-export const KEYVAULT24_DEEPSEEK_F1 = "deepseek-v4-flash-0731";
-export const KEYVAULT24_DEEPSEEK_REASONER = "deepseek-v4-flash-0731";
-
 export const AIKEYS_PROVIDER_ID = "aikeys";
 export const AIKEYS_DEFAULT_BASE_URL = "https://api.aikeysforyou.com/v1";
-export const AIKEYS_MODEL_ID = "deepseek-v4-flash-0731";
+export const AIKEYS_MODEL_ID = "deepseek-v4.1-flash";
 
 export function getAiKeysBaseUrl(): string {
-  const legacyUrl = !normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) &&
-    normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY) && process.env.KEYVAULT24_BASE_URL?.trim();
-  return (process.env.AIKEYS_BASE_URL?.trim() || legacyUrl || AIKEYS_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  return (process.env.AIKEYS_BASE_URL?.trim() || AIKEYS_DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
 
 export function getAiKeysApiKey(): string {
-  return (
-    normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY) ||
-    normalizeKeyVault24ApiKey(process.env.KEYVAULT24_API_KEY) ||
-    ""
-  );
+  return normalizeKeyVault24ApiKey(process.env.AIKEYS_API_KEY);
 }
 
 export interface ModelProfile {
-  keyvault24Model: string;
+  modelId: string;
   temperature: number;
   top_p: number;
 }
 
 export const MODEL_PROFILES: Record<UiModel, ModelProfile> = {
   instinct: {
-    keyvault24Model: KEYVAULT24_DEEPSEEK_INSTINCT,
+    modelId: AIKEYS_MODEL_ID,
     temperature: 0.5,
     top_p: 0.9,
   },
   chat: {
-    keyvault24Model: KEYVAULT24_DEEPSEEK_CHAT,
+    modelId: AIKEYS_MODEL_ID,
     temperature: 0.55,
     top_p: 0.9,
   },
   f1: {
-    keyvault24Model: KEYVAULT24_DEEPSEEK_F1,
+    modelId: AIKEYS_MODEL_ID,
     temperature: 0.35,
     top_p: 0.85,
   },
 };
 
 export function resolveKeyVault24DeepSeekModel(model: UiModel = "instinct", reasoning = false): string {
-  if (reasoning) return KEYVAULT24_DEEPSEEK_REASONER;
-  return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).keyvault24Model;
+  if (reasoning) return AIKEYS_MODEL_ID;
+  return (MODEL_PROFILES[model] ?? MODEL_PROFILES.instinct).modelId;
 }
 
 interface DeepSeekHealthStore {
@@ -102,17 +91,11 @@ export function getKeyVault24FallbackChain(
   requiresTools = false,
 ): string[] {
   if (reasoning || requiresTools) {
-    return [KEYVAULT24_DEEPSEEK_REASONER];
+    return [AIKEYS_MODEL_ID];
   }
 
   const primary = resolveKeyVault24DeepSeekModel(model, false);
-  const all = Array.from(
-    new Set([
-      primary,
-      KEYVAULT24_DEEPSEEK_INSTINCT,
-      KEYVAULT24_DEEPSEEK_REASONER,
-    ]),
-  );
+  const all = Array.from(new Set([primary, AIKEYS_MODEL_ID]));
   const now = Date.now();
   const cooldowns = getHealthStore().keyvault24ShardCooldownUntil;
   const healthy: string[] = [];
@@ -231,27 +214,7 @@ export interface UltraModelOption {
  */
 export const ULTRA_FLAGSHIP_MODELS: readonly UltraModelOption[] = [
   {
-    id: "gpt-6.3-astra",
-    name: "GPT-6.3 Astra",
-    provider: "OpenAI",
-    logo: "/logos/openai.svg",
-    invertOnDark: true,
-    badge: "Flagship",
-    hintRu: "Код, логика и точность",
-    hintEn: "Coding, reasoning & precision",
-  },
-  {
-    id: "grok-4.7",
-    name: "Grok 4.7",
-    provider: "xAI",
-    logo: "/logos/xai.svg",
-    invertOnDark: true,
-    badge: "Fast IQ",
-    hintRu: "Острый анализ и скорость",
-    hintEn: "Sharp analysis & speed",
-  },
-  {
-    id: "deepseek-v4-pro-0813",
+    id: "deepseek-v4-pro",
     name: "DeepSeek V4 Pro",
     provider: "DeepSeek",
     logo: "/logos/deepseek.svg",
@@ -260,22 +223,13 @@ export const ULTRA_FLAGSHIP_MODELS: readonly UltraModelOption[] = [
     hintEn: "Architecture & math",
   },
   {
-    id: "qwen3.8-max",
-    name: "Qwen 3.8 Max",
+    id: "qwen4-max",
+    name: "Qwen 4 Max",
     provider: "Alibaba",
     logo: "/logos/qwen.svg",
     badge: "Max",
     hintRu: "Сильный русский и код",
     hintEn: "Multilingual & code",
-  },
-  {
-    id: "kimi-k3.1-pro",
-    name: "Kimi K3.1 Pro",
-    provider: "Moonshot",
-    logo: "/logos/kimi.svg",
-    badge: "LongCtx",
-    hintRu: "Длинный контекст",
-    hintEn: "Ultra-long context",
   },
   {
     id: "glm-5.4",
@@ -286,39 +240,12 @@ export const ULTRA_FLAGSHIP_MODELS: readonly UltraModelOption[] = [
     hintRu: "Агент и инструменты",
     hintEn: "Agent & tools",
   },
-  {
-    id: "nemotron-3-ultra",
-    name: "Nemotron 3 Ultra",
-    provider: "NVIDIA",
-    logo: "/logos/nvidia.svg",
-    badge: "Systems",
-    hintRu: "Инженерия и DevOps",
-    hintEn: "Engineering & DevOps",
-  },
-  {
-    id: "minimax-m4",
-    name: "MiniMax M4",
-    provider: "MiniMax",
-    logo: "/logos/minimax.svg",
-    badge: "Creative",
-    hintRu: "Тексты и сценарии",
-    hintEn: "Writing & creative",
-  },
-  {
-    id: "deepseek-v4.1-flash-1017-abliterated",
-    name: "DeepSeek V4.1 Direct",
-    provider: "DeepSeek",
-    logo: "/logos/deepseek.svg",
-    badge: "Direct",
-    hintRu: "Прямой режим",
-    hintEn: "Direct mode",
-  },
 ] as const;
 
 export const ULTRA_COUNCIL_MODELS = [
-  "gpt-6.3-astra",
-  "grok-4.7",
-  "deepseek-v4-pro-0813",
+  "qwen4-max",
+  "glm-5.4",
+  "deepseek-v4-pro",
 ] as const;
 
 const ULTRA_MODEL_ID_SET = new Set<string>(ULTRA_FLAGSHIP_MODELS.map((m) => m.id));

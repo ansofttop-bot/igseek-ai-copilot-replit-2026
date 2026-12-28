@@ -1,26 +1,6 @@
 import { bindSystemPrompt } from "../config/global-system-prompt";
-import { AIKEYS_DEFAULT_BASE_URL, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, type UiModel } from "./deepseek-models";
+import { getKeyVault24FallbackChain, isValidUltraModelId, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
-
-export const KEYVAULT24_BASE_URL = AIKEYS_DEFAULT_BASE_URL;
-
-/**
- * DeepSeek models on KeyVault24 — capped at V4.0 for cost control:
- *   Free & Pro: deepseek-v4-flash
- *   Reasoning/fallback: deepseek-v4-pro
- *   These are the exact, case-sensitive model IDs in KeyVault24's public catalog.
- * Pro differs from Free by limits / context size, not by a pricier model.
- * Env overrides (KEYVAULT24_*_MODEL) are ignored if they point above V4.0.
- */
-export const OPENROUTER_FREE_INSTINCT = "deepseek-v4-flash-0731";
-export const OPENROUTER_FREE_CHAT = "deepseek-v4-flash-0731";
-export const OPENROUTER_FREE_F1 = "deepseek-v4-flash-0731";
-export const OPENROUTER_FREE_FALLBACK = "deepseek-v4-flash-0731";
-
-export const OPENROUTER_PRO_INSTINCT = "deepseek-v4-flash-0731";
-export const OPENROUTER_PRO_CHAT = "deepseek-v4-flash-0731";
-export const OPENROUTER_PRO_F1 = "deepseek-v4-flash-0731";
-export const OPENROUTER_PRO_REASONER = "deepseek-v4-flash-0731";
 
 export const FREE_TIER_MAX_OUTPUT_TOKENS = 2400;
 export const FREE_TIER_MAX_HISTORY_MESSAGES = 8;
@@ -39,65 +19,6 @@ export function getOpenRouterApiKey(): string {
 
 export function isOpenRouterConfigured(): boolean {
   return Boolean(getOpenRouterApiKey());
-}
-
-/**
- * Budget guard: IGseek may only call DeepSeek models up to V4.0 in their
- * Public-catalog V4 variants are accepted; V4.1+ and newer generations are
- * rejected — including env overrides. V4 Pro is used only for reasoning/tool calls.
- */
-export function isAllowedBudgetDeepSeekModel(modelId: string): boolean {
-  // Pin to the oldest DeepSeek model supported by api.aikeysforyou.com (deepseek-v4-flash-0731).
-  const id = String(modelId || "").trim();
-  return id === "deepseek-v4-flash-0731" || id === "deepseek-v4-flash";
-}
-
-function isValidDeepSeekModelId(modelId: string): boolean {
-  return Boolean(modelId) && isAllowedBudgetDeepSeekModel(modelId);
-}
-
-export function resolveOpenRouterModel(
-  tier: "free" | "pro",
-  uiModel: UiModel = "instinct",
-  reasoning = false,
-): string {
-  if (tier === "free") {
-    const override = (process.env.KEYVAULT24_FREE_MODEL || "").trim();
-    if (override && isValidDeepSeekModelId(override)) return override;
-    if (uiModel === "chat") return OPENROUTER_FREE_CHAT;
-    if (uiModel === "f1") return OPENROUTER_FREE_F1;
-    return OPENROUTER_FREE_INSTINCT;
-  }
-
-  const override = (process.env.KEYVAULT24_PRO_MODEL || "").trim();
-  if (override && isValidDeepSeekModelId(override)) return override;
-  if (reasoning) return OPENROUTER_PRO_REASONER;
-  if (uiModel === "chat") return OPENROUTER_PRO_CHAT;
-  if (uiModel === "f1") return OPENROUTER_PRO_F1;
-  return OPENROUTER_PRO_INSTINCT;
-}
-
-export function getOpenRouterFallbackChain(
-  tier: "free" | "pro",
-  uiModel: UiModel = "instinct",
-  reasoning = false,
-): string[] {
-  const primary = resolveOpenRouterModel(tier, uiModel, reasoning);
-  const pool =
-    tier === "free"
-      ? [
-          primary,
-          OPENROUTER_FREE_INSTINCT,
-          OPENROUTER_FREE_FALLBACK,
-        ]
-      : [
-          primary,
-          OPENROUTER_PRO_INSTINCT,
-          OPENROUTER_PRO_CHAT,
-          OPENROUTER_FREE_FALLBACK,
-        ];
-
-  return Array.from(new Set(pool.filter((m) => isValidDeepSeekModelId(m))));
 }
 
 const DATA_URL_IMG_RE = /!\[[^\]]*\]\((data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=\s]+)\)/g;
@@ -216,11 +137,6 @@ function normalizeMessagesForOpenRouter(
   return out;
 }
 
-function modelSupportsToolsOnOpenRouter(_modelId: string): boolean {
-  // KeyVault24 DeepSeek V4.0 and earlier models are expected to support OpenAI-compatible function calling; verify provider capability before enabling advanced tool flows.
-  return true;
-}
-
 function buildOpenRouterPayload(params: {
   model: string;
   uiModel?: UiModel;
@@ -241,8 +157,7 @@ function buildOpenRouterPayload(params: {
   );
   const hasTools =
     Array.isArray(params.tools) &&
-    params.tools.length > 0 &&
-    modelSupportsToolsOnOpenRouter(params.model);
+    params.tools.length > 0;
 
   const effectiveMaxTokens = Math.max(2048, execProfile.maxTokens);
 
@@ -339,24 +254,19 @@ function buildOpenRouterHeaders(apiKey: string): Record<string, string> {
 
 function formatOpenRouterError(status: number, rawBody: string): string {
   let msg = rawBody;
-  let code = "";
   try {
     const parsed = JSON.parse(rawBody);
     if (typeof parsed?.error?.message === "string") {
       msg = parsed.error.message;
     }
-    code = String(parsed?.error?.code ?? parsed?.error?.type ?? "").toLowerCase();
   } catch {
     // Keep rawBody for pattern-based error classification.
   }
-  if (status === 401 && (code === "invalid_api_key" || /invalid_api_key|incorrect\s+api\s+key|invalid\s+api\s+key/i.test(rawBody))) {
-    return sanitizeErrorForUser(rawBody, "The configured KeyVault24 API key was rejected. Check KEYVAULT24_API_KEY in Vercel Production.");
-  }
   if (status === 401 || status === 403) {
-    return "KeyVault24 authentication failed. Check the server-side KEYVAULT24_API_KEY in Vercel Production.";
+    return "IGseek AI could not authenticate with the provider. Please try again later.";
   }
   if (status === 402 || /quota_exhausted|insufficient|credits|balance/i.test(msg)) {
-    return "The configured KeyVault24 API key was rejected because its provider balance or quota is insufficient (HTTP 402). This is not an IGseek account subscription or billing error. Check the key and remaining quota in KeyVault24.";
+    return "The AI provider quota is exhausted (HTTP 402). Your IGseek subscription is unaffected.";
   }
   if (status === 429 || /rate_limit|Too Many Requests/i.test(msg)) {
     return "IGseek AI temporary rate limit reached. Please retry in a few seconds.";
@@ -364,10 +274,6 @@ function formatOpenRouterError(status: number, rawBody: string): string {
   return sanitizeErrorForUser(msg || `IGseek AI error (HTTP ${status})`, `IGseek AI error (HTTP ${status})`);
 }
 
-/**
- * Streams chat completions via OpenRouter using strictly DeepSeek < V4.0 models,
- * separating Free (cheapest DeepSeek < V4.0) and Pro (more powerful DeepSeek < V4.0).
- */
 export async function callOpenRouterDeepSeekStream(params: {
   tier: "free" | "pro";
   uiModel?: UiModel;
@@ -385,17 +291,7 @@ export async function callOpenRouterDeepSeekStream(params: {
   if (params.signal?.aborted) throw createAbortError();
 
   const baseUrl = getOpenRouterBaseUrl();
-  // KeyVault24's public catalog marks V4 Pro as supporting reasoning and tools.
-  // Route those requests to that exact catalog model instead of sending unsupported
-  // tool payloads to V4 Flash.
-  const needsProCapabilities = Boolean(params.reasoning || params.tools?.length);
-  const rawCandidates = needsProCapabilities
-    ? [OPENROUTER_PRO_REASONER]
-    : getOpenRouterFallbackChain(
-        params.tier,
-        params.uiModel ?? "instinct",
-        Boolean(params.reasoning),
-      );
+  const rawCandidates = getKeyVault24FallbackChain(params.uiModel, params.reasoning, Boolean(params.tools?.length));
   const healthyCandidates = rawCandidates.filter((m) => !isOpenRouterModelCoolingDown(m));
   const candidates = healthyCandidates.length > 0 ? healthyCandidates : rawCandidates;
 
@@ -708,7 +604,7 @@ export async function callOpenRouterDeepSeekStream(params: {
 }
 
 /**
- * Non-streaming OpenRouter DeepSeek (< V4.0) text/JSON completion for Flow, Memory, and File Translation.
+ * Non-streaming AIKeys text/JSON completion for Flow, Memory, and File Translation.
  */
 export async function callOpenRouterDeepSeekText(params: {
   tier: "free" | "pro";
@@ -725,8 +621,11 @@ export async function callOpenRouterDeepSeekText(params: {
   if (!apiKey || params.signal?.aborted) return null;
 
   const baseUrl = getOpenRouterBaseUrl();
-  const baseCandidates = getOpenRouterFallbackChain(params.tier, params.uiModel ?? "instinct", false);
-  const rawCandidates = params.modelOverride ? [params.modelOverride, ...baseCandidates.filter((m) => m !== params.modelOverride)] : baseCandidates;
+  const baseCandidates = getKeyVault24FallbackChain(params.uiModel);
+  const override = params.modelOverride?.trim();
+  const rawCandidates = params.tier === "pro" && isValidUltraModelId(override)
+    ? [override, ...baseCandidates.filter((m) => m !== override)]
+    : baseCandidates;
   const healthy = rawCandidates.filter((m) => !isOpenRouterModelCoolingDown(m));
   const candidates = healthy.length > 0 ? healthy : rawCandidates;
 
@@ -759,7 +658,7 @@ export async function callOpenRouterDeepSeekText(params: {
 
         if (!res.ok) {
           const errBody = await res.text().catch(() => "");
-          console.warn(`[openrouter-text] ${modelId} failed:`, formatOpenRouterError(res.status, errBody));
+          console.warn(`[aikeys-text] ${modelId} failed:`, formatOpenRouterError(res.status, errBody));
           if (res.status === 401 || res.status === 402 || res.status === 403) return null;
           if (attempt === 0 && res.status === 400 && /reasoning|response_format|parameter/i.test(errBody)) {
             continue;
@@ -784,7 +683,7 @@ export async function callOpenRouterDeepSeekText(params: {
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return null;
         markOpenRouterModelCooldown(modelId, 45_000);
-        console.warn(`[openrouter-text] ${modelId} exception:`, (err as Error)?.message || err);
+        console.warn(`[aikeys-text] ${modelId} exception:`, (err as Error)?.message || err);
         break;
       }
     }

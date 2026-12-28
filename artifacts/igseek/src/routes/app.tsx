@@ -1,3 +1,4 @@
+import { isValidUltraModelId } from "@/lib/deepseek-models";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
@@ -800,7 +801,10 @@ function Index() {
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
   const [ultraModel, setUltraModelState] = useState<string>(() => {
-    try { return localStorage.getItem("igseek:ultra_model") || ""; } catch { return ""; }
+    try {
+      const saved = localStorage.getItem("igseek:ultra_model")?.trim();
+      return isValidUltraModelId(saved) ? saved : "";
+    } catch { return ""; }
   });
   const setUltraModel = (next: string) => {
     setUltraModelState(next);
