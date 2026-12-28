@@ -59,7 +59,7 @@ export async function collectSources(token:string,timezone:string):Promise<{sour
 }
 export async function aiJson<T>(owner:string,instruction:string,input:unknown,schema:z.ZodType<T>):Promise<T> {
   const key=getAiKeysApiKey();
-  if (!key) throw new AssistantError(503,"Добавьте KEYVAULT24_API_KEY в Secrets проекта. Без ключа AI-функции недоступны.");
+  if (!key) throw new AssistantError(503,"Добавьте AIKEYS_API_KEY в Secrets проекта. Без ключа AI-функции недоступны.");
   // Durable daily cost cap (graceful in-memory fallback when Postgres is not provisioned).
   const usageId=`usage:${new Date().toISOString().slice(0,10)}`;
   try {

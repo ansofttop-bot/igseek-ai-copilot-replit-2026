@@ -592,15 +592,29 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
   assert.doesNotMatch(externalRequests.join(" "), /unused-pollinations-test-secret|gen\.pollinations\.ai/);
 });
 
-test("Provider URLs follow the configured API key and explicit server override", async t => {
-  const { getAiKeysBaseUrl, AIKEYS_DEFAULT_BASE_URL } = await import("../src/lib/deepseek-models");
+test("AIKeys routes every standard mode and Ultra council member to the current catalog", async () => {
+  const { getKeyVault24FallbackChain, isValidUltraModelId, ULTRA_COUNCIL_MODELS } = await import("../src/lib/deepseek-models");
+  for (const mode of ["instinct", "chat", "f1"] as const) {
+    for (const reasoning of [true, false]) {
+      assert.deepEqual(getKeyVault24FallbackChain(mode, reasoning), ["deepseek-v4.1-flash"]);
+    }
+  }
+  assert.deepEqual([...ULTRA_COUNCIL_MODELS].sort(), ["deepseek-v4-pro", "glm-5.4", "qwen4-max"]);
+  assert.ok(ULTRA_COUNCIL_MODELS.every(isValidUltraModelId));
+  assert.equal(isValidUltraModelId("gpt-6.3-astra"), false);
+});
+
+test("AIKeys ignores legacy credentials and uses the matching server URL", async t => {
+  const { getAiKeysApiKey, getAiKeysBaseUrl, AIKEYS_DEFAULT_BASE_URL } = await import("../src/lib/deepseek-models");
   const saved = process.env;
   t.after(() => { process.env = saved; });
   process.env = { KEYVAULT24_API_KEY: "fixture", KEYVAULT24_BASE_URL: "https://legacy.invalid/v1/" };
-  assert.equal(getAiKeysBaseUrl(), "https://legacy.invalid/v1");
-  process.env.AIKEYS_API_KEY = "fixture-primary";
+  assert.equal(getAiKeysApiKey(), "");
+  assert.equal(getAiKeysBaseUrl(), "https://api.aikeysforyou.com/v1");
+  process.env.AIKEYS_API_KEY = " Bearer fixture-primary ";
+  assert.equal(getAiKeysApiKey(), "fixture-primary");
   assert.equal(getAiKeysBaseUrl(), AIKEYS_DEFAULT_BASE_URL);
-  process.env.AIKEYS_BASE_URL = "https://primary.invalid/v1";
+  process.env.AIKEYS_BASE_URL = " https://primary.invalid/v1/ ";
   assert.equal(getAiKeysBaseUrl(), "https://primary.invalid/v1");
 });
 

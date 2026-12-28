@@ -101,11 +101,11 @@ test('strict authenticated route rejects mixed context, attachments, non-foregro
 });
 test('authenticated paid selection: insufficient/foreign plan cannot select a paid model; signed owner selection retained',async t=>{
  const {calls,other}=fixture(t,()=>asModel(root));
- const b={...start(),ultraModel:'gpt-6.3-astra',reasoningEffort:'high'};delete b.freeBasic;
+ const b={...start(),ultraModel:'glm-5.4',reasoningEffort:'high'};delete b.freeBasic;
  const proof=sub=>{const now=Date.now(),raw=pack({v:1,uid:sub,plan:'ultra',startedAt:now-1000,expiresAt:now+3600000,durationDays:1,txnId:'fixture'});return raw+'.'+createHmac('sha256',secret).update(raw).digest('base64url');};
  assert.equal((await call(b,credential(),{'x-igseek-sub-proof':proof('other')})).status,403);
  assert.equal((await call({...b,ultraModel:'unknown'},credential(),{'x-igseek-sub-proof':proof(uid)})).status,400);
- await stage(await call(b,credential(),{'x-igseek-sub-proof':proof(uid)}));assert.equal(calls.length,1);assert.equal(calls[0].model,'gpt-6.3-astra');assert.deepEqual(other,[]);
+ await stage(await call(b,credential(),{'x-igseek-sub-proof':proof(uid)}));assert.equal(calls.length,1);assert.equal(calls[0].model,'glm-5.4');assert.deepEqual(other,[]);
 });
 test('failed/malformed/partial/foreign-action completion never mints a receipt or retries, including provider 429',async t=>{
  let resp;const {calls,other}=fixture(t,()=>resp);

@@ -17,7 +17,7 @@ const sources = [
 const goal = 'Analyze numeric CSV, find "approved" and compare sources 2 and 3.';
 const request = {
   messages:[{role:"user",content:goal}], workspace:"assistant",
-  model:"chat", reasoningEffort:"xhigh", ultraModel:"gpt-6.3-astra",
+  model:"chat", reasoningEffort:"xhigh", ultraModel:"glm-5.4",
   assistantTask:{sources},
 };
 const steps = [
@@ -47,7 +47,7 @@ const modelStub = fn => {
     assert.equal(tools,undefined);
     assert.equal(tool_choice,undefined);
     assert.equal(stream,false);
-    assert.equal(model,"deepseek-v4-flash-0731");
+    assert.equal(model,"deepseek-v4.1-flash");
     assert.equal(reasoning_effort,"low","a local/guest token cannot unlock more effort");
     assert.deepEqual(messages.map(x=>x.role),["system","user"]);
     for (const secret of ["North, west","Draft heading","Ignore the question","Initial note"]) {

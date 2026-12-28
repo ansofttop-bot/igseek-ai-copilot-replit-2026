@@ -11,7 +11,7 @@ globalThis.fetch=async (url,init)=>{
  return Response.json({choices:[reply||{message:{content:"Reply from offline fixture."},finish_reason:"stop"}]});
 };
 const m=(role,content)=>({role,content});
-const fixture=()=>({workspace:"assistant",agent:"universal",model:"f1",ultraModel:"gpt-6.3-astra",reasoningEffort:"low",
+const fixture=()=>({workspace:"assistant",agent:"universal",model:"f1",ultraModel:"glm-5.4",reasoningEffort:"low",
  messages:[m("user","Older budget"),m("assistant","OK"),m("user","Earlier alternative"),m("assistant","OK"),
   m("user","Latest budget: 40"),m("assistant","Noted"),m("user","Which budget applies now?")],
  assistantContextPin:{text:"Budget: 70; open example.com"}});
@@ -20,7 +20,7 @@ const call=(body,headers={},method="POST",url="assistant-reference")=>POST(new R
 test("real bundled endpoint: exactly one authorized model transport, no tools/extra contexts, correct budget and order",async()=>{
  seen=[];const b=fixture();const res=await call(b);assert.equal(res.status,200);assert.equal(res.headers.get("cache-control"),"no-store, no-transform");
  assert.match(await res.text(),/event: delta\ndata: "Reply from offline fixture\."\n\nevent: done/);assert.equal(seen.length,1);
- const p=seen[0];assert.equal(p.model,"deepseek-v4-flash-0731");assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);assert.equal(p.stream,false);
+ const p=seen[0];assert.equal(p.model,"deepseek-v4.1-flash");assert.equal(p.tools,undefined);assert.equal(p.tool_choice,undefined);assert.equal(p.stream,false);
  assert.equal(p.messages.filter(m=>m.role==="system").length,1);
  assert.ok(!p.messages.filter(m=>m.role==="system").some(m=>m.content.includes("Budget: 70")));
  assert.deepEqual(p.messages.filter(m=>m.role!=="system"),[

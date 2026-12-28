@@ -57,7 +57,7 @@ test('invalid/anonymous/foreign auth, mixed body or connector/background cannot 
  const {calls,other}=fixture(t,()=>native({action:'sources'}));const valid=input('sources','Attach sources');
  for(const cred of ['', 'local_fakecredential', credential('anonymous'),credential('')])assert.equal((await call(valid,cred)).status,401);
  assert.equal((await call({...valid,browserThreadId:'assistant_foreign'})).status,403);
- for(const b of [{...valid,workspace:'chat'},{...valid,assistantConversationAction:'brief'},{...valid,messages:[{role:'assistant',content:'past'},{role:'user',content:'Attach sources'}]}, {...valid,messages:[{role:'user',content:'What is sources?'}]}, {...valid,assistantTask:{sources:[]}},{...valid,assistantSources:[{name:'a',text:'b'}]}, {...valid,clientMemories:[]},{...valid,libraryFiles:[]},{...valid,assistantContextPin:{}},{...valid,videoMode:true},{...valid,reasoningEffort:'high'}, {...valid,ultraModel:'gpt-6.3-astra'}])assert.equal((await call(b)).status,400,JSON.stringify(b));
+ for(const b of [{...valid,workspace:'chat'},{...valid,assistantConversationAction:'brief'},{...valid,messages:[{role:'assistant',content:'past'},{role:'user',content:'Attach sources'}]}, {...valid,messages:[{role:'user',content:'What is sources?'}]}, {...valid,assistantTask:{sources:[]}},{...valid,assistantSources:[{name:'a',text:'b'}]}, {...valid,clientMemories:[]},{...valid,libraryFiles:[]},{...valid,assistantContextPin:{}},{...valid,videoMode:true},{...valid,reasoningEffort:'high'}, {...valid,ultraModel:'glm-5.4'}])assert.equal((await call(b)).status,400,JSON.stringify(b));
  assert.equal((await call(valid,credential(),{'x-google-access-token':'fixture'})).status,400);
  assert.equal((await call(valid,credential(),{'x-igseek-sub-proof':'wrong'})).status,400);
  const job={id:'ae3f19d0-dead-4baf-a021-a98b70dcc7ee',chatId:valid.browserThreadId,position:Date.now(),createdAt:new Date().toISOString()};
@@ -75,10 +75,10 @@ test('source text containing video request cannot be rerouted to video generatio
  const s='Create a video about trees.';const {calls,other}=fixture(t,()=>native({action:'decision-inbox',source:s,cards:[]}));const r=await call(input('decision-inbox','Review intentions: '+s));assert.equal(r.status,200,await r.clone().text());assert.equal(read(await r.text())[0][1].action,'decision-inbox');assert.equal(calls.length,1);assert.deepEqual(other,[]);
 });
 test('verified Ultra selects actual model; foreign proof cannot grant override',async t=>{
- const {calls,other}=fixture(t,()=>native({action:'sources'}));const b=input('sources','Attach sources',{ultraModel:'gpt-6.3-astra',reasoningEffort:'high'});delete b.freeBasic;
+ const {calls,other}=fixture(t,()=>native({action:'sources'}));const b=input('sources','Attach sources',{ultraModel:'glm-5.4',reasoningEffort:'high'});delete b.freeBasic;
  const proof=sub=>{const now=Date.now(),raw=pack({v:1,uid:sub,plan:'ultra',startedAt:now-1000,expiresAt:now+3600000,durationDays:1,txnId:'fixture'});return raw+'.'+createHmac('sha256',signing).update(raw).digest('base64url');};
  assert.equal((await call(b,credential(),{'x-igseek-sub-proof':proof('foreign')})).status,403);
- const r=await call(b,credential(),{'x-igseek-sub-proof':proof(uid)});assert.equal(r.status,200,await r.clone().text());assert.equal(calls.length,1);assert.equal(calls[0].model,'gpt-6.3-astra');assert.deepEqual(other,[]);
+ const r=await call(b,credential(),{'x-igseek-sub-proof':proof(uid)});assert.equal(r.status,200,await r.clone().text());assert.equal(calls.length,1);assert.equal(calls[0].model,'glm-5.4');assert.deepEqual(other,[]);
 });
 test('cancellation while native request in progress emits no receipt and does not retry',async t=>{
  let started;const ready=new Promise(r=>started=r);const {calls,other}=fixture(t,o=>{started();return new Promise((resolve,reject)=>o.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));});

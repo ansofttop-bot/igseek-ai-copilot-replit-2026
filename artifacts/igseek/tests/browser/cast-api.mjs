@@ -107,12 +107,12 @@ test('strict route blocks unauthorized, foreign, mixed, unconfirmed, big or malf
 
 test('signed Ultra plan is honored; unknown/free overrides fail closed',async t=>{
  const {calls,other}=fixture(t,()=>modelText());
- const b=body({ultraModel:'gpt-6.3-astra',reasoningEffort:'high'});delete b.freeBasic;
+ const b=body({ultraModel:'glm-5.4',reasoningEffort:'high'});delete b.freeBasic;
  const proof=sub=>{const now=Date.now(),raw=pack({v:1,uid:sub,plan:'ultra',startedAt:now-1000,expiresAt:now+3600000,durationDays:1,txnId:'fixture'});return raw+'.'+createHmac('sha256',secret).update(raw).digest('base64url');};
  assert.equal((await call(b,credential(),{'x-igseek-sub-proof':proof('another')})).status,403);
  assert.equal((await call({...b,ultraModel:'not-a-model'},credential(),{'x-igseek-sub-proof':proof(uid)})).status,400);
  const r=await call(b,credential(),{'x-igseek-sub-proof':proof(uid)});
- assert.equal(r.status,200,await r.clone().text());assert.equal(calls.length,1);assert.equal(calls[0].model,'gpt-6.3-astra');assert.deepEqual(other,[]);
+ assert.equal(r.status,200,await r.clone().text());assert.equal(calls.length,1);assert.equal(calls[0].model,'glm-5.4');assert.deepEqual(other,[]);
 });
 
 test('provider failures or malformed completions never create a participant reply, do not retry',async t=>{

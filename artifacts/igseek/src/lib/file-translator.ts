@@ -253,7 +253,7 @@ async function callDeepSeekFileTranslator(
 ${sanitizeTextForApi(payload.extractedContent).slice(0, 72_000)}`;
 
   if (!isOpenRouterConfigured()) {
-    throw new Error("KeyVault24 is not configured: KEYVAULT24_API_KEY is missing.");
+    throw new Error("AIKeys is not configured: AIKEYS_API_KEY is missing.");
   }
 
   const translated = await callOpenRouterDeepSeekText({

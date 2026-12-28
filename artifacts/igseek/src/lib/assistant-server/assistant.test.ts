@@ -215,16 +215,17 @@ test("parallel clicks cannot execute a plan twice",async()=>{
   await Promise.allSettled([executePlan(owner,"mock",p.id,saved.reviewRevision!),executePlan(owner,"mock",p.id,saved.reviewRevision!)]);
   assert.equal(sends,1);
 });
-test("missing KeyVault24 key fails clearly, never returns a fabricated result",async()=>{
+test("missing AIKeys key fails clearly, never returns a fabricated result",async()=>{
   mock(); await initStore();
   // The test process only; no workspace secret is modified.
-  const previous=process.env.KEYVAULT24_API_KEY, previousAlias=process.env.AIKEYS_API_KEY;delete process.env.KEYVAULT24_API_KEY;delete process.env.AIKEYS_API_KEY;
-  try {await assert.rejects(()=>aiJson(owner,"test",{},z.object({body:z.string()})),e=>e instanceof AssistantError && e.status===503 && e.message.includes("KEYVAULT24_API_KEY"));}
-  finally {if(previous!==undefined) process.env.KEYVAULT24_API_KEY=previous; if(previousAlias!==undefined) process.env.AIKEYS_API_KEY=previousAlias;}
+  const previous=process.env.AIKEYS_API_KEY;
+  delete process.env.AIKEYS_API_KEY;
+  try {await assert.rejects(()=>aiJson(owner,"test",{},z.object({body:z.string()})),e=>e instanceof AssistantError && e.status===503 && e.message.includes("AIKEYS_API_KEY"));}
+  finally {if(previous!==undefined) process.env.AIKEYS_API_KEY=previous;}
 });
-test("KeyVault24 JSON requests omit unsupported response_format and still validate the result",async()=>{
-  const previous=process.env.KEYVAULT24_API_KEY;
-  process.env.KEYVAULT24_API_KEY="unit-test-only";
+test("AIKeys JSON requests omit unsupported response_format and still validate the result",async()=>{
+  const previous=process.env.AIKEYS_API_KEY;
+  process.env.AIKEYS_API_KEY="unit-test-only";
   let called=false;
   mock((url,init)=>{
     if(url.includes("/chat/completions")) {
@@ -239,7 +240,7 @@ test("KeyVault24 JSON requests omit unsupported response_format and still valida
     assert.equal(called,true);
     assert.equal(result.body,"validated");
   } finally {
-    if(previous!==undefined) process.env.KEYVAULT24_API_KEY=previous; else delete process.env.KEYVAULT24_API_KEY;
+    if(previous!==undefined) process.env.AIKEYS_API_KEY=previous; else delete process.env.AIKEYS_API_KEY;
   }
 });
 test("Google collection surfaces partial errors instead of presenting failed services as empty",async()=>{

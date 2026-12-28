@@ -51,7 +51,7 @@ test("strict step shape; no original data alongside approved output, no account 
  assert.equal((await call(b,credential(),{"x-google-access-token":"test"})).status,400);assert.equal((await call(b,credential(),{"content-length":"59999"})).status,400);
  assert.equal((await call(b,credential(),{},undefined,"GET")).status,405);
  for(const token of ["","local_unverified",credential("anonymous"),credential("")])assert.equal((await call(b,token)).status,401);
- assert.equal((await call({...b,ultraModel:"gpt-6.3-astra"})).status,403);
+ assert.equal((await call({...b,ultraModel:"glm-5.4"})).status,403);
  assert.deepEqual(calls,[]);assert.deepEqual(other,[]);
 });
 test("a same-origin hosting session is not an authenticated app owner",async t=>{
@@ -70,10 +70,10 @@ const proof=(sub)=>{
 };
 test("fixed synthetic premium credential keeps requested model; mismatched proof never grants it; no hidden premium self-heal",async t=>{
  const {calls,other}=fixture(t),token=credential("password","playbook-premium");
- const b={...example(),ultraModel:"gpt-6.3-astra",reasoningEffort:"high"};
+ const b={...example(),ultraModel:"glm-5.4",reasoningEffort:"high"};
  const deny=await call(b,token,{"x-igseek-sub-proof":proof("other-account")});assert.equal(deny.status,403);
  const ok=await call(b,token,{"x-igseek-sub-proof":proof("playbook-premium")});assert.equal(ok.status,200);
- assert.equal(calls.length,1);assert.equal(calls[0].model,"gpt-6.3-astra");assert.deepEqual(other,[]);
+ assert.equal(calls.length,1);assert.equal(calls[0].model,"glm-5.4");assert.deepEqual(other,[]);
 });
 test("incomplete or nontext replies are not a result; never retry or act",async t=>{
  let row;const {calls,other}=fixture(t,()=>row);
@@ -102,7 +102,7 @@ test("explicit Free Low avoids plan storage even on outage; cannot be combined w
     unexpected.push(dest.split("?")[0]);return new Response(null,{status:429});
   });
   const b={...example(),freeBasic:true},token=credential("password","playbook-outage");
-  for(const [body,headers] of [[{...b,reasoningEffort:"high"},{}],[{...b,ultraModel:"gpt-6.3-astra"},{}],[b,{"x-igseek-sub-proof":"any"}]])
+  for(const [body,headers] of [[{...b,reasoningEffort:"high"},{}],[{...b,ultraModel:"glm-5.4"},{}],[b,{"x-igseek-sub-proof":"any"}]])
     assert.equal((await call(body,token,headers)).status,400);
   assert.equal((await call(b,credential("anonymous"))).status,401);
   assert.equal((await call(b,token)).status,200);assert.equal(calls.length,1);

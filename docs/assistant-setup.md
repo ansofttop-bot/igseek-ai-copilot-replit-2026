@@ -15,7 +15,7 @@ The API build resolves the legacy `_handlers.mjs` import to the current TypeScri
 
 ## Required for interactive AI
 
-- Store `AIKEYS_API_KEY` and the matching `AIKEYS_BASE_URL` in server secrets. Legacy setups can use `KEYVAULT24_API_KEY` and `KEYVAULT24_BASE_URL`. An explicit `AIKEYS_BASE_URL` has priority. Keep secrets out of client builds.
+- Store `AIKEYS_API_KEY` and the matching `AIKEYS_BASE_URL` in server secrets. Use `https://api.aikeysforyou.com/v1` for AIKeys. The server appends `/chat/completions` and sends the key as a Bearer token. Legacy KeyVault24 credentials are ignored. Standard requests use `deepseek-v4.1-flash`. Ultra also needs `deepseek-v4-pro`, `glm-5.4` and `qwen4-max`. Keep secrets out of client builds.
 - Set `DATABASE_URL` or `POSTGRES_URL` for PostgreSQL, with permission to initialize the assistant and quota tables. Keep `SESSION_SECRET` and `SUBSCRIPTION_SIGNING_SECRET` stable across instances.
 - Sign in with a verified Firebase account and activate/sync Pro.
 - Connect the same Google account from the assistant. Existing online Google authorization works for manual use; it does not grant offline access.
