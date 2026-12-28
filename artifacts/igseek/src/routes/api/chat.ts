@@ -99,6 +99,7 @@ import { runScheduleScenarioTool, SCHEDULE_SCENARIO_LANGUAGE } from "../../lib/s
 import { OPTIMIZE_SCHEDULE_TOOL } from "../../lib/optimize-schedule";
 import { runSubagentTask } from "../../lib/subagent-runtime";
 import { bindSystemPrompt, getCanonicalSystemPrompt } from "../../config/global-system-prompt";
+import { trimRetrySystemBlock } from "../../lib/retry-system-message";
 import { beginFileHandoff, disposeFileHandoff, publishWorkspaceFile } from "../../lib/workspace-file-server";
 import { asksForDocumentOutput } from "../../lib/workspace-file";
 import { chatWorkspaceOwnerScope, publishWorkspaceZip } from "../../lib/workspace-zip-server";
@@ -2866,11 +2867,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 
             function trimMessagesForRetry(messages: ChatMessage[], maxMsgChars = 60_000): ChatMessage[] {
               const sys: ChatMessage[] = [];
+              const sharedRoot = sanitizeTextForApi(getCanonicalSystemPrompt());
               for (const m of messages) {
                 if (m.role === "system") {
                   sys.push({
                     role: "system",
-                    content: sanitizeTextForApi(m.content).slice(0, maxMsgChars),
+                    content: trimRetrySystemBlock(sanitizeTextForApi(m.content), sharedRoot, maxMsgChars),
                   });
                 }
               }
