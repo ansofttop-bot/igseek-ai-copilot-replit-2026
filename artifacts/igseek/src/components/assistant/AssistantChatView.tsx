@@ -1,3 +1,5 @@
+import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
+import { localFeatureIntent, canonDialogueSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
 import { WORKSPACE_FILE_EVENT } from "@/lib/workspace-file";
 import { ZIP_FRAME_EVENT } from "@/lib/workspace-zip";
@@ -240,6 +242,10 @@ function AssistantThreadView({
   const senseTrigger = useRef<HTMLButtonElement | null>(null);
   const [senseScope, setSenseScope] = useState<string | null>(null);
   const routeScope = useRouterState({ select: state => state.location.href });
+  const localToolScope=JSON.stringify([uid,isGuest,threadId,routeScope]);
+  const [localLaunch,setLocalLaunch]=useState<{scope:string;tool:LocalFeature;request:string}|null>(null);
+  const localTool=localLaunch?.scope===localToolScope?localLaunch:null;
+  useEffect(()=>{setLocalLaunch(cur=>cur?.scope===localToolScope?cur:null);},[localToolScope]);
   const routeRef=useRef(routeScope);
   type InlineAction = { assistantId?:string; scope:string; owner:string; origin:"native"|"manual"; action:AssistantConversationAction };
   const [conversationAction,setConversationAction]=useState<InlineAction|null>(null);
@@ -456,10 +462,23 @@ function AssistantThreadView({
   },[stopStreaming]);
   const [githubRequest, setGithubRequest] = useState("");
   useEffect(() => setGithubRequest(""), [uid]);
+  const openLocalTool=useCallback((tool:LocalFeature,request="")=>{
+    if(streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current)return;
+    if(sources.length || reference){
+      if(tool==="canon"){toast.info(isEn?"Remove attached sources and the reference first; select excerpts inside Canon.":"Сначала уберите источники и опору. Фрагменты выбираются внутри Canon.");return;}
+      setSources([]);setReference(null);
+      toast.info(isEn?"Choose the CSV again inside Twin. Previously uploaded library files remain there.":"Выберите CSV заново внутри Twin. Ранее загруженные в библиотеку файлы останутся там.");
+    }
+    dismissChatKeyboard(inputRef.current);
+    setInput("");setLocalLaunch({scope:localToolScope,tool,request:tool==="canon"?request.slice(0,600):""});
+  },[streaming,backgroundPending,sources.length,reference,isEn,localToolScope]);
   const sendMessage = useCallback(
     async (overridePrompt?: string, retryId?: string) => {
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
+      const localIntent=localFeatureIntent(text);
+      if(localIntent){if(!retryId)openLocalTool(localIntent,text);return;}
+      if(localTool)return;
       if(reference && (!referenceAvailable || retryId || sources.length || invalidReferencePrompt)) return;
       if(retryId&&retryId===referenceReplyId)return;
 
@@ -907,7 +926,7 @@ function AssistantThreadView({
         }
       }
     },
-    [input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope, jumpToLatest, assistantAppearance],
+    [openLocalTool,localTool,input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope, jumpToLatest, assistantAppearance],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -1091,7 +1110,7 @@ function AssistantThreadView({
           className="ig-a-feed h-full overflow-y-auto overscroll-contain py-3 space-y-4"
           onScroll={onFeedScroll}
         >
-        {messages.length === 0 ? (
+        {messages.length === 0 && localTool ? null : messages.length === 0 ? (
           <AssistantWelcome lang={lang} displayName={assistantDisplayName} appearance={assistantAppearance} />
         ) : (
           messages.map((m, idx) => {
@@ -1210,6 +1229,11 @@ function AssistantThreadView({
           })
         )}
         {uid && !isGuest && messages.length>0 && !messages.some(m=>m.browserPreview||browserPreviews.some(p=>p.id===m.id)) && <DialogBrowserResume key={JSON.stringify([uid,threadId])} owner={uid} dialog={threadId} en={isEn} control={browserControl} onManualChange={manualChanged}/>}
+        {localTool && <LocalFeaturePanel key={localToolScope+localTool.tool} tool={localTool.tool}
+          en={isEn} owner={castContext.ownerId} scopeId={"kitsun/"+threadId} initialRequest={localTool.request}
+          sources={localTool.tool==="canon" && castContext.ownerId ? canonDialogueSources(messages.filter(m=>!m.actionTurn&&!m.sourceTurn&&!m.pending&&!m.stopped&&!m.error&&
+            !m.activities?.length&&!m.browserPreview&&!m.workspaceCards?.length&&!m.artifacts?.length&&!m.webImages?.length&&!m.sourceNames?.length),isEn):undefined}
+          onClose={()=>{setLocalLaunch(null);requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));}}/>}
         {currentAction?.origin==="manual"&&<div key={currentAction.action.id} className="w-full min-w-0">
           <p className="mb-1 text-xs text-muted-foreground">{isEn?"Opened manually. No AI request was made.":"Открыто вручную. Запрос к ИИ не отправлялся."}</p>
           {inlineTool(currentAction)}
@@ -1232,7 +1256,7 @@ function AssistantThreadView({
       </div>
 
       {/* Reuse the chat input contract with Assistant-only tools and material. */}
-      <div className="seek-foot px-0 pb-2">
+      {!localTool && <div className="seek-foot px-0 pb-2">
         {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
         {manualActive&&<p role="status" className="px-3 py-1 text-xs text-muted-foreground">{isEn?"Return browser control to AI before sending a new message.":"Верни управление браузером ИИ, чтобы отправить новое сообщение."}</p>}
         {reference&&<AssistantReferencePanel reference={reference} en={isEn} busy={streaming||Boolean(backgroundPending)}
@@ -1255,6 +1279,8 @@ function AssistantThreadView({
           model={modelDisplayName}
           choose={() => onOpenModel?.()}
           plugins={[
+            {icon:NotebookPen,label:"IGseek Canon",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("canon")},
+            {icon:Paperclip,label:"IGseek Twin",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("twin")},
             {icon:ChartNoAxesCombined,label:isEn?"Open Living conclusion":"Открыть Живой вывод",disabled:!manualAvailable,run:()=>openInlineManually("living-conclusion")},
             {icon:ListChecks,label:isEn?"Open Decision Inbox":"Открыть Разбор намерения",disabled:!manualAvailable,run:()=>openInlineManually("decision-inbox")},
             {icon:Calculator,label:isEn?"Open Live Formula":"Открыть Живую формулу",disabled:!manualAvailable,run:()=>openInlineManually("live-formula")},
@@ -1314,7 +1340,7 @@ function AssistantThreadView({
             },
           ]}
         />
-      </div>
+      </div>}
 
       {/* Full Assistant Pro Modal (Briefing / Inbox Zero / Autopilot / Settings) */}
       {workspaceTab && !isGuest && (

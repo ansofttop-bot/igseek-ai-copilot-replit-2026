@@ -1,3 +1,5 @@
+import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
+import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
 import { readActiveChatSession, writeActiveChatSession } from "@/lib/active-chat-session";
 import { isInteractiveFeatureLanguage } from "@/lib/interactive-feature-intent";
@@ -2200,10 +2202,26 @@ function Index() {
     dataUrl: string;
     parsedContent?: string;
     parsing?: boolean;
+    deferredLibraryFile?: File; // Unsynced CSV until the user actually sends it.
   };
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
   const [composerLongTextOpen, setComposerLongTextOpen] = useState(false);
   const removeAttachment = (id: string) => setAttachments((prev) => prev.filter((a) => a.id !== id));
+
+  const chatToolScope=JSON.stringify([user?.id,isGuest,tab,activeChatId,welcomeVisit,selectionGeneration]);
+  const [chatTool,setChatTool]=useState<{scope:string;tool:LocalFeature;request:string}|null>(null);
+  const localChatTool=tab==="chat" && chatTool?.scope===chatToolScope ? chatTool : null;
+  useEffect(()=>{setChatTool(cur=>cur?.scope===chatToolScope?cur:null);},[chatToolScope]);
+  const openChatTool=(tool:LocalFeature, request="")=>{
+    if(tab!=="chat" || isSending || isLocked)return;
+    if(attachments.length) {
+      if(tool==="canon"){toast.info(lang==="ru"?"Сначала удалите вложения. Источники выбираются внутри Canon.":"Remove attachments first. Sources are selected in Canon.");return;}
+      setAttachments([]);
+      toast.info(lang==="ru"?"Вложения убраны из сообщения. Для Twin выберите CSV заново внутри инструмента. Ранее загруженные в библиотеку файлы останутся там.":"Attachments removed from this message. Choose your CSV again inside Twin. Previously uploaded library files remain there.");
+    }
+    dismissChatKeyboard(composerRef.current);
+    setInput("");setChatTool({tool,scope:chatToolScope, request:tool==="canon"?request.slice(0,600):""});
+  };
 
   const formatFileSize = (bytes: number) => {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -2211,7 +2229,7 @@ function Index() {
   };
 
   const attachFiles = async (files: File[]) => {
-    if (!files.length) return;
+    if (!files.length || localChatTool || document.querySelector('[data-igseek-local-tool="twin"]')) return;
     if (!isAuthed) { setAuthOpen(true); return; }
     if (isLocked) { setProfileOpen(true); return; }
     const MAX = 200 * 1024 * 1024;
@@ -2221,8 +2239,11 @@ function Index() {
         toast.error(t("File is too large") + " (max 200MB)");
         continue;
       }
-      void addFileToUnifiedLibrary(file, { taskTitle: file.name }).catch(() => {});
       const ext = (file.name.split(".").pop() || "").toLowerCase();
+      // CSV selection is not upload consent: the next action may be a private Twin.
+      // All other types keep their existing behavior; ordinary CSV sends still save a library copy.
+      const deferCsv=ext==="csv" || ext==="tsv" || /^(?:text\/(?:csv|tab-separated-values)|application\/csv)(?:;|$)/i.test(file.type);
+      if(!deferCsv) void addFileToUnifiedLibrary(file, { taskTitle: file.name }).catch(() => {});
       const sizeLabel = formatFileSize(file.size);
       if (file.type.startsWith("image/") || IMG_EXT.has(ext)) {
         try {
@@ -2257,6 +2278,7 @@ function Index() {
               ...prev,
               {
                 id: attachmentId,
+                ...(deferCsv?{deferredLibraryFile:file}:{}),
                 kind: "file",
                 name: file.name,
                 mimeType: file.type || "application/octet-stream",
@@ -3494,6 +3516,9 @@ function Index() {
   useEffect(() => setGithubRequest(""), [user?.id, activeChatId]);
   const sendChat = async (text: string) => {
     if (chatVoice.isRecording) chatVoice.stop();
+    const localIntent=localFeatureIntent(text);
+    if(localIntent){openChatTool(localIntent,text.trim());return;}
+    if(localChatTool)return;
     if(historySelection===activeChatId&&activeChatId&&(loadingChatId===activeChatId||historyUnavailable)&&!messages.length){
       toast.info(lang==="ru"?"Подождите восстановления истории или повторите загрузку.":"Wait for chat history or try loading it again.");
       return;
@@ -3521,6 +3546,7 @@ function Index() {
 
     dismissChatKeyboard(composerRef.current);
     const currentAttachments = [...attachments];
+    for(const a of currentAttachments) if(a.deferredLibraryFile) void addFileToUnifiedLibrary(a.deferredLibraryFile,{taskTitle:a.name}).catch(()=>{});
     const imageMd = currentAttachments
       .filter((a) => a.kind === "image")
       .map((a) => `![${a.name}](${a.dataUrl})`)
@@ -4764,7 +4790,7 @@ function Index() {
                           (lang==="ru"?"В диалоге пока нет сообщений.":"No messages in this chat yet.")}
                         {historyUnavailable&&<button type="button" className="ml-1 underline" onClick={()=>void loadChat(activeChatId,true)}>{lang==="ru"?"Повторить":"Retry"}</button>}
                       </div>
-                    ) : messages.length === 0 ? (
+                    ) : messages.length === 0 && localChatTool ? null : messages.length === 0 ? (
                       <Welcome
                         key={`welcome:${user.id}:${welcomeVisit}`}
                         ownerId={user.id}
@@ -5113,6 +5139,11 @@ function Index() {
                     </TabWrap>
                   )}
                 </AnimatePresence>
+                {localChatTool && <LocalFeaturePanel key={chatToolScope+localChatTool.tool}
+                  tool={localChatTool.tool} en={lang!=="ru"} owner={activeChatId?verifiedOwner:null} scopeId={"chat/"+(activeChatId??"new")}
+                  sources={localChatTool.tool==="canon" && verifiedOwner && chatHistoryOwner===verifiedOwner && activeChatId && selectionCurrent(verifiedOwner,activeChatId,selectionGeneration) && loadingChatId!==activeChatId && !historyUnavailable
+                    ? canonDialogueSources(messages.filter(m=>isRevisionMessage(m,m.role)),lang!=="ru") : undefined}
+                  initialRequest={localChatTool.request} onClose={()=>{setChatTool(null);requestAnimationFrame(()=>composerRef.current?.focus({preventScroll:true}));}}/>}
               </div>
             </div>
 
@@ -5128,7 +5159,7 @@ function Index() {
               }}
             />
 
-            {tab === "chat" && (
+            {tab === "chat" && !localChatTool && (
               <div className="seek-input-area">
                 <AnimatePresence>
                   {showScrollToBottom && (
@@ -5246,6 +5277,8 @@ function Index() {
                     { icon: Library, divider: true, label: t("Library"), chip: true, run: chooseFromLibrary },
                     { icon: BookOpen, label: t("Skills"), chip: true, run: () => go("skills") },
                     { icon: BookOpen, label: lang==="ru"?"IGseek Ученик":"IGseek Teachback", disabled: isSending || isLocked, run: () => setTeachback({owner:user.id,chat:activeChatId}) },
+                    { icon: BookOpen, label: "IGseek Canon", disabled:isSending||isLocked, run:()=>openChatTool("canon") },
+                    { icon: Layers, label: "IGseek Twin", disabled:isSending||isLocked, run:()=>openChatTool("twin") },
                     { icon: Layers, label: "IGseek Playbook", disabled: isSending || isLocked, run: () => setPlaybook({owner:user.id,chat:activeChatId}) },
                     { icon: Brain, divider: true, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
                     { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
@@ -9632,6 +9665,12 @@ function EngineView({
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
+  const engineCanonScope=JSON.stringify([cloudUid,usageUid,activeChatId,selectedProjectId]);
+  const [engineCanon,setEngineCanon]=useState<{scope:string;request:string}|null>(null);
+  useEffect(()=>{setEngineCanon(cur=>cur?.scope===engineCanonScope?cur:null);},[engineCanonScope]);
+  // The legacy Engine file cache is keyed by chat ID alone, not by owner.
+  // Never authorize Canon sources on its contents, timestamps or visible chat IDs.
+  const [canonProject,setCanonProject]=useState<Awaited<ReturnType<typeof loadCloudEngineProject>>>(null);
   const [publishFilesScope, setPublishFilesScope] = useState<string|null>(null);
   const filesRef = useRef<Record<string, string>>(files);
   useEffect(() => {
@@ -9701,6 +9740,7 @@ function EngineView({
   };
 
   useEffect(() => {
+    setCanonProject(null);
     if (!activeChatId) {
       setHasStarted(false);
       setFiles(INITIAL_ENGINE_FILES);
@@ -9744,8 +9784,12 @@ function EngineView({
     let latestLocalTime = localParsed?.updatedAt ? new Date(localParsed.updatedAt).getTime() : 0;
 
     const applyCloudEngineProject = (cloudProj: Awaited<ReturnType<typeof loadCloudEngineProject>>) => {
-      if (cancelled || !cloudProj || activeChatIdRef.current !== activeChatId) return;
-      if (activeEngineJobsRef.current.has(activeChatId)) return;
+      if (cancelled || activeChatIdRef.current !== activeChatId) return;
+      const authOwner=subscriptionFirebaseAuth.currentUser;
+      const confirmed=cloudProj?.canonOwnerConfirmed===true && cloudProj.userId===cloudUid &&
+        cloudProj.id===activeChatId && !!authOwner && authOwner.uid===cloudUid && !authOwner.isAnonymous;
+      setCanonProject(confirmed ? cloudProj : null);
+      if (!cloudProj || activeEngineJobsRef.current.has(activeChatId)) return;
       const cloudTime = cloudProj.updatedAt ? new Date(cloudProj.updatedAt).getTime() : 0;
       if (!latestLocalTime || cloudTime > latestLocalTime) {
         latestLocalTime = cloudTime || Date.now();
@@ -9918,6 +9962,9 @@ function EngineView({
   const generateWithAI = async (customPrompt?: string) => {
     const targetPrompt = (customPrompt ?? prompt).trim();
     if (!targetPrompt || isGenerating) return;
+    const localIntent=localFeatureIntent(targetPrompt);
+    if(localIntent==="canon"){setEngineCanon({scope:engineCanonScope,request:targetPrompt.slice(0,600)});setPrompt("");return;}
+    if(localIntent==="twin"){toast.info(lang==="ru"?"Откройте Twin в чате или Kitsun и выберите CSV только в локальном инструменте.":"Open Twin in Chat or Kitsun, then select your CSV inside the local tool.");return;}
     if (!canUsePrompt("engine", usageUid)) {
       const resetAt = ensureScopeResetTimestamp("engine", usageUid);
       const userMsgId = `user-${Date.now()}`;
@@ -10351,6 +10398,17 @@ Engine Studio automatically parses these blocks and writes files directly into t
     );
   };
 
+  if(engineCanon && engineCanon.scope===engineCanonScope) {
+    // Bind only the loaded project listed for the current authenticated owner.
+    // Unknown, loading and guest projects may still start with an explicitly pasted excerpt.
+    const owned=!!cloudUid && subscriptionFirebaseAuth.currentUser?.uid===cloudUid &&
+      !subscriptionFirebaseAuth.currentUser.isAnonymous && !!activeChatId &&
+      canonProject?.id===activeChatId && canonProject.userId===cloudUid && canonProject.canonOwnerConfirmed===true;
+    return <div className="min-h-0 flex-1 overflow-y-auto"><LocalFeaturePanel tool="canon" key={engineCanonScope}
+      en={lang!=="ru"} owner={owned?cloudUid:null} scopeId={"engine/"+(activeChatId??"new")}
+      sources={owned && canonProject?[...canonEngineSources(canonProject.files),...canonDialogueSources(canonProject.chatMessages.filter(m=>!!m && (m.role==="user"||m.role==="assistant") && !m.limitCooldown&&!m.filesUpdated?.length&&!m.artifacts?.length),lang!=="ru")].slice(0,12):undefined}
+      initialRequest={engineCanon.request} onClose={()=>{setEngineCanon(null);requestAnimationFrame(()=>(hasStarted?engineActiveComposerRef:engineStartComposerRef).current?.focus({preventScroll:true}));}}/></div>;
+  }
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 max-w-5xl mx-auto px-1 sm:px-2 w-full">
       <AnimatePresence>

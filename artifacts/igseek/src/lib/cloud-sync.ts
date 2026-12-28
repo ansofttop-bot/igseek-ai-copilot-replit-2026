@@ -233,6 +233,8 @@ export interface CloudEngineMessage {
 }
 
 export interface CloudEngineProject {
+  /** Derived on read, never trusted from the stored document. */
+  canonOwnerConfirmed?: boolean;
   id: string;
   userId: string;
   title: string;
@@ -1038,6 +1040,7 @@ export function subscribeCloudEngineProject(
     if (disposed || !activeUid) return;
     unsub = onSnapshot(
       doc(db, "engine_projects", docId),
+      { includeMetadataChanges: true },
       (snap) => {
         if (disposed) return;
         if (!snap.exists()) {
@@ -1046,9 +1049,10 @@ export function subscribeCloudEngineProject(
         }
         const data = snap.data() as any;
         const owner = data.userId || data.user_id;
-        if (owner && owner !== activeUid) return;
+        if (owner && owner !== activeUid) { onProject(null); return; }
         onProject({
           id: snap.id,
+          canonOwnerConfirmed: owner === activeUid && [data.userId, data.user_id].every(v => v == null || v === activeUid) && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites,
           userId: owner || activeUid,
           title: String(data.title || "Engine project"),
           projectId: ("projectId" in data ? data.projectId : (data.project_id ?? null)) as string | null,
@@ -1060,6 +1064,7 @@ export function subscribeCloudEngineProject(
         });
       },
       (err) => {
+        if (!disposed) onProject(null);
         try {
           handleFirestoreError(err, OperationType.GET, `engine_projects/${docId}`);
         } catch {
@@ -1112,6 +1117,7 @@ export async function loadCloudEngineProject(
     if (owner && owner !== activeUid) return null;
     return {
       id: snap.id,
+      canonOwnerConfirmed: owner === activeUid && [data.userId, data.user_id].every(v => v == null || v === activeUid) && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites,
       userId: owner || activeUid,
       title: String(data.title || "Engine project"),
       projectId: data.projectId ?? data.project_id ?? null,
