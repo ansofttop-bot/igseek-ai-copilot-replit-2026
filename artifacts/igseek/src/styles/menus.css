@@ -214,6 +214,14 @@ html :is(.seek-menu, .seek-picker, .ig-model-sheet) button:focus-visible,
 .ig-model-sheet .seek-choice-links { border-color: var(--ig-ui-edge); }
 .ig-model-sheet .seek-choice-body { scroll-padding-block: 8px; }
 .ig-model-sheet .seek-choice-body button + button { margin-block-start: 2px; }
+.ig-model-sheet .seek-unavailable-models button:disabled {
+  cursor: not-allowed;
+  color: var(--ig-ui-secondary);
+  opacity: 1;
+}
+.ig-model-sheet .seek-unavailable-models img { opacity: .65; }
+.ig-model-sheet .seek-unavailable-models svg { width: 16px; height: 16px; }
+
 
 @media (forced-colors: active) {
   html body :is(.seek-menu, .seek-picker, .ig-model-sheet, .ig-ui-menu, .ig-ui-popover,

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeft, Bot, Check, ChevronRight, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronRight, Clock3, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
@@ -8,6 +8,18 @@ export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhig
 
 type Option = { id: string; name: string; tag: string };
 type AgentOption = { id: string; name: string; tag: string; description: string };
+
+// Display only. These rows must never enter the server's model allowlist.
+const unavailableModels = [
+  { name: "GPT-6.3 Astra", logo: "openai", invert: true },
+  { name: "Grok 4.7", logo: "xai", invert: true },
+  { name: "DeepSeek V4 Flash", logo: "deepseek" },
+  { name: "DeepSeek V4.1 Direct", logo: "deepseek" },
+  { name: "Qwen 3.8 Max", logo: "qwen" },
+  { name: "Kimi K3.1 Pro", logo: "kimi" },
+  { name: "Nemotron 3 Ultra", logo: "nvidia" },
+  { name: "MiniMax M4", logo: "minimax" },
+];
 
 const levels: Record<EffortLevel, string> = {
   none: "None",
@@ -101,6 +113,7 @@ export function ApkModelAgentSheet({
     back();
   };
   const currentModel = isUltra && ULTRA_FLAGSHIP_MODELS.find((item) => item.id === ultraModel);
+  const unavailableLabel = t("Temporarily unavailable");
   const activeLevel = isPro ? effort : "low";
   const link = (target: keyof typeof linkIcons, detail: string) => {
     const Icon = linkIcons[target];
@@ -207,6 +220,18 @@ export function ApkModelAgentSheet({
                     {!isUltra ? <Lock aria-label="Ultra" /> : item.id === ultraModel && <Check />}
                   </button>
                 ))}
+                <div className="seek-choice-links seek-unavailable-models">
+                  {unavailableModels.map((item) => (
+                    <button key={item.name} type="button" disabled title={unavailableLabel}>
+                      <img alt="" src={`/logos/${item.logo}.svg`} className={item.invert ? "dark:invert" : ""} />
+                      <span>
+                        {item.name}
+                        <small>{unavailableLabel}</small>
+                      </span>
+                      <Clock3 aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
               </>
             )}
             {page === "effort" &&
