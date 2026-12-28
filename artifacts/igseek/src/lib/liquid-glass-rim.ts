@@ -72,12 +72,19 @@ function displacementMap(width: number, height: number, radius: number, rim: num
   return canvas.toDataURL("image/png");
 }
 
-/** One lens per distinct shape. A single SVG sits outside the interactive DOM. */
-function makeLens(width: number, height: number) {
+type Shape = { width: number; height: number; data: string; strength: number };
+
+/** Share the expensive displacement image between all controls of the same size. */
+function makeShape(width: number, height: number): Shape | undefined {
   const radius = Math.min(width, height) / 2;
-  const rim = Math.min(10, radius * .44);
+  const rim = Math.min(11, radius * .48);
   const data = displacementMap(width, height, radius, rim);
-  if (!data) return;
+  return data ? { width, height, data, strength: rim * 1.5 } : undefined;
+}
+
+/** Separate scales keep a hovered lens from bending its neighbours. */
+function makeLens(shape: Shape) {
+  const { width, height, data, strength } = shape;
   const filter = document.createElementNS(SVG_NS, "filter");
   filter.id = `seek-glass-rim-${++nextFilter}`;
   filter.setAttribute("filterUnits", "userSpaceOnUse");
@@ -97,9 +104,30 @@ function makeLens(width: number, height: number) {
   displace.setAttribute("in2", "rim");
   displace.setAttribute("xChannelSelector", "R");
   displace.setAttribute("yChannelSelector", "G");
-  displace.setAttribute("scale", String(rim * 1.65));
+  displace.scale.baseVal = strength;
   filter.append(map, displace);
-  return filter;
+
+  let frame = 0;
+  let goal = strength;
+  function swell(factor: number, duration: number) {
+    const next = strength * factor;
+    if (goal === next && duration) return;
+    cancelAnimationFrame(frame);
+    goal = next;
+    const start = displace.scale.baseVal;
+    if (!duration) {
+      displace.scale.baseVal = next;
+      return;
+    }
+    const since = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, Math.max(0, now - since) / duration);
+      displace.scale.baseVal = next + (start - next) * (1 - progress) ** 3;
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  }
+  return { shape, filter, swell, remove() { cancelAnimationFrame(frame); filter.remove(); } };
 }
 
 /** Only observe the two button rows, never the chat stream or the whole form's backdrop. */
@@ -112,57 +140,76 @@ export function bindLiquidGlassRim(chat: HTMLElement) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("aria-hidden", "true");
   svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
-  const filters = new Map<string, SVGFilterElement>();
+  const shapes = new Map<string, Shape>();
+  const lenses = new Map<HTMLButtonElement, ReturnType<typeof makeLens>>();
   const refract = supportsBackdropRefraction();
   const buttons = new Set<HTMLButtonElement>();
+  const removeLens = (button: HTMLButtonElement) => {
+    lenses.get(button)?.remove();
+    lenses.delete(button);
+    button.style.removeProperty(REFRACTION);
+  };
   const refresh = () => {
     const used = new Set<string>();
     for (const button of buttons) {
       // Layout size excludes the press transform. Never rebuild a map on pointer movement.
       const width = button.offsetWidth, height = button.offsetHeight;
       if (reduceTransparency.matches || !refract || width < 24 || height < 24) {
-        button.style.removeProperty(REFRACTION);
+        removeLens(button);
         continue;
       }
       const key = width + "x" + height;
-      let filter = filters.get(key);
-      if (!filter) {
-        filter = makeLens(width, height);
-        if (!filter) continue;
-        filters.set(key, filter);
-        svg.append(filter);
-      }
       used.add(key);
-      button.style.setProperty(REFRACTION, `url("#${filter.id}")`);
+      const shape = shapes.get(key) ?? makeShape(width, height);
+      if (shape && lenses.get(button)?.shape === shape) continue;
+      removeLens(button);
+      if (!shape) continue;
+      shapes.set(key, shape);
+      const lens = makeLens(shape);
+      lenses.set(button, lens);
+      svg.append(lens.filter);
+      button.style.setProperty(REFRACTION, `url("#${lens.filter.id}")`);
     }
-    for (const [key, filter] of filters) {
-      if (!used.has(key)) { filter.remove(); filters.delete(key); }
-    }
-    if (!used.size) svg.remove();
+    for (const key of shapes.keys()) if (!used.has(key)) shapes.delete(key);
+    if (!lenses.size) svg.remove();
     else if (!svg.isConnected) document.body.append(svg);
   };
   const size = typeof ResizeObserver === "function" ? new ResizeObserver(refresh) : null;
+  const at = (value: number) => Math.min(100, Math.max(0, value * 100)) + "%";
   const reflect = (event: PointerEvent) => {
     if (reduceTransparency.matches || motion.matches) return;
     const target = event.currentTarget as HTMLButtonElement;
-    const rect = target.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
-    target.style.setProperty("--glass-x", (12 + x * 76) + "%");
-    target.style.setProperty("--glass-y", (5 + y * 75) + "%");
+    if (event.type === "pointerup" && event.pointerType === "touch") return reset(target);
+    const { left, top, width, height } = target.getBoundingClientRect();
+    if (!width || !height) return;
+    target.style.setProperty("--glass-x", at((event.clientX - left) / width));
+    target.style.setProperty("--glass-y", at((event.clientY - top) / height));
+    // Touch browsers can defer :active until the tap is released. Track contact
+    // without preventing the composer's own focus, recording or long-press logic.
+    const pressed = event.type === "pointerdown" || (event.type === "pointermove" && event.buttons === 1);
+    target.toggleAttribute("data-glass-pressed", pressed);
+    lenses.get(target)?.swell(pressed ? 1.55 : 1.32, pressed ? 95 : 230);
   };
-  function reset(this: HTMLButtonElement) {
-    this.style.removeProperty("--glass-x");
-    this.style.removeProperty("--glass-y");
+  function reset(button: HTMLButtonElement) {
+    button.removeAttribute("data-glass-pressed");
+    button.style.removeProperty("--glass-x");
+    button.style.removeProperty("--glass-y");
+    lenses.get(button)?.swell(1, motion.matches ? 0 : 230);
   }
+  const leave = (event: PointerEvent) => reset(event.currentTarget as HTMLButtonElement);
+  const preferencesChanged = () => {
+    buttons.forEach(reset);
+    refresh();
+  };
   const detach = (button: HTMLButtonElement) => {
     size?.unobserve(button);
     button.removeEventListener("pointermove", reflect);
     button.removeEventListener("pointerdown", reflect);
-    button.removeEventListener("pointerleave", reset);
-    button.removeEventListener("pointercancel", reset);
-    reset.call(button);
-    button.style.removeProperty(REFRACTION);
+    button.removeEventListener("pointerup", reflect);
+    button.removeEventListener("pointerleave", leave);
+    button.removeEventListener("pointercancel", leave);
+    removeLens(button);
+    reset(button);
     buttons.delete(button);
   };
   const sync = () => {
@@ -177,8 +224,9 @@ export function bindLiquidGlassRim(chat: HTMLElement) {
       size?.observe(button, { box: "border-box" });
       button.addEventListener("pointermove", reflect, { passive: true });
       button.addEventListener("pointerdown", reflect, { passive: true });
-      button.addEventListener("pointerleave", reset);
-      button.addEventListener("pointercancel", reset);
+      button.addEventListener("pointerup", reflect, { passive: true });
+      button.addEventListener("pointerleave", leave);
+      button.addEventListener("pointercancel", leave);
     }
     refresh();
   };
@@ -186,12 +234,14 @@ export function bindLiquidGlassRim(chat: HTMLElement) {
   changes.observe(form, { childList: true });
   const actions = header.querySelector(".seek-actions");
   if (actions) changes.observe(actions, { childList: true });
-  reduceTransparency.addEventListener("change", refresh);
+  reduceTransparency.addEventListener("change", preferencesChanged);
+  motion.addEventListener("change", preferencesChanged);
   sync();
   return () => {
     changes.disconnect();
     size?.disconnect();
-    reduceTransparency.removeEventListener("change", refresh);
+    reduceTransparency.removeEventListener("change", preferencesChanged);
+    motion.removeEventListener("change", preferencesChanged);
     buttons.forEach(detach);
     svg.remove();
   };

@@ -481,11 +481,11 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   box-shadow: var(--ig-ui-elevation);
 }
 .seek-shell[data-page="chat"] > .seek-head :is(.seek-round,.seek-actions > button) {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
 }
 .seek-shell[data-page="chat"] > .seek-head .seek-model-trigger {
-  height: 46px;
+  height: 44px;
   min-height: 44px;
   padding-inline: 16px 13px;
 }
@@ -502,7 +502,6 @@ html.apk-shell.light .seek-shell[data-page="chat"][data-new-chat="true"] .seek-c
   }
 }
 @media(max-width:359px) {
-  .seek-shell[data-page="chat"] > .seek-head :is(.seek-round,.seek-actions > button) { width:44px; height:44px; }
   .seek-shell[data-page="chat"] > .seek-head .seek-brand { font-size:18px; }
   .seek-shell[data-page="chat"] > .seek-head .seek-model-trigger { padding-inline:12px 10px; }
 }

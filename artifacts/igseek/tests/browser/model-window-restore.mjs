@@ -52,6 +52,9 @@ async function capture(r, label) {
         // :has() style invalidation settle for the newly mounted Back button.
         await page.mouse.move(1,1);
         await page.evaluate(async()=>{ await document.fonts.ready; await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); });
+        // A newly mounted detail row can inherit hover from the previous page
+        // for an extra frame. Compare both versions in their resting state.
+        await page.waitForFunction(() => !document.querySelector(".seek-choice button:hover"));
         report[key][name]=await page.locator(".seek-choice").evaluate(e=>{
           const rect=n=>{const b=n.getBoundingClientRect();return [b.x,b.y,b.width,b.height]};
           const nodes=[document.querySelector(".seek-choice-shade"),e,...e.querySelectorAll("header,h2,button,small,.seek-choice-body,.seek-choice-links,span,svg,img")];

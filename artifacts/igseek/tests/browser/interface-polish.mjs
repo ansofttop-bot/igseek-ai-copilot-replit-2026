@@ -158,7 +158,7 @@ test("chat lenses bend only the backdrop and respect accessibility settings", as
   assert.equal(await wave.locator("svg").evaluate(el => getComputedStyle(el).filter), "none");
 
   // The same blur and highlights, with and without displacement, on a patterned backdrop.
-  await page.addStyleTag({ content: ".seek-head { background: repeating-linear-gradient(90deg, teal 0 4px, gold 4px 8px) !important }" });
+  await page.addStyleTag({ content: ".seek-head { background: repeating-linear-gradient(90deg, teal 0 10px, gold 10px 20px) !important }" });
   const refracted = await wave.screenshot({ animations: "disabled" });
   const flat = await page.addStyleTag({ content: ".seek-head .seek-wave { --seek-glass-refraction: blur(0px) !important }" });
   assert.ok(!refracted.equals(await wave.screenshot({ animations: "disabled" })));
@@ -167,6 +167,14 @@ test("chat lenses bend only the backdrop and respect accessibility settings", as
   await wave.dispatchEvent("pointermove");
   assert.ok(await wave.evaluate(spot));
   await wave.dispatchEvent("pointerleave");
+  // The keyboard may be open, so a touch must work even without a native :active state.
+  const plus = page.locator("form.seek-compose > .seek-plus");
+  await plus.dispatchEvent("pointerdown", { pointerType: "touch", buttons: 1 });
+  await page.waitForFunction(() => new DOMMatrix(getComputedStyle(
+    document.querySelector(".seek-plus"), "::before").transform).d < .95);
+  await plus.dispatchEvent("pointercancel", { pointerType: "touch" });
+  assert.equal(await plus.evaluate(spot), "");
+  assert.equal(await plus.getAttribute("data-glass-pressed"), null);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await wave.dispatchEvent("pointermove");
   assert.equal(await wave.evaluate(spot), "");
@@ -187,6 +195,42 @@ test("chat lenses bend only the backdrop and respect accessibility settings", as
   await wave.click();
   await page.locator('main[data-page="wave"]').waitFor();
   await filters.first().waitFor({ state: "detached" });
+});
+
+test("a glass press only stretches the surface of the targeted control", async t => {
+  const page = await open(t, 1280, "en", "light", "no-preference");
+  const wave = page.locator(".seek-head .seek-wave");
+  const neighbour = page.locator(".seek-head .seek-round");
+  const glyph = wave.locator("svg");
+  const rect = await wave.boundingBox();
+  const icon = await glyph.boundingBox();
+  const scale = el => {
+    const ref = el.style.getPropertyValue("--seek-glass-refraction").match(/#([\w-]+)/)[1];
+    return document.getElementById(ref).querySelector("feDisplacementMap").scale.baseVal;
+  };
+  const idle = await wave.evaluate(scale);
+  const other = await neighbour.evaluate(scale);
+  await page.mouse.move(rect.x + 8, rect.y + 13);
+  await page.waitForFunction(() => new DOMMatrix(getComputedStyle(
+    document.querySelector(".seek-wave"), "::before").transform).a > 1.03);
+  assert.ok(await wave.evaluate(scale) > idle);
+  await page.mouse.down();
+  await page.waitForFunction(() => {
+    const m = new DOMMatrix(getComputedStyle(document.querySelector(".seek-wave"), "::before").transform);
+    return m.a > 1.04 && m.d < .95;
+  });
+  assert.deepEqual(await wave.boundingBox(), rect);
+  assert.deepEqual(await glyph.boundingBox(), icon);
+  assert.equal(await neighbour.evaluate(scale), other);
+  await page.mouse.move(1, 150);
+  await page.mouse.up();
+  await page.waitForFunction(value => [...document.querySelectorAll("filter[id^=seek-glass-rim] feDisplacementMap")]
+    .every(node => node.scale.baseVal <= value + .001), idle);
+  assert.equal(await wave.evaluate(scale), idle);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(rect.x + 8, rect.y + 13);
+  assert.equal(await wave.evaluate(el => getComputedStyle(el, "::before").transform), "none");
+  assert.equal(await wave.evaluate(scale), idle);
 });
 
 test("long push title and confirmation on a narrow phone", async t => {
