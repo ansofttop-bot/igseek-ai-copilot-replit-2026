@@ -57,8 +57,8 @@ export function assistantContext(turns: readonly Turn[]) {
   return (firstUser < 0 ? [] : recent.slice(firstUser)).map(({ role, content }) => ({ role, content }));
 }
 
-import { fitsAnchor, plainReferenceText, REFERENCE_MAX_TURN, type ReferencePin } from './assistant-reference';
-export { MAX_ASSISTANT_ANCHORS, MAX_ASSISTANT_ANCHOR_CHARS } from './assistant-reference';
+import { fitsAnchor, plainReferenceText, REFERENCE_MAX_TURN, type ReferencePin } from './assistant-reference.ts';
+export { MAX_ASSISTANT_ANCHORS, MAX_ASSISTANT_ANCHOR_CHARS } from './assistant-reference.ts';
 
 type SelectableTurn = Turn & { id?:string; sourceNames?: unknown; attachment?:unknown; attachments?:unknown;
   images?:unknown; artifacts?:unknown; webImages?:unknown; browserPreview?:unknown; workspaceCards?:unknown; activities?:unknown;
