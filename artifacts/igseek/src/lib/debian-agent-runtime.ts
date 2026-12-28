@@ -1,5 +1,6 @@
 import { exec } from "node:child_process";
 import { runChromiumBrowser, type ChromiumRequest } from "./chromium-workspace-browser";
+import { temporaryInput } from "./local-terminal-input";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -153,13 +154,17 @@ export interface DebianTerminalResult {
 export async function runDebianTerminal(params: {
   scope?: string | null;
   command: string;
+  inputPath?: string;
+  inputText?: string;
   cwd?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
-}): Promise<DebianTerminalResult | { ok: false; code: "terminal_unavailable"; error: string }> {
+}): Promise<DebianTerminalResult | { ok: false; code: "terminal_unavailable" | "terminal_input_missing"; error: string }> {
   const env = process.env;
   const command = String(params.command || "").trim();
   if (!command) throw new Error("Missing shell command.");
+  if (params.inputText !== undefined && (params.inputPath !== undefined || params.inputText.length > 65_536))
+    throw new Error("Invalid terminal input.");
   for (const forbidden of FORBIDDEN_CMD_PATTERNS) {
     if (forbidden.test(command)) throw new Error("Command blocked by workspace safety policy.");
   }
@@ -181,6 +186,14 @@ export async function runDebianTerminal(params: {
 
   const { homeDir, workspaceDir } = await ensureDebianWorkspace(params.scope);
   const workDir = resolveWorkspacePath(workspaceDir, params.cwd);
+  const commandEnv = buildDebianEnv(homeDir, workspaceDir);
+  if (params.inputPath !== undefined) {
+    const file = resolveWorkspacePath(workspaceDir, params.inputPath);
+    if (await fs.realpath(file).catch(() => null) !== file || !(await fs.lstat(file)).isFile())
+      throw new Error("Input is not a regular workspace file. Check the previous savedPath.");
+    commandEnv.IGSEEK_INPUT = "./" + path.relative(workDir, file);
+  }
+  params.signal?.throwIfAborted();
   await fs.mkdir(workDir, { recursive: true });
 
   const timeout = Math.min(
@@ -198,13 +211,16 @@ export async function runDebianTerminal(params: {
       return `${pre}df${flags || " -h"} "$IGSEEK_WORKSPACE"`;
     });
 
+  const temporary = params.inputText !== undefined ? await temporaryInput(params.inputText) : undefined;
+  if (temporary) commandEnv.IGSEEK_INPUT = temporary.file;
   try {
     const { stdout, stderr } = await execAsync(effectiveCommand, {
       cwd: workDir,
       shell: DEBIAN_SHELL,
       timeout,
       maxBuffer: 4 * 1024 * 1024,
-      env: buildDebianEnv(homeDir, workDir),
+      signal: params.signal,
+      env: commandEnv,
     });
     return {
       ok: true,
@@ -232,6 +248,8 @@ export async function runDebianTerminal(params: {
       os: osInfo,
       shell: DEBIAN_SHELL,
     };
+  } finally {
+    await temporary?.dispose();
   }
 }
 

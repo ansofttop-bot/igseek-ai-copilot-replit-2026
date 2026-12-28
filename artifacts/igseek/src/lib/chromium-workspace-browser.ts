@@ -7,6 +7,7 @@ import type {
   Page,
 } from "playwright-core";
 import { uncertainBrowserEffect } from "./browser-effect-receipts";
+import { reserveDownload } from "./browser-download";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -383,7 +384,7 @@ type Workspace = (
   scope: string,
 ) => Promise<{ workspaceDir: string; downloadsDir: string }>;
 async function downloadFile(
-  s: Session,
+  s: Session | undefined,
   p: ChromiumRequest,
   workspace: Workspace,
   signal: AbortSignal,
@@ -396,7 +397,12 @@ async function downloadFile(
     /^\.{1,2}$/.test(scope)
   )
     throw new Error("Invalid download scope.");
-  let target = address(p.url || s.page.url());
+  if (p.url && p.linkIndex !== undefined)
+    return fault("invalid_browser_arguments", "Provide a URL or one observed link_index, not both.");
+  const link = s && p.linkIndex !== undefined
+    ? await at(s.links, p.linkIndex).evaluate(el => (el as HTMLAnchorElement).href)
+    : undefined;
+  let target = address(p.url || link || s?.page.url());
   const { workspaceDir, downloadsDir } = await workspace(scope);
   const dir = await fs.open(
     downloadsDir,
@@ -410,7 +416,7 @@ async function downloadFile(
       const ip = await resolvePublicHost(target.hostname);
       const tls = target.protocol === "https:";
       const host = target.hostname.replace(/^\[|\]$/g, "");
-      const cookies = (await s.context.cookies(target.href))
+      const cookies = (s ? await s.context.cookies(target.href) : [])
         .map((c) => c.name + "=" + c.value)
         .join("; ");
       const response = await new Promise<http.IncomingMessage>(
@@ -445,12 +451,13 @@ async function downloadFile(
         target = publicUrl(new URL(response.headers.location, target).href);
         continue;
       }
-      if (
-        response.statusCode !== 200 ||
-        Number(response.headers["content-length"]) > MAX_FILE
-      ) {
+      if (response.statusCode !== 200) {
         response.destroy();
-        throw new Error("Download not available or too large.");
+        return fault("browser_download_http", "Download failed (HTTP " + response.statusCode + "). Check the public file URL.");
+      }
+      if (Number(response.headers["content-length"]) > MAX_FILE) {
+        response.destroy();
+        return fault("browser_download_limit", "File exceeds the 8 MiB download limit.");
       }
       const filename = (
         p.filename ||
@@ -463,8 +470,7 @@ async function downloadFile(
         response.destroy();
         throw new Error("Invalid filename.");
       }
-      const out = path.join(dest, filename);
-      const file = await fs.open(out, "wx", 0o600).catch((e) => {
+      const {file, out, savedPath} = await reserveDownload(dest, filename).catch((e) => {
         response.destroy();
         throw e;
       });
@@ -474,9 +480,11 @@ async function downloadFile(
         for await (const chunk of response) {
           const b = Buffer.from(chunk);
           bytes += b.length;
-          if (bytes > MAX_FILE) throw new Error("Download too large.");
+          if (bytes > MAX_FILE) return fault("browser_download_limit", "File exceeds the 8 MiB download limit.");
           await file.writeFile(b);
         }
+        signal.throwIfAborted();
+        if (!response.complete) throw Error("Download interrupted.");
         ok = true;
       } finally {
         response.destroy();
@@ -487,7 +495,7 @@ async function downloadFile(
         ok: true,
         engine: "chromium",
         action: "download",
-        savedPath: "/workspace/downloads/" + filename,
+        savedPath,
         bytes,
         contentType: response.headers["content-type"]?.slice(0, 120),
       };
@@ -753,7 +761,8 @@ export async function runChromiumBrowser(
       };
     if (p.signal?.aborted)
       return fault("browser_cancelled", "Browser action cancelled.");
-    if (p.action === "open") {
+    const directDownload = p.action === "download" && Boolean(p.url);
+    if (p.action === "open" || directDownload) {
       try {
         address(p.url);
       } catch {
@@ -761,6 +770,18 @@ export async function runChromiumBrowser(
           "browser_blocked_url",
           "Use a public HTTP(S) URL on its standard port.",
         );
+      }
+    }
+    // A standalone file URL can be an attachment that page.goto cannot open.
+    // Keep the worker's public-network policy and re-use cookies only when a page exists.
+    if (!s && directDownload) {
+      const deadline = AbortSignal.timeout(25_000);
+      const signal = p.signal ? AbortSignal.any([p.signal, deadline]) : deadline;
+      try {
+        return await downloadFile(undefined, p, workspace, signal);
+      } catch {
+        return signal.aborted ? fault("browser_cancelled", "Download cancelled or timed out.")
+          : fault("browser_download_failed", "Could not save this public file. Check the URL and filename.");
       }
     }
     if (!s) {

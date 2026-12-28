@@ -1,6 +1,6 @@
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
 import { GUIDED_LANGUAGE, isGuidedChatBody } from "../../lib/guided-choices";
-import { compoundToolIntent, CompoundReceipts } from "../../lib/compound-tool-turn";
+import { compoundToolIntent, CompoundReceipts, requestsBrowserDownload } from "../../lib/compound-tool-turn";
 import { ANALYZE_DATA_TOOL, runAnalyzeData } from "../../lib/analyze-data";
 import { receiptHits, type ResearchHit } from "../../lib/research-notebook";
 import { MICRO_TOOL_PROMPT, parseMicroTool, calculateMicroTool, initialMicroValues } from "../../lib/micro-tool";
@@ -33,6 +33,7 @@ import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../..
 import { buildReplyPreferences, withReplyPreferences } from "../../lib/reply-preferences";
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
+import { ToolChain, confirmedToolResult, terminalInputField, terminalTextField } from "../../lib/tool-chain";
 import { createToolReporter, isToolName } from "../../lib/tool-activity";
 import { requestedChatSkillId } from "../../lib/skill-request";
 import { validateAssistantReview } from "../../lib/assistant-card-guard";
@@ -542,6 +543,8 @@ const DEBIAN_TERMINAL_TOOL = {
       type: "object",
       properties: {
         command: { type: "string", description: "Bash command in an isolated offline Linux workspace; actual OS and execution status appear in the receipt. Extra packages and network access are not guaranteed." },
+        input_path: terminalInputField,
+        input_text: terminalTextField,
         cwd: { type: "string", description: "Optional relative subdirectory inside /workspace." },
         timeout_ms: { type: "number", description: "Optional timeout in ms (1000..25000)." },
       },
@@ -978,26 +981,13 @@ function isKeyVault24HeaderTimeout(error: unknown): boolean {
 }
 
 function parseToolArgsSafe<T extends Record<string, unknown>>(rawArgs: string): T {
-  const trimmed = String(rawArgs || "").trim();
-  if (!trimmed) return {} as T;
+  const clean = rawArgs.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
   try {
-    return JSON.parse(trimmed) as T;
+    return JSON.parse(clean) as T;
   } catch {
-    // Strip accidental markdown fences or trailing commas
-    const unfenced = trimmed
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .replace(/,\s*([}\]])/g, "$1")
-      .trim();
-    try {
-      return JSON.parse(unfenced) as T;
-    } catch {
-      const match = unfenced.match(/\{[\s\S]*\}/);
-      if (match) {
-        return JSON.parse(match[0].replace(/,\s*([}\]])/g, "$1")) as T;
-      }
-      throw new Error("Invalid tool arguments JSON");
-    }
+    // Remove trailing commas only outside JSON strings. Never change command
+    // text, embedded JSON, or extract an action from surrounding prose.
+    return JSON.parse(clean.replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, part => part === "," ? "" : part)) as T;
   }
 }
 
@@ -1192,6 +1182,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const rawUserTurn = [...cleanMessages].reverse().find(m => m.role === "user")?.content ?? "";
         const lastUserMessage = stripImageDataUrls(rawUserTurn);
         const visualPrompt = currentVisualRequest(rawUserTurn);
+        const browserDownload = !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && requestsBrowserDownload(visualPrompt);
         const compoundIntent = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode ? compoundToolIntent(visualPrompt) : null;
         const castRequest = !compoundIntent && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode &&
           !parsed.councilMode && !parsed.userAttachments?.length && !parsed.webSearch &&
@@ -1498,7 +1489,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(уведомл|пуш|push|напомн|таймер|будильн|разбуд|оповест|пришли.{0,18}(уведомл|пуш|напомин)|поставь.{0,16}(таймер|будильн|напомин)|через\s+\d+\s*(сек|мин|час|дн|sec|min|hour)|в\s+\d{1,2}[:.]\d{2}|notify|notification|alert\b|remind\b|alarm\b|timer\b|ping\s+me)/i.test(
                 intentProbeText,
               );
-            const wantsDebianTerminal =
+            const wantsDebianTerminal = compoundIntent?.has("debian_terminal") ||
               /(терминал|консол[ьи]|командн\w*\s+строк|linux|линукс|debian|дебиан|bash|shell|шелл|выполни\s+команд|запусти\s+(скрипт|код|команд|python|питон|node)|проверь\s+(код|скрипт|в\s+терминале|на\s+линукс)|посчитай\s+(через|на)\s+(python|питон|код)|uname\b|ls\s+-|cat\s+|grep\s+|curl\s+|python3?\s+|node\s+-e|run\s+(command|script|bash|shell|python|node|in\s+terminal)|execute\s+(command|code|script)|debian\s+terminal)/i.test(
                 intentProbeText,
               );
@@ -1509,7 +1500,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               );
             const wantsWorkspaceFile = !research && !isEngineRequest && (compoundIntent?.has("share_workspace_file") || (!wantsWorkspaceZip && wantsDebianFiles &&
               (asksForDocumentOutput(visualPrompt) || (explicitTerminalContinuation && Boolean(previousUser && asksForDocumentOutput(currentVisualRequest(previousUser.content)))))));
-            const wantsDebianBrowser = compoundIntent?.has("debian_browser") || Boolean(directBrowser) ||
+            const wantsDebianBrowser = browserDownload || compoundIntent?.has("debian_browser") || Boolean(directBrowser) ||
               browserIntent(lastUserMessage, cleanMessages, isAssistantRequest) ||
               (isShortFollowup && browserIntent(intentProbeText, cleanMessages, isAssistantRequest));
             const wantsTabTransition =
@@ -1550,7 +1541,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const authed = token
               ? await Promise.race([
                   getUserFromToken(token).catch(() => null),
-                  new Promise<null>((resolve) => setTimeout(() => resolve(null), wantsDebianBrowser ? 5000 : 1200)),
+                  new Promise<null>((resolve) => setTimeout(() => resolve(null), wantsDebianBrowser || wantsDebianFiles || compound ? 5000 : 1200)),
                 ])
               : null;
 
@@ -1647,7 +1638,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const [serverMemories, initialLibraryItems, userTierInfo]: [
               MemoryRow[],
               ServerLibraryItem[],
-              { tier: "pro" | "free"; isPro: boolean; expiresAt: string | null },
+              { tier: "ultra" | "pro" | "free"; isPro: boolean; isUltra?: boolean; expiresAt: string | null },
             ] = await Promise.all([
               !compound && !isolatedTurn && authed && !(Array.isArray(parsed.clientMemories) && parsed.clientMemories.length > 0)
                 ? Promise.race([
@@ -1866,7 +1857,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const useFallbackModel = await shouldUseProImageFallback();
                 const imgResult = await generateImageWithOpenRouter({
                   prompt: rawImgPrompt,
-                  tier: effectiveTierTag,
+                  tier: isProUser ? "pro" : "free",
                   referenceImages: isProUser ? refImages : [],
                   mode: isProUser && refImages.length > 0 ? "edit" : "generate",
                   signal: operationSignal,
@@ -2037,7 +2028,7 @@ ${memoryRowsForPrompt
             const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : verifiedWorkspaceOwner);
             // The thread id is only a namespace, never proof of ownership.
             let engineBrowserUsed = false;
-            const browserTask = !compound && browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true) && !vectorRequested;
+            const browserTask = !compound && (browserDownload || browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true)) && !vectorRequested;
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
               wantsCalendar &&
@@ -2081,7 +2072,7 @@ ${memoryRowsForPrompt
                     ...(chatToolScope && (isAssistantRequest || wantsDebianTerminal || compoundIntent?.has("debian_terminal")) ? [DEBIAN_TERMINAL_TOOL] : []),
                     ...(chatToolScope && (isAssistantRequest || wantsDebianFiles || wantsDebianBrowser || compoundIntent?.has("debian_files")) ? [DEBIAN_FILES_TOOL] : []),
                     ...(browserScope && (isAssistantRequest || wantsDebianBrowser) ? [DEBIAN_BROWSER_TOOL] : []),
-                    ...(isAssistantRequest ? [OPTIMIZE_SCHEDULE_TOOL, CONVERT_UNITS_TOOL] : []),
+                    ...(isAssistantRequest ? [OPTIMIZE_SCHEDULE_TOOL, CONVERT_UNITS_TOOL] : compoundIntent?.has("convert_units") ? [CONVERT_UNITS_TOOL] : []),
                     ...(wantsSubagent ? [SPAWN_SUBAGENT_TOOL] : []),
                   ]
                 : [];
@@ -2089,8 +2080,11 @@ ${memoryRowsForPrompt
             if(compound) {
               // No implicit unrelated Gmail/Calendar/account operations on a
               // compound research turn; only explicitly named capabilities.
-              for(let i=activeTools.length-1;i>=0;i--)
-                if(!compound.requested.has(activeTools[i].function.name as any))activeTools.splice(i,1);
+              for(let i=activeTools.length-1;i>=0;i--) {
+                const name = activeTools[i].function.name;
+                if (name === "debian_files" && (browserDownload || compound.requested.has("debian_terminal"))) continue;
+                if(!compound.requested.has(name as any))activeTools.splice(i,1);
+              }
             }
             const libraryCatalogBlock =
               libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
@@ -2147,13 +2141,23 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             // Match instructions to perform an operation, not “what is a terminal?”,
             // examples in attachments or a terminal mentioned in an earlier turn.
             const asksTerminalAction = explicitTerminalContinuation || isTerminalActionRequest(visualPrompt);
+            let downloaded = false;
+            let downloadError: Record<string, unknown> | undefined;
             const finishToolReply = (prose: string) => {
               if(compound) {
                 const ru=/[а-яё]/i.test(lastUserMessage);
-                const status = compound.complete() && Boolean(prose.trim()) && !operationSignal.aborted && !incompleteToolFollowup
-                  ? (ru ? "Все запрошенные типы инструментов имеют подтверждённые действия. Это не гарантирует, что все запрошенные файлы, источники и подзадачи готовы. Доставка Push на устройство не проверена." : "All requested tool types have confirmed actions; this does not guarantee every requested file, source or subtask was completed. OS push delivery is unverified.")
-                  : (ru ? "Работа выполнена частично; непроверенные результаты не считаются готовыми." : "The task is partial; unverified results are not considered complete.");
-                const answer=[prose.trim(),(!prose.trim() ? compound.partialEvidence(ru) : ""),status,compound.summary(ru)].filter(Boolean).join("\n\n");
+                const complete = compound.complete() && (!browserDownload || downloaded) && Boolean(prose.trim()) && !operationSignal.aborted && !incompleteToolFollowup;
+                const status = complete ? "" : (ru ? "Работа выполнена частично. Ниже указаны результаты проверенных действий." : "The task is partial. See the verified actions below.");
+                let result = prose.trim();
+                if (browserDownload && !downloaded) {
+                  result = !browserScope ? browserReceiptText("download",{ok:false,code:"browser_auth_required"},ru)
+                    : downloadError ? browserReceiptText("download",downloadError,ru)
+                    : ru ? "Скачивание файла не подтверждено." : "No file download was confirmed.";
+                } else if (browserDownload && compound.requested.has("debian_terminal") && !terminal.passed) {
+                  result = ru ? "Файл скачан. Выполнение команды не подтверждено." : "The file downloaded. Command execution was not confirmed.";
+                }
+                const answer=[result,(!result ? compound.partialEvidence(ru) : ""),status,
+                  !complete || compound.requested.size > 4 ? compound.summary(ru) : ""].filter(Boolean).join("\n\n");
                 emitFrame("delta",JSON.stringify(answer));return answer;
               }
               if (!downloadOutcome && !deferTerminalText && !deferDelegationText) return prose;
@@ -2568,7 +2572,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     if (Array.isArray(rawToolCalls) && rawToolCalls.length > 0) {
                       for (let tcPos = 0; tcPos < rawToolCalls.length; tcPos += 1) {
                         const tc = rawToolCalls[tcPos];
-                        const idx = typeof tc.index === "number" ? tc.index : tcPos;
+                        const previous = tc.id && [...toolAcc].find(([, v]) => v.id === tc.id);
+                        const idx = typeof tc.index === "number" ? tc.index : previous ? previous[0] :
+                          tc.id && toolAcc.get(tcPos)?.id && toolAcc.get(tcPos)?.id !== tc.id ? toolAcc.size : tcPos;
                         const existing = toolAcc.get(idx) ?? { id: "", name: "", args: "" };
                         if (tc.id) existing.id = tc.id;
                         const name = tc.function?.name;
@@ -2579,7 +2585,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           existing.name = snapshot || name.startsWith(existing.name) ? name : existing.name + name;
                         }
                         if (typeof tc.function?.arguments === "string") {
-                          existing.args = snapshot ? tc.function.arguments : existing.args + tc.function.arguments;
+                          const part = tc.function.arguments;
+                          // Some gateways resend the growing JSON object as a delta.
+                          // Never deduplicate ordinary fragments inside string values.
+                          const cumulative = existing.args.startsWith("{") && part.startsWith(existing.args) &&
+                            (part.length > existing.args.length || part.endsWith("}"));
+                          existing.args = snapshot || cumulative ? part : existing.args + part;
                         } else if (tc.function?.arguments && typeof tc.function.arguments === "object") {
                           existing.args = JSON.stringify(tc.function.arguments);
                         }
@@ -2705,7 +2716,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 )
                   ? [{
                       msgs: trimMessagesForRetry(messages, 45_000),
-                      useTools: null,
+                      useTools: tools.length ? tools : null,
                       modelOverride: modelChain[1] || modelChain[0],
                       stripImages: true,
                     }]
@@ -2717,11 +2728,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 try {
                   let upstream = await fetchKeyVault24WithHedge(att);
                   if (upstream.status === 400 || upstream.status === 422) {
+                    // Providers can reject optional sampling parameters. Keep the
+                    // same functions and their receipts on the compatibility retry.
+                    await upstream.body?.cancel().catch(() => {});
                     upstream = await callKeyVault24DeepSeek(
                       keyvault24Key,
                       keyvault24BaseUrl,
                       att.msgs,
-                      null,
+                      att.useTools,
                       parsed.model,
                       effectiveReasoning,
                       effectiveTemperature,
@@ -2803,7 +2817,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
                         const retryNoToolsOutcome = await consumeOpenAiSse(retryNoTools, forwardText);
-                        if (retryNoToolsOutcome.assistantText.trim() || retryNoToolsOutcome.toolCalls.length > 0) {
+                        if (retryNoToolsOutcome.assistantText.trim() && !retryNoToolsOutcome.toolCalls.length) {
                           return { outcome: retryNoToolsOutcome };
                         }
                         if (!outcome.reasoningText && retryNoToolsOutcome.reasoningText) {
@@ -2816,7 +2830,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true,replyPreferences});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
-                        if(recovered.assistantText.trim()||recovered.toolCalls.length)return {outcome:recovered};
+                        if(recovered.assistantText.trim()&&!recovered.toolCalls.length)return {outcome:recovered};
                       }
                     }
                     if (isUltraPrimaryAttempt) {
@@ -2955,7 +2969,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 return;
               }
 
+              const chain = new ToolChain();
               let conversationMessages: ChatMessage[] = [...baseMessages];
+              if (browserDownload && browserScope) conversationMessages.push({role:"system",content:
+                "The user requested a file download. Use debian_browser action=download first. A page open is not a download. Wait for a successful savedPath before processing the file. If a command is requested, pass that path in input_path and read \"$IGSEEK_INPUT\". Never run downloaded code."});
               if (wantsDebianBrowser && !browserScope) {
                 send("browser_preview", JSON.stringify({ status: "unavailable", action: "open" }));
                 conversationMessages.unshift({ role: "system", content: "This request has no verified signed-in browser workspace. If browser navigation is needed, tell the user to sign in or reopen their Assistant thread; do not simulate browser actions or use shell networking." });
@@ -2993,8 +3010,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   send("web_search", JSON.stringify({ query }));
                   const { results, groundedSummary } = await webSearch(query,operationSignal);
                   finishPrefetch(results.length > 0 || Boolean(groundedSummary));
+                  chain.remember("prefetch", "web_search", {ok: results.length > 0 || Boolean(groundedSummary), query, results, groundedSummary});
                   if (results.length > 0 || groundedSummary) {
-                    conversationMessages.push({
+                    const userIndex = conversationMessages.findLastIndex(m => m.role === "user");
+                    conversationMessages.splice(Math.max(0, userIndex), 0, {
                       role: "user",
                       content: sanitizeTextForApi(
                         `LIVE WEB SEARCH RESULTS for "${query}" (fetched just now by the server). Use them for current facts and cite the source names/URLs briefly. Do not call web_search again unless these results are clearly irrelevant.\n` +
@@ -3138,19 +3157,35 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               let offered = activeToolNames;
               // Some compatible endpoints use "stop" even for a complete function call
               // preceded by text. Never execute truncated, filtered or interrupted calls.
-              const seenCompoundToolIds = new Set<string>();
-              const maxToolRounds = compound ? 12 : activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
+              const seenToolIds = new Set<string>();
+              const contracts = new Map(activeTools.map(t => [t.function.name, t.function.parameters]));
+              const invalidCounts = new Map<string, number>();
+              const maxToolRounds = compound ? 12 : isAssistantRequest || activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
               while (!operationSignal.aborted && currentOutcome.toolCalls.length > 0 && toolRound < maxToolRounds &&
                 (!currentOutcome.finishReason || ["stop", "tool_calls", "function_call"].includes(currentOutcome.finishReason))) {
                 toolRound += 1;
-                if(compound && (currentOutcome.toolCalls.length>15 || new Set(currentOutcome.toolCalls.map(t=>t.id)).size!==currentOutcome.toolCalls.length)){incompleteToolFollowup=true;break;}
+                const batch = currentOutcome.toolCalls;
+                if (batch.length > 15 || new Set(batch.map(t => t.id)).size !== batch.length ||
+                    batch.some(t => seenToolIds.has(t.id) || !/^[^\s\x00-\x1f\x7f]{1,256}$/.test(t.id) ||
+                      !/^[a-zA-Z0-9_-]{1,128}$/.test(t.function.name))) {
+                  incompleteToolFollowup = true;
+                  finalAssistantText = "";
+                  if (!compound) send("stream_warning", JSON.stringify("partial"));
+                  break;
+                }
+                for (const t of batch) seenToolIds.add(t.id);
                 const followupMessages: ChatMessage[] = [
                   ...conversationMessages,
                   {
                     role: "assistant",
                     content: currentOutcome.assistantText || null,
                     ...(currentOutcome.reasoningText ? { reasoning_content: currentOutcome.reasoningText } : {}),
-                    tool_calls: currentOutcome.toolCalls,
+                    // A provider that validates tool history rejects a second
+                    // turn if we echo fenced, partial, or invalid JSON verbatim.
+                    // Echo only model-supplied fields, never server-resolved data.
+                    tool_calls: batch.map(tc => ({...tc,function:{
+                      name:tc.function.name,arguments:JSON.stringify(parseObjectToolArgs(tc.function.arguments)),
+                    }})),
                   },
                 ];
 
@@ -3506,7 +3541,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         role: "tool",
                         tool_call_id: tc.id,
                         content: JSON.stringify({
-                          ok: results.length > 0,
+                          ok: results.length > 0 || Boolean(groundedSummary),
                           query,
                           ...(groundedSummary ? { groundedSummary } : {}),
                           results,
@@ -3565,7 +3600,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           ok: imgResults.length > 0,
                           query,
                           count: imgResults.length,
-                          ...(compound?{images:imgResults.map(({url,title,source})=>({url,title,source}))}:{}),
+                          images: imgResults.map(({url,title,source})=>({url,title,source})),
                           message: imgResults.length ? `Найдены изображения по запросу "${query}" (${imgResults.length} шт.) и отображены карточкой.` : "Не найдено достаточно релевантных фотографий. Не выдумывай изображения.",
                         }),
                       });
@@ -4250,6 +4285,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
                         command?: string;
+                        input_path?: string;
+                        input_text?: string;
                         cwd?: string;
                         timeout_ms?: number;
                       };
@@ -4258,6 +4295,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const result = await runDebianTerminal({
                         scope,
                         command: String(parsedArgs.command || ""),
+                        inputPath: parsedArgs.input_path,
+                        inputText: parsedArgs.input_text,
                         cwd: typeof parsedArgs.cwd === "string" ? parsedArgs.cwd : undefined,
                         timeoutMs: typeof parsedArgs.timeout_ms === "number" ? parsedArgs.timeout_ms : undefined,
                         signal:operationSignal,
@@ -4370,7 +4409,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       workspaceScope: chatToolScope ?? authed?.id,
                       onPreview: (frame) => send("browser_preview", JSON.stringify(frame)),
                     });
-                    browserReceipts.push({action:browserActionName(parseObjectToolArgs(tc.function.arguments).action),result});
+                    const action = browserActionName(parseObjectToolArgs(tc.function.arguments).action);
+                    if (action === "download") {
+                      downloaded = result.ok === true && typeof result.savedPath === "string";
+                      downloadError = downloaded ? undefined : result;
+                    }
+                    browserReceipts.push({action,result});
                     followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
                   } else if (tc.function.name === "convert_units") {
                     const result = runConvertUnits(parseObjectToolArgs(tc.function.arguments));
@@ -4401,6 +4445,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   }
                   const name = tc.function.name;
                   if (!isToolName(name) || !offered.has(name)) {
+                    chain.remember(tc.id, name, null);
                     if(compound && isToolName(name) && compound.requested.has(name as any))compound.record(name,false);
                     if (name === "debian_terminal") { terminal.failed++; deferTerminalText = true; }
                     followupMessages.push({
@@ -4410,12 +4455,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     });
                     return;
                   }
-                  if(compound && (seenCompoundToolIds.has(tc.id)||operationSignal.aborted)){
-                    compound.record(name,false);
-                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"Duplicate or expired tool request; action not run."})});
-                    return;
-                  }
-                  if(compound)seenCompoundToolIds.add(tc.id);
+                  let raw: unknown;
+                  try { raw = parseToolArgsSafe(tc.function.arguments); } catch { /* report invalid JSON without executing */ }
+                  const prepared = browserDownload && !downloaded && (name === "debian_terminal" || name.startsWith("share_workspace_"))
+                    ? {ok:false as const,code:"tool_dependency_failed",error:"No confirmed browser download. This action was not run."}
+                    : chain.prepare(name, raw, contracts.get(name));
+                  // Keep the original arguments in the provider transcript. Only
+                  // this server-side invocation receives the resolved data.
+                  if (prepared.ok) tc = { ...tc, function: { name, arguments: JSON.stringify(prepared.args) } };
                   let activityDetail: string | undefined;
                   if (name === "spawn_subagent") {
                     try {
@@ -4432,11 +4479,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   const finish = startTool(name, activityDetail);
                   let ok = false;
                   try {
-                    await executeTool(tc);
+                    if (prepared.ok) await executeTool(tc);
+                    else {
+                      followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(prepared)});
+                      invalidCounts.set(name, (invalidCounts.get(name) ?? 0) + 1);
+                    }
                     const result = followupMessages.findLast(item => item.role==="tool"&&item.tool_call_id===tc.id);
                     if (result?.role === "tool" && result.tool_call_id === tc.id) {
                       const receipt = JSON.parse(result.content);
-                      ok = receipt.ok === true && (name !== "debian_terminal" || receipt.exitCode === 0);
+                      ok = confirmedToolResult(name, receipt);
+                      chain.remember(tc.id, name, receipt);
                       if (name === "debian_terminal" && receipt.code === "terminal_unavailable") terminal.unavailable = true;
                       if (ok && name === "debian_files" && ["write","append"].includes(receipt.action)) terminal.workspaceWrite = true;
                       if (ok && ["share_workspace_zip","share_workspace_file","create_artifact"].includes(name)) terminal.attached = true;
@@ -4447,13 +4499,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         }
                       }
                     }
-                    if (!ok) failedToolCounts.set(name, (failedToolCounts.get(name) ?? 0) + 1);
+                    if (!ok && prepared.ok) failedToolCounts.set(name, (failedToolCounts.get(name) ?? 0) + 1);
                   } catch(err) {
                     if(streamAbort.signal.aborted)throw err;
+                    chain.remember(tc.id, name, null);
                     followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"Tool failed; continue any independent stages."})});
                     failedToolCounts.set(name,(failedToolCounts.get(name)??0)+1);
                   } finally {
-                    if(compound){
+                    // A rejected argument is repairable and had no effect. Count
+                    // only attempts that actually reached the tool dispatcher.
+                    if(compound && prepared.ok){
                       const result=followupMessages.findLast(r=>r.role==="tool"&&r.tool_call_id===tc.id);
                       let receipt:unknown;try{receipt=result?.role==="tool"?JSON.parse(result.content):undefined;}catch{}
                       if(ok&&["share_workspace_file","share_workspace_zip"].includes(name)&&receipt&&typeof receipt==="object"){
@@ -4465,7 +4520,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       if (ok) delegation.complete++;
                       else delegation.incomplete++;
                     }
-                    if (name === "debian_terminal") {
+                    if (name === "debian_terminal" && prepared.ok) {
                       if (ok) terminal.passed++;
                       else { terminal.failed++; deferTerminalText = true; }
                     }
@@ -4476,14 +4531,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 // parallelize browser/terminal/file writes in the shared scope.
                 for(let i=0;i<currentOutcome.toolCalls.length && !operationSignal.aborted;){
                   const tc=currentOutcome.toolCalls[i];
-                  const independent=(call:ToolCall)=>compound&&call.function.name==="spawn_subagent"&&offered.has("spawn_subagent")&&parseObjectToolArgs(call.function.arguments).use_debian!==true;
+                  const independent=(call:ToolCall)=>compound&&call.function.name==="spawn_subagent"&&offered.has("spawn_subagent")&&!call.function.arguments.includes("{{result:")&&parseObjectToolArgs(call.function.arguments).use_debian!==true;
                   if(independent(tc)&&i+1<currentOutcome.toolCalls.length&&independent(currentOutcome.toolCalls[i+1])&&tc.id!==currentOutcome.toolCalls[i+1].id){
                     await Promise.all([executeAndRecord(tc),executeAndRecord(currentOutcome.toolCalls[i+1])]);i+=2;
                   }else{await executeAndRecord(tc);i++;}
                 }
                 if(streamClosed||streamAbort.signal.aborted){safeClose();return;}
                 // Compatible providers require exactly the declared call ordering.
-                if(compound) {
+                {
                   const toolReplies=followupMessages.slice(conversationMessages.length+1).filter(m=>m.role==="tool") as Extract<ChatMessage,{role:"tool"}>[];
                   const ordered=currentOutcome.toolCalls.map(tc=>toolReplies.find(r=>r.tool_call_id===tc.id)??{role:"tool" as const,tool_call_id:tc.id,content:JSON.stringify({ok:false,error:"Tool not executed within task budget."})});
                   followupMessages.splice(conversationMessages.length+1,followupMessages.length-conversationMessages.length-1,...ordered);
@@ -4496,6 +4551,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     const name = t.function.name;
                     if (name === "find_web_image" && ((!compound&&displayedPhoto) || photoQueries.size >= (compound?5:2))) return false;
                     if (name === "deep_research" && deepResearchCalls>=2) return false;
+                    // A schema repair cannot provide missing account access.
+                    if (!authed && invalidCounts.has(name) && name.startsWith("manage_")) return false;
                     if (name === "create_microtool" && microtoolCalls>=4) return false;
                     if (name === "web_search" && compound && webSearchCalls>=12) return false;
                     if (name === "send_push_notification" && compound && (notificationDispatchedInTool || compound.uncalled(["send_push_notification"]).length)) return false;
@@ -4509,7 +4566,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       return false;
                     }
                     const maxFailures = name.startsWith("debian_") || name.startsWith("share_workspace_") ? 3 : (name==="create_vector_animation"||compound&&["spawn_subagent","find_web_image","deep_research","create_microtool","analyze_data","web_search"].includes(name)) ? 2 : 1;
-                    if ((failedToolCounts.get(name) ?? 0) >= maxFailures) {
+                    if ((invalidCounts.get(name) ?? 0) >= 2 || (failedToolCounts.get(name) ?? 0) >= maxFailures) {
                       return false;
                     }
                     return true;
@@ -4520,10 +4577,17 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   // The model occasionally stops after the first success. Give it one
                   // bounded additional planning round for still-unattempted available actions.
                   if(compound && toolRound<maxToolRounds-1 && !currentOutcome.toolCalls.length && currentOutcome.finishReason==="stop"){
-                    const remaining=nextTools.filter(t=>compound.uncalled().includes(t.function.name as any));
+                    const uncalled = new Set<string>(compound.uncalled());
+                    const pendingDownload = browserDownload && !downloaded;
+                    const remaining = nextTools.filter(t=>{
+                      const name=t.function.name;
+                      if (pendingDownload && name === "debian_browser") return !downloadError;
+                      if (pendingDownload && (name === "debian_terminal" || name.startsWith("share_workspace_"))) return false;
+                      return uncalled.has(name);
+                    });
                     if(remaining.length){
                       const partial=currentOutcome.assistantText;
-                      const retryMessages:ChatMessage[]=[...conversationMessages,{role:"system",content:"Do not conclude yet. The user expressly requested these unattempted tools: "+remaining.map(t=>t.function.name).join(", ")+". If possible, call the available required actions now. Otherwise explain what cannot be done; do not repeat earlier successful actions."}];
+                      const retryMessages:ChatMessage[]=[...conversationMessages,{role:"system",content:"Do not conclude yet. The user expressly requested these unattempted tools: "+remaining.map(t=>pendingDownload && t.function.name==="debian_browser"?"debian_browser (action=download)":t.function.name).join(", ")+". If possible, call the available required actions now. Otherwise explain what cannot be done; do not repeat earlier successful actions."}];
                       const continued=await runStream(retryMessages,nextTools,false);
                       if(continued.toolCalls.length||continued.assistantText.trim())currentOutcome=continued;
                       else currentOutcome={...currentOutcome,assistantText:partial};
@@ -4586,7 +4650,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               // second intent detector. Never retry a failed image operation.
               const explicitImageIntent = (wantsImageGen || wantsImageEdit) &&
                 !lastGeneratedImageState?.sameTurn &&
-                !failedToolCounts.has("generate_image") && !failedToolCounts.has("edit_image");
+                !failedToolCounts.has("generate_image") && !failedToolCounts.has("edit_image") &&
+                !invalidCounts.has("generate_image") && !invalidCounts.has("edit_image");
 
               if (explicitImageIntent && visualPrompt) {
                 if (!await beginFreeImageGeneration()) {
@@ -4734,7 +4799,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               }
               if(browserTask) {
                 const lastReceipt=representativeBrowserReceipt(browserReceipts), ru=/[а-яё]/i.test(lastUserMessage);
-                if(lastReceipt?.result.ok===false) finalAssistantText=browserReceiptText(lastReceipt.action,lastReceipt.result,ru);
+                if (browserDownload && !downloaded) finalAssistantText = !browserScope ? browserReceiptText("download",{ok:false,code:"browser_auth_required"},ru)
+                  : downloadError ? browserReceiptText("download",downloadError,ru)
+                  : ru ? "Скачивание файла не подтверждено." : "No file download was confirmed.";
+                else if(lastReceipt?.result.ok===false) finalAssistantText=browserReceiptText(lastReceipt.action,lastReceipt.result,ru);
                 else if(!browserReceipts.length) finalAssistantText=ru?"Не удалось выполнить действие браузера: модель не вызвала инструмент. Попробуй указать адрес или действие точнее.":"No browser action was performed: the model did not call the browser tool. Try an explicit URL or action.";
                 else if(!finalAssistantText.trim()) finalAssistantText=browserReceiptText(lastReceipt!.action,lastReceipt!.result,ru);
                 if(finalAssistantText) send("delta",JSON.stringify(finalAssistantText));

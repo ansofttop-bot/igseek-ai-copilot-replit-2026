@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import fs from "node:fs/promises";
 import {
   runVercelSandboxBrowser as run,
   managedBrowserName,
@@ -43,6 +44,8 @@ function fixture() {
             files.get("/tmp/igseek-browser/" + id + ".in"),
           );
           payloads.push(input);
+          const downloaded = input.action === "download";
+          if (downloaded) files.set("/tmp/igseek-browser/workspace/downloads/sample.csv", Buffer.from("a,b\n"));
           files.set(
             "/tmp/igseek-browser/" + id + ".out",
             Buffer.from(
@@ -51,6 +54,7 @@ function fixture() {
                 engine: "chromium",
                 action: input.action,
                 active: true,
+                ...(downloaded ? {savedPath:"/workspace/downloads/sample.csv", bytes:4} : {}),
               }),
             ),
           );
@@ -102,6 +106,25 @@ test("explicit backend opt-in, per-owner private transport and bounded lifetime"
   const f = fixture(),
     call = (scope, action, rest = {}) =>
       run({ scope, action, ...rest }, workspace, f.provider, f.bootstrap);
+  const cold = fixture();
+  const workspaceDir = await fs.mkdtemp("/tmp/igseek-download-");
+  const downloadsDir = workspaceDir + "/downloads";
+  t.after(() => fs.rm(workspaceDir, {recursive:true,force:true}));
+  await fs.mkdir(downloadsDir);
+  const direct = (url) => run({scope:a,workspaceScope:"local-account",action:"download",url},
+    async scope => {
+      assert.equal(scope, "local-account");
+      return { workspaceDir, downloadsDir };
+    }, cold.provider, cold.bootstrap);
+  assert.equal((await direct("http://127.0.0.1/")).code,"browser_blocked_url");
+  assert.equal(cold.creates.length,0);
+  const file = await direct("https://example.com/sample.csv");
+  assert.equal(file.savedPath,"/workspace/downloads/sample.csv");
+  assert.equal(await fs.readFile(downloadsDir+"/sample.csv","utf8"),"a,b\n");
+  const copy = await direct("https://example.com/sample.csv");
+  assert.equal(copy.savedPath,"/workspace/downloads/sample-1.csv");
+  assert.equal(await fs.readFile(downloadsDir+"/sample-1.csv","utf8"),"a,b\n");
+  assert.equal(cold.creates.length,1);
   assert.notEqual(managedBrowserName(a), managedBrowserName(b));
   assert.equal(
     (await call("guest", "open", { url: "https://example.com" })).code,

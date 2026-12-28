@@ -18,7 +18,7 @@ export const DEBIAN_BROWSER_TOOL = {
       properties: {
         action: { type: "string", enum: ACTIONS.filter(action => action !== "close") },
         url: { type: "string", description: "Public HTTP(S) page to open, or requested file to download." },
-        link_index: { type: "integer", minimum: 1, description: "Index from the latest links list for click." },
+        link_index: { type: "integer", minimum: 1, description: "Index from the latest links list for click or download. For download, use this OR url. A public file URL works without opening a page. On success use savedPath in the shared workspace." },
         link_text: { type: "string", description: "Text of an observed link to click." },
         element_index: { type: "integer", minimum: 1, description: "Index from the latest elements list for click or fill." },
         value: { type: "string", description: "Requested non-sensitive text for fill. Never provide credentials or secrets." },

@@ -9,7 +9,7 @@ const GENERIC = new Set((
   "а без в во для до за и из или к как какой какая какие на над не но о об от по под при про с со у что это где когда почему кто чем " +
   "найди поиск сравни сравнение сравнить объясни объяснение исследование исследования информация обзор сайт официальный источник источники актуальный последние сегодня сейчас"
 ).split(/\s+/));
-const tokenise = (s:string) => s.normalize("NFKC").toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[];
+const tokenise = (s:string):string[] => s.normalize("NFKC").toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[];
 
 // Narrow inflection matching (never substring matching, never URL matching).
 function stems(w:string):string[] {
@@ -46,7 +46,7 @@ export function parseResearchQuery(raw:string) {
 export function focusedResearchQuery(raw:string):string {
   const parsed=parseResearchQuery(raw);
   if(parsed.invalidSite)return "";
-  const parts=parsed.text.normalize("NFKC").match(/[\p{L}\p{N}]+/gu)||[];
+  const parts:string[]=parsed.text.normalize("NFKC").match(/[\p{L}\p{N}]+/gu)||[];
   const meaningful=parts.filter(p=>!GENERIC.has(p.toLowerCase().replace(/ё/g,"е")));
   const content=meaningful.filter(p=>!(/^[A-Z][A-Z0-9]{2,9}$/.test(p)));
   const hints=meaningful.filter(p=>/^[A-Z][A-Z0-9]{2,9}$/.test(p));

@@ -17,6 +17,7 @@ function explicitOpen(text:string) {
   if(explicit.test(raw)) return address(raw.replace(explicit,""));
   // Avoid interpreting standalone filenames like main.py or avatar.png as sites.
   if (/^(?:https?:\/\/|www\.)/i.test(raw) || /\.(?:com|org|net|edu|gov|info|dev|app|ai|io|ru|de|uk|fr|eu|me|co|site|online|xyz|biz|tech|cloud|store)(?:[/?#]|$)/i.test(raw)) return address(raw);
+  return undefined;
 }
 export function directBrowserCommand(text:string, history:Message[], assistant:boolean):DirectBrowserCommand|undefined {
   const raw=text.trim(), url=explicitOpen(raw);
@@ -45,6 +46,7 @@ export function directBrowserCommand(text:string, history:Message[], assistant:b
 export function lastExplicitBrowserUrl(history:Message[]) {
   // Only previously user-supplied public addresses; never use URL claims in model prose.
   for(const m of history.slice(0,-1).reverse())if(m.role==="user"){const url=explicitOpen(m.content);if(url)return url;}
+  return undefined;
 }
 export function browserIntent(text:string, history:Message[], assistant:boolean, strict=false) {
   if(directBrowserCommand(text,history,assistant))return true;
@@ -59,6 +61,9 @@ export function browserReceiptText(action:string, r:Record<string,unknown>, ru:b
   const err=String(r.code||"");
   if(r.ok!==true){
     const map:Record<string,[string,string]>={
+      browser_download_limit:["Файл больше 8 МиБ. Выбери файл поменьше.","The file exceeds the 8 MiB download limit."],
+      browser_download_http:["Сайт не отдал файл. Проверь прямую ссылку.","The site did not return the file. Check the direct URL."],
+      browser_download_failed:["Не удалось сохранить файл. Проверь ссылку и имя файла.","Could not save the file. Check the URL and filename."],
       browser_effect_unconfirmed:["Действие могло сработать, но результат не подтверждён. Сначала проверь состояние страницы, не повторяя действие.","The action may have taken effect, but its result is unconfirmed. Check the page before trying it again."],
       browser_download_not_delivered:["Файл скачан внутри браузера, но его перенос в рабочую папку не подтверждён. Вложения для отправки пока нет.","The browser downloaded the file, but delivery to the workspace was not confirmed. There is no verified attachment to send."],
       browser_replay_blocked:["Повтор не отправлен: результат предыдущего действия не подтверждён. Можно проверить страницу без повторной отправки.","No further change was sent: the earlier result was not confirmed. Inspect the page without resending the action."],

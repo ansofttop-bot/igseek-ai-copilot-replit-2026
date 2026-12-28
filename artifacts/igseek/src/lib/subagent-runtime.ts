@@ -1,4 +1,6 @@
 import { bindSystemPrompt } from "../config/global-system-prompt";
+import { ToolChain, confirmedToolResult, terminalInputField, terminalTextField } from "./tool-chain";
+import { buildChatToolGuide } from "./chat-tool-guide";
 import { searchWebRich, type WebSearchHit } from "./web-search";
 import { isTerminalActionRequest, type NestedTerminalReceipt } from "./terminal-receipts";
 import { DEBIAN_BROWSER_TOOL, childBrowserScope, executeAssistantBrowser } from "./assistant-browser-tool";
@@ -55,6 +57,7 @@ export type SubagentTaskResult = {
   error?: string;
   /** Retrieved snippets and source URLs; not model-invented or independently verified facts. */
   web_evidence?: WebSearchHit[];
+  workspace_files?: string[];
 };
 
 type SubagentToolCall = {
@@ -84,6 +87,8 @@ const SUBAGENT_DEBIAN_TOOLS = [
         type: "object",
         properties: {
           command: { type: "string", description: "Shell command to run." },
+          input_path: terminalInputField,
+          input_text: terminalTextField,
           cwd: { type: "string", description: "Optional relative path in /workspace." },
           timeout_ms: { type: "number", description: "Optional timeout in ms (1000-25000)." },
         },
@@ -198,6 +203,8 @@ export async function runSubagentTask(input: SubagentTaskInput): Promise<Subagen
   const toolsUsed: string[] = [];
   const toolReceipts: SubagentToolReceipts = { requested: 0, succeeded: 0, failed: 0, not_executed: 0 };
   const seenCallIds = new Set<string>();
+  const chain = new ToolChain();
+  const workspaceFiles = new Set<string>();
   const webEvidence = new Map<string,WebSearchHit>();
   const terminal: NestedTerminalReceipt = { passed: 0, failed: 0, unavailable: false, workspaceWrite: false, notCalled: false };
   const finish = (result: SubagentTaskResult): SubagentTaskResult => {
@@ -206,6 +213,7 @@ export async function runSubagentTask(input: SubagentTaskInput): Promise<Subagen
       tools_used: Array.from(new Set(toolsUsed)),
       ...(toolReceipts.requested ? { tool_receipts: { ...toolReceipts } } : {}),
       ...(webEvidence.size ? { web_evidence:[...webEvidence.values()] } : {}),
+      ...(workspaceFiles.size ? {workspace_files: [...workspaceFiles]} : {}),
     };
     terminal.notCalled = isTerminalActionRequest(task) && !terminal.passed && !terminal.failed;
     if (!terminal.passed && !terminal.failed && !terminal.notCalled) return result;
@@ -215,7 +223,6 @@ export async function runSubagentTask(input: SubagentTaskInput): Promise<Subagen
       terminal.unavailable && "An isolated terminal was unavailable.",
       terminal.notCalled ? "No terminal tool was called." :
         `Terminal commands: ${terminal.passed} succeeded, ${terminal.failed} without confirmed success.`,
-      result.output && `Unverified specialist text (terminal work not confirmed): ${result.output}`,
     ].filter(Boolean).join(" ");
     return { ...result, ok: false, output, error: "Terminal work was not fully confirmed.", terminal };
   };
@@ -272,7 +279,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
 - Search results are evidence snippets, not complete verified reports. Cite actual returned source URLs, retain conflicting or missing data, and avoid inventing figures, sources or completion. When asked for web research and web_search is available, use it before reporting. Send independent web_search calls together where useful. If a tool fails, continue unaffected parts and clearly identify gaps.
 - You have at most three tool rounds, then a final answer. Plan in the first round and use the final round only to synthesize.`;
 
-    const subagentTools: Array<Record<string, unknown>> = [];
+    const subagentTools: Array<{type: string; function: {name: string; parameters: unknown; description: string}}> = [];
     if (input.useDebian) {
       subagentTools.push(...SUBAGENT_DEBIAN_TOOLS);
       if (browserScope) subagentTools.push(DEBIAN_BROWSER_TOOL);
@@ -306,7 +313,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
     const maxRounds = subagentTools.length > 0 ? 4 : 1;
     let finalOutput = "";
     let incompleteReason: string | undefined;
-    const offeredNames = new Set(subagentTools.map(t => (t.function as { name?: string })?.name));
+    const contracts = new Map(subagentTools.map(t => [t.function.name, t.function.parameters]));
 
     for (let round = 0; round < maxRounds; round++) {
       if (controller.signal.aborted) {
@@ -318,7 +325,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
         stream: false,
         max_tokens: 4096,
         temperature: 0.25,
-        messages: bindSystemPrompt(messages),
+        messages: bindSystemPrompt([...messages, {role:"system",content:buildChatToolGuide(round < maxRounds-1 ? subagentTools : [])}]),
         ...(subagentTools.length > 0 && round < maxRounds-1 ? { tools: subagentTools, tool_choice: "auto" } : {}),
       };
 
@@ -333,7 +340,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
         signal: controller.signal,
       });
 
-      if (resp.status === 400 && includeReasoning) {
+      if ((resp.status === 400 || resp.status === 422) && includeReasoning) {
         await resp.body?.cancel().catch(()=>{});
         resp = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
@@ -414,7 +421,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
       });
 
       for (let i = 0; i < calls.length; i++) {
-        const { call: tc, args } = calls[i];
+        const { call: tc, args: raw } = calls[i];
         const fnName = tc.function.name;
         if (controller.signal.aborted) {
           toolReceipts.not_executed += calls.length - i;
@@ -423,8 +430,9 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
         }
         // Send a correlated explicit rejection for *every* skipped declared ID.
         // Over-limit or unavailable calls never run, preserving the existing cap.
-        const skipped = i >= MAX_EXECUTED_CALLS_PER_ROUND || !offeredNames.has(fnName);
+        const skipped = i >= MAX_EXECUTED_CALLS_PER_ROUND || !contracts.has(fnName);
         if (skipped) {
+          chain.remember(tc.id,fnName,null);
           toolReceipts.not_executed++;
           if (fnName === "debian_terminal") terminal.failed++;
           messages.push({
@@ -434,14 +442,25 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
           });
           continue;
         }
+        const prepared = chain.prepare(fnName, raw, contracts.get(fnName));
+        if (!prepared.ok) {
+          chain.remember(tc.id,fnName,null);
+          toolReceipts.not_executed++;
+          if (fnName === "debian_terminal") terminal.failed++;
+          messages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(prepared)});
+          continue;
+        }
+        const args = prepared.args;
         if (fnName === "web_search" && input.useWebSearch) {
           let end=i+1;
-          while(end<Math.min(calls.length,MAX_EXECUTED_CALLS_PER_ROUND) && calls[end].call.function.name==="web_search") end++;
-          const searches=calls.slice(i,end);
+          while(end<Math.min(calls.length,MAX_EXECUTED_CALLS_PER_ROUND) && calls[end].call.function.name==="web_search" &&
+            typeof calls[end].args.query === "string" && !String(calls[end].args.query).includes("{{result:")) end++;
+          const searches=[{call:tc,args}, ...calls.slice(i+1,end)];
           toolsUsed.push("web_search");
           const results=await Promise.all(searches.map(({args})=>runSubagentWebSearch(typeof args.query==="string"?args.query:"",controller.signal)));
           for(let index=0;index<searches.length;index++){
             const result=results[index];
+            chain.remember(searches[index].call.id,fnName,result);
             if(result.ok) {
               toolReceipts.succeeded++;
               for(const hit of result.results) if(webEvidence.size<8 && !webEvidence.has(hit.url)) webEvidence.set(hit.url,hit);
@@ -459,6 +478,8 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
             toolResult = await runDebianTerminal({
               scope: input.scope,
               command: String(args.command || ""),
+              inputPath: typeof args.input_path === "string" ? args.input_path : undefined,
+              inputText: typeof args.input_text === "string" ? args.input_text : undefined,
               cwd: typeof args.cwd === "string" ? args.cwd : undefined,
               timeoutMs: typeof args.timeout_ms === "number" ? args.timeout_ms : 15_000,
               signal: controller.signal,
@@ -489,14 +510,29 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
           toolResult = { ok: false, error: err instanceof Error ? err.message : "Tool execution failed" };
         }
 
-        const receipt = toolResult as { ok?: boolean; exitCode?: number; code?: string; action?: string } | null;
-        const confirmed = receipt?.ok === true && (fnName !== "debian_terminal" || receipt.exitCode === 0);
+        const receipt = toolResult as Record<string,unknown> | null;
+        chain.remember(tc.id, fnName, toolResult);
+        const confirmed = confirmedToolResult(fnName, receipt);
+        if (confirmed) {
+          const add = (file: unknown) => {
+            if (workspaceFiles.size < 16 && typeof file === "string" && file.startsWith("/workspace/") && file.length <= 512) workspaceFiles.add(file);
+          };
+          if (fnName === "debian_browser") add(receipt.savedPath);
+          if (fnName === "debian_files") {
+            if (["write","append"].includes(String(args.action))) add(receipt.path);
+            if (args.action === "copy" || args.action === "move") add(receipt.to);
+            if (typeof receipt.deleted === "string") workspaceFiles.delete(receipt.deleted);
+            if (args.action === "move" && typeof receipt.from === "string") workspaceFiles.delete(receipt.from);
+          }
+          if (fnName === "debian_terminal" && Array.isArray(receipt.filesWritten))
+            for (const file of receipt.filesWritten) add(file.path);
+        }
         if (confirmed) toolReceipts.succeeded++;
         else toolReceipts.failed++;
         if (fnName === "debian_terminal") {
           if (confirmed) terminal.passed++;
           else { terminal.failed++; terminal.unavailable ||= receipt?.code === "terminal_unavailable"; }
-        } else if (fnName === "debian_files" && confirmed && ["write","append"].includes(receipt?.action ?? "")) {
+        } else if (fnName === "debian_files" && confirmed && ["write","append"].includes(String(receipt.action))) {
           terminal.workspaceWrite = true;
         }
 
