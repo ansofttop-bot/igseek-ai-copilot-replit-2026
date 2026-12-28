@@ -25,15 +25,15 @@
   line-height: 1.5;
 }
 :root.dark .ig-account-ref {
-  --ar-canvas: #0c0c0d;
-  --ar-card: #171719;
-  --ar-ink: #f6f6f7;
-  --ar-muted: #b6b6bd;
-  --ar-line: #303035;
-  --ar-meter: #37373b;
+  --ar-canvas: #000;
+  --ar-card: #151515;
+  --ar-ink: #f6f6f6;
+  --ar-muted: #b6b6b6;
+  --ar-line: #303030;
+  --ar-meter: #373737;
   --ar-accent: #ed3448;
   --ar-button: #d51f32;
-  --ar-hover: #222225;
+  --ar-hover: #222;
 }
 :root[data-accent]:not([data-accent="default"]) .ig-account-ref {
   --ar-accent: var(--brand);

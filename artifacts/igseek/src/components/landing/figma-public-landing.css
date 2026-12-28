@@ -19,9 +19,9 @@
   --fl-tint:color-mix(in srgb,var(--fl-accent) 7%,var(--fl-bg));
 }
 .dark .ig-fl-root {
-  --fl-bg:#111113; --fl-fg:#f6f6f8; --fl-muted:#b8b8bf;
-  --fl-card:#202024; --fl-soft:#29292f; --fl-line:#2b2b30;
-  --fl-accent-text:#ff6574; --fl-plan:#eeeeef; --fl-on-plan:#111113; --fl-tint:#302029;
+  --fl-bg:#000; --fl-fg:#f6f6f6; --fl-muted:#b8b8b8;
+  --fl-card:#151515; --fl-soft:#242424; --fl-line:#303030;
+  --fl-accent-text:#ff6574; --fl-plan:#eee; --fl-on-plan:#111; --fl-tint:#261518;
   --fl-nav-shadow:0 12px 30px rgb(0 0 0 / .24),0 0 0 1px var(--fl-line);
 }
 .ig-fl-root * {box-sizing:border-box;}

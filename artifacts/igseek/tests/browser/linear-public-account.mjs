@@ -16,7 +16,7 @@ before(async () => {
 });
 after(async () => {await browser?.close(); await server?.close();});
 
-async function setup(t,width,theme) {
+async function setup(t,width,theme,accent="default") {
   const c = await browser.newContext({viewport:{width,height:800},reducedMotion:"reduce",serviceWorkers:"block",locale:"en-US"});
   t.after(() => c.close());
   await c.route("**/*",r => {
@@ -24,10 +24,10 @@ async function setup(t,width,theme) {
     if (u.origin !== origin || u.pathname.startsWith("/api/")) return r.abort();
     return r.continue();
   });
-  await c.addInitScript(choice => {
+  await c.addInitScript(({choice,accent}) => {
     localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:lang","en");
-    localStorage.setItem("igseek:theme",choice);
-  },theme);
+    localStorage.setItem("igseek:theme",choice);localStorage.setItem("igseek:accent",accent);
+  },{choice:theme,accent});
   const p = await c.newPage(); p.setDefaultTimeout(6500);
   const errors = []; p.on("pageerror", e => errors.push(e.message));
   return {p,errors};
@@ -37,6 +37,7 @@ for(const width of [360,390,768,1440]) for(const theme of ["light","dark"]) test
   await p.goto(origin+"/login"); const card=p.locator(".ig-public-auth-form"); await card.waitFor();
   await p.waitForFunction(choice=>document.documentElement.classList.contains(choice),theme);
   assert.equal(await card.getByRole("heading",{level:1}).innerText(),"Sign in to IGseek AI");
+  if(theme==="dark") assert.equal(await p.locator(".ig-login-redesign").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(0, 0, 0)");
   assert.ok(await p.locator(".ig-auth-brand .ig-account-mark").evaluate(el=>getComputedStyle(el).maskImage!=="none"));
   assert.equal(await card.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"0px");
   assert.ok(await p.locator(".ig-auth-art img").evaluate(el=>el.complete&&el.naturalWidth>0));
@@ -124,6 +125,24 @@ test("guest reference navigation and original About/demo",async t=>{
   await p.getByRole("link",{name:"IGseek AI",exact:true}).click();
   await p.getByRole("heading",{name:"From a question to a project.",level:1}).waitFor();
   assert.equal(await p.getByRole("link",{name:"Get started",exact:true}).getAttribute("href"),"/app");
+  assert.deepEqual(errors,[]);
+});
+for(const width of [360,1440]) test(`confirmed public prices and neutral black canvas at ${width}px`, async t=>{
+  const {p,errors}=await setup(t,width,"dark","blue");
+  await p.goto(origin);const root=p.locator(".ig-fl-root");await root.waitFor();
+  const nav=p.getByRole("navigation",{name:"Main navigation"});
+  const black=()=>root.evaluate(el=>getComputedStyle(el).backgroundColor);
+  assert.equal(await black(),"rgb(0, 0, 0)");
+  for(const name of ["Features","Products","Overview"]){
+    await nav.getByRole("link",{name,exact:true}).click();
+    assert.equal(await black(),"rgb(0, 0, 0)");
+    if(name==="Products"){
+      assert.deepEqual(await root.locator(".ig-fl-plan-price").allTextContents(),["0 ₽","100 ₽","400 ₽"]);
+      assert.match(await root.locator(".ig-fl-plan-free").innerText(),/5 image generations/);
+      assert.match(await root.locator(".ig-fl-plan-pro").innerText(),/4 studio requests\/hour/);
+      assert.match(await root.locator(".ig-fl-plan-ultra").innerText(),/DeepSeek V4 Pro, Qwen 4 Max, GLM 5.4/);
+    }
+  }
   assert.deepEqual(errors,[]);
 });
 test("invalid recovery, signed-out tools and provider bridge remain real gates",async t=>{

@@ -62,6 +62,7 @@ try {
    assert.equal(await screen.locator(".ig-account-ref-meter > span[data-filled=true]").count(),5);
    assert.ok(await screen.locator(".ig-account-ref-quota-status").textContent().then(x=>x.includes("Оценка остатка")));
    assert.ok(await page.locator(".ig-account-ref").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   if(theme==="dark") assert.equal(await page.locator(".ig-account-ref").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(0, 0, 0)");
    assert.ok(await screen.locator(".ig-account-ref-header").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.ok(await screen.locator(".ig-account-ref-grid").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    await page.screenshot({path:path.join(out,`account-${width}-${theme}-${accent}.png`),animations:"disabled"});

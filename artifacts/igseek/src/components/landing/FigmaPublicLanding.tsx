@@ -16,6 +16,7 @@ import { useLang, useT, type LangCode } from "@/lib/i18n";
 import { useAccent, useTheme } from "@/lib/theme";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import type { WorkspaceTarget } from "@/lib/workspace-navigation";
+import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 import "./figma-public-landing.css";
 
 type Page = "home" | "features" | "products" | "overview";
@@ -134,26 +135,27 @@ function Features({lang}: {lang:LangCode}) {
 type Phrase = [string,string,string,string,string];
 function Products({lang}: {lang:LangCode}) {
   const lp = (...s:Phrase) => pick(lang,...s);
+  const flagshipNames = ULTRA_FLAGSHIP_MODELS.map(model => model.name).join(", ");
   const plans: {name: string; key: "free"|"pro"|"ultra"; price: string; features:Phrase[]}[] = [
     {name:"IGseek Free",key:"free",price:"0 ₽",features:[
-      ["Безлимитный чат и веб-поиск","Unlimited chat and web search","Chat y búsqueda web sin límite base","Chat et recherche Web sans limite de base","الدردشة والبحث دون حد أساسي"],
+      ["Чат без суточной квоты и веб-поиск","Chat without a daily quota, web search","Chat sin cuota diaria y búsqueda web","Chat sans quota quotidien et recherche Web","الدردشة دون حصة يومية والبحث على الويب"],
       ["Instinct, Chat и Flash с базовым рассуждением","Instinct, Chat and Flash with basic reasoning","Instinct, Chat y Flash con razonamiento básico","Instinct, Chat et Flash avec raisonnement de base","Instinct وChat وFlash مع الاستدلال الأساسي"],
-      ["5 генераций изображений в сутки","5 image generations a day","5 imágenes al día","5 images par jour","٥ صور يوميًا"],
-      ["4 запуска Engine и 4 плана ассистента каждые 12 часов","4 Engine runs and 4 assistant plans every 12 hours","4 usos de Engine y 4 planes del asistente cada 12 horas","4 utilisations d’Engine et 4 plans toutes les 12 heures","٤ عمليات Engine و٤ خطط كل ١٢ ساعة"],
-      ["До 12 фактов в облачной памяти","Up to 12 saved facts in cloud memory","Hasta 12 datos en la memoria en la nube","Jusqu’à 12 faits en mémoire cloud","حتى ١٢ معلومة في الذاكرة السحابية"],
+      ["5 генераций изображений, сброс лимита через 24 ч","5 image generations, quota resets after 24 h","5 generaciones de imágenes, reinicio de cuota tras 24 h","5 générations d’images, quota rétabli après 24 h","٥ عمليات لتوليد الصور، تُستعاد الحصة بعد ٢٤ ساعة"],
+      ["4 запуска Engine и 4 плана, сброс через 12 ч","4 Engine runs and 4 plans, quotas reset after 12 h","4 usos de Engine y 4 planes, reinicio tras 12 h","4 utilisations d’Engine et 4 plans, quota rétabli après 12 h","٤ استخدامات لـ Engine و٤ خطط، تُستعاد الحصة بعد ١٢ ساعة"],
+      ["До 12 записей в облачной памяти","Up to 12 cloud memory entries","Hasta 12 entradas de memoria en la nube","Jusqu’à 12 entrées en mémoire cloud","حتى ١٢ إدخالًا في الذاكرة السحابية"],
     ]},
-    {name:"IGseek Pro",key:"pro",price:lp("По запросу","On request","A consultar","Sur demande","عند الطلب"),features:[
+    {name:"IGseek Pro",key:"pro",price:"100 ₽",features:[
       ["Все возможности Free","Everything in Free","Todo lo de Free","Toutes les fonctions Free","جميع ميزات Free"],
-      ["Глубокое рассуждение до уровня Max","Deep reasoning up to Max","Razonamiento profundo hasta Max","Raisonnement approfondi jusqu’à Max","استدلال عميق حتى Max"],
+      ["Рассуждение до Max и расширенный контекст","Reasoning up to Max and longer context","Razonamiento hasta Max y contexto ampliado","Raisonnement jusqu’à Max et contexte étendu","استدلال حتى Max وسياق موسّع"],
       ["Совет ИИ из двух экспертов","Two-expert AI Council","Consejo IA de 2 expertos","Conseil IA à 2 experts","مجلس ذكاء اصطناعي من خبيرين"],
-      ["Engine и планы ассистента без базовых лимитов","Engine and assistant plans without base limits","Engine y planes sin límites base","Engine et plans sans limites de base","Engine وخطط المساعد دون حدود أساسية"],
-      ["4 студийные генерации изображений в час, затем обычный режим","4 studio image generations per hour, then regular mode","4 imágenes de estudio por hora, luego modo normal","4 images studio par heure, puis mode normal","٤ صور استوديو في الساعة، ثم الوضع العادي"],
+      ["Engine и планы ассистента без квот Free","Engine and assistant plans without Free quotas","Engine y planes sin las cuotas de Free","Engine et plans sans les quotas Free","Engine وخطط المساعد دون حصص Free"],
+      ["Редактирование фото; до 4 студийных запросов/ч, далее быстрый режим","Reference photo editing; up to 4 studio requests/hour, then fast mode","Edición de fotos de referencia; hasta 4 solicitudes de estudio/hora, luego modo rápido","Retouche de photos de référence ; jusqu’à 4 requêtes studio/h, puis mode rapide","تعديل الصور المرجعية؛ حتى ٤ طلبات استوديو/ساعة، ثم الوضع السريع"],
       ["Расширенная память, озвучка ответов и экспорт в Markdown","Extended memory, voice playback and Markdown export","Memoria ampliada, lectura en voz y exportación Markdown","Mémoire étendue, lecture vocale et export Markdown","ذاكرة موسعة ونطق الردود وتصدير Markdown"],
       ["Фоновый Автопилот Google","Background Google Autopilot","Piloto automático de Google en segundo plano","Pilote automatique Google en arrière-plan","التشغيل الآلي لـ Google في الخلفية"],
     ]},
-    {name:"IGseek Ultra",key:"ultra",price:lp("По запросу","On request","A consultar","Sur demande","عند الطلب"),features:[
+    {name:"IGseek Ultra",key:"ultra",price:"400 ₽",features:[
       ["Все возможности Pro","Everything in Pro","Todo lo de Pro","Toutes les fonctions Pro","جميع ميزات Pro"],
-      ["Расширенный выбор доступных моделей","Extended selection of available models","Selección ampliada de modelos disponibles","Sélection étendue de modèles disponibles","خيارات موسعة من النماذج المتاحة"],
+      [`Флагманские модели: ${flagshipNames}`,`Flagship models: ${flagshipNames}`,`Modelos avanzados: ${flagshipNames}`,`Modèles phares : ${flagshipNames}`,`نماذج رائدة: ${flagshipNames}`],
       ["Супер-Совет из трёх моделей","Three-model Super Council","Superconsejo de tres modelos","Super Conseil à trois modèles","مجلس متقدم من ثلاثة نماذج"],
       ["Запуск субагентов на выбранной модели","Subagents on your chosen model","Subagentes con el modelo elegido","Sous-agents sur le modèle choisi","وكلاء فرعيون على النموذج المختار"],
     ]},
@@ -164,14 +166,14 @@ function Products({lang}: {lang:LangCode}) {
       {plans.map(plan=><article key={plan.key} className={`ig-fl-plan ig-fl-plan-${plan.key}`}>
         <img src={`/redesign/pricing-${plan.key}.webp`} alt="" loading="eager" width="425" height="215"/>
         <div className="ig-fl-plan-body">
-          <h2>{plan.name}</h2><p className={`ig-fl-plan-price ${plan.key==="free"?"is-number":""}`}>{plan.price}</p>
+          <h2>{plan.name}</h2><p className="ig-fl-plan-price is-number"><bdi dir="ltr">{plan.price}</bdi></p>
           {plan.key==="free"? <Link className="ig-fl-button ig-fl-plan-cta" to="/app">{lp("Начать бесплатно","Start for free","Empieza gratis","Commencer gratuitement","ابدأ مجانًا")}<ArrowUpRight/></Link>
-            : <a className="ig-fl-button ig-fl-plan-cta" href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">{lp(`Узнать о ${plan.key==="pro"?"Pro":"Ultra"}`,`Explore ${plan.name}`,`Conoce ${plan.name}`,`Découvrir ${plan.name}`,`تعرّف على ${plan.name}`)}<ArrowUpRight/></a>}
+            : <a className="ig-fl-button ig-fl-plan-cta" href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">{lp(`Выбрать ${plan.key==="pro"?"Pro":"Ultra"}`,`Choose ${plan.name}`,`Elegir ${plan.name}`,`Choisir ${plan.name}`,`اختر ${plan.name}`)}<ArrowUpRight/></a>}
           <ul>{plan.features.map((feature,i)=><li key={feature[1]}><Check/><span>{i===0&&plan.key!=="free"?<strong>{lp(...feature)}</strong>:lp(...feature)}</span></li>)}</ul>
         </div>
       </article>)}
     </div>
-    <p className="ig-fl-plan-note">{lp("Pro и Ultra активируются лицензионными ключами. Актуальные условия и стоимость уточняйте в поддержке.","Pro and Ultra are activated with license keys. Contact support for current pricing and terms.","Pro y Ultra se activan con claves de licencia. Consulta al soporte sobre los precios y condiciones actuales.","Pro et Ultra s’activent avec des clés de licence. Contactez l’assistance pour les tarifs et les conditions.","يتم تفعيل Pro وUltra بمفاتيح ترخيص. تواصل مع الدعم لمعرفة الأسعار والشروط الحالية.")}</p>
+    <p className="ig-fl-plan-note">{lp("Pro и Ultra активируются лицензионными ключами. Срок и условия ключа уточняйте в поддержке. Квоты Free сбрасываются после исчерпания; технические лимиты сервисов и доступность моделей сохраняются.","Pro and Ultra activate with license keys. Contact support for the key’s term and conditions. Free quotas reset after exhaustion; technical service limits and model availability still apply.","Pro y Ultra se activan con claves de licencia. Consulta al soporte la duración y las condiciones. Las cuotas Free se reinician tras agotarse; siguen aplicándose los límites técnicos y la disponibilidad de los modelos.","Pro et Ultra s’activent avec des clés de licence. Demandez à l’assistance la durée et les conditions. Les quotas Free se rétablissent après épuisement ; les limites techniques et la disponibilité des modèles restent applicables.","يتم تفعيل Pro وUltra بمفاتيح ترخيص. تواصل مع الدعم بشأن مدة المفتاح وشروطه. تُستعاد حصص Free بعد استنفادها؛ تظل الحدود التقنية للخدمات وتوافر النماذج سارية.")}</p>
   </section>;
 }
 

@@ -23,11 +23,11 @@
   padding-block: max(2.15rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-bottom));
 }
 :root.dark .ig-login-redesign {
-  --auth-ground: var(--ig-ui-bg, #000);
+  --auth-ground: #000;
   --auth-ink: #f7f7f7;
-  --auth-secondary: #bcbcc2;
-  --auth-field: #17171a;
-  --auth-line: #424247;
+  --auth-secondary: #bcbcbc;
+  --auth-field: #151515;
+  --auth-line: #424242;
   --auth-link: #ff6575;
   --auth-google-bg: #f3f3f5;
   --auth-google-fg: #101013;
