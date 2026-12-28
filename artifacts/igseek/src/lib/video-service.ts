@@ -1,3 +1,4 @@
+import { videoArtDirection, hasVisualDirection } from "./media-art-direction";
 import crypto from "node:crypto";
 import { routeTextCompletion } from "./ai-router";
 
@@ -20,7 +21,7 @@ export interface CodeVideoScene {
   duration: number;
   headline: string;
   sub: string;
-  style: "slash" | "counter" | "strobe" | "shutter";
+  style: "slash" | "counter" | "strobe" | "shutter" | "float" | "folio";
   metric?: string;
 }
 
@@ -247,7 +248,7 @@ export async function pollApimiraVideoJob(jobId: string): Promise<{
   throw new Error(lastErrorText || `Video polling failed (HTTP ${lastStatus})`);
 }
 
-export function buildDeterministicCodeVideoSpec(prompt: string, seconds = 12): CodeVideoSpec {
+export function buildDeterministicCodeVideoSpec(prompt: string, seconds = 12, look = videoArtDirection(prompt)): CodeVideoSpec {
   const cleanPrompt = String(prompt || "IGseek Motion").trim();
   const words = cleanPrompt
     .replace(/[^\p{L}\p{N}\s.-]/gu, " ")
@@ -259,60 +260,23 @@ export function buildDeterministicCodeVideoSpec(prompt: string, seconds = 12): C
   const subtitleHint = (words.slice(0, 6).join(" ") || cleanPrompt).slice(0, 72);
   const totalTarget = Math.min(15, Math.max(4, Number(seconds) || 12));
   const perScene = Number((totalTarget / 4).toFixed(2));
-  const numMatch = cleanPrompt.match(/\b(\d+[%+xх]?)\b/i);
-  const highlightMetric = numMatch ? numMatch[1].toUpperCase() : "60 FPS";
-
+  // Fallback captions come from the supplied brief, not invented brand copy or metrics.
+  const chunks = cleanPrompt.split(/[.!?;\n]+/u).map(x=>x.trim()).filter(Boolean);
   return {
-    title,
-    bpm: 126,
-    accent: "#e6192e",
-    resolution: "1280x720",
-    fps: 30,
-    generatedBy: "deterministic-fallback",
-    scenes: [
-      {
-        bg: "#08080b",
-        fg: "#f6f4ef",
-        accent: "#e6192e",
-        duration: perScene,
-        headline: title.split(" ").slice(0, 2).join(" ") || "IGSEEK",
-        sub: subtitleHint,
-        style: "shutter",
-      },
-      {
-        bg: "#f5f2eb",
-        fg: "#101014",
-        accent: "#e6192e",
-        duration: perScene,
-        headline: words.slice(2, 4).join(" ").toUpperCase() || "KINETIC CORE",
-        sub: "MOTION SCRIPT · RENDER READY",
-        style: "slash",
-      },
-      {
-        bg: "#0a0a0f",
-        fg: "#f6f4ef",
-        accent: "#e6192e",
-        duration: perScene,
-        metric: highlightMetric,
-        headline: words.slice(4, 6).join(" ").toUpperCase() || "PRECISION SPEED",
-        sub: "CANVAS + AUDIO SYNTH",
-        style: "counter",
-      },
-      {
-        bg: "#e6192e",
-        fg: "#ffffff",
-        accent: "#111117",
-        duration: perScene,
-        headline: "IGSEEK STUDIO",
-        sub: title,
-        style: "strobe",
-      },
-    ],
+    title, bpm:look.motion==="float"?96:118, accent:look.accent, resolution:"1280x720", fps:30,
+    generatedBy:"deterministic-fallback",
+    scenes:Array.from({length:4},(_,i)=>({
+      bg:i%2 ? look.fg : look.bg, fg:i%2 ? look.bg : look.fg, accent:look.accent, duration:perScene,
+      headline:(chunks[i] || words.slice(i*2,i*2+3).join(" ") || title).slice(0,38),
+      sub:i===0&&chunks.length>1 ? subtitleHint : "", style:look.motion,
+    })),
   };
 }
 
 export async function generateCodeVideoSpec(prompt: string, seconds = 12): Promise<CodeVideoSpec> {
-  const fallback = buildDeterministicCodeVideoSpec(prompt, seconds);
+  const look = videoArtDirection(prompt);
+  const fallback = buildDeterministicCodeVideoSpec(prompt, seconds, look);
+  const userDirected = hasVisualDirection(prompt);
   const targetSec = Math.min(15, Math.max(4, Number(seconds) || 12));
 
   try {
@@ -326,21 +290,21 @@ export async function generateCodeVideoSpec(prompt: string, seconds = 12): Promi
         },
         {
           role: "user",
-          content: `Create a 4-scene kinetic typography video spec JSON for "${prompt}" totaling ~${targetSec}s:
+          content: `Create a 4-scene kinetic typography video spec JSON for "${prompt}" totaling ~${targetSec}s. Follow the user's medium, mood, palette, composition and exclusions above all else. If unspecified, use this creative direction: ${look.name}, ${look.motion} motion and the sample palette below. Do not invent statistics or add studio branding:
 {
   "title": "SHORT TITLE (max 32 chars)",
   "bpm": 124,
-  "accent": "#e6192e",
+  "accent": "${look.accent}",
   "scenes": [
     {
-      "bg": "#08080b",
-      "fg": "#f6f4ef",
-      "accent": "#e6192e",
+      "bg": "${look.bg}",
+      "fg": "${look.fg}",
+      "accent": "${look.accent}",
       "duration": ${Number((targetSec / 4).toFixed(2))},
       "headline": "2-4 PUNCHY WORDS",
       "sub": "SHORT SUBTITLE",
-      "style": "shutter|slash|counter|strobe",
-      "metric": "optional short stat like 10X"
+      "style": "float|folio|shutter|slash|counter|strobe",
+      "metric": "optional; only if supplied in brief"
     }
   ]
 }`,
@@ -360,20 +324,20 @@ export async function generateCodeVideoSpec(prompt: string, seconds = 12): Promi
     }
 
     const scenes: CodeVideoScene[] = parsed.scenes.slice(0, 6).map((s: any, idx: number) => ({
-      bg: /^#[0-9a-f]{3,8}$/i.test(String(s?.bg || "")) ? String(s.bg) : idx % 2 === 0 ? "#08080b" : "#f5f2eb",
-      fg: /^#[0-9a-f]{3,8}$/i.test(String(s?.fg || "")) ? String(s.fg) : idx % 2 === 0 ? "#f6f4ef" : "#101014",
-      accent: /^#[0-9a-f]{3,8}$/i.test(String(s?.accent || "")) ? String(s.accent) : "#e6192e",
+      bg: look.name !== "monochrome" && userDirected && /^#[0-9a-f]{3,8}$/i.test(String(s?.bg || "")) ? String(s.bg) : fallback.scenes[idx % 4].bg,
+      fg: look.name !== "monochrome" && userDirected && /^#[0-9a-f]{3,8}$/i.test(String(s?.fg || "")) ? String(s.fg) : fallback.scenes[idx % 4].fg,
+      accent: !look.hardAccent && userDirected && /^#[0-9a-f]{3,8}$/i.test(String(s?.accent || "")) ? String(s.accent) : look.accent,
       duration: Math.min(5, Math.max(1.2, Number(s?.duration) || targetSec / parsed.scenes.length)),
       headline: String(s?.headline || fallback.scenes[0].headline).slice(0, 38),
       sub: String(s?.sub || "").slice(0, 88),
-      style: (["slash", "counter", "strobe", "shutter"].includes(s?.style) ? s.style : "slash") as CodeVideoScene["style"],
+      style: (userDirected && ["slash", "counter", "strobe", "shutter", "float", "folio"].includes(s?.style) ? s.style : look.motion) as CodeVideoScene["style"],
       ...(s?.metric ? { metric: String(s.metric).slice(0, 18) } : {}),
     }));
 
     return {
       title: String(parsed.title || fallback.title).slice(0, 38),
       bpm: Math.min(160, Math.max(90, Number(parsed.bpm) || 126)),
-      accent: /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : "#e6192e",
+      accent: !look.hardAccent && userDirected && /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : look.accent,
       resolution: "1280x720",
       fps: 30,
       generatedBy: "ai",
@@ -402,18 +366,18 @@ export function renderCodeVideoStudioHtml(specBase64?: string): string {
         spec = {
           title: String(parsed.title || "IGseek Kinetic Studio").slice(0, 64),
           bpm: Math.min(180, Math.max(60, Number(parsed.bpm) || 126)),
-          accent: /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : "#e6192e",
+          accent: /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : "#8e97a8",
           resolution: "1280x720",
           fps: 30,
-          generatedBy: parsed.generatedBy === "ai" ? "ai" : "deterministic",
+          generatedBy: parsed.generatedBy === "ai" ? "ai" : "deterministic-fallback",
           scenes: parsed.scenes.slice(0, 12).map((s: any, idx: number) => ({
             bg: /^#[0-9a-f]{3,8}$/i.test(String(s?.bg || "")) ? String(s.bg) : idx % 2 === 0 ? "#08080b" : "#f5f2eb",
             fg: /^#[0-9a-f]{3,8}$/i.test(String(s?.fg || "")) ? String(s.fg) : idx % 2 === 0 ? "#f6f4ef" : "#101014",
-            accent: /^#[0-9a-f]{3,8}$/i.test(String(s?.accent || "")) ? String(s.accent) : "#e6192e",
+            accent: /^#[0-9a-f]{3,8}$/i.test(String(s?.accent || "")) ? String(s.accent) : /^#[0-9a-f]{3,8}$/i.test(String(parsed.accent || "")) ? String(parsed.accent) : "#8e97a8",
             duration: Math.min(10, Math.max(0.8, Number(s?.duration) || 2.5)),
             headline: String(s?.headline || "").slice(0, 80),
             sub: String(s?.sub || "").slice(0, 160),
-            style: (["slash", "counter", "strobe", "shutter"].includes(s?.style) ? s.style : "slash") as CodeVideoScene["style"],
+            style: (["slash", "counter", "strobe", "shutter", "float", "folio"].includes(s?.style) ? s.style : "slash") as CodeVideoScene["style"],
             ...(s?.metric ? { metric: String(s.metric).slice(0, 32) } : {}),
           })),
         };
@@ -434,12 +398,12 @@ export function renderCodeVideoStudioHtml(specBase64?: string): string {
   body { margin:0; min-height:100vh; background:#08080b; color:#f6f4ef; font-family:system-ui,-apple-system,sans-serif; display:grid; place-items:center; padding:18px; box-sizing:border-box; }
   .wrap { width:100%; max-width:980px; background:#111117; border:1px solid rgba(255,255,255,.12); border-radius:20px; padding:22px; box-shadow:0 24px 64px rgba(0,0,0,.65); box-sizing:border-box; }
   .top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
-  .brand { font-weight:800; letter-spacing:.16em; font-size:12px; color:#e6192e; }
+  .brand { font-weight:800; letter-spacing:.16em; font-size:12px; color:#c6c8d0; }
   .st { font-size:13px; color:#b2b6c4; }
   canvas, video { width:100%; aspect-ratio:16/9; border-radius:14px; background:#000; display:block; }
   video { display:none; }
   .bar { margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-  button, a.btn { background:#e6192e; color:#fff; border:none; padding:11px 18px; border-radius:10px; font-weight:700; font-size:14px; cursor:pointer; text-decoration:none; transition:opacity .15s; }
+  button, a.btn { background:#e1e3e8; color:#17191e; border:none; padding:11px 18px; border-radius:10px; font-weight:700; font-size:14px; cursor:pointer; text-decoration:none; transition:opacity .15s; }
   button.sec { background:#1e1f29; color:#f6f4ef; border:1px solid rgba(255,255,255,.12); }
   button:disabled { opacity:.5; cursor:not-allowed; }
   .err { margin-top:10px; color:#fca5a5; font-size:13px; display:none; }
@@ -465,7 +429,7 @@ export function renderCodeVideoStudioHtml(specBase64?: string): string {
   </div>
   <div class="code-box" id="codePanel">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <span style="font-size:12px; font-weight:700; color:#e6192e; letter-spacing:.08em;">СПЕЦИФИКАЦИЯ СЦЕН ВИДЕО (КОД)</span>
+      <span style="font-size:12px; font-weight:700; color:#c6c8d0; letter-spacing:.08em;">СПЕЦИФИКАЦИЯ СЦЕН ВИДЕО (КОД)</span>
       <span style="font-size:11px; color:#888;">Можно менять текст, стили, цвета и BPM прямо в коде</span>
     </div>
     <textarea id="codeEditor" rows="9" spellcheck="false"></textarea>
@@ -555,39 +519,47 @@ function drawFrame(t) {
   }
   const p = easeOutExpo(lt / 0.55);
   ctx.fillStyle = sc.bg || '#08080b'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = sc.accent || '#e6192e'; ctx.fillRect(0, 0, W, 34);
+  const quiet = sc.style === 'float' || sc.style === 'folio';
+  if (!quiet) {
+  ctx.fillStyle = sc.accent || SPEC.accent || '#8e97a8'; ctx.fillRect(0, 0, W, 34);
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px monospace'; ctx.textAlign = 'left';
   const mq = ((SPEC.title || 'IGSEEK') + '  //  IGSEEK CODE VIDEO  //  ').toUpperCase();
   const ox = -((t * 170) % 420);
   for (let x = ox; x < W + 420; x += 420) ctx.fillText(mq, x, 22);
+  } else if (sc.style === 'folio') {
+    ctx.fillStyle = sc.accent || SPEC.accent; ctx.fillRect(76, H*.25, 4, H*.46*p);
+  } else {
+    ctx.save(); ctx.globalAlpha=.13; ctx.fillStyle=sc.accent || SPEC.accent;
+    ctx.beginPath(); ctx.arc(W*.76+Math.sin(t*.5)*30,H*.36,H*.44,0,Math.PI*2); ctx.fill(); ctx.restore();
+  }
   if (sc.style === 'slash') {
     const sx = W * 1.15 * easeOutExpo(lt / 0.75) - 240;
-    ctx.fillStyle = sc.accent || '#e6192e';
+    ctx.fillStyle = sc.accent || SPEC.accent || '#8e97a8';
     ctx.beginPath(); ctx.moveTo(sx, 34); ctx.lineTo(sx + 220, 34); ctx.lineTo(sx + 40, H); ctx.lineTo(sx - 180, H); ctx.closePath(); ctx.fill();
   }
   if (sc.style === 'strobe' && Math.floor(lt * 8) % 2 === 1) {
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.fillRect(0, 34, W, H - 34);
   }
-  drawViewfinder(sc.accent || '#e6192e');
+  if (!quiet) drawViewfinder(sc.accent || SPEC.accent || '#8e97a8');
   ctx.textAlign = 'center';
   if (sc.metric) {
-    ctx.fillStyle = sc.accent || '#e6192e'; ctx.font = '900 116px system-ui,sans-serif';
+    ctx.fillStyle = sc.accent || SPEC.accent || '#8e97a8'; ctx.font = '900 116px system-ui,sans-serif';
     ctx.fillText(String(sc.metric), W/2, 290 + (1 - p) * 35);
     ctx.fillStyle = sc.fg || '#f6f4ef'; ctx.font = '800 50px system-ui,sans-serif';
     ctx.fillText(String(sc.headline || ''), W/2, 395 + (1 - p) * 28);
   } else {
-    ctx.fillStyle = sc.fg || '#f6f4ef'; ctx.font = '900 84px system-ui,sans-serif';
+    ctx.fillStyle = sc.fg || '#f6f4ef'; ctx.font = sc.style === 'folio' ? 'bold 80px Georgia,serif' : sc.style === 'float' ? '600 78px system-ui,sans-serif' : '900 84px system-ui,sans-serif';
     ctx.fillText(String(sc.headline || ''), W/2, 355 + (1 - p) * 40);
   }
   if (sc.sub) {
-    ctx.fillStyle = sc.style === 'slash' ? '#ffffff' : (sc.accent || '#e6192e');
+    ctx.fillStyle = sc.style === 'slash' ? '#ffffff' : (sc.accent || SPEC.accent || '#8e97a8');
     ctx.font = '700 22px monospace';
     ctx.fillText(String(sc.sub).toUpperCase(), W/2, 468);
   }
   if (sc.style === 'shutter' && lt < 0.45) {
     const bh = (H / 2) * (1 - easeOutExpo(lt / 0.45));
-    ctx.fillStyle = sc.accent || '#e6192e';
+    ctx.fillStyle = sc.accent || SPEC.accent || '#8e97a8';
     ctx.fillRect(0, 0, W, bh);
     ctx.fillRect(0, H - bh, W, bh);
   }

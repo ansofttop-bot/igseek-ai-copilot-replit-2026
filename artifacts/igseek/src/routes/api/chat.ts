@@ -1,3 +1,4 @@
+import { serveCanon } from "../../lib/canon-server";
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
 import { GUIDED_LANGUAGE, isGuidedChatBody } from "../../lib/guided-choices";
 import { compoundToolIntent, CompoundReceipts, requestsBrowserDownload } from "../../lib/compound-tool-turn";
@@ -26,6 +27,7 @@ import { buildChatToolGuide, describeDownloadOutcome, type DownloadOutcome } fro
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { isStandaloneExplanation } from "../../lib/assistant-conversational-turn";
+import { reusesImageHistory } from "../../lib/media-art-direction";
 import { chatVisualIntent, currentVisualRequest } from "../../lib/chat-visual-intent";
 import { stripPhotoCreationDenial, wikiPhotoScope, boundedPhotoLookupQuery } from "../../lib/photo-relevance";
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
@@ -266,7 +268,7 @@ const IMAGE_TOOL = {
       type: "object",
       properties: {
         title: { type: "string", description: "Short card title." },
-        prompt: { type: "string", description: "Detailed English visual prompt (subject, style, colors, lighting, composition)." },
+        prompt: { type: "string", description: "Describe the requested subject and details faithfully. Include a medium, palette or visual style only when the user requested it; do not borrow styling from earlier images or IGseek branding." },
         description: { type: "string", description: "Short caption (optional)." },
       },
       required: ["title", "prompt"],
@@ -1111,6 +1113,9 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
+  if(new URL(request.url).searchParams.get("purpose")==="canon") return serveCanon(request,(key,messages,signal)=>
+    callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,"chat",false,0,undefined,false,false,
+      {signal,headerTimeoutMs:25_000,tier:"free",effort:"low",plainText:true,nonStreaming:true,guidedGeneration:true}));
   const guided=(body?:unknown)=>serveGuidedTurn(request,(key,messages,model,override,tier,effort,signal)=>
     callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,model,false,0,override,false,false,
       {signal,headerTimeoutMs:25_000,tier,effort,plainText:true,nonStreaming:true,guidedGeneration:true}),body);
@@ -1840,12 +1845,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
               try {
                 const rawImgPrompt = visualPrompt
                   .replace(/^\/(img|imagine)\s+/i, "")
-                  .trim() || "minimal modern editorial artwork";
+                  .trim() || "An original artwork";
                 const refImages = (parsed.userAttachments ?? [])
                   .filter((a) => a.dataUrl?.startsWith("data:image/"))
                   .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
-                const reuseLastImage = parsed.imageMode || /^\/(img|imagine)\s+/i.test(lastUserMessage.trim()) ||
-                  /(?:по (?:этому|прошлому|предыдущему)|по (?:фото|референсу)|на основе|в (?:том же|его) стиле|using (?:this|the previous)|based on|same style)/i.test(lastUserMessage);
+                const reuseLastImage = wantsImageEdit || reusesImageHistory(visualPrompt);
                 if (reuseLastImage && refImages.length === 0 && parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) {
                   refImages.push({ dataUrl: parsed.previousGeneratedImage.dataUrl, mimeType: undefined });
                 }
@@ -3333,6 +3337,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const useFallbackModel = await shouldUseProImageFallback();
                       const generated = await generateImageWithOpenRouter({
                         prompt: parsedArgs.prompt,
+                        instruction: visualPrompt,
                         tier: isProUser ? "pro" : "free",
                         referenceImages: isProUser ? attachedReferenceImages : [],
                         mode: "generate",
@@ -3424,6 +3429,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const useFallbackModel = await shouldUseProImageFallback();
                       const edited = await generateImageWithOpenRouter({
                         prompt: parsedArgs.prompt,
+                        instruction: visualPrompt,
                         tier: isProUser ? "pro" : "free",
                         referenceImages: isProUser ? sourceImages : [],
                         mode: isProUser && sourceImages.length > 0 ? "edit" : "generate",
@@ -4678,15 +4684,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     finishFallback = startTool(isProUser && wantsImageEdit ? "edit_image" : "generate_image");
                     send("image_start", JSON.stringify({ title: imageTitle, prompt: fallbackPrompt }));
 
-                    const sourceImages = collectLatestSourceImages(
-                      parsed.userAttachments,
-                      cleanMessages,
-                      lastGeneratedImageState,
-                    );
+                    const reuseHistory = wantsImageEdit || reusesImageHistory(visualPrompt);
+                    const sourceImages = collectLatestSourceImages(parsed.userAttachments,
+                      reuseHistory ? cleanMessages : [], reuseHistory ? lastGeneratedImageState : null);
                     const useFallbackModel=await shouldUseProImageFallback();
                     const generated = await generateImageWithOpenRouter({
                       forcePollinations:useFallbackModel,
                       prompt: fallbackPrompt,
+                      instruction: visualPrompt,
                       tier: isProUser ? "pro" : "free",
                       referenceImages: isProUser ? sourceImages : [],
                       mode: isProUser && sourceImages.length > 0 && wantsImageEdit ? "edit" : "generate",

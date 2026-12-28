@@ -28,7 +28,7 @@ function extractBearerToken(request: Request): string {
 }
 
 export async function handleChatWithVideoOrTextPost(request: Request): Promise<Response> {
-  if(new URL(request.url).searchParams.get("purpose")==="guided") return handleChatPost(request);
+  if(["guided","canon"].includes(new URL(request.url).searchParams.get("purpose")??"")) return handleChatPost(request);
   const rawBody = await request.text();
   let parsedBody: any = null;
   try {
@@ -146,7 +146,7 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
       } | null;
       let spec: any;
       if (body?.spec && typeof body.spec === "object" && Array.isArray(body.spec.scenes) && body.spec.scenes.length > 0) {
-        const checked=z.object({title:z.string().max(120),bpm:z.number().min(60).max(180),accent:z.string().max(20),resolution:z.string().max(30),fps:z.number().min(1).max(60),generatedBy:z.string().max(60).optional(),scenes:z.array(z.object({bg:z.string().max(20),fg:z.string().max(20),accent:z.string().max(20),duration:z.number().min(.8).max(10),headline:z.string().max(120),sub:z.string().max(300).optional(),style:z.enum(["slash","counter","strobe","shutter"]),metric:z.string().max(40).optional()})).min(1).max(12)}).safeParse(body.spec);
+        const checked=z.object({title:z.string().max(120),bpm:z.number().min(60).max(180),accent:z.string().max(20),resolution:z.string().max(30),fps:z.number().min(1).max(60),generatedBy:z.string().max(60).optional(),scenes:z.array(z.object({bg:z.string().max(20),fg:z.string().max(20),accent:z.string().max(20),duration:z.number().min(.8).max(10),headline:z.string().max(120),sub:z.string().max(300).optional(),style:z.enum(["slash","counter","strobe","shutter","float","folio"]),metric:z.string().max(40).optional()})).min(1).max(12)}).safeParse(body.spec);
         if(!checked.success)return Response.json({error:"Invalid video scene specification"},{status:400});
         spec = checked.data;
       } else {

@@ -1,3 +1,4 @@
+import { compactImagePrompt, imageArtDirection } from "./media-art-direction";
 import { sanitizeErrorForUser } from "./error-sanitizer";
 
 export interface OpenRouterImageResult {
@@ -295,9 +296,10 @@ async function callFluxSpaceKeyless(
 async function callPollinationsKeyless(
   prompt: string,
   signal: AbortSignal,
+  seed: number,
   retry = true,
 ): Promise<Buffer> {
-  const res = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1500))}`, {
+  const res = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(compactImagePrompt(prompt))}?seed=${seed}`, {
     signal,
   });
   if (res.status === 402 && retry) {
@@ -306,7 +308,7 @@ async function callPollinationsKeyless(
     const wait = Number(body.match(/Retry after (\d+)s/i)?.[1] ?? NaN);
     if (Number.isFinite(wait) && wait <= 8) {
       await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
-      return callPollinationsKeyless(prompt, signal, false);
+      return callPollinationsKeyless(prompt, signal, seed, false);
     }
   }
   if (!res.ok) throw new Error(`Pollinations HTTP ${res.status}`);
@@ -316,6 +318,8 @@ async function callPollinationsKeyless(
 async function generateImageInner(params: {
   prompt: string;
   tier: "free" | "pro";
+  /** Original human instruction; planner-added adjectives are not style requests. */
+  instruction?: string;
   referenceImages?: Array<{ dataUrl: string; mimeType?: string }>;
   mode?: "generate" | "edit";
   timeoutMs?: number;
@@ -323,8 +327,8 @@ async function generateImageInner(params: {
   /** Skip Pro FLUX models (e.g. Pro hourly allowance exhausted): use Pollinations keyless directly. */
   forcePollinations?: boolean;
 }): Promise<OpenRouterImageResult> {
-  const cleanPrompt = normalizePrompt(params.prompt);
-  if (!cleanPrompt) throw new Error("Empty image generation prompt.");
+  const originalPrompt = normalizePrompt(params.prompt);
+  if (!originalPrompt) throw new Error("Empty image generation prompt.");
 
   const isPro = params.tier === "pro" && !params.forcePollinations;
   const decodedRefs =
@@ -335,6 +339,8 @@ async function generateImageInner(params: {
           .slice(0, MAX_EDIT_FILES)
       : [];
   const wantsEdit = params.mode === "edit" || decodedRefs.length > 0;
+  const generationSeed = Math.floor(Math.random() * 2147483647);
+  const cleanPrompt = wantsEdit ? originalPrompt : imageArtDirection(originalPrompt, normalizePrompt(params.instruction || originalPrompt));
   const timeoutMs = params.timeoutMs ?? 75_000;
   let lastError: Error | null = null;
   const attempts: string[] = [];
@@ -389,7 +395,7 @@ async function generateImageInner(params: {
     throwIfAborted(params.signal);
     try {
       const bytes = await withTimeout(params.signal, timeoutMs, (s) =>
-        callPollinationsKeyless(cleanPrompt, s),
+        callPollinationsKeyless(cleanPrompt, s, generationSeed),
       );
       return toResult(bytes, "pollinations:keyless", params.tier);
     } catch (e) {
@@ -401,7 +407,7 @@ async function generateImageInner(params: {
     throwIfAborted(params.signal);
     try {
       const bytes = await withTimeout(params.signal, timeoutMs, (s) =>
-        callPollinationsKeyless(cleanPrompt, s),
+        callPollinationsKeyless(cleanPrompt, s, generationSeed),
       );
       return toResult(bytes, "pollinations:keyless", params.tier);
     } catch (e) {
