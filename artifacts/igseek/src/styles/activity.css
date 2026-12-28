@@ -1424,3 +1424,71 @@ button.ig-exec-trigger:hover {
   border-radius: .5rem;
 }
 .ig-fox-menu-tasks { border-top: 1px solid var(--seek-edge); padding-top: .75rem; }
+
+/* Live chat and Assistant receipts. No tool arguments are rendered here. */
+.ig-tool-group,
+.ig-running-tool {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.ig-tool-group { gap: 3px; }
+.ig-running-tool {
+  width: 34px;
+  height: 34px;
+  justify-content: center;
+  position: relative;
+  color: #c90023;
+}
+.dark .ig-running-tool { color: #ff526a; }
+.ig-tool-orbit { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ig-running-tool .ig-activity-mark {
+  width: 62%;
+  height: 62%;
+  color: var(--seek-ink, var(--foreground, currentColor));
+}
+.ig-tool-count { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ig-summary-item[data-state="running"] .ig-summary-item-ico { width: 28px; height: 28px; }
+.ig-summary-item-ico .ig-running-tool { width: 28px; height: 28px; }
+.ig-exec-trigger .ig-exec-timer { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 430px) {
+  .ig-tool-group:has(> :nth-child(2)) .ig-running-tool { width: 27px; height: 27px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ig-running-tool { animation: ig-tool-arrive 180ms ease-out; }
+  .ig-tool-orbit { animation: ig-tool-revolve 1.8s linear infinite; }
+  .ig-activity-mark .ig-attach { --ig-cycle: ig-attach; }
+  .ig-activity-mark .ig-inspect { --ig-cycle: ig-inspect; }
+  .ig-activity-mark .ig-scrub { --ig-cycle: ig-scrub; }
+  .ig-activity-mark .ig-keytap { --ig-cycle: ig-keytap; }
+  .ig-activity-mark .ig-exchange { --ig-cycle: ig-exchange; --ig-dx: 2px; }
+  .ig-activity-mark .ig-exchange:last-child { --ig-dx: -2px; }
+  .ig-activity-mark .ig-slot { --ig-cycle: ig-exchange; --ig-dx: -3px; }
+  .ig-activity-mark .ig-delegate { --ig-cycle: ig-delegate; --ig-rate: 1.8s; }
+  .ig-activity-mark[data-active="false"] :is(.ig-write, .ig-check, .ig-browser-line) {
+    stroke-dasharray: none;
+  }
+}
+@keyframes ig-tool-arrive {
+  from { opacity: .48; transform: scale(.82); }
+}
+@keyframes ig-tool-revolve { to { transform: rotate(1turn); } }
+@keyframes ig-attach {
+  0%, 100% { transform: translateY(-2px); opacity: .55; }
+  60%, 76% { transform: translateY(1px); }
+}
+@keyframes ig-inspect {
+  35% { transform: translate(-4px, -2px); }
+  68% { transform: translate(0, -5px); }
+}
+@keyframes ig-scrub { 50% { transform: translateY(-10px); opacity: .55; } }
+@keyframes ig-keytap { 20% { transform: scale(1.45); opacity: .3; } }
+@keyframes ig-exchange { 50% { transform: translateX(var(--ig-dx)); } }
+@keyframes ig-delegate {
+  25% { transform: translate(10px, -5px); }
+  50% { transform: translate(0, 0); }
+  75% { transform: translate(10px, 5px); }
+}
+@media (forced-colors: active) {
+  .ig-running-tool, .ig-running-tool .ig-activity-mark { color: ButtonText; }
+}

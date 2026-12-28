@@ -135,6 +135,7 @@ for(const width of [360,1440]) test(`confirmed public prices and neutral black c
   assert.equal(await black(),"rgb(0, 0, 0)");
   for(const name of ["Features","Products","Overview"]){
     await nav.getByRole("link",{name,exact:true}).click();
+    await root.locator('.ig-fl-nav-links [aria-current="page"]').filter({hasText:name}).waitFor();
     assert.equal(await black(),"rgb(0, 0, 0)");
     if(name==="Products"){
       assert.deepEqual(await root.locator(".ig-fl-plan-price").allTextContents(),["0 ₽","100 ₽","400 ₽"]);
