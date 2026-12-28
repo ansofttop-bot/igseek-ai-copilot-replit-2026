@@ -1,3 +1,4 @@
+import { createReferenceIdle } from "./reference-idle.ts";
 import type { KitsunState } from "./types";
 
 /**
@@ -69,46 +70,10 @@ function signedPulse(t: number, length: number, cycles = 1) {
   return bell(t, length) * Math.sin(tau * cycles * t / length);
 }
 
-// Resting character is deliberately not in perpetual motion. Short
-// independently timed expressions leave room for the original portrait.
-function idleExpression(age: number): ReferencePose {
-  const p = rest();
-  const t = age % 39.2;
-  const sideLook = bell(t - 11.4, 3.4);
-  const lookOther = bell(t - 27.1, 3.1);
-  const curious = bell(t - 6.30, 2.3);
-  const stretch = bell(t - 19.1, 2.8);
-  const settle = bell(t - 22.0, 1.2);
-  const earLeft = bell(t - 3.9, 0.24) - 0.3 * bell(t - 4.12, 0.22);
-  const earRight = bell(t - 8.8, 0.27) - 0.3 * bell(t - 9.02, 0.22);
-  const laterEar = bell(t - 31.7, 0.27);
-  const wag = signedPulse(t - 1.8, 1.8, 1.25)
-    + 0.65 * signedPulse(t - 16.3, 2.0, 1.45)
-    + 0.45 * signedPulse(t - 33.2, 1.7);
-  p.headYaw = 0.32 * sideLook - 0.28 * lookOther;
-  p.headTilt = 0.28 * curious - 0.10 * sideLook + 0.16 * stretch;
-  p.headLift = 0.12 * curious + 0.30 * stretch - 0.13 * settle;
-  p.headStretch = 0.26 * stretch;
-  p.eyeLookX = 0.4 * sideLook - 0.40 * lookOther;
-  p.eyeLookY = 0.12 * curious - 0.07 * stretch;
-  p.leftEarCurl = 0.62 * earLeft - 0.11 * curious + 0.14 * stretch;
-  p.rightEarCurl = -0.62 * earRight + 0.48 * laterEar + 0.24 * curious + 0.12 * stretch;
-  // A lazy, brief expression in addition to the irregular natural blinks.
-  p.leftBlink = 0.42 * stretch + 0.12 * settle;
-  p.rightBlink = 0.39 * stretch + 0.12 * settle;
-  p.tailWag = 0.45 * wag;
-  p.tailLift = 0.22 * stretch + 0.16 * bell(t - 16.0, 2.0);
-  p.bodyStretch = 0.26 * stretch - 0.12 * settle;
-  p.bodyLift = 0.10 * stretch;
-  p.smile = 0.18 * curious;
-  p.mouth = 0.17 * bell(t - 20.25, 0.8);
-  return p;
-}
-
 /** State expression, separate from natural blink, breathing and one-shot events. */
-function expression(state: KitsunState, age: number): ReferencePose {
-  if (state === "idle") return idleExpression(age);
+function expression(state: KitsunState, age: number, idle: ReturnType<typeof createReferenceIdle>): ReferencePose {
   const p = rest();
+  if (state === "idle") { idle.sample(p, age); return p; }
   switch (state) {
     case "listening": {
       const attentive = bell(age % 5.2, 1.55);
@@ -282,7 +247,8 @@ const validGesture = (x: number) => Number.isFinite(x) ? Math.max(0, Math.trunc(
  * jumping a gesture. An unchanged state cannot retrigger celebration; pausing
  * remembers the latest state/gesture and resets to the exact reference.
  */
-export function createReferenceMotion() {
+export function createReferenceMotion(seed = 56929) {
+  const idle = createReferenceIdle(seed);
   let enabled = false;
   let t = 0;
   let age = 0;
@@ -297,6 +263,7 @@ export function createReferenceMotion() {
 
   function reset(): ReferencePose {
     enabled = false;
+    idle.enter();
     t = age = 0;
     previousState = previousGesture = undefined;
     fromExpression = activeExpression = lastPose = rest();
@@ -321,6 +288,7 @@ export function createReferenceMotion() {
       previousGesture = g;
     } else {
       if (state !== previousState) {
+        if (state === "idle") idle.enter();
         fromExpression = activeExpression;
         age = 0;
         successAt = state === "success" ? t : -Infinity;
@@ -339,7 +307,7 @@ export function createReferenceMotion() {
 
     // Crossfade state posture (not blink timing) from the exact previous
     // expression. Analytic blending gives the same answer across frame rates.
-    activeExpression = blend(fromExpression, expression(state, age), ease(age / 0.36));
+    activeExpression = blend(fromExpression, expression(state, age, idle), ease(age / 0.36));
     const p = { ...activeExpression };
     addAmbient(p, t, state);
     if (state === "success" && t - successAt < 1.6) addSuccess(p, t - successAt);

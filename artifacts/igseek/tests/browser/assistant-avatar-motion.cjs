@@ -12,13 +12,14 @@ import React,{useState} from 'react'; import {createRoot} from 'react-dom/client
 import {AssistantFoxMascot} from './components/assistant/AssistantFoxMascot';
 import {ToolProgress} from './components/workspace/ToolProgress';
 import {applyActivityFrame} from './lib/tool-activity';
-import {foxToolFrame} from './components/assistant/assistant-avatar-state';
+import {foxToolFrame,foxOutcome} from './components/assistant/assistant-avatar-state';
 import './styles/activity.css';
 import './components/assistant/assistant-layout.css';
 const root=createRoot(document.getElementById('root')); let receipts=[];
 function Fixture() {
  const [activity,setActivity]=useState({state:'idle',detail:''}),[lang,setLang]=useState('en'),[chat,setChat]=useState(true);
  window.setState=(state,detail='')=>setActivity({state,detail});window.setLang=setLang;window.regularChat=(value=true)=>setChat(value);
+ window.delta=()=>setActivity(foxToolFrame(receipts,true));window.finish=()=>setActivity({state:foxOutcome(receipts),detail:''});
  window.frame=raw=>{const next=applyActivityFrame(receipts,raw); if(next===receipts)return; receipts=next;setActivity(foxToolFrame(receipts));};
  return <main className="seek-shell" data-page={chat?'chat':'assistant'}>
  {chat?<ToolProgress items={[{id:'one',tool:'debian_browser',state:'running'}]} streaming waiting reasoning={false} />:
@@ -66,6 +67,15 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
    await page.evaluate(()=>window.frame('{"id":1,"tool":"debian_browser","state":"complete"}'));assert.equal(await stage.getAttribute('data-fox-state'),'thinking');
    await page.evaluate(()=>window.frame('{"id":1,"tool":"debian_browser","state":"running"}'));await page.waitForFunction(()=>document.querySelector('[data-kitsun-state]')?.dataset.kitsunState==='working');
    assert.equal(await st.textContent(),'Using browser…');
+   assert.equal(await stage.locator('[data-kitsun-cue]').getAttribute('data-kitsun-cue'),'browser');
+   await page.evaluate(()=>window.delta());assert.equal(await st.textContent(),'Using browser…');
+   await page.evaluate(()=>window.frame('{"id":1,"tool":"debian_browser","state":"failed"}'));
+   await page.evaluate(()=>window.finish());await page.waitForFunction(()=>document.querySelector('[data-kitsun-cue]')?.dataset.kitsunCue==='error');
+   assert.equal(await st.textContent(),'Needs attention');
+   for(const cue of ['terminal','files','browser','workspace','subagent']){
+     await set(cue);assert.equal(await stage.locator('[data-kitsun-cue]').getAttribute('data-kitsun-cue'),cue);
+     assert.equal(await stage.locator('[data-kitsun-state]').getAttribute('data-kitsun-state'),'working');
+   }
    for(const state of ['search','speaking','success','error','listening','idle']){
      await set(state);assert.equal(await stage.locator('.ig-kitsun-portrait').getAttribute('data-kitsun-state'),state);
    }

@@ -84,6 +84,8 @@ for (const [tab, vw, motion] of [
   const receipt = page.locator(".ig-exec-trigger.is-done").last();
   await send(1);
   assert.match(await receipt.innerText(), mobile ? /Терминал Debian · Ошибка/ : /Debian terminal · Failed/);
+  assert.equal(await receipt.locator('svg[data-tool="debian_terminal"][data-status="error"][aria-hidden="true"]').count(),1);
+  assert.equal(await receipt.locator(".ig-tool-motion-icon__arc").count(),0);
   await send(2);
   assert.match(await receipt.innerText(), mobile ? /Не все действия удалось выполнить/ : /Some actions failed/);
   assert.doesNotMatch(await receipt.innerText(), /fixture-command-39cee/);
@@ -105,6 +107,10 @@ for (const [tab, vw, motion] of [
   assert.deepEqual(await dialog.locator(".ig-summary-item-code").allTextContents(), Array(3).fill("fixture-command-39cee"));
   assert.deepEqual(await dialog.locator(".ig-summary-item-status").allTextContents(),
     mobile ? ["Ошибка","Ошибка","Выполнено"] : ["Failed","Failed","Done"]);
+  assert.deepEqual(await dialog.locator(".ig-summary-item .ig-tool-motion-icon").evaluateAll(
+    icons => icons.map(el => [el.dataset.tool, el.dataset.status])
+  ), [["debian_terminal","error"],["debian_terminal","error"],["convert_units","success"]]);
+  assert.equal(await dialog.locator(".ig-tool-motion-icon__arc").count(),0);
   if (mobile) await dialog.getByRole("button").tap();
   else await page.keyboard.press("Escape");
   await dialog.waitFor({state:"detached"});
@@ -129,6 +135,8 @@ for (const [tab, vw, motion] of [
   } else { await receipt.focus(); await page.keyboard.press("Enter"); }
   await dialog.waitFor();
   assert.equal(await dialog.locator(".ig-summary-item-status").innerText(), mobile ? "Не подтверждено" : "Unconfirmed");
+  assert.equal(await dialog.locator('svg[data-tool="find_web_image"][data-status="unconfirmed"]').count(),1);
+  assert.equal(await dialog.locator(".ig-tool-motion-icon__arc").count(),0);
   const userNote = dialog.getByRole("note");
   assert.match(await userNote.innerText(), mobile ? /итог не получен.*Проверьте результат/ : /No final result was received.*Check the result/);
   assert.ok(await dialog.getByText(mobile ? /а не проверку достоверности ответа/ : /not verification of the answer/).isVisible());
@@ -163,6 +171,7 @@ for (const [tab, vw, motion] of [
   const pending = page.locator(".ig-exec-trigger.is-live").last();
   await pending.waitFor();
   assert.equal(await pending.evaluate(el=>el.tagName),"DIV", "no empty dialog before an activity arrives");
+  assert.equal(await pending.locator(".ig-tool-motion-icon__arc").count(),0, "waiting for the model is not a running tool");
   await frame("tool_activity",{id:1,tool:"debian_terminal",detail:"fixture-live-only",state:"running"});
   await frame("tool_activity",{id:1,tool:"debian_terminal",state:"failed"});
   await frame("tool_activity",{id:2,tool:"web_search",state:"running"});
@@ -170,10 +179,22 @@ for (const [tab, vw, motion] of [
   await active.locator(".ig-exec-notice").waitFor();
   assert.match(await active.innerText(), mobile ? /Предыдущее действие не удалось/ : /Earlier action failed/);
   assert.doesNotMatch(await active.innerText(), /fixture-live-only/);
-  assert.equal(await active.locator(".ig-exec-label").evaluate(el=>getComputedStyle(el).animationName),motion==="reduce"?"none":"ig-exec-shimmer");
+  assert.equal(await active.locator(".ig-exec-label").evaluate(el=>getComputedStyle(el).animationName),"none", "only the active tool glyph loops, not its caption");
+  const liveArc = active.locator('svg[data-tool="web_search"][data-status="running"] .ig-tool-motion-icon__rotor');
+  assert.equal(await liveArc.count(),1);
+  if(motion==="reduce") assert.equal(await liveArc.evaluate(el=>getComputedStyle(el).animationName),"none");
+  else assert.equal(await liveArc.evaluate(el=>getComputedStyle(el).animationDuration),"1.8s");
   await active.click(); await dialog.waitFor();
   assert.equal(await dialog.locator(".ig-summary-item-code").first().innerText(),"fixture-live-only");
+  await frame("tool_activity",{id:3,tool:"debian_files",state:"running"});
+  await dialog.locator('svg[data-tool="debian_files"][data-status="running"]').waitFor();
+  assert.equal(await dialog.locator(".ig-tool-motion-icon__arc").count(),2, "independent simultaneous tool calls");
+  await frame("tool_activity",{id:3,tool:"debian_files",state:"cancelled"});
+  await dialog.locator('svg[data-tool="debian_files"][data-status="cancelled"]').waitFor();
+  assert.equal(await dialog.locator(".ig-tool-motion-icon__arc").count(),1);
   await frame("tool_activity",{id:2,tool:"web_search",state:"complete"});
+  await dialog.locator('svg[data-tool="web_search"][data-status="success"]').waitFor();
+  assert.equal(await dialog.locator(".ig-tool-motion-icon__arc").count(),0, "stop movement at the tool receipt, before the answer finishes");
   await frame("delta","Settled while inspecting."); await frame("done",1);
   await dialog.getByText(mobile ? "Выполнено" : "Done",{exact:true}).waitFor();
   await page.keyboard.press("Escape"); await dialog.waitFor({state:"detached"});

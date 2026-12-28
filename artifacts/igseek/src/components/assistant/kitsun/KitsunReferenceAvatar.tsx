@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createReferenceEvents } from "./reference-events";
 import { createReferenceMotion, type ReferencePose } from "./reference-motion";
 import type { KitsunAvatarProps } from "./types";
 
@@ -220,7 +221,9 @@ export function KitsunReferenceAvatar(props: KitsunAvatarProps) {
     const hostNode=host.current, canvasNode=canvas.current, posterNode=poster.current;
     if (!hostNode || !canvasNode || !posterNode) return;
     const el: HTMLSpanElement=hostNode, view: HTMLCanvasElement=canvasNode, img: HTMLImageElement=posterNode;
-    const motion=createReferenceMotion();
+    // Sample randomness once per appearance, never in the render loop.
+    const motion=createReferenceMotion(Math.floor(Math.random() * 0x100000000));
+    const events=createReferenceEvents();
     let gl: GL | null=null, surface: Surface | null=null, request=0, last=0;
     let stopped=false, lost=false, visible=true, measured=false, readWidth=0, readHeight=0, painted=false;
     const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -244,7 +247,9 @@ export function KitsunReferenceAvatar(props: KitsunAvatarProps) {
       if(view.height!==height)view.height=height;
       const p=latest.current;
       try {
-        surface.render(motion.update(last?Math.min(.1,(now-last)/1000):0,p.state,moving(),p.gesture),width,height);
+        const dt=last?Math.min(.1,(now-last)/1000):0, enabled=moving();
+        const pose=motion.update(dt,p.state,enabled,p.gesture);
+        surface.render(events.apply(pose,p.cue,dt,enabled),width,height);
         last=now;
         if(!painted) { painted=true;show(true); }
         if(moving())request=requestAnimationFrame(draw);
@@ -268,10 +273,13 @@ export function KitsunReferenceAvatar(props: KitsunAvatarProps) {
         painted=false; refresh();
       } catch { surface?.dispose();surface=null;show(false); }
     }
-    const wake=()=>{if(eligible()){prepare();refresh();}else stop();};
+    const wake=()=>{
+      if(eligible()){prepare();refresh();}
+      else {stop();motion.reset();events.suspend();}
+    };
     const changeMotion=()=>{stop(); if(!moving())motion.reset();wake();};
     const lose=(event: Event)=>{event.preventDefault();lost=true;stop();show(false);surface?.dispose();surface=null;painted=false;};
-    const restore=()=>{lost=false;motion.reset();prepare();refresh();};
+    const restore=()=>{lost=false;motion.reset();events.suspend();prepare();refresh();};
     show(false);invalidate.current=wake;
     img.addEventListener("load",prepare);
     view.addEventListener("webglcontextlost",lose);view.addEventListener("webglcontextrestored",restore);
@@ -291,7 +299,7 @@ export function KitsunReferenceAvatar(props: KitsunAvatarProps) {
       queueMicrotask(()=>{if(!view.isConnected)gl?.getExtension("WEBGL_lose_context")?.loseContext();});
     };
   },[]);
-  useEffect(()=>{invalidate.current?.();},[props.state,props.motion,props.gesture]);
+  useEffect(()=>{invalidate.current?.();},[props.state,props.cue,props.motion,props.gesture]);
   return <span aria-hidden="true" ref={host} data-kitsun-avatar="" data-kitsun-renderer="poster" data-kitsun-style="reference-mesh"
     style={{position:"relative",display:"block",width:"100%",height:"100%",isolation:"isolate",pointerEvents:"none"}}>
     <img ref={poster} data-kitsun-poster="" alt="" draggable={false} src={KITSUN_REFERENCE_PORTRAIT} style={{...full,objectFit:"contain"}}/>

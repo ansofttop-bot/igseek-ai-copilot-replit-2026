@@ -97,7 +97,7 @@ import { AssistantToolReceipt } from "./AssistantToolReceipt";
 import "@/styles/assistant-composer.css";
 import { Composer } from "@/components/workspace/WorkspaceShell";
 import { type FoxActivityState } from "./AssistantFoxMascot";
-import { foxToolFrame } from "./assistant-avatar-state";
+import { foxOutcome, foxToolFrame } from "./assistant-avatar-state";
 import { AssistantPanel, type AssistantPanelTab } from "./AssistantPanel";
 import {
   AssistantWorkspaceCard,
@@ -570,7 +570,8 @@ function AssistantThreadView({
           const content=reply || (isEn?"Your fork is ready. Try a path below.":"Развилка готова. Откройте вариант ниже.");
           void saveAssistantTurn(uid,threadId,{...placeholder,content});
           setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,content,pending:false,...(ready?{artifacts:[artifact!]}:{})}:m));
-          setFoxState("success");setFoxDetail("");return;
+          // A clarification is not a finished task; only a registered fork celebrates.
+          setFoxState(ready ? "success" : step ? "error" : "idle");setFoxDetail("");return;
         }
         let token = "";
         if(requestedAction) {
@@ -752,8 +753,9 @@ function AssistantThreadView({
             const chunk = readTextDelta(data);
             if (chunk) {
               fullText += chunk;
-              setFoxState("speaking");
-              setFoxDetail("");
+              const next=foxToolFrame(activities,true);
+              setFoxState(next.state);
+              setFoxDetail(next.detail);
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, content: fullText } : m)),
               );
@@ -905,7 +907,7 @@ function AssistantThreadView({
               : m,
           ),
         );
-        setFoxState("success");
+        setFoxState(foxOutcome(activities,previewStatus));
         setFoxDetail("");
       } catch (err: unknown) {
         if (active.current?.controller !== controller) return;
@@ -961,7 +963,7 @@ function AssistantThreadView({
               ? "Off"
               : "Low");
 
-  const visibleFoxState = voice.isRecording ? "listening" : voice.isTranscribing ? "thinking" : foxState;
+  const visibleFoxState = voice.isRecording ? "listening" : voice.isTranscribing || (backgroundPending && foxState==="idle") ? "thinking" : foxState;
   const visibleFoxDetail = voice.isRecording ? "" : voice.isTranscribing
     ? (isEn ? "Transcribing…" : "Распознаю речь…") : foxDetail;
   useEffect(() => {

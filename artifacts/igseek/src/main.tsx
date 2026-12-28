@@ -27,6 +27,7 @@ import './styles/motion-settings.css';
 import './styles/legacy-chat-dialogue.css';
 import './styles/navigation-clarity.css';
 import './styles/menus.css';
+import './styles/tool-windows.css';
 import './styles/liquid-glass-controls.css';
 import './styles/figma-font.css';
 

@@ -29,4 +29,6 @@ export interface KitsunAvatarProps {
   color: string;
   theme: "dark" | "light";
   gesture?: number;
+  /** Real, granular activity for the reference portrait, never a progress signal. */
+  cue?: import("../AssistantFoxMascot").FoxActivityState;
 }

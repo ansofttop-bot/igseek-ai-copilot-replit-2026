@@ -7,7 +7,7 @@ import {
   detectFoxThemeVisuals,
   type FoxThemeVisuals,
 } from "@/components/assistant/AssistantFoxMascot";
-import { ActivityGlyph } from "./ActivityGlyph";
+import { ToolMotionIcon, type ToolMotionStatus } from "@/components/ToolMotionIcon";
 import "@/styles/activity.css";
 
 const languageIndex: Record<LangCode, number> = { en: 0, ru: 1, es: 2, fr: 3, ar: 4 };
@@ -181,9 +181,18 @@ const receiptNotes = [
   "توضح هذه الحالات تنفيذ الأدوات، وليس التحقق من دقة الإجابة.",
 ];
 type DisplayState = keyof typeof statusLabels;
+// Keep the receipt and its glyph on exactly the same state. A stored item can
+// still say "running" after a reload; it is not evidence that a tool is active.
+const glyphState = {
+  running: "running",
+  complete: "success",
+  failed: "error",
+  cancelled: "cancelled",
+  unconfirmed: "unconfirmed",
+} satisfies Record<DisplayState, ToolMotionStatus>;
 function activityState(item: ToolActivity, streaming: boolean, stopped?: boolean): DisplayState {
   if (item.state === "failed" && item.unconfirmed === true) return "unconfirmed";
-  if (!streaming && item.state === "running") return stopped ? "cancelled" : "unconfirmed";
+  if (item.state === "running" && (stopped || !streaming)) return stopped ? "cancelled" : "unconfirmed";
   return item.state;
 }
 
@@ -274,16 +283,16 @@ export const ToolProgress = memo(function ToolProgress({
   const startedAtRef = useRef<number | null>(null);
 
   const hasItems = Boolean(items && items.length > 0);
-  const active = streaming ? items?.find((item) => item.state === "running") : undefined;
+  const active = streaming && !stopped ? items?.find((item) => item.state === "running") : undefined;
   const last = items?.at(-1);
-  const live = Boolean(active || (streaming && waiting));
+  const live = Boolean(active || (streaming && !stopped && waiting));
 
   // Live ticking seconds counter while active (like "Выполняется · 4 с" in video)
   useEffect(() => {
     if (live) {
       if (startedAtRef.current === null) {
         startedAtRef.current = Date.now();
-        setElapsedSec(1);
+        setElapsedSec(0);
       }
       const timer = window.setInterval(() => {
         if (startedAtRef.current !== null) {
@@ -320,8 +329,9 @@ export const ToolProgress = memo(function ToolProgress({
     : stopped || displayStates.includes("cancelled") || displayStates.includes("running") ? "cancelled"
     : "complete";
   const failedCount = displayStates.filter(state => state === "failed").length;
-  const finalHeadline = items?.length === 1 && !(stopped && items[0].state === "complete")
-    ? `${names[items[0].tool][language]} · ${statusLabels[finalState][language]}`
+  const singleReceipt = items?.length === 1 && !(stopped && items[0].state === "complete") ? items[0] : undefined;
+  const finalHeadline = singleReceipt
+    ? `${names[singleReceipt.tool][language]} · ${statusLabels[finalState][language]}`
     : compactCopy[finalState === "failed" && failedCount < displayStates.length ? "partial" : finalState][language];
   const runningHeadline = active ? names[active.tool][language]
     : last ? replyPending[language] : reasoning ? names.thinking[language] : statusLabels.running[language];
@@ -333,9 +343,12 @@ export const ToolProgress = memo(function ToolProgress({
     .map(({state, count}) => `${statusLabels[state][language]}: ${count}`).join(" · ");
 
   const liveContent = live && <>
-    <MiniFox />
+    {active
+      ? <ToolMotionIcon key={active.id} tool={active.tool} status="running" size={24} />
+      : <MiniFox />}
     <span className="ig-exec-copy" role="status" aria-atomic="true">
-      <span className="ig-exec-label is-shimmer">{runningHeadline}</span>
+      <span className={active ? "ig-exec-label" : "ig-exec-label is-shimmer"}>{runningHeadline}</span>
+      {active && <span className="sr-only">{statusLabels.running[language]}</span>}
       {failedCount > 0 && <span className="ig-exec-notice">{liveIssue[language]}</span>}
     </span>
     {elapsedSec > 0 && <span aria-hidden="true" className="ig-exec-timer">· {secSuffix}</span>}
@@ -357,7 +370,9 @@ export const ToolProgress = memo(function ToolProgress({
           data-state={finalState}
           {...dialogControl}
         >
-          {finalState === "failed" ? (
+          {singleReceipt ? (
+            <ToolMotionIcon tool={singleReceipt.tool} status={glyphState[finalState]} size={24} />
+          ) : finalState === "failed" ? (
             <CircleAlert className="ig-exec-done-ico is-err" size={16} strokeWidth={1.7} />
           ) : finalState === "unconfirmed" ? (
             <CircleHelp className="ig-exec-done-ico" size={16} strokeWidth={1.7} />
@@ -394,16 +409,12 @@ export const ToolProgress = memo(function ToolProgress({
 
             <div className="ig-summary-body">
               <div className="ig-summary-meta-row">
-                {live ? (
-                  <MiniFox />
-                ) : (
-                  <Lightbulb size={16} strokeWidth={1.6} className="ig-summary-meta-ico" />
-                )}
-                <span className="ig-summary-meta-text">
+                <Lightbulb size={16} strokeWidth={1.6} className="ig-summary-meta-ico" aria-hidden="true" />
+                <span className="ig-summary-meta-text" role="status" aria-atomic="true">
                   {items && items.length > 1 ? tally : live ? runningHeadline : finalHeadline}
                 </span>
                 {elapsedSec > 0 && (
-                  <span className="ig-summary-meta-time">{secSuffix}</span>
+                  <span className="ig-summary-meta-time" aria-hidden="true">{secSuffix}</span>
                 )}
               </div>
 
@@ -414,7 +425,7 @@ export const ToolProgress = memo(function ToolProgress({
                     return (
                       <li key={item.id} className="ig-summary-item" data-state={st}>
                         <span className="ig-summary-item-ico">
-                          <ActivityGlyph kind={item.tool} active={st === "running"} />
+                          <ToolMotionIcon tool={item.tool} status={glyphState[st]} size={20} />
                         </span>
                         <div className="ig-summary-item-main">
                           <div className="ig-summary-item-name">
