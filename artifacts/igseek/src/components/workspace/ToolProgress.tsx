@@ -183,7 +183,7 @@ const receiptNotes = [
 type DisplayState = keyof typeof statusLabels;
 function activityState(item: ToolActivity, streaming: boolean, stopped?: boolean): DisplayState {
   if (item.state === "failed" && item.unconfirmed === true) return "unconfirmed";
-  if (!streaming && item.state === "running") return stopped ? "cancelled" : "unconfirmed";
+  if ((!streaming || stopped) && item.state === "running") return stopped ? "cancelled" : "unconfirmed";
   return item.state;
 }
 
@@ -222,6 +222,20 @@ const MiniFox = memo(function MiniFox() {
       aria-hidden="true"
     >
       <img src={still} alt="" draggable={false} className="ig-mini-fox-media" style={{filter:visuals.videoFilter}} />
+    </span>
+  );
+});
+
+// A shared orbit for every registered action. The inner SVG animates its working part.
+const RunningTool = memo(function RunningTool({ tool }: { tool: ToolName }) {
+  return (
+    <span className="ig-running-tool" aria-hidden="true">
+      <svg className="ig-tool-orbit" viewBox="0 0 36 36" fill="none">
+        <circle cx="18" cy="18" r="16" stroke="currentColor" strokeWidth="1.5" opacity=".17" />
+        <path d="M2.3 14.9A16 16 0 0 1 18 2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+        <circle cx="18" cy="2" r="2" fill="currentColor" />
+      </svg>
+      <ActivityGlyph kind={tool} />
     </span>
   );
 });
@@ -274,9 +288,10 @@ export const ToolProgress = memo(function ToolProgress({
   const startedAtRef = useRef<number | null>(null);
 
   const hasItems = Boolean(items && items.length > 0);
-  const active = streaming ? items?.find((item) => item.state === "running") : undefined;
+  const running = streaming && !stopped ? items?.filter(item => item.state === "running") ?? [] : [];
+  const active = running[0];
   const last = items?.at(-1);
-  const live = Boolean(active || (streaming && waiting));
+  const live = Boolean(active || (streaming && waiting && !stopped));
 
   // Live ticking seconds counter while active (like "Выполняется · 4 с" in video)
   useEffect(() => {
@@ -333,9 +348,15 @@ export const ToolProgress = memo(function ToolProgress({
     .map(({state, count}) => `${statusLabels[state][language]}: ${count}`).join(" · ");
 
   const liveContent = live && <>
-    <MiniFox />
+    {active ? (
+      <span className="ig-tool-group" aria-hidden="true">
+        {running.slice(0, 3).map(item => <RunningTool key={item.id} tool={item.tool} />)}
+        {running.length > 3 && <span className="ig-tool-count">+{running.length - 3}</span>}
+      </span>
+    ) : <MiniFox />}
     <span className="ig-exec-copy" role="status" aria-atomic="true">
       <span className="ig-exec-label is-shimmer">{runningHeadline}</span>
+      {running.length > 1 && <span className="sr-only">{tally}</span>}
       {failedCount > 0 && <span className="ig-exec-notice">{liveIssue[language]}</span>}
     </span>
     {elapsedSec > 0 && <span aria-hidden="true" className="ig-exec-timer">· {secSuffix}</span>}
@@ -414,7 +435,7 @@ export const ToolProgress = memo(function ToolProgress({
                     return (
                       <li key={item.id} className="ig-summary-item" data-state={st}>
                         <span className="ig-summary-item-ico">
-                          <ActivityGlyph kind={item.tool} active={st === "running"} />
+                          {st === "running" ? <RunningTool tool={item.tool} /> : <ActivityGlyph kind={item.tool} active={false} />}
                         </span>
                         <div className="ig-summary-item-main">
                           <div className="ig-summary-item-name">

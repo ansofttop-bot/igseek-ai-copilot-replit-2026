@@ -31,18 +31,61 @@ const glyphs = {
       <circle cx="13" cy="13" r="2" />
     </>
   ),
-  share_workspace_file: (<><path d="M5 22V4h10l5 5v13zM15 4v6h5"/><path d="M12 12v6m-3-3 3 3 3-3"/></>),
+  share_workspace_file: (
+    <>
+      <path d="M5 22V4h10l5 5v13zM15 4v6h5" />
+      <path className="ig-attach" d="M12 12v6m-3-3 3 3 3-3" />
+    </>
+  ),
   share_workspace_zip: (
     <>
       <rect x="4" y="4" width="18" height="18" rx="3" />
-      <path d="M13 4v10m-3 0 3 3 3-3M8 20h10" />
+      <path d="M8 20h10" />
+      <path className="ig-attach" d="M13 5v9m-3 0 3 3 3-3" />
     </>
   ),
-  create_vector_animation: (<><rect x="3" y="5" width="20" height="16" rx="3"/><path d="m11 9 6 4-6 4z" /><path className="ig-film" d="M3 19h20"/></>),
-  create_learning_quiz: (<><rect x="4" y="4" width="18" height="18" rx="3"/><path className="ig-write" d="m7 10 2 2 4-5m1 4h5M7 17h12"/></>),
-  edit_document: (<><path d="M5 22V4h10l5 5v13zM15 4v6h5"/><path className="ig-write" d="m9 17 7-7m-2 0 2 2"/></>),
-  audit_document: (<><path d="M4 20V4h14v8M7 8h8M7 12h5"/><circle cx="17" cy="17" r="5"/><path d="m21 21 3 3"/></>),
-  create_microtool: (<><rect x="5" y="3" width="16" height="20" rx="3"/><path d="M8 7h10M9 12h2m4 0h2m-8 5h2m4 0h2"/></>),
+  create_vector_animation: (
+    <>
+      <rect x="3" y="5" width="20" height="16" rx="3" />
+      <path d="m11 9 6 4-6 4z" />
+      <path className="ig-scrub" d="M5 18h16" />
+    </>
+  ),
+  create_learning_quiz: (
+    <>
+      <rect x="4" y="4" width="18" height="18" rx="3" />
+      <path className="ig-write" pathLength="1" d="m7 10 2 2 4-5m1 4h5M7 17h12" />
+    </>
+  ),
+  edit_document: (
+    <>
+      <path d="M5 22V4h10l5 5v13zM15 4v6h5" />
+      <path className="ig-write" pathLength="1" d="m9 17 7-7m-2 0 2 2" />
+    </>
+  ),
+  audit_document: (
+    <>
+      <path d="M4 20V4h14v8M7 8h8M7 12h5" />
+      <g className="ig-inspect">
+        <circle cx="17" cy="17" r="5" />
+        <path d="m21 21 3 3" />
+      </g>
+    </>
+  ),
+  create_microtool: (
+    <>
+      <rect x="5" y="3" width="16" height="20" rx="3" />
+      <path d="M8 7h10" />
+      {[9, 15, 9, 15].map((x, i) => (
+        <path
+          key={i}
+          className="ig-keytap"
+          style={{ animationDelay: i * 0.16 + "s" }}
+          d={`M${x} ${i < 2 ? 12 : 17}h2`}
+        />
+      ))}
+    </>
+  ),
   create_artifact: (
     <>
       <path d="M5 22V4h10l5 5v13zM15 4v6h5" />
@@ -79,10 +122,40 @@ const glyphs = {
       </g>
     </>
   ),
-  deep_research: (<><circle cx="10" cy="10" r="6"/><path className="ig-write" d="m14 14 7 7M7 10h6m-3-3v6"/></>),
-  analyze_data: (<><path d="M4 3v18h18"/><path className="ig-write" d="m7 16 4-5 4 2 6-7"/><circle cx="11" cy="11" r="1"/><circle cx="15" cy="13" r="1"/></>),
-  convert_units: (<><path d="M4 8h17m-4-4 4 4-4 4M22 18H5m4-4-4 4 4 4" /></>),
-  optimize_schedule: (<><path d="M4 3v19h19" /><path d="M7 7h5m-2 5h8m-3 5h7" strokeWidth="2.6" /></>),
+  deep_research: (
+    <>
+      <circle cx="10" cy="10" r="6" />
+      <path className="ig-write" pathLength="1" d="m14 14 7 7M7 10h6m-3-3v6" />
+    </>
+  ),
+  analyze_data: (
+    <>
+      <path d="M4 3v18h18" />
+      <path className="ig-write" pathLength="1" d="m7 16 4-5 4 2 6-7" />
+      <circle cx="11" cy="11" r="1" />
+      <circle cx="15" cy="13" r="1" />
+    </>
+  ),
+  convert_units: (
+    <>
+      <path className="ig-exchange" d="M4 8h17m-4-4 4 4-4 4" />
+      <path className="ig-exchange" d="M22 18H5m4-4-4 4 4 4" />
+    </>
+  ),
+  optimize_schedule: (
+    <>
+      <path d="M4 3v19h19" />
+      {["M7 7h5", "M10 12h8", "M15 17h7"].map((d, i) => (
+        <path
+          key={d}
+          d={d}
+          strokeWidth="2.6"
+          className="ig-slot"
+          style={{ animationDelay: i * 0.16 + "s" }}
+        />
+      ))}
+    </>
+  ),
   manage_calendar_event: (
     <>
       <rect x="3" y="5" width="20" height="17" rx="4" />
@@ -230,7 +303,7 @@ const glyphs = {
       <circle cx="18" cy="8" r="2.5" />
       <circle cx="18" cy="18" r="2.5" />
       <path d="M11 11.5 15.6 9.1M11 14.5l4.6 2.4" opacity=".65" />
-      <circle className="ig-orbit" cx="18" cy="8" r="1.4" fill="currentColor" />
+      <circle className="ig-delegate" cx="8" cy="13" r="1.4" fill="currentColor" />
     </>
   ),
   debian_terminal: (

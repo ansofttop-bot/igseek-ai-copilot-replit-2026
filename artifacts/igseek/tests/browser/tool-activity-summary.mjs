@@ -1,5 +1,6 @@
 // Exercise the real chat composers, stream parser, shared receipt and dialog.
 // Local transport fixtures; no model, production account, or browser sandbox used.
+import { toolNames } from "../../src/lib/tool-activity.ts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,7 +20,7 @@ before(async () => {
 after(async () => { await browser?.close(); await server?.close(); });
 
 for (const [tab, vw, motion] of [
-  ["chat", 360, "reduce"], ["assistant", 320, "reduce"], ["assistant", 1100, "no-preference"],
+  ["chat", 360, "reduce"], ["chat", 390, "no-preference"], ["assistant", 320, "reduce"], ["assistant", 1100, "no-preference"],
 ]) test(`${tab} ${vw}px ${motion}: receipts, details, recovery and explicit retry`, async t => {
   const mobile = vw < 600, lang = mobile ? "ru" : "en";
   const ctx = await browser.newContext({viewport:{width:vw,height:800}, hasTouch:mobile, isMobile:mobile,
@@ -163,9 +164,38 @@ for (const [tab, vw, motion] of [
   const pending = page.locator(".ig-exec-trigger.is-live").last();
   await pending.waitFor();
   assert.equal(await pending.evaluate(el=>el.tagName),"DIV", "no empty dialog before an activity arrives");
-  await frame("tool_activity",{id:1,tool:"debian_terminal",detail:"fixture-live-only",state:"running"});
-  await frame("tool_activity",{id:1,tool:"debian_terminal",state:"failed"});
-  await frame("tool_activity",{id:2,tool:"web_search",state:"running"});
+  // Deliver every registered tool through the real stream, including parallel work.
+  if (tab === "chat") {
+    let seq = 0;
+    for (const tool of toolNames) {
+      const id = ++seq;
+      await frame("tool_activity",{id,tool,state:"running"});
+      const icon = pending.locator('.ig-running-tool [data-motion="'+tool+'"]');
+      await icon.waitFor();
+      const moving = await icon.evaluate(svg=>[
+        svg.parentElement.querySelector(".ig-tool-orbit").getAnimations().length > 0,
+        svg.getAnimations({subtree:true}).some(a=>a.effect.getTiming().iterations === Infinity)
+      ]);
+      assert.deepEqual(moving, [motion !== "reduce",motion !== "reduce"],tool);
+      await frame("tool_activity",{id,tool,state:"complete"});
+    }
+    const parallel = toolNames.slice(0,5);
+    for(const tool of parallel) await frame("tool_activity",{id:++seq,tool,state:"running"});
+    await pending.locator(".ig-tool-count").waitFor();
+    assert.equal(await pending.locator(".ig-running-tool").count(),3);
+    assert.ok(await pending.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await pending.click();
+    await dialog.locator(".ig-summary-item .ig-running-tool").first().waitFor();
+    assert.equal(await dialog.locator(".ig-summary-item .ig-running-tool").count(),parallel.length);
+    await page.keyboard.press("Escape"); await dialog.waitFor({state:"detached"});
+    for(const [index,tool] of parallel.entries()) {
+      await frame("tool_activity",{id:toolNames.length+index+1,tool,state:"complete"});
+    }
+  }
+  const lastId = tab === "chat" ? toolNames.length+5 : 0;
+  await frame("tool_activity",{id:lastId+1,tool:"debian_terminal",detail:"fixture-live-only",state:"running"});
+  await frame("tool_activity",{id:lastId+1,tool:"debian_terminal",state:"failed"});
+  await frame("tool_activity",{id:lastId+2,tool:"web_search",state:"running"});
   const active = page.locator(".ig-exec-trigger.is-live").last();
   await active.locator(".ig-exec-notice").waitFor();
   assert.match(await active.innerText(), mobile ? /Предыдущее действие не удалось/ : /Earlier action failed/);
@@ -173,9 +203,10 @@ for (const [tab, vw, motion] of [
   assert.equal(await active.locator(".ig-exec-label").evaluate(el=>getComputedStyle(el).animationName),motion==="reduce"?"none":"ig-exec-shimmer");
   await active.click(); await dialog.waitFor();
   assert.equal(await dialog.locator(".ig-summary-item-code").first().innerText(),"fixture-live-only");
-  await frame("tool_activity",{id:2,tool:"web_search",state:"complete"});
+  await frame("tool_activity",{id:lastId+2,tool:"web_search",state:"complete"});
   await frame("delta","Settled while inspecting."); await frame("done",1);
-  await dialog.getByText(mobile ? "Выполнено" : "Done",{exact:true}).waitFor();
+  await dialog.locator(".ig-running-tool").first().waitFor({state:"detached"});
+  await dialog.getByText(mobile ? "Выполнено" : "Done",{exact:true}).first().waitFor();
   await page.keyboard.press("Escape"); await dialog.waitFor({state:"detached"});
   await page.waitForFunction(()=>document.activeElement?.matches(".ig-exec-trigger.is-done"));
   assert.equal(await receipt.getAttribute("data-state"),"failed");
