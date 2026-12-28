@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
+import {owner, accountHeaders, localAuthority} from "../fixtures/tool-account.mjs";
 const provider = "http://127.0.0.1:1/terminal-receipts";
 process.env.AIKEYS_API_KEY = "local-receipt-fixture";
 process.env.AIKEYS_BASE_URL = provider;
@@ -17,6 +18,7 @@ async function turn(t,{prompt="Выполни команды в терминал
   const receipts=[];
   const requests={parent:0,child:0,router:0};
   const mock=t.mock.method(globalThis,"fetch", async (input,opts) => {
+    const local=localAuthority(input);if(local)return local;
     assert.equal(String(input),provider+"/chat/completions","fixture must not use a real provider");
     const {messages,tools,stream}=JSON.parse(opts.body);
     if (!stream && messages[0]?.content?.includes("SUBAGENT EXECUTION CONTRACT")) {
@@ -48,7 +50,7 @@ async function turn(t,{prompt="Выполни команды в терминал
   });
   try {
     const res=await POST(new Request("http://127.0.0.1/api/index?__path=chat",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({workspace:"assistant",model:"instinct",messages:[{role:"user",content:prompt}]})}));
+      headers:{"content-type":"application/json",...accountHeaders()},body:JSON.stringify({workspace:"assistant",model:"instinct",messages:[{role:"user",content:prompt}]})}));
     assert.equal(res.status,200);
     const raw=await res.text();
     const events=Array.from(raw.matchAll(/^event: ([\w_]+)\ndata: (.+)$/gm),m=>({type:m[1],data:JSON.parse(m[2])}));
@@ -70,7 +72,7 @@ test("terminal progress sends only its generic name for both successful and unav
 });
 test("a real file write survives two failed terminal checks; false preamble and conclusion never reach the chat",async t=>{
   const path="receipt-"+randomUUID()+".txt";
-  t.after(()=>unlink("/tmp/igseek_debian/home/guest_workspace/workspace/"+path).catch(()=>{}));
+  t.after(()=>unlink("/tmp/igseek_debian/home/"+owner+"/workspace/"+path).catch(()=>{}));
   const result=await turn(t,{calls:[call("debian_files",{action:"write",path,content:"receipt fixture"}),cmd("exit 7"),cmd("exit 8")],
     prelude:"Both verifications succeeded.",prose:"I verified the file in the terminal twice."});
   assert.deepEqual(result.receipts.map(x=>x.ok),[true,false,false]);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
-import { readFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeAssistantBrowser } from "../src/lib/assistant-browser-tool.ts";
@@ -106,12 +106,16 @@ test("production browser reply selects the deterministic mixed receipt; no new m
     assert.doesNotMatch(await readFile(new URL("../src/lib/"+mod+".ts",import.meta.url),"utf8"),/chat\.completions|generateText\(|streamText\(/);
 });
 
-test("verified three-byte delivery is readable; a conflicting destination is not overwritten or reported as a new attachment",async t=>{
+test("verified three-byte delivery is readable; a conflicting destination gets a fresh verified path and preserves the original",async t=>{
   const workspaceDir=await mkdtemp(join(tmpdir(),"igseek-receipts-test-")), downloadsDir=join(workspaceDir,"downloads");
   await mkdir(downloadsDir);t.after(()=>rm(workspaceDir,{recursive:true,force:true}));
   const f=sandbox(t,"real-copy",async()=>({workspaceDir,downloadsDir})),args={action:"download",filename:"test.txt"};
   assert.equal((await call(turn(),args,f.run)).savedPath,"/workspace/downloads/test.txt");
   assert.equal(await readFile(join(downloadsDir,"test.txt"),"utf8"),"abc");
-  const second=await call(turn(),args,f.run);assert.equal(second.code,"browser_download_not_delivered");
-  assert.equal(second.savedPath,undefined);assert.equal(await readFile(join(downloadsDir,"test.txt"),"utf8"),"abc");
+  await writeFile(join(downloadsDir,"test.txt"),"older content");
+  const second=await call(turn(),args,f.run);
+  assert.equal(second.ok,true);
+  assert.equal(second.savedPath,"/workspace/downloads/test-1.txt");
+  assert.equal(await readFile(join(downloadsDir,"test-1.txt"),"utf8"),"abc");
+  assert.equal(await readFile(join(downloadsDir,"test.txt"),"utf8"),"older content");
 });

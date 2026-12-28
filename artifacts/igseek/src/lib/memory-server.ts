@@ -550,8 +550,8 @@ export async function updateMemory(
 
   try {
     const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
-    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
-    if (docOwner && docOwner !== userId) {
+    const docOwner = String(fromFirestoreValue(existingDoc?.fields?.user_id) || fromFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner !== userId) {
       throw new Error("Forbidden: memory does not belong to current user");
     }
     const qs = maskPaths.map((p) => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join("&");
@@ -593,8 +593,8 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
   if (Date.now() < memoryFirestore429Until) throw new Error("Cloud memory deletion not confirmed; retry later");
   try {
     const existingDoc = await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, { method: "GET" });
-    const docOwner = String(decodeFirestoreValue(existingDoc?.fields?.user_id) || decodeFirestoreValue(existingDoc?.fields?.userId) || "");
-    if (docOwner && docOwner !== userId) {
+    const docOwner = String(fromFirestoreValue(existingDoc?.fields?.user_id) || fromFirestoreValue(existingDoc?.fields?.userId) || "");
+    if (docOwner !== userId) {
       throw new Error("Forbidden: memory does not belong to current user");
     }
     await firestoreFetch(`/memories/${encodeURIComponent(id)}`, token, {

@@ -50,6 +50,25 @@ test("compatible stop with fully validated tool calls executes and receives corr
   assert.equal(result.output,"10 m/s");
   assert.deepEqual(result.tool_receipts,{requested:1,succeeded:1,failed:0,not_executed:0});
 });
+test("a specialist passes a conversion to a file and returns its verified path to the parent",async t=>{
+  const path="chained-"+randomUUID()+".txt";
+  t.after(()=>unlink("/tmp/igseek_debian/home/"+scope+"/workspace/"+path).catch(()=>{}));
+  const count=fixture(t,(body,n)=>{
+    if(n===1)return response("",[
+      call("number"),
+      call("save","debian_files",{action:"write",path,content:"{{result:@number.value}}"}),
+      call("verify","debian_files",{action:"read",path:"{{result:debian_files.path}}"}),
+    ],"tool_calls");
+    const results=body.messages.filter(m=>m.role==="tool").map(m=>JSON.parse(m.content));
+    assert.equal(results[2].content,"10");
+    return response("10 m/s",undefined,"stop");
+  });
+  const result=await runSubagentTask(input);
+  assert.equal(count(),2);
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.workspace_files,["/workspace/"+path]);
+  assert.deepEqual(result.tool_receipts,{requested:3,succeeded:3,failed:0,not_executed:0});
+});
 test("length or content_filter with otherwise valid tool calls never executes",async t=>{
   const count=fixture(t,(_,n)=>response("Not final",[call("incomplete-tool")],n===1?"length":"content_filter"));
   for(let i=0;i<2;i++){

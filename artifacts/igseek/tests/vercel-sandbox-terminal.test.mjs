@@ -16,7 +16,7 @@ const makeFixture=async(t,opts={})=>{
   const workspaceDir=dir+"/host",remote=dir+"/vm";await fs.mkdir(workspaceDir);await fs.mkdir(remote);
   await fs.writeFile(workspaceDir+"/data.csv","country,ev\nFrance,10\nGermany,20\n");
   const calls=[];let deleted=0,manifestPath;
-  const pathMap=p=>p===WORK?remote:p.startsWith(WORK+"/")?remote+p.slice(WORK.length):p;
+  const pathMap=p=>p.startsWith("/tmp/igseek-input-")?dir+"/input":p===WORK?remote:p.startsWith(WORK+"/")?remote+p.slice(WORK.length):p;
   const provider={create:async(config)=>{
     calls.push({type:"create",config});
     if(opts.failStart)throw Error();
@@ -37,7 +37,8 @@ const makeFixture=async(t,opts={})=>{
           if(opts.remoteSideEffect)await opts.remoteSideEffect(remote,workspaceDir);
           // Only fixed parent-authored golden commands execute in this fixture.
           const code=p.args.at(-1);assert.ok(code===fixtureCommand||code==="exit 7");
-          const r=spawnSync("/bin/bash",["-c",code],{cwd:pathMap(p.cwd),env:{PATH:process.env.PATH},encoding:"utf8"});
+          const file=p.args.find(x=>x.startsWith("IGSEEK_INPUT="))?.slice("IGSEEK_INPUT=".length);
+          const r=spawnSync("/bin/bash",["-c",code],{cwd:pathMap(p.cwd),env:{PATH:process.env.PATH,IGSEEK_INPUT:file && pathMap(file)},encoding:"utf8"});
           p.stdout?.write(r.stdout||"");p.stderr?.write(r.stderr||"");
           return {exitCode:r.status??1};
         }
@@ -62,7 +63,7 @@ const makeFixture=async(t,opts={})=>{
 };
 const fixtureCommand=String.raw`python3 - <<'PY'
 import csv,zipfile,os
-with open('data.csv') as f: rows=list(csv.DictReader(f)); total=sum(int(r['ev']) for r in rows)
+with open(os.environ.get('IGSEEK_INPUT','data.csv')) as f: rows=list(csv.DictReader(f)); total=sum(int(r['ev']) for r in rows)
 os.mkdir('images')
 open('images/notes.txt','w').write('Source placeholder fixture, not a real chart')
 open('report.md','w').write('# Market total: '+str(total))
@@ -78,7 +79,11 @@ print(total)
 PY`;
 test("remote terminal performs real local fixture computation, roundtrips CSV/XLSX/ZIP and cleans VM",async t=>{
   const f=await makeFixture(t);
-  const r=await runVercelSandboxTerminal({command:fixtureCommand},{workspaceDir:f.workspaceDir},f.provider);
+  const missing=await runVercelSandboxTerminal({command:fixtureCommand,inputPath:"/workspace/missing.csv"},{workspaceDir:f.workspaceDir},f.provider);
+  assert.equal(missing.code,"terminal_input_missing");
+  assert.equal(f.calls.length,0);
+  const r=await runVercelSandboxTerminal({command:fixtureCommand,inputPath:"/workspace/data.csv"},{workspaceDir:f.workspaceDir},f.provider);
+  assert.ok(f.calls.some(c=>c.type==="command" && c.p.args.includes("IGSEEK_INPUT=./data.csv")));
   assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.exitCode,0);assert.equal(r.stdout.trim(),"30");
   assert.equal(r.workspaceSync,true);assert.equal(f.deleted,1);
   assert.equal(await fs.readFile(f.workspaceDir+"/report.md","utf8"),"# Market total: 30");
@@ -86,6 +91,16 @@ test("remote terminal performs real local fixture computation, roundtrips CSV/XL
   const unzip=spawnSync("python3",["-c","import zipfile,sys; print(sorted(zipfile.ZipFile(sys.argv[1]).namelist())); assert zipfile.ZipFile(sys.argv[1]).testzip() is None",f.workspaceDir+"/package.zip"],{encoding:"utf8"});
   assert.equal(unzip.status,0,unzip.stderr);assert.match(unzip.stdout,/data\.xlsx/);assert.match(unzip.stdout,/images\/notes\.txt/);
   assert.equal(r.filesWritten.length,4);assert.ok(r.os.includes("Fixture Linux"));
+});
+test("remote text inputs use a private file outside the synchronized workspace",async t=>{
+  const f=await makeFixture(t);
+  const inputText="country,ev\nTextInput,42\n";
+  const r=await runVercelSandboxTerminal({command:fixtureCommand,inputText},{workspaceDir:f.workspaceDir},f.provider);
+  assert.equal(r.ok,true);
+  assert.equal(r.stdout.trim(),"42");
+  assert.equal(r.filesWritten.some(x=>x.path.includes("igseek-input")),false);
+  assert.doesNotMatch(JSON.stringify(f.calls.filter(c=>c.type==="command")),/TextInput/);
+  assert.equal(f.deleted,1);
 });
 test("reject symlink before copying any local workspace data",async t=>{
   const f=await makeFixture(t);

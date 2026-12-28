@@ -5,6 +5,8 @@ import path from "path";
 import fsSync from "fs";
 import fs from "fs/promises";
 import type { TerminalExecutionResult } from "../types/flow";
+import { temporaryInput } from "./local-terminal-input";
+import { isManagedTerminalEnabled, isPrivateTerminalScope, runVercelSandboxTerminal } from "./vercel-sandbox-terminal";
 
 const SANDBOX_SHELL = fsSync.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
 import {
@@ -453,7 +455,7 @@ async function snapshotLibMtimes(libDir: string): Promise<Map<string, number>> {
 
 export async function executeTerminalCommand(
   rawCommand: string,
-  options: { cwd?: string; timeoutMs?: number; env?: Record<string, string>; projectId?: string | null; userScope?: string | null } = {}
+  options: { cwd?: string; timeoutMs?: number; env?: Record<string, string>; projectId?: string | null; userScope?: string | null; inputText?: string } = {}
 ): Promise<TerminalExecutionResult> {
   const start = Date.now();
   const command = rawCommand.trim();
@@ -503,7 +505,9 @@ export async function executeTerminalCommand(
     }
   }
 
-  const lower = command.toLowerCase();
+  const managed = isManagedTerminalEnabled();
+  // The hosted terminal reports its actual system and installed packages.
+  const lower = managed ? "" : command.toLowerCase();
 
   if (lower === "neofetch" || lower === "fastfetch") {
     return {
@@ -620,42 +624,46 @@ HOME_URL="https://archlinux.org/"`,
   const beforeSnap = await snapshotLibMtimes(libraryDir);
 
   const timeout = Math.min(options.timeoutMs || 12000, 20000);
-  const wrappedCommand = `( ${command} ) < /dev/null\necho "__FLOW_PWD__"$(pwd)`;
-
-  if (process.env.ALLOW_HOST_SHELL_EXEC !== "1") {
+  const allowLocal = process.env.ALLOW_HOST_SHELL_EXEC === "1" && !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME;
+  if (managed ? !isPrivateTerminalScope(options.userScope) : !allowLocal) {
     return {
       command,
       exitCode: 126,
       stdout: "",
-      stderr: "Host shell execution is disabled by server security policy. Enable an isolated sandbox or set ALLOW_HOST_SHELL_EXEC=1 in a trusted container.",
+      stderr: "An isolated terminal and a private workspace are required.",
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - start,
     };
   }
 
+  let temporary: Awaited<ReturnType<typeof temporaryInput>> | undefined;
   try {
-    const { stdout, stderr } = await execAsync(wrappedCommand, {
-      cwd: currentRunDir,
-      timeout,
-      killSignal: "SIGKILL",
-      maxBuffer: 5 * 1024 * 1024,
-      env: buildSanitizedSandboxEnv(process.env, workspaceDir, libraryDir, options.env),
-      shell: SANDBOX_SHELL,
-    });
-
-    let cleanStdout = stdout || "";
-    let detectedNewCwd: string | undefined = undefined;
-
-    const pwdMarkerIndex = cleanStdout.indexOf("__FLOW_PWD__");
-    if (pwdMarkerIndex !== -1) {
-      const pwdLine = cleanStdout.slice(pwdMarkerIndex + 12).trim();
-      cleanStdout = cleanStdout.slice(0, pwdMarkerIndex);
-      if (isWithinDirectory(pwdLine, workspaceDir)) {
-        const rel = path.relative(workspaceDir, pwdLine);
-        detectedNewCwd = rel ? rel : "~";
+    let stdout: string, stderr: string;
+    if (managed) {
+      const result = await runVercelSandboxTerminal({
+        command, cwd: path.relative(workspaceDir, currentRunDir),
+        timeoutMs: timeout, inputText: options.inputText,
+      }, { workspaceDir });
+      if ("error" in result || !result.ok || result.exitCode !== 0 || !result.workspaceSync) {
+        return { command, exitCode: "exitCode" in result ? result.exitCode || 1 : 126,
+          stdout: "stdout" in result ? result.stdout : "", stderr: "error" in result ? result.error : result.stderr,
+          executedAt: new Date().toISOString(), durationMs: Date.now()-start };
       }
+      ({stdout,stderr} = result);
+    } else {
+      const env = buildSanitizedSandboxEnv(process.env, workspaceDir, libraryDir, options.env);
+      if (options.inputText !== undefined) {
+        temporary = await temporaryInput(options.inputText);
+        env.IGSEEK_INPUT = temporary.file;
+      }
+      // Standalone cd is handled above. A trailing pwd masked every nonzero exit.
+      ({stdout,stderr} = await execAsync(`(\n${command}\n) < /dev/null`, {
+        cwd: currentRunDir, timeout, killSignal: "SIGKILL",
+        maxBuffer: 5 * 1024 * 1024, env, shell: SANDBOX_SHELL,
+      }));
     }
 
+    let cleanStdout = stdout || "";
     if (cleanStdout.endsWith("\n")) {
       cleanStdout = cleanStdout.slice(0, -1);
     }
@@ -689,20 +697,14 @@ HOME_URL="https://archlinux.org/"`,
       exitCode: 0,
       stdout: cleanStdout,
       stderr: stderr ? stderr.trim() : "",
-      newCwd: detectedNewCwd,
       createdFiles: createdFiles.length > 0 ? createdFiles : undefined,
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - start,
     };
   } catch (error: any) {
     const exitCode = typeof error.code === "number" ? error.code : 1;
-    let stdout = error.stdout ? String(error.stdout) : "";
+    const stdout = error.stdout ? String(error.stdout) : "";
     const stderr = error.stderr ? String(error.stderr).trim() : error.message || "Command failed";
-
-    const pwdMarkerIndex = stdout.indexOf("__FLOW_PWD__");
-    if (pwdMarkerIndex !== -1) {
-      stdout = stdout.slice(0, pwdMarkerIndex);
-    }
 
     return {
       command,
@@ -712,5 +714,7 @@ HOME_URL="https://archlinux.org/"`,
       executedAt: new Date().toISOString(),
       durationMs: Date.now() - start,
     };
+  } finally {
+    await temporary?.dispose();
   }
 }

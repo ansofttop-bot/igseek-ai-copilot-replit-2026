@@ -9,6 +9,7 @@ import type { ChromiumRequest } from "./chromium-workspace-browser";
 import { MANUAL_BROWSER_ACTIONS } from "./chromium-workspace-browser";
 import { isBrowserObservation, uncertainBrowserEffect, partialBrowserDownload } from "./browser-effect-receipts";
 import { publicUrl } from "./browser-public-network";
+import { reserveDownload } from "./browser-download";
 
 type Provider = Pick<typeof Sandbox, "get" | "create">;
 type Workspace = (
@@ -146,13 +147,14 @@ async function storeDownload(
     const dest = "/proc/self/fd/" + dir.fd;
     if ((await fs.realpath(dest)) !== path.resolve(workspaceDir, "downloads"))
       throw Error();
-    const out = path.join(dest, filename);
-    const file = await fs.open(out, "wx", 0o600);
+    const {file, out, savedPath} = await reserveDownload(dest, filename);
     let ok = false;
     try {
       signal.throwIfAborted();
       await file.writeFile(data);
+      signal.throwIfAborted();
       ok = true;
+      return savedPath;
     } finally {
       await file.close();
       if (!ok) await fs.unlink(out).catch(() => {});
@@ -184,7 +186,8 @@ export async function runVercelSandboxBrowser(
   if (!isVercelBrowserEnabled()) return unavailable();
   if (!actions.has(p.action))
     return failure("browser_invalid_action", "Unsupported browser action.");
-  if (p.action === "open" || p.action === "manual_open") {
+  const startsSession = p.action === "open" || (p.action === "download" && Boolean(p.url));
+  if (startsSession || p.action === "manual_open") {
     try {
       publicUrl(
         /^[a-z][a-z\d+.-]*:/i.test(p.url || "")
@@ -227,13 +230,13 @@ export async function runVercelSandboxBrowser(
         vm.status === "snapshotting"
       )
         return busy();
-      if (p.action !== "open")
+      if (!startsSession)
         return p.action === "status" ? {...idle,reason:"expired"} : failure("browser_expired","The previous private browser ended. Open a public page to start a new session.");
       await destroy(vm);
       vm = undefined;
     }
     if (!vm) {
-      if (p.action !== "open")
+      if (!startsSession)
         return p.action === "status" ? idle : noSession();
       // No source, secrets, managed credentials, drive, paid failover, or open port.
       // The untrusted page runs in Chromium's sandbox AND its own disposable microVM.
@@ -331,7 +334,7 @@ export async function runVercelSandboxBrowser(
     if (result.ok && result.action !== p.action) throw Error();
     if (result.ok && p.action === "download") {
       if (!confirmedDownloadName(result)) return uncertainBrowserEffect();
-      try { await storeDownload(
+      try { result.savedPath = await storeDownload(
         session,
         workspaceScope ?? scope,
         workspace,

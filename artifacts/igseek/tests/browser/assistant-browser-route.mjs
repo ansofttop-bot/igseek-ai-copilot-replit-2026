@@ -25,7 +25,7 @@ function credential() {
 }
 const stream=value=>new Response("data: "+JSON.stringify({choices:[value]})+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
 const stop=()=>stream({delta:{content:"Checked."},finish_reason:"stop"});
-async function drive(t,owner,thread,args={action:"status"}) {
+async function drive(t,owner,thread,args={action:"status"},prompt="Check the Debian browser status.") {
   const menus=[],receipts=[],cards=[],otherRequests=[];
   const fetchMock=t.mock.method(globalThis,"fetch",async(target,opts)=>{
     const dest=String(target);
@@ -45,14 +45,15 @@ async function drive(t,owner,thread,args={action:"status"}) {
   const result=await POST(new Request("http://127.0.0.1/api/index?__path=chat",{method:"POST",
     headers:{"content-type":"application/json",...(owner?{authorization:"Bearer "+credential()}:{})},
     body:JSON.stringify({workspace:"assistant",browserThreadId:thread,agent:"universal",model:"instinct",
-      messages:[{role:"user",content:"Check the Debian browser status."}]})}));
+      messages:[{role:"user",content:prompt}]})}));
   try {
   assert.equal(result.status,200);
   await readAssistantStream(result,new AbortController().signal,true,({event,data})=>{
     if(event==="browser_preview")cards.push(readBrowserPreview(data));
   });
   assert.deepEqual(otherRequests,[],"never send fixture credentials to an external request");
-  assert.ok(menus.length,"must exercise model/tool routing");
+  if(prompt==="Close browser") assert.equal(menus.length,0);
+  else assert.ok(menus.length,"must exercise model/tool routing");
   return {menus,receipts,cards};
   } finally { fetchMock.mock.restore(); }
 }
@@ -116,7 +117,8 @@ test("Assistant /api/chat: real rendered page and JPEG SSE preview never enter t
       assert.equal(result.receipts[0].imageBase64,undefined);
     }
   } finally {
-    const closed=await drive(t,true,thread,{action:"close"});
+    // Closing a persistent browser is a direct user action, never a model tool.
+    const closed=await drive(t,true,thread,undefined,"Close browser");
     assert.deepEqual(closed.cards,[{status:"closed"}]);
   }
 });

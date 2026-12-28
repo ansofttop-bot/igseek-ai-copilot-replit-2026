@@ -1,7 +1,14 @@
 // Test the compiled production entry point (after build.mjs --vercel-only).
 // Only the upstream responses are simulated. No live keys or image calls.
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+// Guest image counters must not leak between test runs or into a real store.
+const dir = await fs.mkdtemp(path.join(os.tmpdir(),"igseek-test-routing-"));
+process.env.DATA_DIR = dir;
+after(()=>fs.rm(dir,{recursive:true,force:true}));
 const host = "http://127.0.0.1:1/tool-routing-fixture";
 process.env.AIKEYS_API_KEY = "local-routing-fixture";
 process.env.AIKEYS_BASE_URL = host;

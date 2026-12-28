@@ -18,9 +18,9 @@ const MAX_OUTPUT = 16_000;
 const LIMIT = 80_000;
 type Provider = Pick<typeof Sandbox, "create">;
 type Workspace = { workspaceDir: string };
-type Params = { command: string; cwd?: string; timeoutMs?: number; signal?: AbortSignal };
+type Params = { command: string; inputPath?: string; inputText?: string; cwd?: string; timeoutMs?: number; signal?: AbortSignal };
 type Snapshot = { directories: string[]; files: Map<string, Buffer> };
-type ErrorResult = { ok: false; code: "terminal_unavailable"; error: string };
+type ErrorResult = { ok: false; code: "terminal_unavailable" | "terminal_input_missing"; error: string };
 const unavailable = (): ErrorResult => ({ok:false,code:"terminal_unavailable",error:"The isolated Linux terminal could not be started or its workspace safely synchronized. Use the existing files, try a smaller local task, or retry later."});
 export function isManagedTerminalEnabled(env = process.env) {
   return env.VERCEL === "1" && (env.IGSEEK_TERMINAL_BACKEND === "vercel-sandbox" ||
@@ -223,6 +223,17 @@ export async function runVercelSandboxTerminal(
     cwd=rel?"/workspace/"+rel:"/workspace";
     const root=workspace.workspaceDir;
     const before=await snapshotLocal(root,signal);
+    // Send data as a single environment argument, never as part of the shell program.
+    const inputEnv: string[] = [];
+    if (params.inputText !== undefined && (params.inputPath !== undefined ||
+        typeof params.inputText !== "string" || params.inputText.length > 65_536)) return unavailable();
+    if (params.inputPath !== undefined) {
+      const input = params.inputPath.replace(/^\/workspace\//, "").replace(/^\.\//, "");
+      if (!validRelative(input) || !before.files.has(input)) return {
+        ok:false,code:"terminal_input_missing",error:"No matching workspace input file. Check the previous savedPath.",
+      };
+      inputEnv.push("IGSEEK_INPUT=./" + path.posix.relative(cwd, "/workspace/" + input));
+    }
     const sdk=provider??(await import("@vercel/sandbox")).Sandbox;
     vm=await sdk.create({
       persistent:false,timeout:Math.min(LIMIT,timeout+30_000),resources:{vcpus:1},
@@ -235,10 +246,17 @@ export async function runVercelSandboxTerminal(
     const alias=await vm.runCommand({cmd:"/bin/ln",args:["-sT",WORK,"/workspace"],sudo:true,signal,timeoutMs:5000});
     if(alias.exitCode!==0)throw Error();
     if(before.files.size)await vm.writeFiles([...before.files].map(([name,content])=>({path:WORK+"/"+name,content,mode:0o600})),{signal});
+    if (params.inputText !== undefined) {
+      // Flow step output is client-supplied data. Keep it outside the exported
+      // workspace and out of shell syntax, command arguments and logs.
+      const file = "/tmp/igseek-input-" + randomUUID();
+      await vm.writeFiles([{path:file,content:Buffer.from(params.inputText),mode:0o600}],{signal});
+      inputEnv.push("IGSEEK_INPUT=" + file);
+    }
     const system=await vm.runCommand({cmd:"/bin/sh",args:["-c","if [ -r /etc/os-release ]; then . /etc/os-release; printf '%s' \"$PRETTY_NAME\"; fi"],signal,timeoutMs:5000});
     if(system.exitCode===0){const value=(await system.stdout()).trim().slice(0,160);if(value)os=value+" (isolated sandbox)";}
     const result=await vm.runCommand({
-      cmd:"/usr/bin/env",args:["-i","PATH=/usr/local/bin:/usr/bin:/bin","HOME=/workspace","IGSEEK_WORKSPACE=/workspace","PWD="+cwd,"LANG=C.UTF-8","TERM=dumb","/bin/bash","--noprofile","--norc","-c",command],
+      cmd:"/usr/bin/env",args:["-i","PATH=/usr/local/bin:/usr/bin:/bin","HOME=/workspace","IGSEEK_WORKSPACE=/workspace","PWD="+cwd,...inputEnv,"LANG=C.UTF-8","TERM=dumb","/bin/bash","--noprofile","--norc","-c",command],
       cwd:rel?WORK+"/"+rel:WORK,signal,timeoutMs:timeout,stdout:stdout.sink,stderr:stderr.sink,
     });
     exitCode=result.exitCode;
