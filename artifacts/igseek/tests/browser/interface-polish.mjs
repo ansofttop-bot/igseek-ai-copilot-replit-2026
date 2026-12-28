@@ -148,6 +148,27 @@ for (const [width, lang, theme, motion] of [
   });
 }
 
+test("dark canvas matches system chrome, with the same panel in chat, drawer and Wave", async t => {
+  const page = await open(t, 390, "ru", "dark", "reduce");
+  const background = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
+  const black = "rgb(0, 0, 0)";
+  for (const selector of ["html", "body", "#root", ".seek-root", "main.seek-shell"]) {
+    assert.equal(await background(selector), black, selector);
+  }
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#000000");
+  const manifest = await page.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]').href)).json());
+  assert.equal(manifest.theme_color, "#000000");
+  assert.equal(manifest.background_color, manifest.theme_color);
+
+  const panel = await background("form.seek-compose");
+  await page.locator(".seek-head .seek-round").click();
+  assert.equal(await background(".seek-drawer"), panel);
+  await page.keyboard.press("Escape");
+  await page.locator(".seek-head .seek-wave").click();
+  assert.equal(await background(".ig-wave-page .ig-page-card"), panel);
+  assert.equal(await background(".seek-root"), black);
+});
+
 test("chat lenses bend only the backdrop and respect accessibility settings", async t => {
   const page = await open(t, 320, "ru", "dark", "no-preference");
   const wave = page.locator(".seek-head .seek-wave");

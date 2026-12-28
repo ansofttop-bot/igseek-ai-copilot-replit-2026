@@ -10,7 +10,7 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  background: var(--seek-bg, #141518);
+  background: var(--seek-bg, #000000);
   color: var(--seek-ink, #fafafa);
   font: 700 31px/1.2 "Plus Jakarta Sans", system-ui, sans-serif;
   letter-spacing: -.055em;

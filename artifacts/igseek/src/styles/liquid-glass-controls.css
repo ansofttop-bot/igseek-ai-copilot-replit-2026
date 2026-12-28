@@ -7,7 +7,7 @@
       --glass-depth: 0 1px 2px rgb(20 16 24 / 9%), 0 5px 12px -4px rgb(20 16 24 / 16%);
     }
     .dark .seek-shell[data-page="chat"] {
-      --glass-fill: rgb(33 34 39 / 64%);
+      --glass-fill: color-mix(in srgb, var(--ig-ui-panel) 84%, transparent);
       --glass-depth: 0 1px 2px rgb(0 0 0 / 18%), 0 5px 12px -4px rgb(0 0 0 / 30%);
     }
 

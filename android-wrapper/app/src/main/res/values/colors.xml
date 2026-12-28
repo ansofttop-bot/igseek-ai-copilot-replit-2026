@@ -2,6 +2,6 @@
 <resources>
     <!-- Matches the web build background, so the launch window never flashes white. -->
     <color name="igseek_launch_bg">#F8F8FA</color>
-    <color name="igseek_launch_bg_dark">#09090B</color>
+    <color name="igseek_launch_bg_dark">#000000</color>
     <color name="igseek_brand">#EF4444</color>
 </resources>

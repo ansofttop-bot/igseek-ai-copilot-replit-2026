@@ -9,7 +9,7 @@ html.web-shell {
   background: var(--background);
 }
 
-html.web-shell body {
+html.web-shell:not(.dark) body {
   background:
     radial-gradient(ellipse at 18% 2%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 38rem),
     var(--background);

@@ -31,19 +31,7 @@
   --seek-raised: #e1e1e5;
 }
 :root.dark {
-  --seek-bg: #09090b;
-  --seek-ink: #f7f7f8;
-  --seek-muted: #a4a4ab;
-  --seek-panel: #232323;
-  --seek-secondary: #1d1d1d;
-  --seek-raised: #303030;
-  --seek-satin: linear-gradient(152deg, #ffffff08, transparent 68%), #202020;
-  --seek-rim: inset 0 0 0 1px var(--seek-line), inset 1px 1px 2px #ffffff0a, 0 2px 5px #0001;
-  --seek-floating: #262626ed;
-  --seek-shadow: 0 14px 40px #0005;
-  --seek-accent: var(--brand, #e52430);
-  --seek-link: color-mix(in srgb, var(--seek-accent) 72%, white);
-  --seek-bubble: #272727;
+  /* Surface, text and accent aliases are shared with portals in linear-system.css. */
   --seek-wash: 12%;
   --seek-wave: 0.9;
 }
@@ -1655,6 +1643,10 @@ html .seek-suggestions::-webkit-scrollbar-track {
   --background: var(--seek-secondary);
   --foreground: var(--seek-ink);
   --muted-foreground: var(--seek-muted);
+}
+.dark .seek-root .ig-profile-panel {
+  --surface: var(--ig-ui-sunken);
+  --surface-elevated: var(--ig-ui-panel);
 }
 .seek-shell .seek-compose:has(.seek-send):not([data-expanded="true"]) textarea {
   padding-inline-start: 45px;

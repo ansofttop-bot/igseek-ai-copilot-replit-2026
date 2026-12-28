@@ -86,8 +86,8 @@ html.apk-shell .apk-dock-panel {
 }
 
 html.apk-shell.dark .apk-dock-panel {
-  background: rgba(20, 20, 25, 0.96);
-  border-color: rgba(255, 255, 255, 0.11);
+  background: var(--apk-panel-bg);
+  border-color: var(--apk-panel-border);
 }
 
 html.apk-shell.light .apk-dock-panel,
@@ -109,10 +109,6 @@ html.apk-shell {
   --apk-dock-height: 62px;
   --apk-dock-inset: 8px;
   --apk-card-radius: 20px;
-  --apk-panel-bg: rgba(19, 19, 23, 0.94);
-  --apk-panel-border: rgba(255, 255, 255, 0.085);
-  --apk-composer-bg: rgba(21, 21, 26, 0.96);
-  --apk-composer-border: rgba(255, 255, 255, 0.11);
   /* Default to the light palette; `.dark` below opts into dark. Declaring
      `dark` here made a light page claim a dark color-scheme whenever the
      inline theme script had not run yet. */
@@ -121,17 +117,11 @@ html.apk-shell {
 }
 
 html.apk-shell.dark {
-  --background: #09090B;
-  --foreground: #F4F4F6;
-  --surface: #131317;
-  --surface-elevated: #17171C;
-  --muted-foreground: #8A8A96;
-  --border: rgba(255, 255, 255, 0.085);
-  --apk-sidebar-bg: #0E0E11;
-  --apk-panel-bg: rgba(19, 19, 23, 0.94);
-  --apk-panel-border: rgba(255, 255, 255, 0.085);
-  --apk-composer-bg: rgba(21, 21, 26, 0.96);
-  --apk-composer-border: rgba(255, 255, 255, 0.11);
+  --apk-sidebar-bg: var(--ig-ui-panel);
+  --apk-panel-bg: var(--ig-ui-haze);
+  --apk-panel-border: var(--ig-ui-edge);
+  --apk-composer-bg: var(--ig-ui-panel);
+  --apk-composer-border: var(--ig-ui-edge);
   color-scheme: dark;
 }
 
@@ -911,7 +901,7 @@ html.apk-shell .apk-theme-preview-window {
 }
 
 html.apk-shell .apk-theme-preview.is-dark .apk-theme-preview-window {
-  background: #09090B;
+  background: #000000;
 }
 
 html.apk-shell .apk-theme-preview.is-light .apk-theme-preview-window {

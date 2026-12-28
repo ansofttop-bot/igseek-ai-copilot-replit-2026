@@ -56,7 +56,13 @@ for(const [width,height,lang,theme,reduce] of [
   }));
   assert.equal(styles.gap,"8px");
   assert.ok(styles.buttons.every(b=>b.radius===99 && b.height>=44 && b.whiteSpace==="nowrap"),JSON.stringify(styles.buttons));
-  assert.ok(styles.buttons.every(b=>b.bg===(theme==="dark"?"rgb(46, 46, 46)":"rgb(245, 245, 246)")));
+  const expected=theme==="dark"?"rgb(17, 17, 17)":"rgb(245, 245, 246)";
+  assert.ok(styles.buttons.every(b=>b.bg===expected));
+  if(theme==="dark"){
+    for(const selector of [".ig-welcome-card","form.seek-compose"]){
+      assert.equal(await page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor),expected,selector);
+    }
+  }
   if(width<600) assert.equal(styles.scrollable,true);
   assert.ok(styles.buttons.every(b=>b.title));
   if(!reduce) await page.waitForFunction(()=>window.__chipEntries>0);

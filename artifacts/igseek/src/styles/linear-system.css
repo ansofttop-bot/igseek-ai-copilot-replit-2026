@@ -50,24 +50,25 @@
   --ig-ui-motion: var(--ig-motion-fast, 120ms) var(--ig-motion-ease-out, ease-out);
 }
 :root.dark {
-  --ig-ui-bg: #141518;
-  --ig-ui-panel: #202226;
-  --ig-ui-sunken: #101114;
-  --ig-ui-hover: #2b2e34;
-  --ig-ui-selected: #353942;
-  --ig-ui-border: #34383f;
-  --ig-ui-edge: rgb(220 229 255 / 12%);
-  --ig-ui-sheen: rgb(245 248 255 / 5%);
-  --ig-ui-elevation: inset 0 1px var(--ig-ui-sheen), 0 2px 4px rgb(0 0 0 / 8%), 0 10px 24px -12px rgb(0 0 0 / 25%);
-  --ig-ui-haze: rgb(37 39 44 / 84%);
-  --ig-ui-rim: rgb(255 255 255 / 9%);
+  /* The canvas stays black. Only depth and interaction change the neutral tone. */
+  --ig-ui-bg: #000000;
+  --ig-ui-sunken: #090909;
+  --ig-ui-panel: #111111;
+  --ig-ui-hover: #1a1a1a;
+  --ig-ui-selected: #242424;
+  --ig-ui-border: #292929;
+  --ig-ui-edge: rgb(255 255 255 / 10%);
+  --ig-ui-sheen: transparent;
+  --ig-ui-elevation: 0 2px 4px rgb(0 0 0 / 8%), 0 10px 24px -12px rgb(0 0 0 / 25%);
+  --ig-ui-haze: color-mix(in srgb, var(--ig-ui-panel) 92%, transparent);
+  --ig-ui-rim: transparent;
   --ig-ui-lift: 0 3px 8px rgb(0 0 0 / 12%), 0 18px 48px -10px rgb(0 0 0 / 47%);
-  --ig-ui-border-strong: #505661;
-  --ig-ui-field-edge: #797981;
-  --ig-ui-text: #f7f7f8;
-  --ig-ui-secondary: #dbdee5;
-  --ig-ui-muted: #afb6c2;
-  --ig-ui-inverse: #181819;
+  --ig-ui-border-strong: #414141;
+  --ig-ui-field-edge: #808080;
+  --ig-ui-text: #f7f7f7;
+  --ig-ui-secondary: #dddddd;
+  --ig-ui-muted: #b3b3b3;
+  --ig-ui-inverse: var(--ig-ui-sunken);
   --ig-ui-focus: #8caaff;
   --ig-ui-danger: #ff9a9d;
   --ig-ui-on-danger: #381014;

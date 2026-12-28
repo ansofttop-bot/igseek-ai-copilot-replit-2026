@@ -41,7 +41,7 @@ class MainActivity : AppCompatActivity() {
     private var splashOverlay: View? = null
     private var splashHidden = false
     private var pageLoaded = false
-    private var bodyBg: Int = Color.parseColor("#09090B")
+    private var bodyBg: Int = Color.BLACK
     private var pendingAudio: PermissionRequest? = null
     private val requestAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         val request = pendingAudio ?: return@registerForActivityResult
@@ -77,9 +77,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildBiometricLockOverlay(): View {
         val dark = isDarkThemeChosen()
-        val bg = Color.parseColor(if (dark) "#09090B" else "#F8F8FA")
-        val fg = Color.parseColor(if (dark) "#F4F4F6" else "#09090B")
-        val muted = Color.parseColor(if (dark) "#8A8A96" else "#71717A")
+        val bg = themeBackground(dark)
+        val fg = Color.parseColor(if (dark) "#F7F7F7" else "#09090B")
+        val muted = Color.parseColor(if (dark) "#B3B3B3" else "#71717A")
         val accent = Color.parseColor(if (dark) "#E52430" else "#09090B")
         val pad = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 28f, resources.displayMetrics
@@ -335,13 +335,16 @@ class MainActivity : AppCompatActivity() {
     private fun isDarkThemeChosen(): Boolean =
         themePrefs.getString("igseek:theme", null) != "light"
 
+    private fun themeBackground(dark: Boolean): Int =
+        getColor(if (dark) R.color.igseek_launch_bg_dark else R.color.igseek_launch_bg)
+
     /**
      * Window chrome follows the same palette as the web build, so the status and
      * navigation bars do not change colour at the moment the WebView takes over.
      */
     private fun applyWindowChrome() {
         val dark = isDarkThemeChosen()
-        bodyBg = Color.parseColor(if (dark) "#09090B" else "#F8F8FA")
+        bodyBg = themeBackground(dark)
         window.setBackgroundDrawable(ColorDrawable(bodyBg))
         window.decorView.setBackgroundColor(bodyBg)
         if (::rootLayout.isInitialized) rootLayout.setBackgroundColor(bodyBg)
@@ -367,9 +370,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun buildSplashOverlay(): View {
         val dark = isDarkThemeChosen()
-        val bg = Color.parseColor(if (dark) "#09090B" else "#F8F8FA")
-        val fg = Color.parseColor(if (dark) "#F4F4F6" else "#09090B")
-        val muted = Color.parseColor(if (dark) "#8A8A96" else "#71717A")
+        val bg = themeBackground(dark)
+        val fg = Color.parseColor(if (dark) "#F7F7F7" else "#09090B")
+        val muted = Color.parseColor(if (dark) "#B3B3B3" else "#71717A")
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

@@ -112,11 +112,14 @@ class ChromeTest {
                 assertEquals("28", evaluate("document.querySelectorAll('.ig-ux-waveform span').length"))
                 assertEquals("true", evaluate("document.querySelector('.ig-wave-primary').getBoundingClientRect().right <= innerWidth + 1"))
                 val light = mode == "light"
-                // The current Linear neutral accent is --ig-ui-text, not the retired red/ink palette.
-                val expected = if (light) "rgb(24, 24, 24)" else "rgb(247, 247, 248)"
+                if (!light) {
+                    assertEquals("\"rgb(0, 0, 0)\"", evaluate("getComputedStyle(document.querySelector('.seek-root')).backgroundColor"))
+                }
+                // The default Wave action follows the neutral text color.
+                val expected = if (light) "rgb(25, 27, 32)" else "rgb(247, 247, 247)"
                 assertEquals("\"$expected\"", evaluate("getComputedStyle(document.querySelector('.ig-wave-primary')).backgroundColor"))
                 scenario.onActivity { activity ->
-                    val color = Color.parseColor(if (light) "#F8F8FA" else "#09090B")
+                    val color = if (light) Color.parseColor("#F8F8FA") else Color.BLACK
                     assertEquals(color, activity.window.statusBarColor)
                     assertEquals(color, activity.window.navigationBarColor)
                 }
@@ -157,7 +160,7 @@ class ChromeTest {
                     scenario.onActivity { activity ->
                         val window = activity.window
                         val light = mode == "light"
-                        val expected = Color.parseColor(if (light) "#F8F8FA" else "#09090B")
+                        val expected = if (light) Color.parseColor("#F8F8FA") else Color.BLACK
                         assertEquals(expected, window.statusBarColor)
                         assertEquals(expected, window.navigationBarColor)
                         val controller = WindowInsetsControllerCompat(window, window.decorView)

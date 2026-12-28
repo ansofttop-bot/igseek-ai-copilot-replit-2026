@@ -11811,7 +11811,7 @@ function ProfileModal({
         </button>
 
         <div className="flex items-center gap-3 border-b border-border/70 pb-4 shrink-0 pr-8">
-          <div className="relative h-10 w-10 shrink-0 rounded-full bg-brand flex items-center justify-center text-xs font-bold text-white shadow-md">
+          <div className="relative h-10 w-10 shrink-0 rounded-full bg-brand flex items-center justify-center text-xs font-bold text-primary-foreground shadow-md">
             {initials}
           </div>
           <div className="min-w-0">
@@ -12402,7 +12402,7 @@ function ProfileModal({
           </button>
           <button
             onClick={handleSave}
-            className="rounded-xl bg-foreground text-background dark:bg-[var(--brand)] dark:text-white hover:opacity-90 px-5 py-2 text-xs font-bold transition-all shadow-md cursor-pointer"
+            className="rounded-xl bg-foreground text-background dark:bg-brand dark:text-primary-foreground hover:opacity-90 px-5 py-2 text-xs font-bold transition-all shadow-md cursor-pointer"
           >
             {t("Save")}
           </button>

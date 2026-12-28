@@ -314,7 +314,7 @@ export function syncSystemChromeForTheme(theme: Theme) {
   if (typeof document === "undefined") return;
   const isDark = theme === "dark";
   const root = document.documentElement;
-  const bg = isDark ? "#141518" : "#F8F9FB";
+  const bg = isDark ? "#000000" : "#F8F9FB";
   root.style.setProperty("--ig-window-bg", bg);
 
   root.style.colorScheme = isDark ? "dark" : "only light";
