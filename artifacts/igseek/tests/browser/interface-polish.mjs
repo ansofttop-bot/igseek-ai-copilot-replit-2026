@@ -157,27 +157,25 @@ test("chat lenses bend only the backdrop and respect accessibility settings", as
   assert.match(await wave.evaluate(lens), /url\(.*seek-glass-rim-/);
   assert.equal(await wave.locator("svg").evaluate(el => getComputedStyle(el).filter), "none");
 
-  // The same blur and highlights, with and without displacement, on a patterned backdrop.
+  // The same frosted surface, with and without displacement, on a patterned backdrop.
   await page.addStyleTag({ content: ".seek-head { background: repeating-linear-gradient(90deg, teal 0 10px, gold 10px 20px) !important }" });
   const refracted = await wave.screenshot({ animations: "disabled" });
   const flat = await page.addStyleTag({ content: ".seek-head .seek-wave { --seek-glass-refraction: blur(0px) !important }" });
   assert.ok(!refracted.equals(await wave.screenshot({ animations: "disabled" })));
   await flat.evaluate(el => el.remove());
-  const spot = el => el.style.getPropertyValue("--glass-x");
-  await wave.dispatchEvent("pointermove");
-  assert.ok(await wave.evaluate(spot));
-  await wave.dispatchEvent("pointerleave");
+  const surface = el => [getComputedStyle(el, "::before").backgroundImage, getComputedStyle(el, "::after").content];
+  assert.deepEqual(await wave.evaluate(surface), ["none", "none"]);
   // The keyboard may be open, so a touch must work even without a native :active state.
   const plus = page.locator("form.seek-compose > .seek-plus");
   await plus.dispatchEvent("pointerdown", { pointerType: "touch", buttons: 1 });
   await page.waitForFunction(() => new DOMMatrix(getComputedStyle(
     document.querySelector(".seek-plus"), "::before").transform).d < .95);
+  assert.deepEqual(await plus.evaluate(surface), ["none", "none"]);
   await plus.dispatchEvent("pointercancel", { pointerType: "touch" });
-  assert.equal(await plus.evaluate(spot), "");
   assert.equal(await plus.getAttribute("data-glass-pressed"), null);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await wave.dispatchEvent("pointermove");
-  assert.equal(await wave.evaluate(spot), "");
+  await wave.dispatchEvent("pointerdown", { pointerType: "touch" });
+  assert.equal(await wave.getAttribute("data-glass-pressed"), null);
 
   const form = page.locator("form.seek-compose");
   await form.locator("textarea").fill("Длинный черновик ".repeat(10));
@@ -214,6 +212,21 @@ test("a glass press only stretches the surface of the targeted control", async t
   await page.waitForFunction(() => new DOMMatrix(getComputedStyle(
     document.querySelector(".seek-wave"), "::before").transform).a > 1.03);
   assert.ok(await wave.evaluate(scale) > idle);
+  // Wait for both the CSS lift and the independently animated refraction.
+  await wave.evaluate(async el => {
+    await Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const ref = el.style.getPropertyValue("--seek-glass-refraction").match(/#([\w-]+)/)[1];
+    const lens = document.getElementById(ref).querySelector("feDisplacementMap");
+    let previous;
+    do {
+      previous = lens.scale.baseVal;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    } while (previous !== lens.scale.baseVal);
+  });
+  // Moving across an already lifted button must not paint a travelling highlight.
+  const left = await wave.screenshot();
+  await page.mouse.move(rect.x + rect.width - 8, rect.y + rect.height - 13);
+  assert.ok(left.equals(await wave.screenshot()));
   await page.mouse.down();
   await page.waitForFunction(() => {
     const m = new DOMMatrix(getComputedStyle(document.querySelector(".seek-wave"), "::before").transform);

@@ -175,25 +175,18 @@ export function bindLiquidGlassRim(chat: HTMLElement) {
     else if (!svg.isConnected) document.body.append(svg);
   };
   const size = typeof ResizeObserver === "function" ? new ResizeObserver(refresh) : null;
-  const at = (value: number) => Math.min(100, Math.max(0, value * 100)) + "%";
-  const reflect = (event: PointerEvent) => {
+  const updatePressure = (event: PointerEvent) => {
     if (reduceTransparency.matches || motion.matches) return;
     const target = event.currentTarget as HTMLButtonElement;
     if (event.type === "pointerup" && event.pointerType === "touch") return reset(target);
-    const { left, top, width, height } = target.getBoundingClientRect();
-    if (!width || !height) return;
-    target.style.setProperty("--glass-x", at((event.clientX - left) / width));
-    target.style.setProperty("--glass-y", at((event.clientY - top) / height));
     // Touch browsers can defer :active until the tap is released. Track contact
     // without preventing the composer's own focus, recording or long-press logic.
-    const pressed = event.type === "pointerdown" || (event.type === "pointermove" && event.buttons === 1);
+    const pressed = event.type === "pointerdown" || (event.type === "pointerenter" && event.buttons === 1);
     target.toggleAttribute("data-glass-pressed", pressed);
     lenses.get(target)?.swell(pressed ? 1.55 : 1.32, pressed ? 95 : 230);
   };
   function reset(button: HTMLButtonElement) {
     button.removeAttribute("data-glass-pressed");
-    button.style.removeProperty("--glass-x");
-    button.style.removeProperty("--glass-y");
     lenses.get(button)?.swell(1, motion.matches ? 0 : 230);
   }
   const leave = (event: PointerEvent) => reset(event.currentTarget as HTMLButtonElement);
@@ -203,9 +196,9 @@ export function bindLiquidGlassRim(chat: HTMLElement) {
   };
   const detach = (button: HTMLButtonElement) => {
     size?.unobserve(button);
-    button.removeEventListener("pointermove", reflect);
-    button.removeEventListener("pointerdown", reflect);
-    button.removeEventListener("pointerup", reflect);
+    button.removeEventListener("pointerenter", updatePressure);
+    button.removeEventListener("pointerdown", updatePressure);
+    button.removeEventListener("pointerup", updatePressure);
     button.removeEventListener("pointerleave", leave);
     button.removeEventListener("pointercancel", leave);
     removeLens(button);
@@ -222,9 +215,9 @@ export function bindLiquidGlassRim(chat: HTMLElement) {
       if (buttons.has(button)) continue;
       buttons.add(button);
       size?.observe(button, { box: "border-box" });
-      button.addEventListener("pointermove", reflect, { passive: true });
-      button.addEventListener("pointerdown", reflect, { passive: true });
-      button.addEventListener("pointerup", reflect, { passive: true });
+      button.addEventListener("pointerenter", updatePressure, { passive: true });
+      button.addEventListener("pointerdown", updatePressure, { passive: true });
+      button.addEventListener("pointerup", updatePressure, { passive: true });
       button.addEventListener("pointerleave", leave);
       button.addEventListener("pointercancel", leave);
     }
