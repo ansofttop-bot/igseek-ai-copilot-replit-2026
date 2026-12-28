@@ -83,7 +83,8 @@ import { firebaseClient as supabase, readLocalCollection, getDeletedDocIds, isEm
 import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
-import { AuthCard } from "@/components/auth/AuthCard";
+import { AccountPage } from "@/components/landing/AccountPage";
+import { AuthCard, AuthScreen } from "@/components/auth/AuthCard";
 import { LegalDocModal, type LegalDocType } from "@/components/auth/LegalDocModal";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { sanitizeErrorForUser } from "@/lib/error-sanitizer";
@@ -389,7 +390,7 @@ const AGENTS: { id: AgentId; name: string; tag: string; description: string }[] 
 ];
 
 type Plan = "free" | "pro";
-type User = { id: string; name: string; email: string; plan: Plan; since: string } | null;
+type User = { id: string; name: string; avatar?: string; email: string; plan: Plan; since: string } | null;
 
 type GeneratedImage = {
   id: string;
@@ -796,6 +797,15 @@ function Index() {
   const [theme, setTheme] = useTheme();
   const [accent, setAccent] = useAccent();
   const [needsAccentOnboarding, setNeedsAccentOnboarding] = useState(false);
+  const [requestedPlan,setRequestedPlan] = useState<"pro"|"ultra">();
+  useEffect(()=>{
+    // This is a navigation hint only. The existing license flow decides entitlement.
+    if (!search.plan || !user || isGuest || !authReady || needsAccentOnboarding) return;
+    setRequestedPlan(search.plan);
+    openProfileTab("subscription");
+    setShowRegProOffer(false);
+    void router.navigate({to:"/app", search:{...search,plan:undefined},replace:true});
+  },[search.plan,user?.id,isGuest,authReady,needsAccentOnboarding]);
   const pendingOnboardingUidRef = useRef<string | null>(null);
   const [lang, setLang] = useState<LangCode>(readStoredLang);
   const [langOpen, setLangOpen] = useState(false);
@@ -1194,7 +1204,7 @@ function Index() {
       const justRegistered = window.localStorage.getItem("igseek:just_registered_uid");
       if (justRegistered && (justRegistered === "1" || justRegistered === uid)) {
         window.localStorage.removeItem("igseek:just_registered_uid");
-        if (!hasSeenRegistrationProOffer(uid)) {
+        if (!search.plan && !hasSeenRegistrationProOffer(uid)) {
           setShowRegProOffer(true);
         }
       }
@@ -1621,7 +1631,7 @@ function Index() {
           if (cancelled) return;
 
           const profileSelect =
-            "display_name, plan, pro_lifetime, proLifetime, subscription_status, subscriptionStatus, subscription_txn_id, subscriptionTxnId, subscription_proof, subscriptionProof, subscription_expires_at, subscriptionExpiresAt, created_at, theme, lang, model, agent, ai_style, ai_creativity, ai_length, accent, needs_accent_onboarding, defaults_v2_migrated, prompt_usage, promptUsage";
+            "display_name, avatar_data, plan, pro_lifetime, proLifetime, subscription_status, subscriptionStatus, subscription_txn_id, subscriptionTxnId, subscription_proof, subscriptionProof, subscription_expires_at, subscriptionExpiresAt, created_at, theme, lang, model, agent, ai_style, ai_creativity, ai_length, accent, needs_accent_onboarding, defaults_v2_migrated, prompt_usage, promptUsage";
           let profileTimedOut = false;
           const firstRes = await Promise.race([
             supabase.from("profiles").select(profileSelect).eq("id", authUser.id).maybeSingle(),
@@ -1678,6 +1688,7 @@ function Index() {
           setUser({
             id: authUser.id,
             name: fallbackName,
+            avatar: typeof profile?.avatar_data==="string" && profile.avatar_data.startsWith("data:image/jpeg;base64,") ? profile.avatar_data : undefined,
             email: authUser.email ?? "",
             plan: resolvedPlan,
             since: profile?.created_at ?? new Date().toISOString(),
@@ -2150,16 +2161,16 @@ function Index() {
     setProfileOpen(false);
   };
 
-  const updateUser = async (patch: Partial<NonNullable<User>>) => {
-    if (!user) return;
-    const next = { ...user, ...patch };
-    setUser(next);
-    if (patch.plan) {
-      await supabase.from("profiles").update({ plan: patch.plan }).eq("id", user.id);
-    }
-    if (patch.name) {
-      await supabase.from("profiles").update({ display_name: patch.name }).eq("id", user.id);
-    }
+  const updateUser = async (patch: {name?: string; avatar?: string}) => {
+    if (!user || isGuest) return;
+    const owner=user.id;
+    if (!owner.startsWith("local_") && subscriptionFirebaseAuth.currentUser?.uid !== owner) throw Error("Session changed");
+    const result = await supabase.from("profiles").update({
+      ...(patch.name ? {display_name:patch.name} : {}),
+      ...(patch.avatar ? {avatar_data:patch.avatar} : {}),
+    }).eq("id",owner);
+    if (result.error) throw result.error;
+    setUser(previous=>previous?.id===owner?{...previous,...patch}:previous);
   };
 
   const handleAuthed = () => {
@@ -4180,11 +4191,7 @@ function Index() {
   if (!user) {
     return (
       <TContext.Provider value={t}>
-        <main className="ig-auth-screen">
-          <AuthCard
-            onSuccess={() => syncSessionNow()}
-          />
-        </main>
+        <AuthScreen onSuccess={() => syncSessionNow()} />
       </TContext.Provider>
     );
   }
@@ -5373,6 +5380,7 @@ function Index() {
             isGuest={isGuest}
             usageUid={usageUid}
             initialTab={profileInitialTab}
+            requestedPlan={requestedPlan}
             subscription={subscriptionState}
             getToken={getSubscriptionAuthToken}
             onSubscriptionChange={(next) => applySubscriptionState(next, user.id)}
@@ -5380,7 +5388,7 @@ function Index() {
               setProfileOpen(false);
               setAuthOpen(true);
             }}
-            onClose={() => setProfileOpen(false)}
+            onClose={() => {setProfileOpen(false);setRequestedPlan(undefined)}}
             onOpenDrawer={() => { setProfileOpen(false); setMobileNavOpen(true); }}
             onOpenAssistant={() => { setProfileOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); }}
             nativeLayout={apkRuntime}
@@ -5455,7 +5463,7 @@ function Index() {
               } catch {
               }
               toast.success(t("Accent color saved"));
-              if (!subscriptionState.isPro && !hasSeenRegistrationProOffer(user.id)) {
+              if (!search.plan && !subscriptionState.isPro && !hasSeenRegistrationProOffer(user.id)) {
                 setShowRegProOffer(true);
               }
             }}
@@ -11642,6 +11650,7 @@ function ProfileModal({
   isGuest = false,
   usageUid = "guest",
   initialTab = "settings",
+  requestedPlan,
   subscription = DEFAULT_FREE_SUBSCRIPTION,
   getToken,
   onSubscriptionChange,
@@ -11662,6 +11671,7 @@ function ProfileModal({
   user: NonNullable<User>;
   isGuest?: boolean;
   usageUid?: string;
+  requestedPlan?: "pro" | "ultra";
   initialTab?: "settings" | "personalization" | "subscription" | "account";
   subscription?: ClientSubscriptionState;
   getToken?: (forceRefresh?: boolean) => Promise<string>;
@@ -11673,7 +11683,7 @@ function ProfileModal({
   onOpenDrawer?: () => void;
   onOpenAssistant?: () => void;
   onLanguageChange?: (lang: LangCode) => void;
-  onUpdate?: (patch: Partial<NonNullable<User>>) => void;
+  onUpdate: (patch: {name?:string; avatar?:string}) => Promise<void>;
   model?: ModelId;
   onModelChange?: (m: ModelId) => void;
   onAgentChange?: (a: AgentId) => void;
@@ -11788,6 +11798,15 @@ function ProfileModal({
     }
   };
 
+  const [advanced,setAdvanced]=useState(false);
+  const [selectedPlan,setSelectedPlan]=useState(requestedPlan);
+  if (activeTab==="account" && !advanced && !isGuest) {
+    return <AccountPage key={user.id} user={user} subscription={subscription} close={onClose}
+      advanced={()=>setAdvanced(true)} signOut={onSignOut} update={onUpdate}
+      onLanguage={onLanguageChange}
+      activate={plan=>{setSelectedPlan(plan);setActiveTab("subscription")}} />;
+  }
+
   if (nativeLayout) {
     if (activeTab === "subscription") {
       return (
@@ -11798,6 +11817,7 @@ function ProfileModal({
           </header>
           <div className="apk-settings-scroll">
             <SubscriptionPanel
+              selectedPlan={selectedPlan}
               uid={user.id}
               email={user.email}
               isGuest={Boolean(isGuest)}
@@ -11913,7 +11933,7 @@ function ProfileModal({
             </button>
             <button
               aria-pressed={activeTab === "account"}
-              onClick={() => setActiveTab("account")}
+              onClick={() => {setAdvanced(false);setActiveTab("account")}}
               className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
                 activeTab === "account" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
               }`}
@@ -12293,6 +12313,7 @@ function ProfileModal({
             </div>
           ) : activeTab === "subscription" ? (
             <SubscriptionPanel
+              selectedPlan={selectedPlan}
               uid={user.id}
               email={user.email}
               isGuest={Boolean(isGuest)}

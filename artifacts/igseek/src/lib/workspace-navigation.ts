@@ -10,9 +10,10 @@ export function isWorkspaceTarget(value: unknown): value is WorkspaceTarget {
 }
 
 export function validateWorkspaceSearch(search: Record<string, unknown>): {
-  tab?: WorkspaceTarget; mode?: "plans"; assistant?: 1;
+  plan?: "ultra" | "pro"; tab?: WorkspaceTarget; mode?: "plans"; assistant?: 1;
 } {
   return {
+    ...(search.plan === "pro" || search.plan === "ultra" ? { plan: search.plan as "pro" | "ultra" } : {}),
     ...(isWorkspaceTarget(search.tab) ? { tab: search.tab } : {}),
     ...(search.mode === "plans" ? { mode: "plans" as const } : {}),
     ...(String(search.assistant) === "1" ? { assistant: 1 as const } : {}),

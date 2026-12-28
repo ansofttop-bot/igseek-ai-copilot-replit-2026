@@ -25,6 +25,7 @@ import { localeFor, type LangCode } from "@/lib/i18n";
  * and clean Free / Pro / Ultra capability breakdown.
  */
 interface SubscriptionPanelProps {
+  selectedPlan?: "pro" | "ultra";
   uid: string;
   email?: string;
   isGuest: boolean;
@@ -37,6 +38,7 @@ interface SubscriptionPanelProps {
 }
 
 export function SubscriptionPanel({
+  selectedPlan,
   uid,
   isGuest,
   lang,
@@ -222,6 +224,10 @@ export function SubscriptionPanel({
 
   return (
     <div className="ig-plan-panel ig-license space-y-5">
+      {selectedPlan && <p className="text-sm font-medium">
+        {isRu ? "Активация" : "Activate"} IGseek {selectedPlan === "pro" ? "Pro" : "Ultra"}.{" "}
+        {isRu ? "Тариф и срок определяются ключом." : "Your key determines the plan and duration."}
+      </p>}
       {/* 1. Active Plan Status Bar */}
       <section className="rounded-xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-4">

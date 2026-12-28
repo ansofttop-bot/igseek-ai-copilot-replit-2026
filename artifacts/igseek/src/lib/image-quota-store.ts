@@ -64,7 +64,7 @@ function normalize(state: State, kind: Kind, now: number) {
 
 // Compare and swap the complete previous state. A concurrent writer forces a
 // fresh read. Never retry an ambiguous network failure or switch stores mid-call.
-async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: number) => T): Promise<T> {
+async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: number) => T, readOnly = false): Promise<T> {
   const supabase = getSupabaseRestConfig();
   const config = supabase
     ? { url: supabase.url + "/rest/v1/rpc/igseek_image_quota_cas", token: supabase.key }
@@ -99,7 +99,7 @@ async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: nu
     const now = Date.now();
     normalize(state, kind, now);
     const result = fn(state, now);
-    if (JSON.stringify(previous) === JSON.stringify(state)) return result;
+    if (readOnly || JSON.stringify(previous) === JSON.stringify(state)) return result;
     const ok = supabase
       ? (await send({ ...params, p_previous: previous, p_next: state })) === true
       : (await send(["EVAL", cas, 1, key, raw ?? "", JSON.stringify(state)])).result === 1;
@@ -142,6 +142,27 @@ async function mutate<T>(actor: string, kind: Kind, fn: (s: State, now: number) 
     c.release();
   }
 }
+/** Reads the very same window as the generation route without allocating a slot. */
+export async function readImageQuota(actor: string, kind: Kind) {
+  const limit = kind === "free" ? DAILY_PHOTO_LIMIT : PRO_HOURLY_PAID_IMAGE_LIMIT;
+  const store = remoteStore();
+  if (store === "local") {
+    const used = kind === "free" ? checkServerPhotoQuota(actor).used : evaluateProHourlyImageRoute(actor).countInLastHour;
+    return { kind, limit, used };
+  }
+  const snapshot = (state: State) => ({ kind, limit, used: state.slots.length });
+  if (store !== "postgres") return mutateRemote(actor, kind, snapshot, true);
+  await init();
+  const { rows } = await getPostgresPool().query(
+    "SELECT state, (EXTRACT(EPOCH FROM clock_timestamp())*1000)::bigint AS now FROM igseek_image_quota_v2 WHERE actor=$1 AND kind=$2",
+    [actor, kind],
+  );
+  if (!rows.length) return { kind, limit, used: 0 };
+  const state = rows[0].state as State;
+  normalize(state, kind, Number(rows[0].now));
+  return snapshot(state);
+}
+
 export async function reserveImageSlot(actor: string, kind: Kind): Promise<Reservation> {
   const limit = kind === "free" ? DAILY_PHOTO_LIMIT : PRO_HOURLY_PAID_IMAGE_LIMIT;
   if (remoteStore() === "local") {

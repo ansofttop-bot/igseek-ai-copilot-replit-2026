@@ -34,23 +34,26 @@ async function setup(t,width,theme) {
 }
 for(const width of [360,390,768,1440]) for(const theme of ["light","dark"]) test(`public account ${width}px, ${theme}`,async t => {
   const {p,errors} = await setup(t,width,theme);
-  await p.goto(origin+"/login"); const card=p.locator(".ig-linear-account"); await card.waitFor();
+  await p.goto(origin+"/login"); const card=p.locator(".site-form"); await card.waitFor();
   await p.waitForFunction(choice=>document.documentElement.classList.contains(choice),theme);
-  assert.equal(await card.getByRole("heading",{level:1}).innerText(),"Sign in");
-  assert.ok(await card.locator(".ig-account-mark").evaluate(el=>getComputedStyle(el).maskImage!=="none"));
-  assert.equal(await card.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"18px");
-  const email=card.getByRole("button",{name:"Sign in with email",exact:true});
-  assert.equal(await email.evaluate(el=>getComputedStyle(el).borderTopLeftRadius),"12px");
-  const edge=await email.evaluate(el=>{const s=getComputedStyle(el);return [s.borderTopWidth,s.borderTopStyle,s.borderTopColor]});
-  assert.equal(edge[0],"1px"); assert.equal(edge[1],"solid"); assert.notEqual(edge[2],"rgba(0, 0, 0, 0)");
-  await email.focus(); await p.keyboard.press("Enter");
-  await card.getByLabel("Email",{exact:true}).fill("visitor@example.invalid");
+  assert.equal(await card.getByRole("heading",{level:1}).innerText(),"Sign in to IGseek AI");
+  assert.ok(await p.locator(".site-brand .ig-account-mark").evaluate(el=>getComputedStyle(el).maskImage!=="none"));
+  await p.locator(".site-ribbon").evaluate(img=>img.decode());
+  assert.ok(await card.getByRole("button",{name:"Continue with Google"}).isVisible());
+  const email=card.getByLabel("Email",{exact:true});
+  await email.focus(); assert.ok(await email.evaluate(el=>document.activeElement===el));
+  await email.fill("visitor@example.invalid");
   const pass=card.getByLabel("Password",{exact:true}); await pass.fill("fixture-not-a-credential");
   await card.getByRole("button",{name:"Show password",exact:true}).click();
   assert.equal(await pass.getAttribute("type"),"text");
   await card.getByRole("button",{name:"Forgot password?",exact:true}).click();
-  assert.equal(await pass.count(),0); await card.getByRole("button",{name:"Reset password",exact:true}).waitFor();
-  await card.getByRole("button",{name:"Register",exact:true}).click();
+  assert.equal(await pass.count(),0); await card.getByRole("button",{name:"Send link",exact:true}).waitFor();
+  await card.getByRole("button",{name:"Back",exact:true}).click();
+  await card.getByRole("button",{name:"Sign up",exact:true}).click();
+  await card.getByRole("button",{name:"Create account",exact:true}).waitFor();
+  await email.fill("visitor@example.invalid");
+  await pass.fill("signup-fixture");
+  await card.getByRole("button",{name:"Create account",exact:true}).click();
   await card.getByLabel("Confirm password",{exact:true}).waitFor();
   assert.equal(await card.getByRole("checkbox").count(),2);
   assert.equal(await card.getByRole("checkbox").first().isChecked(),false);
@@ -59,7 +62,7 @@ for(const width of [360,390,768,1440]) for(const theme of ["light","dark"]) test
   if(width===360) {
     await p.addStyleTag({content:":root{font-size:200%!important}"});
     assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    await p.getByRole("button",{name:"Register",exact:true}).focus(); await p.keyboard.press("Tab");
+    await card.getByLabel("Confirm password",{exact:true}).focus(); await p.keyboard.press("Tab");
     assert.ok(await card.evaluate(el=>el.contains(document.activeElement)));
   }
   assert.deepEqual(errors,[]);
@@ -91,9 +94,9 @@ test("guest About links, topics and navigation",async t=>{
 test("invalid recovery, signed-out tools and provider bridge remain real gates",async t=>{
   const {p,errors}=await setup(t,360,"light"); await p.goto(origin+"/reset-password");
   await p.getByRole("alert").waitFor(); assert.equal(await p.getByLabel("Password",{exact:true}).count(),0);
-  await p.getByRole("link",{name:"Sign in",exact:true}).click(); await p.locator(".ig-account-intro").waitFor();
+  await p.getByRole("link",{name:"Sign in",exact:true}).click(); await p.locator(".site-form").waitFor();
   for(const tab of ["assistant","chat","engine","wave"]) { await p.goto(origin+"/app?tab="+tab);
-    await p.getByRole("button",{name:"Sign in with email",exact:true}).waitFor();}
+    await p.locator(".site-form input[type=email]").waitFor();}
   await p.goto(origin+"/login?mobile_auth=1&state=design-qa&lang=en"); await p.getByRole("button",{name:"Continue with Google",exact:true}).waitFor();
   // Do not open a real provider, register an account, change a password, or send messages here.
   assert.deepEqual(errors,[]);

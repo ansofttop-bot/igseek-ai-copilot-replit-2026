@@ -87,8 +87,10 @@ test("no-JS root is readable and crawlable, with first-party share artwork and j
 test("mobile Russian guest sees updated tools and can open the workspace", async t => {
   const ctx = await mobile(t, { locale: "ru-RU" });
   const page = await ctx.newPage(); await page.goto(origin);
-  await page.getByRole("heading", { name: "IGseek AI: чат, ассистент, код и голос" }).waitFor();
-  assert.equal(await page.getByText(/Задавайте вопросы в Chat,.*Assistant.*Engine.*Wave/).count(), 1);
+  page.setDefaultTimeout(7500);
+  await page.locator(".site-hero h1").waitFor();
+  assert.match(await page.locator(".site-hero h1").innerText(),/От вопроса\s+до проекта/);
+  assert.equal(await page.getByText(/IGseek AI найдёт источники.*напишет код/).count(), 1);
   await checkLandingMetadata(page);
   const capabilities = page.getByRole("region", {name:"Возможности после входа"});
   assert.match(await capabilities.innerText(), /IGseek AIR.*Adaptive Intelligence Runtime/s);
@@ -96,14 +98,24 @@ test("mobile Russian guest sees updated tools and can open the workspace", async
   assert.match(await capabilities.innerText(), /не отдельно обученная языковая модель/);
   assert.match(await capabilities.innerText(), /без отправки таблиц модели/);
   assert.ok(await page.locator("#root").evaluate(el => el.scrollWidth <= document.documentElement.clientWidth + 1));
-  const link = page.getByRole("link", { name: "Открыть IGseek", exact: true });
-  const rect = await link.boundingBox();
+  const start = page.getByRole("button", { name: "Начать", exact: true });
+  const rect = await start.boundingBox();
   assert.ok(rect && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= 361 && rect.y + rect.height <= 800);
   assert.equal(await page.locator(".seek-input-area, form.seek-compose, [data-workspace-menu]").count(), 0);
-  const sample = await page.locator(".seek-start article strong").innerText();
-  await page.getByRole("button", {name:"Вставить запрос", exact:true}).tap();
-  await page.waitForURL(u => u.pathname === "/app");
-  assert.equal(await page.evaluate(()=>sessionStorage.getItem("igseek:welcome-draft")),sample);
+  await start.tap();
+  await page.locator('[data-registration="credentials"]').waitFor();
+  await page.locator(".site-bar a.site-pill").tap();
+  for (const [label,hash,count] of [["Возможности","features",3],["Продукты","products",3],["Обзор","overview",3]]) {
+    await page.getByRole("link",{name:label,exact:true}).tap();
+    await page.locator('[data-section="'+hash+'"]').waitFor();
+    assert.equal(new URL(page.url()).hash,"#"+hash);
+    assert.equal(await page.locator(".site-grid article").count(),count);
+    assert.ok(await page.locator(".ig-site").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.locator(".site-overview h2 a").first().tap();
+  await page.waitForURL(u => u.pathname === "/app" && u.searchParams.get("tab")==="chat");
+  await page.locator(".site-form").waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem("igseek:welcome-draft")),null);
   await page.waitForFunction(() => document.querySelector('meta[name=robots]')?.content === "noindex");
   assert.equal(await page.locator('link[rel="canonical"]').count(), 0);
   assert.equal(await page.locator("[data-igseek-public-features]").count(), 0);
@@ -193,3 +205,60 @@ for (const [lang, width, scale, heading] of [
     assert.deepEqual(errors,[]);
   });
 }
+
+test("mobile navigation, locale, theme and registration survive reloads", async t => {
+  const ctx = await mobile(t, { locale: "ru-RU", colorScheme:"light", viewport: {width: 320,height: 710} });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(7500);
+  await page.goto(origin+"/#products");
+  await page.locator("html.light .site-plans").waitFor();
+  await page.locator(".site-lang").tap();
+  await page.getByRole("menuitem", {exact:true, name:/темн|тёмн|Switch to dark/i}).tap();
+  await page.locator("html.dark .site-plans").waitFor();
+  await page.locator(".site-lang").tap();
+  await page.getByRole("menuitemradio",{name:"English"}).tap();
+  await page.getByRole("heading",{name:"Choose your plan"}).waitFor();
+  await page.locator(".site-brand").tap();
+  await page.locator(".site-hero").waitFor();
+  assert.equal(new URL(page.url()).hash,"");
+  await page.getByRole("button",{name:"Get started"}).tap();
+  await page.locator('[data-registration="credentials"]').waitFor();
+  await page.locator(".site-switch button").first().tap();
+  await page.waitForURL(u => u.pathname==="/login" && !u.searchParams.get("mode"));
+  await page.reload();
+  await page.locator("html.dark .site-form").waitFor();
+  assert.equal(await page.locator(".site-form h1").innerText(), "Sign in to IGseek AI");
+});
+
+test("mobile profile reads the current user, opens account actions and changes plan", async t => {
+  const ctx = await mobile(t, { locale:"ru-RU", colorScheme:"dark" });
+  await ctx.addInitScript(() => {
+    localStorage.setItem("igseek:local_user", JSON.stringify({uid:"local_account_fixture",email:"account@example.invalid",displayName:"QA",token:"fixture"}));
+    localStorage.setItem("igseek:lang","ru");
+    localStorage.setItem("igseek:clean_slate_v6","1");
+    localStorage.setItem("igseek:has_logged_in","1");
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on("pageerror", e=>errors.push(e.message));
+  await page.goto(origin + "/app");
+  await page.locator("[data-workspace-menu]").first().tap();
+  await page.getByRole("button",{name:/Настройки$|^Настройки /}).last().tap();
+  await page.getByRole("button",{name:/Аккаунт|Учётная/}).first().tap();
+  const account = page.locator(".site-account");
+  await account.waitFor();
+  assert.match(await account.innerText(), /account@example\.invalid/);
+  assert.match(await account.innerText(), /local_account_fixture/);
+  assert.equal(await account.locator(".account-plan h2").innerText(), "IGseek Free");
+  assert.ok(await account.locator(".account-meter i").count()>0);
+  await account.getByRole("button",{name:"Изменить имя"}).tap();
+  assert.equal(await page.locator(".site-dialog input").inputValue(), "QA");
+  await page.keyboard.press("Escape");
+  await page.locator(".site-dialog").waitFor({state:"detached"});
+  await account.getByRole("button",{name:"Сменить тариф"}).tap();
+  await account.getByRole("button",{name:"Выбрать Ultra"}).tap();
+  await page.locator(".ig-license").waitFor();
+  assert.match(await page.locator(".ig-license").innerText(), /Активация IGseek Ultra/);
+  assert.deepEqual(errors,[]);
+});

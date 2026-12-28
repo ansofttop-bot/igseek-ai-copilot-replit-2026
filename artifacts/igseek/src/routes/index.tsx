@@ -1,3 +1,7 @@
+import { Ribbon, SiteHeader, useSiteText, type Section } from "@/components/landing/SiteHeader";
+import { Features, Overview } from "@/components/landing/ProductViews";
+import { Plans } from "@/components/landing/Plans";
+import { LandingProductOverview } from "@/components/landing/LandingProductOverview";
 import { LANDING_META_TITLE, LANDING_META_DESCRIPTION } from "@/components/landing/product-copy";
 import { saveWelcomeDraft } from "@/lib/launch";
 import { toast } from "sonner";
@@ -6,13 +10,12 @@ import {
   Header,
   More,
   SettingsView,
-  Welcome,
   type Destination,
 } from "@/components/workspace/WorkspaceShell";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
 import { CircleUserRound, Languages, Image as ImageIcon, Globe, Library, BookOpen } from "lucide-react";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
-import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useRouterState, createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { TrailerShowcase, TrailerDialog } from "@/components/Trailer";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
@@ -275,6 +278,43 @@ function Landing() {
   };
   const signIn = () => login();
   const example = () => setPage("demo");
+  const s = useSiteText();
+  const hash = useRouterState({select: state => state.location.hash});
+  const section:Section = hash==="features" || hash==="products" || hash==="overview" ? hash : "home";
+  const signup = () => void navigate({to:"/login",search:{next:"",state:"",mobile_auth:"",mode:"signup"}});
+  if (page === "home") return <main className="ig-site site-public" key={section} data-section={section}>
+    <SiteHeader page={section}/>
+    <div className="site-content">
+      {section==="features" ? <Features/> : section==="overview" ? <Overview demo={example}/> : section==="products"
+        ? <Plans select={plan=>plan==="free" ? signup() : void navigate({to:"/app",search:{plan}})}/>
+        : <>
+          <section className="site-hero">
+            <div>
+              <h1>{s("От вопроса","From question","De pregunta","De la question","من سؤال")}<br/>
+                <span>{s("до проекта.","to project.","a proyecto.","au projet.","إلى مشروع.")}</span>
+              </h1>
+              <p>{s("IGseek AI найдёт источники, составит план и напишет код для вашего приложения.","IGseek AI finds sources, creates a plan and writes the code for your app.","IGseek AI busca fuentes, crea un plan y escribe el código de tu aplicación.","IGseek AI trouve des sources, prépare un plan et écrit le code de votre application.","يبحث IGseek AI عن المصادر ويضع خطة ويكتب كود تطبيقك.")}</p>
+              <div>
+                <button className="site-pill" onClick={signup}>{s("Начать","Get started","Empezar","Commencer","ابدأ")}<ArrowUpRight size={20}/></button>
+                <Link className="site-pill" to="/login" search={{next:"",state:"",mobile_auth:""}}>{t("Sign in")}</Link>
+              </div>
+            </div>
+            <Ribbon/>
+          </section>
+          <div className="site-more">
+            <LandingProductOverview lang={lang}/>
+            <div>
+              <button onClick={example}>{s("Демо чата","Chat demo","Demo de chat","Démo du chat","عرض الدردشة")}</button>
+              <button onClick={about}>{t("About IGseek")}</button>
+              <button onClick={()=>login("wave")}>Wave</button>
+              <a href={PRIVACY_POLICY_URL}>{t("Privacy Policy")}</a>
+              <a href={USER_AGREEMENT_URL}>{t("User Agreement")}</a>
+              <PWAInstallButton/>
+            </div>
+          </div>
+        </>}
+    </div>
+  </main>;
   return (
     <div className="seek-root ig-public">
       <main className="seek-shell" data-view={page}>
@@ -319,14 +359,13 @@ function Landing() {
           </>
         ) : (
           <>
-            <Header hideNavigation={page === "home"} menu={page === "home" ? undefined : () => setMenu(true)} wave={() => login("wave")}>
+            <Header menu={() => setMenu(true)} wave={() => login("wave")}>
               <button className="seek-login" onClick={signIn}>
                 {t("Sign in")}
               </button>
             </Header>
             <div className="seek-scroll">
               <div className="seek-chat">
-                {page === "demo" ? (
                   <div className="seek-demo">
                     <button onClick={() => setPage("home")} aria-label={t("Close")}>
                       <X />
@@ -336,13 +375,6 @@ function Landing() {
                       {t("Sign in")}
                     </button>
                   </div>
-                ) : (
-                  <Welcome
-                    demo={example}
-                    openWorkspace={signIn}
-                    onPick={(prompt) => login(undefined, draft.trim() ? draft + "\n" + prompt : prompt)}
-                  />
-                )}
               </div>
             </div>
             {page === "demo" && <div className="seek-input-area">

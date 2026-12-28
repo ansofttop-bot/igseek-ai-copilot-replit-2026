@@ -16,7 +16,8 @@
           if (!saved) {
             try { saved = window.IGseekNativeBridge?.getItem?.('igseek:theme'); } catch (e) {}
           }
-          var theme = saved === 'light' ? 'light' : 'dark';
+          var theme = saved === 'light' || (!saved && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+          if (!saved) { try { localStorage.setItem('igseek:theme', theme); } catch (e) {} }
           var isDark = theme === 'dark';
           var bg = isDark ? '#000000' : '#F8F9FB';
           var root = document.documentElement;

@@ -1,3 +1,5 @@
+import { readImageQuota } from "../../lib/image-quota-store";
+import { resolvePhotoQuotaActorKey } from "../../lib/photo-limits-server";
 import { getUserFromToken } from "../../lib/memory-server";
 import {
   LicenseKeyError,
@@ -51,6 +53,10 @@ async function handleSubscription(request: Request): Promise<Response> {
       }
 
       const state = await getUserSubscriptionStatus(authed, subProofHeader);
+      if (new URL(request.url).searchParams.get("usage") === "images") {
+        const actor = resolvePhotoQuotaActorKey(request, authed.id);
+        return Response.json(await readImageQuota(actor, state.isPro ? "pro" : "free"));
+      }
       return Response.json(state);
     }
 

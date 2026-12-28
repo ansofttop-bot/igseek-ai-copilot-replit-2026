@@ -1,23 +1,13 @@
-import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Sun, Moon, Languages, ChevronDown, Check, Loader2, ExternalLink } from "lucide-react";
-import * as Menu from "@radix-ui/react-dropdown-menu";
+import { Loader2, ExternalLink } from "lucide-react";
 import { getRedirectResult, signInWithRedirect } from "firebase/auth";
 import { auth, googleProvider, signInWithPopup, signOut } from "@/lib/firebase";
 import { firebaseClient } from "@/lib/firebase-service";
-import { AuthCard } from "@/components/auth/AuthCard";
-import { useTheme } from "@/lib/theme";
+import { AuthScreen } from "@/components/auth/AuthCard";
 
-import { syncDocumentLang, useLang, useT, type LangCode } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
 import { IgseekMark } from "@/components/auth/IgseekMark";
-
-const LOGIN_LANGUAGES: { code: LangCode; native: string }[] = [
-  { code: "en", native: "English" },
-  { code: "ru", native: "Русский" },
-  { code: "es", native: "Español" },
-  { code: "fr", native: "Français" },
-  { code: "ar", native: "العربية" },
-];
 
 function isSafeNext(v: string | undefined): v is string {
   return typeof v === "string" && v.startsWith("/") && !v.startsWith("//");
@@ -176,7 +166,7 @@ export const Route = createFileRoute("/login")({
   }),
   validateSearch: (
     s: Record<string, unknown>
-  ): { next: string; mobile_auth: string; state: string; redirect_uri?: string; lang?: string } => {
+  ): { next: string; mobile_auth: string; state: string; redirect_uri?: string; lang?: string; mode?: "signup" } => {
     const raw = readRawUrlBridgeParams();
     const mobileAuth = normalizeMobileAuthFlag(s.mobile_auth) || raw.mobileAuth;
     const state = s.state != null && String(s.state).trim() !== "" ? String(s.state) : raw.state;
@@ -186,6 +176,7 @@ export const Route = createFileRoute("/login")({
         : raw.redirectUri;
     const lang = typeof s.lang === "string" && s.lang ? s.lang : raw.lang;
     return {
+      ...(s.mode === "signup" ? {mode:"signup" as const} : {}),
       next: typeof s.next === "string" ? s.next : "",
       mobile_auth: mobileAuth,
       state,
@@ -409,66 +400,21 @@ function MobileGoogleAuthBridge({
 }
 
 function LoginPage() {
-  const { next, mobile_auth, state, redirect_uri, lang: queryLang } = Route.useSearch();
+  const { next, mode, mobile_auth, state, redirect_uri, lang: queryLang } = Route.useSearch();
   const isMobileBridge = isMobileBridgeSession(mobile_auth);
   const safeNext = isSafeNext(next) ? next : "/app";
   const navigate = useNavigate();
-  const [theme, setTheme] = useTheme();
-  const lang = useLang();
-  const t = useT();
-
-  const changeLang = (code: LangCode) => {
-    window.localStorage.setItem("igseek:lang", code);
-    syncDocumentLang(code);
-    window.dispatchEvent(new Event("igseek:lang-change"));
-  };
-
-  return (
-    <main className="ig-auth-screen ig-account-page ig-linear-access">
-      <header className="ig-account-tools">
-        <Link to="/"><ArrowLeft size={17} aria-hidden="true" />IGseek</Link>
-        <Menu.Root dir={lang === "ar" ? "rtl" : "ltr"}>
-          <Menu.Trigger className="ig-language-trigger flex items-center gap-1 px-2.5"
-            title={t("Language")} aria-label={t("Change language")}>
-            <Languages size={18} aria-hidden="true" />
-            <ChevronDown size={14} aria-hidden="true" />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Content className="ig-ui-menu ig-language-list" sideOffset={6} align="end" collisionPadding={12}>
-              <Menu.RadioGroup value={lang} onValueChange={(code) => changeLang(code as LangCode)}>
-                {LOGIN_LANGUAGES.map((l) => (
-                  <Menu.RadioItem key={l.code} value={l.code}>
-                    <span lang={l.code} dir="auto">{l.native}</span>
-                    <Menu.ItemIndicator><Check size={17} aria-hidden="true" /></Menu.ItemIndicator>
-                  </Menu.RadioItem>
-                ))}
-              </Menu.RadioGroup>
-            </Menu.Content>
-          </Menu.Portal>
-        </Menu.Root>
-        <button
-          onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
-          className="glass-button flex h-9 w-9 items-center justify-center rounded-xl text-foreground hover:bg-foreground/5 transition-colors cursor-pointer"
-          title={theme === "dark" ? t("Switch to light") : t("Switch to dark")}
-          aria-label={t("Toggle theme")}
-        >
-          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
-      </header>
-
-      {isMobileBridge ? (
-        <MobileGoogleAuthBridge
-          oauthState={state}
-          redirectUri={redirect_uri}
-          preferredLang={queryLang}
-        />
-      ) : (
-        <AuthCard
-          onSuccess={() => {
-            void navigate({ to: safeNext as any, replace: true });
-          }}
-        />
-      )}
-    </main>
-  );
+  if (isMobileBridge) return <main className="ig-auth-screen ig-account-page ig-linear-access">
+    <MobileGoogleAuthBridge oauthState={state} redirectUri={redirect_uri} preferredLang={queryLang} />
+  </main>;
+  return <AuthScreen defaultMode={mode}
+    onModeChange={(newMode) => void navigate({
+      to: "/login",
+      replace: true,
+      search: (previous) => ({
+        ...previous, next, mobile_auth, state,
+        mode: newMode === "signup" ? "signup" : undefined,
+      }),
+    })}
+    onSuccess={() => navigate({ to: safeNext as any, replace: true })} />;
 }
