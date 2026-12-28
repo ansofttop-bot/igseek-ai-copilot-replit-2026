@@ -1,0 +1,402 @@
+/* Reference-led public authentication. This route owns its palette and layout;
+   workspace auth dialogs and native provider handoff keep existing styling. */
+.ig-login-redesign {
+  --auth-ground: #fff;
+  --auth-ink: #101013;
+  --auth-secondary: #505056;
+  --auth-field: #f4f4f6;
+  --auth-line: #d7d7da;
+  --auth-brand: #e6001c;
+  --auth-on-brand: #fff;
+  --auth-link: #b90017;
+  --auth-google-bg: #080808;
+  --auth-google-fg: #fff;
+  color: var(--auth-ink);
+  background: var(--auth-ground);
+  font-family: Inter, var(--ig-ui-font, Arial, sans-serif);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: max(2.15rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-bottom));
+}
+:root.dark .ig-login-redesign {
+  --auth-ground: var(--ig-ui-bg, #000);
+  --auth-ink: #f7f7f7;
+  --auth-secondary: #bcbcc2;
+  --auth-field: #17171a;
+  --auth-line: #424247;
+  --auth-link: #ff6575;
+  --auth-google-bg: #f3f3f5;
+  --auth-google-fg: #101013;
+}
+:root[data-accent]:not([data-accent="default"]) .ig-login-redesign {
+  --auth-brand: var(--brand);
+  --auth-on-brand: var(--brand-on, var(--primary-foreground));
+  --auth-link: color-mix(in srgb, var(--auth-brand) 48%, var(--auth-ink));
+}
+.ig-login-redesign :is(a, button, input):focus-visible {
+  outline: 2px solid var(--auth-link);
+  outline-offset: 3px;
+  border-color: var(--auth-link);
+}
+.ig-login-redesign button:enabled { cursor: pointer; }
+.ig-login-redesign button:disabled { opacity: .58; cursor: not-allowed; }
+.ig-login-redesign :is(a,button) { -webkit-tap-highlight-color: transparent; }
+.ig-login-redesign input::selection { background: color-mix(in srgb, var(--auth-brand) 27%, transparent); }
+.ig-login-redesign .ig-auth-public-header {
+  width: 83%;
+  max-width: 82rem;
+  margin-inline: auto;
+  margin-block: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .75rem;
+  min-width: 0;
+}
+.ig-login-redesign .ig-auth-brand {
+  display: flex;
+  gap: .85rem;
+  align-items: center;
+  font-weight: 720;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  font-size: clamp(1.25rem, 1.85vw, 1.75rem);
+  margin-inline-end: auto;
+  min-width: 0;
+  min-height: 44px;
+}
+.ig-login-redesign .ig-auth-brand .ig-account-mark {
+  width: clamp(1.6rem,2.4vw,2.35rem);
+  height: clamp(1.6rem,2.4vw,2.35rem);
+  margin: 0;
+}
+.ig-login-redesign .ig-public-auth-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+  padding: 1.5rem 0 0;
+  margin: 0;
+  color: var(--auth-ink);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.ig-login-redesign .ig-language-trigger, .ig-login-redesign .ig-auth-public-header > button {
+  background: transparent;
+  color: var(--auth-ink);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+  backdrop-filter: none;
+  font-size: .95rem;
+  font-weight: 550;
+  min-width: 40px;
+  min-height: 44px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ig-login-redesign .ig-language-trigger:hover,
+.ig-login-redesign .ig-auth-public-header > button:hover { background: var(--auth-field); }
+.ig-login-redesign .ig-auth-public-header .ig-auth-home {
+  margin: 0;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  background: var(--auth-brand);
+  color: var(--auth-on-brand);
+  font-size: .95rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: normal;
+}
+.ig-login-redesign .ig-auth-home:hover, .ig-login-redesign .ig-public-auth-form button[type=submit]:enabled:hover {
+  filter: brightness(.92);
+}
+.ig-login-redesign .ig-auth-public-layout {
+  display: grid;
+  grid-template-columns: minmax(0,37fr) minmax(0,54.5fr);
+  column-gap: 8.5%;
+  align-items: start;
+  width: min(81.8%,82rem);
+  max-width: 82rem;
+  margin-inline-start: max(11.6%, calc((100% - 82rem) / 2));
+  margin-inline-end: auto;
+  margin-block-start: clamp(3.1rem, 6.6vw, 6.4rem);
+}
+.ig-login-redesign .ig-auth-art { min-width: 0; width: 100%; }
+.ig-login-redesign .ig-auth-art img { display: block; width: 100%; height: auto; object-fit: contain; }
+@media (min-width:1001px) {
+  .ig-login-redesign .ig-auth-art img { width:104.65%; max-width:none; margin-inline:-2.325%; margin-block-start:-2.325%; }
+}
+.ig-login-redesign .ig-public-auth-form .ig-account-intro {
+  display: block;
+  width: 100%;
+  margin: 0 0 clamp(1.65rem, 2.85vw, 2.75rem);
+}
+.ig-login-redesign .ig-public-auth-form .ig-account-intro h1 {
+  margin: 0;
+  font-family: inherit;
+  font-size: clamp(1.9rem, 2.9vw, 2.75rem);
+  font-weight: 680;
+  line-height: 1.15;
+  letter-spacing: -.037em;
+  color: var(--auth-ink);
+  text-align: start;
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-credentials {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(.85rem, 1.5vw, 1.5rem);
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-google {
+  background: var(--auth-google-bg);
+  color: var(--auth-google-fg);
+  min-height: 3.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--auth-google-bg);
+  box-shadow: none;
+  text-align: center;
+  font-size: 1rem;
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-google:hover:enabled { opacity: .86; }
+.ig-login-redesign .ig-public-auth-form .ig-auth-google > svg { width: 1.35rem; height: 1.35rem; flex: none; }
+.ig-login-redesign .ig-public-auth-form .ig-auth-google > svg.animate-spin { color: var(--auth-google-fg); }
+.ig-login-redesign .ig-public-auth-form .ig-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 1.35rem;
+  width: 100%;
+  font-size: .95rem;
+  color: var(--auth-secondary);
+  margin-block: .6rem .5rem;
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-divider::before,
+.ig-login-redesign .ig-public-auth-form .ig-auth-divider::after {
+  content: "";
+  height: 1px;
+  background: var(--auth-line);
+  flex: 1;
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-field { gap: .6rem; }
+.ig-login-redesign .ig-public-auth-form .ig-auth-field > :is(label,span):first-child,
+.ig-login-redesign .ig-auth-password-label > label {
+  color: var(--auth-ink);
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1.35;
+  font-weight: 520;
+}
+.ig-login-redesign .ig-auth-password-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .25rem .75rem;
+}
+.ig-login-redesign .ig-auth-password-label > button {
+  color: var(--auth-secondary);
+  font-size: .8rem;
+  line-height: 1.35;
+  background: transparent;
+  padding-block: .15rem;
+  text-align: start;
+}
+.ig-login-redesign .ig-auth-password-label > button:hover { color: var(--auth-link); text-decoration: underline; }
+.ig-login-redesign .ig-public-auth-form .ig-auth-field input:not([type=checkbox]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 3.6rem;
+  padding: .8rem 3.2rem .8rem 3.35rem;
+  border: 1px solid var(--auth-line);
+  border-radius: .9rem;
+  background: var(--auth-field);
+  color: var(--auth-ink);
+  font-family: inherit;
+  font-size: 1.0625rem;
+  line-height: 1.35;
+  box-shadow: none;
+  caret-color: var(--auth-link);
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-field input[aria-invalid=true] { border-color: #b91c1c; }
+.ig-login-redesign .ig-public-auth-form .ig-auth-field input::placeholder { color: var(--auth-secondary); opacity: 1; }
+.ig-login-redesign .ig-public-auth-form .ig-auth-field svg.pointer-events-none {
+  left: auto;
+  right: auto;
+  inset-inline-start: 1.2rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--auth-secondary);
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-field .relative > button {
+  left: auto;
+  right: auto;
+  inset-inline-end: .45rem;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: .55rem;
+  color: var(--auth-secondary);
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-field .relative > button:hover { color: var(--auth-ink); }
+.ig-login-redesign .ig-public-auth-form :is(button[type=submit],.ig-auth-primary) {
+  min-height: 3.8rem;
+  margin-block-start: 1rem;
+  border-radius: 999px;
+  background: var(--auth-brand);
+  color: var(--auth-on-brand);
+  font-size: 1rem;
+  font-weight: 600;
+  box-shadow: none;
+  transition: filter .16s ease;
+}
+.ig-login-redesign .ig-public-auth-form .ig-auth-arrow { flex: none; }
+[dir=rtl] .ig-login-redesign .ig-public-auth-form .ig-auth-arrow { transform: scaleX(-1); }
+.ig-login-redesign .ig-auth-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: .4rem;
+  margin-block-start: clamp(1.3rem, 2.7vw, 2.6rem);
+  color: var(--auth-secondary);
+  font-size: 1rem;
+}
+.ig-login-redesign .ig-auth-switch > button {
+  color: var(--auth-link);
+  font-weight: 640;
+  min-height: 40px;
+  padding: .35rem .7rem;
+  text-decoration: none;
+}
+.ig-login-redesign .ig-auth-switch > button:is(:hover,:focus-visible) { text-decoration: underline; }
+.ig-login-redesign .ig-public-auth-form .ig-account-foot {
+  text-align: center;
+  color: var(--auth-secondary);
+  font-size: .78rem;
+  max-width: none;
+  line-height: 1.65;
+  margin: 1.5rem 0 0;
+}
+.ig-login-redesign .ig-public-auth-form .ig-account-foot :is(button,a),
+.ig-login-redesign .ig-auth-consents :is(button,a) {
+  color: var(--auth-link);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.ig-login-redesign .ig-auth-consents { gap: .55rem; margin-block: 0; }
+.ig-login-redesign .ig-auth-consents > div {
+  padding: .2rem 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  line-height: 1.45;
+  font-size: .84rem;
+  align-items: baseline;
+}
+.ig-login-redesign .ig-auth-consents input[type=checkbox] {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--auth-brand);
+}
+.ig-login-redesign .ig-public-auth-form[data-registration="credentials"] .ig-auth-credentials {
+  gap: .85rem;
+}
+.ig-login-redesign .ig-public-auth-form[data-registration="credentials"] .ig-auth-divider {
+  margin-block: .3rem;
+}
+.ig-login-redesign .ig-public-auth-form[data-registration="credentials"] .ig-auth-field {
+  gap: .35rem;
+}
+.ig-login-redesign .ig-public-auth-form[data-registration="credentials"] .ig-auth-field input:not([type=checkbox]) {
+  min-height: 3.15rem;
+}
+.ig-login-redesign .ig-public-auth-form[data-registration="credentials"] button[type=submit] {
+  margin-block-start: .35rem;
+}
+.ig-login-redesign .ig-public-auth-form[data-registration="credentials"] .ig-auth-switch {
+  margin-block-start: 1.4rem;
+}
+.ig-login-redesign .ig-accent-step { background: var(--auth-field); border-color: var(--auth-line); box-shadow: none; }
+.ig-login-redesign .ig-public-auth-form [role=alert] { color: #b91c1c; }
+:root.dark .ig-login-redesign .ig-public-auth-form [role=alert] { color: #fda4af; }
+@media (max-width: 1000px) {
+  .ig-login-redesign { padding-block-start: max(1.25rem, env(safe-area-inset-top)); }
+  .ig-login-redesign .ig-auth-public-header {
+    width: calc(100% - 2.5rem);
+    gap: .4rem;
+  }
+  .ig-login-redesign .ig-auth-public-layout {
+    width: min(calc(100% - 2.5rem),29rem);
+    margin-inline: auto;
+    margin-block-start: 1.25rem;
+    grid-template-columns: minmax(0,1fr);
+    gap: 1.35rem;
+  }
+  .ig-login-redesign .ig-auth-art {
+    grid-row: 1;
+    width: min(34%,10rem);
+    margin-inline: auto;
+  }
+  .ig-login-redesign .ig-public-auth-form {
+    padding: 0;
+  }
+  .ig-login-redesign .ig-public-auth-form .ig-account-intro {
+    margin-bottom: 1.4rem;
+  }
+  .ig-login-redesign .ig-public-auth-form .ig-account-intro h1 { font-size: clamp(1.8rem,5vw,2.25rem); }
+  .ig-login-redesign .ig-public-auth-form .ig-auth-credentials { gap: 1rem; }
+  .ig-login-redesign .ig-public-auth-form .ig-auth-divider { margin-block: .3rem; }
+  .ig-login-redesign .ig-public-auth-form .ig-auth-google { min-height: 3.25rem; }
+  .ig-login-redesign .ig-public-auth-form .ig-auth-field input:not([type=checkbox]) { min-height: 3.25rem; font-size: 1rem; }
+  .ig-login-redesign .ig-auth-password-label > button { padding-block: .35rem; min-height: 28px; }
+  .ig-login-redesign .ig-public-auth-form button[type=submit] { min-height: 3.4rem; margin-block-start: .3rem; }
+  .ig-login-redesign .ig-auth-home { min-height: 44px; }
+}
+@media (max-width: 430px) {
+  .ig-login-redesign .ig-auth-public-header {
+    width: calc(100% - 1.75rem);
+    gap: .25rem;
+  }
+  .ig-login-redesign .ig-auth-brand {
+    gap: .4rem;
+    font-size: 1.05rem;
+  }
+  .ig-login-redesign .ig-auth-public-header .ig-auth-home {
+    padding-inline: .65rem;
+    gap: .35rem;
+    min-height: 44px;
+    font-size: .75rem;
+  }
+  .ig-login-redesign .ig-auth-public-header .ig-language-trigger {
+    padding-inline: .4rem;
+    min-width: 34px;
+    font-size: .75rem;
+  }
+  .ig-login-redesign .ig-auth-public-header > button:not(.ig-language-trigger) { min-width: 32px; width: 32px; }
+  .ig-login-redesign .ig-auth-public-header > .ig-language-trigger { min-width: 44px; width: auto; }
+  .ig-login-redesign .ig-auth-public-layout {
+    margin-block-start: 1rem;
+    width: calc(100% - 2rem);
+    gap: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ig-login-redesign *, .ig-login-redesign *::before, .ig-login-redesign *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
+}
+
+@media (display-mode: standalone) {
+  .ig-login-redesign { height: calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); }
+}

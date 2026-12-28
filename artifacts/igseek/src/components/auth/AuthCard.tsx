@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Loader2,
   ArrowLeft,
+  ArrowRight,
   Palette,
   Check,
 } from "lucide-react";
@@ -25,6 +26,8 @@ interface AuthCardProps {
   defaultMode?: "signin" | "signup";
   className?: string;
   isModal?: boolean;
+  /** Full-page public authentication; keeps the compact guest dialog unchanged. */
+  publicLayout?: boolean;
   onClose?: () => void;
 }
 
@@ -33,17 +36,25 @@ export function AuthCard({
   defaultMode = "signin",
   className = "",
   isModal = false,
+  publicLayout = false,
   onClose,
 }: AuthCardProps) {
   const t = useT();
   const fieldId = useId();
   const lang = useLang();
+  const publicCopy = {
+    en: { signInTitle: "Sign in to IGseek AI", google: "Continue with Google", email: "Email address", newPassword: "Create a password", noAccount: "No account?", alreadyAccount: "Already have an account?", register: "Register" },
+    ru: { signInTitle: "Вход в IGseek AI", google: "Продолжить с Google", email: "Электронная почта", newPassword: "Придумайте пароль", noAccount: "Нет аккаунта?", alreadyAccount: "Уже есть аккаунт?", register: "Зарегистрироваться" },
+    es: { signInTitle: "Inicia sesión en IGseek AI", google: "Continuar con Google", email: "Correo electrónico", newPassword: "Crea una contraseña", noAccount: "¿No tienes cuenta?", alreadyAccount: "¿Ya tienes una cuenta?", register: "Registrarse" },
+    fr: { signInTitle: "Connexion à IGseek AI", google: "Continuer avec Google", email: "Adresse e-mail", newPassword: "Créer un mot de passe", noAccount: "Pas de compte ?", alreadyAccount: "Déjà un compte ?", register: "S’inscrire" },
+    ar: { signInTitle: "تسجيل الدخول إلى IGseek AI", google: "المتابعة باستخدام Google", email: "البريد الإلكتروني", newPassword: "أنشئ كلمة مرور", noAccount: "ليس لديك حساب؟", alreadyAccount: "لديك حساب بالفعل؟", register: "إنشاء حساب" },
+  }[lang];
 
   const [isApkWebView, setIsApkWebView] = useState<boolean>(() => isEmbeddedWebView());
   const [mode, setMode] = useState<"signin" | "signup">(defaultMode);
   const [signupStep, setSignupStep] = useState<"credentials" | "accent">("credentials");
   const [selectedAccent, setSelectedAccent] = useState<AccentId | null>(null);
-  const [showEmailForm, setShowEmailForm] = useState<boolean>(false);
+  const [showEmailForm, setShowEmailForm] = useState<boolean>(publicLayout);
   const [isForgot, setIsForgot] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -233,10 +244,20 @@ export function AuthCard({
     }
   };
 
+  const switchMode = (next: "signin" | "signup") => {
+    setMode(next);
+    setSignupStep("credentials");
+    setShowEmailForm(publicLayout || next === "signup");
+    setIsForgot(false);
+    setConsentAttempted(false);
+    setError(null);
+    setSuccessMessage(null);
+  };
+
   return (
     <div
       data-registration={mode === "signup" ? signupStep : undefined}
-      className={`igseek-auth-card ig-linear-account relative w-full max-w-[380px] sm:max-w-[420px] mx-auto flex flex-col items-center text-center ${className}`}
+      className={`${publicLayout ? "ig-public-auth-form" : "igseek-auth-card ig-linear-account relative w-full max-w-[380px] sm:max-w-[420px] mx-auto flex flex-col items-center text-center"} ${className}`}
     >
       {isModal && onClose && (
         <button
@@ -250,12 +271,12 @@ export function AuthCard({
       )}
 
       <header className="ig-account-intro">
-        <IgseekMark />
-        <h1>{isForgot ? t("Reset password") : mode === "signup" ? t("Create account") : t("Sign in")}</h1>
-        <p>IGseek <span aria-hidden>·</span> {t("Find. Analyze. Create.")}</p>
+        {!publicLayout && <IgseekMark />}
+        <h1>{isForgot ? t("Reset password") : mode === "signup" ? t(publicLayout ? "Register" : "Create account") : publicLayout ? publicCopy.signInTitle : t("Sign in")}</h1>
+        {!publicLayout && <p>IGseek <span aria-hidden>·</span> {t("Find. Analyze. Create.")}</p>}
       </header>
 
-      <div role="group" aria-label={t("Account")} className="ig-auth-modes w-full max-w-[340px] rounded-full p-1 border border-border bg-surface/80 dark:border-white/10 dark:bg-white/[0.04] backdrop-blur-md flex items-center mb-6">
+      {!publicLayout && <div role="group" aria-label={t("Account")} className="ig-auth-modes w-full max-w-[340px] rounded-full p-1 border border-border bg-surface/80 dark:border-white/10 dark:bg-white/[0.04] backdrop-blur-md flex items-center mb-6">
         <button
           type="button"
           aria-pressed={mode === "signin"}
@@ -296,7 +317,7 @@ export function AuthCard({
         >
           {t("Register")}
         </button>
-      </div>
+      </div>}
 
       <div className="w-full">
         <AnimatePresence mode="wait">
@@ -451,8 +472,8 @@ export function AuthCard({
           </button>
         </form>
       ) : (
-        <form onSubmit={handleFormSubmit} className="w-full flex flex-col gap-3 text-left">
-          <button
+        <form onSubmit={handleFormSubmit} className="ig-auth-credentials w-full flex flex-col gap-3 text-left">
+          {(!publicLayout || isForgot) && <button
             type="button"
             onClick={() => {
               if (isForgot) {
@@ -470,15 +491,15 @@ export function AuthCard({
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{isForgot ? t("Back") : t("All sign-in options")}</span>
-          </button>
+          </button>}
 
-          {mode === "signup" && !isForgot && (
+          {(publicLayout || mode === "signup") && !isForgot && (
             <>
               <button
                 type="button"
                 onClick={handleGoogleAuth}
                 disabled={loading !== null}
-                className="w-full rounded-full border border-border bg-surface hover:bg-surface-elevated text-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:hover:bg-[#1a1a1e] dark:text-white py-2.5 px-5 flex items-center justify-center gap-3 text-sm font-medium transition-all shadow-sm active:scale-95 disabled:opacity-50"
+                className="ig-auth-google w-full rounded-full border border-border bg-surface hover:bg-surface-elevated text-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:hover:bg-[#1a1a1e] dark:text-white py-2.5 px-5 flex items-center justify-center gap-3 text-sm font-medium transition-all shadow-sm active:scale-95 disabled:opacity-50"
               >
                 {loading === "google" ? (
                   <Loader2 className="h-4 w-4 animate-spin text-[var(--brand)]" />
@@ -502,21 +523,21 @@ export function AuthCard({
                     />
                   </svg>
                 )}
-                <span>{t("Sign in with Google")}</span>
+                <span>{publicLayout ? publicCopy.google : t("Sign in with Google")}</span>
               </button>
-              <span className="self-center text-xs text-muted-foreground font-normal">{t("or")}</span>
+              <span className="ig-auth-divider self-center text-xs text-muted-foreground font-normal">{t("or")}</span>
             </>
           )}
 
           <label className="ig-auth-field">
-            <span>{t("Email")}</span>
+            <span>{publicLayout ? publicCopy.email : t("Email")}</span>
             <span className="relative block">
               <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                aria-label={t("Email")}
+                aria-label={publicLayout ? publicCopy.email : t("Email")}
                 placeholder="name@example.com"
                 required
                 autoComplete="email"
@@ -527,7 +548,10 @@ export function AuthCard({
 
           {!isForgot && (
             <div className="ig-auth-field">
-              <label htmlFor={fieldId + "-ig-auth-password"}>{t("Password")}</label>
+              {publicLayout ? <div className="ig-auth-password-label">
+                <label htmlFor={fieldId + "-ig-auth-password"}>{t("Password")}</label>
+                {mode === "signin" && <button type="button" onClick={() => setIsForgot(true)}>{t("Forgot password?")}</button>}
+              </div> : <label htmlFor={fieldId + "-ig-auth-password"}>{t("Password")}</label>}
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
@@ -536,7 +560,7 @@ export function AuthCard({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   aria-label={t("Password")}
-                  placeholder={mode === "signup" ? t("Minimum 6 characters") : t("Password")}
+                  placeholder={mode === "signup" ? (publicLayout ? publicCopy.newPassword : t("Minimum 6 characters")) : (publicLayout ? "••••••••" : t("Password"))}
                   required
                   autoComplete={mode === "signup" ? "new-password" : "current-password"}
                   className="w-full rounded-full border border-border bg-surface pl-11 pr-11 py-3 text-sm text-foreground placeholder:text-muted-foreground dark:border-white/10 dark:bg-[#141416]/90 dark:text-white outline-none transition-all focus:border-[var(--brand)] focus:ring-1 focus:ring-[var(--brand-border)]"
@@ -595,7 +619,7 @@ export function AuthCard({
           )}
 
           {mode === "signup" && !isForgot && (
-            <div className="mt-1 flex flex-col gap-2">
+            <div className="ig-auth-consents mt-1 flex flex-col gap-2">
               <div
                 className={`flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs leading-snug transition-colors select-none ${
                   consentAttempted && !acceptedTerms
@@ -700,7 +724,7 @@ export function AuthCard({
             </div>
           )}
 
-          {mode === "signin" && !isForgot && (
+          {!publicLayout && mode === "signin" && !isForgot && (
             <div className="flex justify-end pr-2">
               <button
                 type="button"
@@ -715,19 +739,29 @@ export function AuthCard({
           <button
             type="submit"
             disabled={loading !== null}
-            className="mt-1 w-full rounded-full bg-[var(--brand)] hover:brightness-110 text-white py-3 px-5 text-sm font-semibold transition-all shadow-md shadow-[var(--brand-shadow)] active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+            className="ig-auth-primary mt-1 w-full rounded-full bg-[var(--brand)] hover:brightness-110 text-white py-3 px-5 text-sm font-semibold transition-all shadow-md shadow-[var(--brand-shadow)] active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
           >
             {loading === "form" ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : isForgot ? (
               t("Reset password")
             ) : mode === "signin" ? (
-              t("Sign in to account")
+              t(publicLayout ? "Sign in" : "Sign in to account")
             ) : (
-              t("Continue")
+              t(publicLayout ? "Create account" : "Continue")
             )}
+            {publicLayout && loading !== "form" && !isForgot && <ArrowRight className="ig-auth-arrow" size={18} aria-hidden="true" />}
           </button>
         </form>
+      )}
+
+      {publicLayout && !isForgot && (
+        <div className="ig-auth-switch">
+          <p>{mode === "signin" ? publicCopy.noAccount : publicCopy.alreadyAccount}</p>
+          <button type="button" onClick={() => switchMode(mode === "signin" ? "signup" : "signin")} disabled={loading !== null}>
+            {mode === "signin" ? publicCopy.register : t("Sign in")}
+          </button>
+        </div>
       )}
 
       <p className="ig-account-foot mt-7 text-center text-[11px] leading-relaxed text-muted-foreground max-w-xs">

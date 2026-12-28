@@ -1,0 +1,305 @@
+/* Account surface follows the supplied desktop comp, with scoped tokens and
+   native controls. Real account details replace illustrative sample data. */
+.ig-account-ref {
+  --ar-canvas: #fdfdfd;
+  --ar-card: #f4f4f6;
+  --ar-ink: #171719;
+  --ar-muted: #5f6065;
+  --ar-line: #e4e4e7;
+  --ar-meter: #dedee2;
+  --ar-accent: #d7041c;
+  --ar-button: #d7041c;
+  --ar-on-accent: #fff;
+  --ar-hover: #ededf0;
+  position: fixed;
+  inset: 0;
+  z-index: 109;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ar-ink);
+  background: var(--ar-canvas);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+:root.dark .ig-account-ref {
+  --ar-canvas: #0c0c0d;
+  --ar-card: #171719;
+  --ar-ink: #f6f6f7;
+  --ar-muted: #b6b6bd;
+  --ar-line: #303035;
+  --ar-meter: #37373b;
+  --ar-accent: #ed3448;
+  --ar-button: #d51f32;
+  --ar-hover: #222225;
+}
+:root[data-accent]:not([data-accent="default"]) .ig-account-ref {
+  --ar-accent: var(--brand);
+  --ar-button: var(--brand);
+  --ar-on-accent: var(--brand-on, var(--primary-foreground));
+}
+.ig-account-ref :is(button, input, select, a):focus-visible {
+  outline: 2px solid var(--ig-ui-focus, #2563eb);
+  outline-offset: 3px;
+}
+.ig-account-ref :is(button, input, select) { font: inherit; }
+.ig-account-ref button:enabled { cursor: pointer; }
+.ig-account-ref button:disabled { opacity: .5; cursor: not-allowed; }
+.ig-account-ref-container {
+  width: min(86.2%, 1324px);
+  margin-inline: auto;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-block: max(34px, env(safe-area-inset-top)) max(36px, env(safe-area-inset-bottom));
+}
+.ig-account-ref-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline-start: clamp(0px, 1.5vw, 23px);
+  min-height: 50px;
+  flex: none;
+}
+.ig-account-ref-brand {
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  letter-spacing: -.025em;
+  font-size: 26px !important;
+  font-weight: 750 !important;
+  white-space: nowrap;
+}
+.ig-account-ref-brand .ig-account-mark { width: 36px; height: 40px; margin: 0; }
+.ig-account-ref-header-actions { display: flex; align-items: center; gap: 16px; }
+.ig-account-ref-language {
+  position: relative; display: inline-flex; gap: 8px; align-items: center; padding: 8px 4px; min-height: 44px;
+  white-space: nowrap; font-size: 15px; font-weight: 500;
+}
+.ig-account-ref-language select {
+  position: absolute; inset: 0; width: 100%; max-width: 100%; opacity: 0; cursor: pointer;
+}
+.ig-account-ref-language:focus-within { outline: 2px solid var(--ig-ui-focus); border-radius: 6px; outline-offset: 2px; }
+.ig-account-ref-primary {
+  appearance: none; border: 0; border-radius: 999px;
+  background: var(--ar-button); color: var(--ar-on-accent);
+  min-height: 50px; padding: 12px 30px;
+  display: inline-flex; justify-content: center; align-items: center; gap: 12px;
+  font-weight: 600 !important; font-size: 15px !important; line-height: 1.35;
+  transition: filter .16s ease, transform .16s ease;
+}
+.ig-account-ref-primary:enabled:hover { filter: brightness(.95); }
+.ig-account-ref-primary:enabled:active { transform: scale(.99); }
+.ig-account-ref-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .802fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: clamp(50px, 10.1vh, 97px);
+  align-items: stretch;
+}
+.ig-account-ref-details, .ig-account-ref-quota {
+  border-radius: 32px;
+  padding: clamp(23px, 2.22vw, 34px);
+  min-width: 0;
+  background: var(--ar-card);
+}
+.ig-account-ref-details { display: flex; flex-direction: column; min-height: 576px; }
+.ig-account-ref-identity {
+  display: flex; gap: 26px; align-items: center; min-width: 0;
+}
+.ig-account-ref-avatar {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 86px; height: 86px; border-radius: 50%;
+  background: color-mix(in srgb, var(--ar-accent) 15%, var(--ar-card));
+  color: var(--ar-ink); font-size: 30px; font-weight: 650;
+  overflow: hidden;
+}
+.ig-account-ref-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.ig-account-ref-identity-text { min-width: 0; }
+.ig-account-ref-name {
+  font-size: clamp(30px, 3.13vw, 48px);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+.ig-account-ref-name[data-long=true] { font-size: clamp(26px, 2.4vw, 36px); }
+.ig-account-ref-identity p {
+  margin: 7px 0 0;
+  color: var(--ar-muted);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.ig-account-ref-details h2, .ig-account-ref-details h1 {
+  margin: 30px 0 8px;
+  font-size: clamp(24px, 1.9vw, 29px);
+  font-weight: 650; letter-spacing: -.038em; line-height: 1.22;
+}
+.ig-account-ref-rows { margin-bottom: 14px; }
+.ig-account-ref-row {
+  width: 100%; display: grid; align-items: center;
+  grid-template-columns: 22px minmax(0, 1fr) 18px; gap: 20px; text-align: start;
+  border: none; border-bottom: 1px solid var(--ar-line); background: transparent;
+  color: inherit; min-height: 56px; padding: 10px 8px 10px 0;
+  font-weight: 500 !important; font-size: clamp(16px, 1.25vw, 19px) !important;
+  position: relative; border-radius: 0;
+  transition: color .12s, background-color .12s;
+}
+.ig-account-ref-row:last-child { border-bottom-color: transparent; }
+.ig-account-ref-row:enabled:hover { background: var(--ar-hover); }
+.ig-account-ref-row > svg:first-child { color: var(--ar-accent); }
+.ig-account-ref-row > span { min-width: 0; overflow-wrap: anywhere; }
+.ig-account-ref-chevron { color: var(--ar-muted); opacity: .78; transition: transform .18s ease; }
+.ig-account-ref-row[aria-expanded=true] .ig-account-ref-chevron { transform: rotate(90deg); }
+:root[dir=rtl] .ig-account-ref-row[aria-expanded=false] .ig-account-ref-chevron,
+:root[dir=rtl] .ig-account-ref-row:not([aria-expanded]) .ig-account-ref-chevron { transform: rotate(180deg); }
+.ig-account-ref-disclosure { padding: 13px 10px 20px; color: var(--ar-muted); font-size: 14px; }
+.ig-account-ref-disclosure p { margin: 0; }
+.ig-account-ref-disclosure ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ig-account-ref-disclosure li { display: flex; align-items: flex-start; gap: 9px; }
+.ig-account-ref-disclosure li > svg { flex: none; margin-top: 3px; color: var(--ar-accent); }
+.ig-account-ref-edit { display: grid; gap: 9px; }
+.ig-account-ref-edit input {
+  min-height: 44px; min-width: 0; width: 100%;
+  color: var(--ar-ink); background: var(--ar-canvas); padding: 9px 12px;
+  border-radius: 12px; border: 1px solid var(--ar-line);
+}
+.ig-account-ref-edit p[role=alert] { color: var(--ig-ui-danger); }
+.ig-account-ref-edit > div { display: flex; justify-content: flex-end; gap: 8px; }
+.ig-account-ref-edit > div button { min-height: 44px; padding-inline: 16px; border-radius: 999px; }
+.ig-account-ref-edit > div button:not(.ig-account-ref-primary) { background: transparent; color: var(--ar-ink); border: 1px solid var(--ar-line); }
+.ig-account-ref-sync-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.ig-account-ref-secondary {
+  border: 1px solid var(--ar-line); background: var(--ar-canvas); color: var(--ar-ink);
+  min-height: 44px; padding: 8px 14px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.ig-account-ref-sync-stats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin: 14px 0; }
+.ig-account-ref-sync-stats > div { min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--ar-canvas); }
+.ig-account-ref-sync-stats dt { overflow-wrap: anywhere; }
+.ig-account-ref-sync-stats dd { margin: 0; font-size: 20px; color: var(--ar-ink); font-variant-numeric: tabular-nums; }
+.ig-account-ref-member {
+  margin-top: auto;
+  display: grid; gap: 3px;
+  color: var(--ar-muted); font-size: 14px; overflow-wrap: anywhere;
+}
+.ig-account-ref-right { display: grid; grid-template-rows: 1fr 1fr; gap: 24px; min-width: 0; }
+.ig-account-ref-plan {
+  position: relative; isolation: isolate; overflow: hidden; min-width: 0;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between;
+  min-height: 276px; padding: clamp(23px,2.1vw,33px); border-radius: 32px;
+  background: #121214; color: #fff; gap: 20px;
+}
+.ig-account-ref-plan > div, .ig-account-ref-plan > button { position: relative; z-index: 1; }
+.ig-account-ref-plan > div { max-width: 62%; }
+.ig-account-ref-knot {
+  position: absolute; z-index: -1;
+  width: min(53%, 390px); height: auto;
+  inset-inline-end: -4%; top: -19%;
+  object-fit: contain; pointer-events: none;
+}
+.ig-account-ref-plan h2 {
+  margin: 0 0 12px; font-size: clamp(29px, 2.5vw, 38px); line-height: 1.2;
+  font-weight: 650; letter-spacing: -.035em;
+}
+.ig-account-ref-plan p { margin: 0; font-size: clamp(15px, 1.3vw, 20px); color: #c9c9ce; }
+.ig-account-ref-plan .ig-account-ref-primary {
+  justify-content: space-between;
+  min-height: 60px; width: min(100%, 272px); text-align: start;
+  font-size: 17px !important;
+}
+.ig-account-ref-quota {
+  min-height: 276px; display: flex; flex-direction: column; justify-content: flex-start;
+  box-sizing: border-box;
+}
+.ig-account-ref-quota h2 { display: flex; align-items: start; gap: 16px; margin: 0; min-width: 0; }
+.ig-account-ref-quota h2 > svg { flex: none; color: var(--ar-accent); margin-block-start: 2px; }
+.ig-account-ref-quota h2 > span {
+  font-size: clamp(22px,1.9vw,29px); line-height: 1.2;
+  font-weight: 650; letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.ig-account-ref-meter { display: grid; gap: 9px; margin: clamp(28px,5vh,50px) 0 clamp(25px,4.7vh,46px); }
+.ig-account-ref-meter > span { height: 8px; border-radius: 999px; background: var(--ar-meter); }
+.ig-account-ref-meter > span[data-filled=true] { background: var(--ar-accent); }
+.ig-account-ref-quota p { margin: 0; font-size: clamp(16px, 1.25vw, 19px); line-height: 1.47; color: var(--ar-muted); }
+.ig-account-ref-quota .ig-account-ref-quota-status { margin-top: 8px; font-size: 14px; }
+.ig-account-ref-footer {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px;
+  border-top: 1px solid var(--ar-line); margin-top: clamp(36px, 8.3vh, 80px);
+  padding-top: 22px;
+  color: var(--ar-muted); font-size: 15px;
+}
+.ig-account-ref-footer a {
+  display: inline-flex; align-items: center; gap: 14px;
+  min-height: 44px; color: var(--ar-ink); text-decoration: none; font-weight: 500;
+}
+.ig-account-ref-footer a > svg { color: var(--ar-accent); }
+.ig-account-ref-footer svg:last-child { margin-inline-start: 22px; }
+.ig-account-ref-spinner { animation: ig-account-ref-spin .8s linear infinite; }
+@keyframes ig-account-ref-spin { to { transform: rotate(360deg); } }
+@media (max-width: 960px) {
+  .ig-account-ref-container { width: min(91%, 820px); padding-top: max(20px,env(safe-area-inset-top)); }
+  .ig-account-ref-grid { margin-top: 38px; gap: 16px; }
+  .ig-account-ref-details { min-height: 0; }
+  .ig-account-ref-identity { gap: 14px; }
+  .ig-account-ref-avatar { width: 66px; height: 66px; font-size: 24px; }
+  .ig-account-ref-plan, .ig-account-ref-quota { min-height: 235px; }
+  .ig-account-ref-right { grid-template-rows: auto auto; gap: 16px; }
+  .ig-account-ref-footer { margin-top: 42px; }
+}
+@media (max-width: 720px) {
+  .ig-account-ref-container {
+    width: calc(100% - max(28px, env(safe-area-inset-left) + env(safe-area-inset-right) + 24px));
+    max-width: 520px;
+    padding-block: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-bottom));
+  }
+  .ig-account-ref-header { padding: 0; gap: 8px; min-height: 44px; }
+  .ig-account-ref-brand { gap: 7px; font-size: 22px !important; }
+  .ig-account-ref-brand .ig-account-mark { width: 26px; height: 30px; }
+  .ig-account-ref-header-actions { gap: 6px; }
+  .ig-account-ref-language { gap: 4px; font-size: 13px; padding-inline: 2px; }
+  .ig-account-ref-language > svg { width: 16px; }
+  .ig-account-ref-header-actions .ig-account-ref-primary { min-height: 44px; padding: 9px 12px; gap: 7px; font-size: 13px !important; }
+  .ig-account-ref-header-actions .ig-account-ref-primary svg { width: 16px; }
+  .ig-account-ref-grid { grid-template-columns: minmax(0,1fr); margin-top: 28px; gap: 14px; }
+  .ig-account-ref-details, .ig-account-ref-plan, .ig-account-ref-quota { border-radius: 24px; padding: 20px; }
+  .ig-account-ref-name { font-size: 31px; }
+  .ig-account-ref-identity p { font-size: 14px; }
+  .ig-account-ref-details h1, .ig-account-ref-details h2 { margin-top: 25px; font-size: 24px; }
+  .ig-account-ref-row { gap: 14px; min-height: 53px; padding-inline-end: 2px; }
+  .ig-account-ref-member { font-size: 13px; }
+  .ig-account-ref-right { gap: 14px; }
+  .ig-account-ref-plan { min-height: 212px; }
+  .ig-account-ref-plan .ig-account-ref-primary { min-height: 48px; width: min(100%,224px); padding-inline: 20px; font-size: 15px !important; }
+  .ig-account-ref-knot { top: -8%; inset-inline-end: -7%; width: 53%; }
+  .ig-account-ref-quota { min-height: 0; }
+  .ig-account-ref-quota h2 { gap: 12px; }
+  .ig-account-ref-quota h2 > svg { width: 23px; }
+  .ig-account-ref-quota h2 > span { font-size: 22px; }
+  .ig-account-ref-meter { margin: 26px 0 20px; }
+  .ig-account-ref-quota p { font-size: 15px; }
+  .ig-account-ref-quota .ig-account-ref-quota-status { font-size: 13px; }
+  .ig-account-ref-footer { margin-top: 32px; padding-top: 15px; font-size: 13px; }
+  .ig-account-ref-footer a { gap: 8px; }
+  .ig-account-ref-footer svg:last-child { margin-inline-start: 3px; }
+}
+@media (max-width: 360px) {
+  .ig-account-ref-brand { font-size: 18px !important; }
+  .ig-account-ref-brand .ig-account-mark { width: 24px; }
+  .ig-account-ref-header-actions .ig-account-ref-primary { padding-inline: 10px; }
+  .ig-account-ref-header-actions .ig-account-ref-primary svg { display: none; }
+  .ig-account-ref-footer { flex-wrap: wrap; }
+  .ig-account-ref-details, .ig-account-ref-plan, .ig-account-ref-quota { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ig-account-ref *, .ig-account-ref *::before, .ig-account-ref *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
