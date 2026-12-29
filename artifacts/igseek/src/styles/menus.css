@@ -225,6 +225,7 @@ html :is(.seek-menu, .seek-picker, .ig-model-sheet) button:focus-visible,
 @media (forced-colors: active) {
   .ig-freedom-logo { forced-color-adjust: none; background: ButtonText !important; }
 }
+.ig-model-sheet .ig-profile-heading { padding: 4px 12px; font-weight: 550; }
 .ig-model-sheet .seek-choice-icon { color: var(--ig-ui-secondary); }
 .ig-model-sheet .seek-choice-links { border-color: var(--ig-ui-edge); }
 .ig-model-sheet .seek-choice-body { scroll-padding-block: 8px; }

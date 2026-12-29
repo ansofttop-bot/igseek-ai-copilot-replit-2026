@@ -118,6 +118,36 @@ export function ApkModelAgentSheet({
   const currentModel = isUltra && ULTRA_FLAGSHIP_MODELS.find((item) => item.id === ultraModel);
   const autoSelected = !currentModel && !freedomSelected;
   const choiceName = freedomSelected ? FREEDOM_PROFILE.name : currentModel ? currentModel.name : t("Auto");
+  const chooseProfile = (id: "" | typeof FREEDOM_PROFILE.id) => {
+    onSelectModelChoice?.(id);
+    back();
+  };
+  const profileChoices = (
+    <>
+      <button
+        aria-pressed={autoSelected}
+        onClick={() => chooseProfile("")}
+      >
+        <img src="/fox/fox-logo.png" alt="" />
+        <span>
+          {t("Auto")}
+          <small>IGseek Core</small>
+        </span>
+        {autoSelected && <Check />}
+      </button>
+      <button
+        aria-pressed={freedomSelected}
+        onClick={() => chooseProfile(FREEDOM_PROFILE.id)}
+      >
+        <span className="ig-freedom-logo" aria-hidden="true" />
+        <span>
+          {FREEDOM_PROFILE.name}
+          <small>{t("Same routing as Auto")}</small>
+        </span>
+        {freedomSelected && <Check />}
+      </button>
+    </>
+  );
   const unavailableLabel = t("Temporarily unavailable");
   const activeLevel = isPro ? effort : "low";
   const link = (target: keyof typeof linkIcons, detail: string) => {
@@ -191,8 +221,14 @@ export function ApkModelAgentSheet({
                     </button>
                   );
                 })}
+                {!isUltra && onSelectModelChoice && (
+                  <div className="seek-choice-links" role="group" aria-label={t("Model profile")}>
+                    <small className="ig-profile-heading">{t("Model profile")}</small>
+                    {profileChoices}
+                  </div>
+                )}
                 <div className="seek-choice-links">
-                  {onSelectModelChoice && link("models", choiceName)}
+                  {onSelectModelChoice && link("models", isUltra ? choiceName : "")}
                   {onSelectEffort && link("effort", t(levels[activeLevel]))}
                   {link("agent", agents.find((item) => item.id === agent)?.name ?? agent)}
                 </div>
@@ -200,28 +236,7 @@ export function ApkModelAgentSheet({
             )}
             {page === "models" && onSelectModelChoice && (
               <>
-                <button
-                  aria-pressed={autoSelected}
-                  onClick={() => select(!isUltra, () => onSelectModelChoice(""))}
-                >
-                  <img src="/fox/fox-logo.png" alt="" />
-                  <span>
-                    {t("Auto")}
-                    <small>IGseek Core</small>
-                  </span>
-                  {autoSelected && <Check />}
-                </button>
-                <button
-                  aria-pressed={freedomSelected}
-                  onClick={() => select(!isUltra, () => onSelectModelChoice(FREEDOM_PROFILE.id))}
-                >
-                  <span className="ig-freedom-logo" aria-hidden="true" />
-                  <span>
-                    {FREEDOM_PROFILE.name}
-                    <small>{t("Same routing as Auto")}</small>
-                  </span>
-                  {!isUltra ? <Lock aria-label="Ultra" /> : freedomSelected && <Check />}
-                </button>
+                {profileChoices}
                 {ULTRA_FLAGSHIP_MODELS.map((item) => (
                   <button
                     key={item.id}

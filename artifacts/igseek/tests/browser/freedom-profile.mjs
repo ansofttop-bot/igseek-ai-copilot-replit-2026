@@ -40,7 +40,7 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
       local_user: JSON.stringify(user), "local_db:profiles": JSON.stringify({ [uid]: profile }),
       ["new-chat-layout:" + uid]: layout, ["pro_reg_offer_shown:" + uid]: "1",
       ["sub_cache_v1:" + uid]: JSON.stringify({ subscription, cachedAt: Date.now() }),
-      ultra_model: subscription.plan === "ultra" ? "qwen4-max" : "freedom",
+      ultra_model: subscription.plan === "free" ? "" : "qwen4-max",
       effort: "medium",
     })) localStorage.setItem("igseek:" + k, v);
   }, { layout, theme, lang, subscription });
@@ -78,11 +78,19 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
     if (!out) return;
     await page.mouse.move(1,1);
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(out, "Freedom-" + style + "-" + width + "-" + theme + "-" + view + ".png"), animations: "disabled" });
+    await page.screenshot({ path: join(out, "Freedom-" + plan + "-" + style + "-" + width + "-" + theme + "-" + view + ".png"), animations: "disabled" });
+  };
+  const send = async () => {
+    const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/chat");
+    await page.locator("form.seek-compose textarea").fill("What is a rainbow?");
+    await page.locator("form.seek-compose button[type=submit]").click();
+    return (await request).postDataJSON();
   };
   await open();
-  return { page, open, sheet, trigger, more, freedom, auto, saved, capture, calls };
+  return { page, open, sheet, trigger, more, freedom, auto, saved, capture, calls, send };
 }
+
+const routing = ({ messages, clientTimeIso, clientLocalTime, browserChatId, imageQuota, ...rest }) => rest;
 
 for (const [layout, width, height, theme, lang] of [
   ["new", 390, 844, "dark", "ru"], ["old", 390, 844, "light", "ru"],
@@ -90,7 +98,7 @@ for (const [layout, width, height, theme, lang] of [
   ["new", 320, 640, "light", "ar"], ["old", 360, 720, "dark", "fr"],
   ["new", 768, 1024, "light", "es"],
 ]) test(`Freedom · ${layout} ${width} ${theme} ${lang}`, async t => {
-  const { page, open, sheet, trigger, more, freedom, auto, saved, capture, calls } = await fixture(t, layout, width, height, theme, lang);
+  const { page, open, sheet, trigger, more, freedom, auto, saved, capture, calls, send } = await fixture(t, layout, width, height, theme, lang);
   await trigger.click();
   assert.match(await more.innerText(), /Qwen 4 Max/);
   await sheet.getByRole("button", {name:/IGseek Chat/}).click();
@@ -128,12 +136,6 @@ for (const [layout, width, height, theme, lang] of [
     await studio.waitFor({ state: "hidden" });
   }
   assert.equal(calls.length, 0);
-  const send = async () => {
-    const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/chat");
-    await page.locator("form.seek-compose textarea").fill("What is a rainbow?");
-    await page.locator("form.seek-compose button[type=submit]").click();
-    return (await request).postDataJSON();
-  };
   const freedomRequest = await send();
   assert.equal(freedomRequest.model, "chat");
   assert.equal(freedomRequest.reasoningEffort, "medium");
@@ -150,7 +152,6 @@ for (const [layout, width, height, theme, lang] of [
   await open();
   assert.doesNotMatch(await trigger.innerText(), /Freedom/);
   const autoRequest = await send();
-  const routing = ({ messages, clientTimeIso, clientLocalTime, browserChatId, imageQuota, ...rest }) => rest;
   assert.deepEqual(routing(freedomRequest), routing(autoRequest));
   await trigger.click();
   await more.click();
@@ -159,24 +160,81 @@ for (const [layout, width, height, theme, lang] of [
   assert.match(await more.innerText(), /DeepSeek V4 Pro/);
 });
 
-for (const plan of ["free", "pro"]) test("Non-Ultra " + plan + " · saved Freedom and selection", async t => {
-  const { trigger, more, sheet, freedom, auto, calls, saved } = await fixture(t, "new", 360, 720, "dark", "en", plan);
-  await trigger.click();
-  assert.equal(await more.locator("small").innerText(), "Auto");
-  await more.click();
-  assert.equal(await auto.getAttribute("aria-pressed"), "true");
-  assert.equal(await freedom.getAttribute("aria-pressed"), "false");
-  assert.ok(await freedom.locator('svg[aria-label="Ultra"]').isVisible());
-  assert.equal(await freedom.locator("small").innerText(), "Same routing as Auto");
+for (const [plan, layout, width, height, theme, lang] of [
+  ["free", "new", 390, 844, "dark", "ru"], ["free", "old", 390, 844, "light", "ru"],
+  ["free", "new", 1360, 900, "light", "ru"], ["free", "old", 1360, 900, "dark", "ru"],
+  ["free", "new", 320, 640, "light", "ar"], ["pro", "old", 360, 720, "dark", "en"],
+]) test(`Profile on ${plan} · ${layout} ${width} ${theme} ${lang}`, async t => {
+  const { page, open, sheet, trigger, more, freedom, auto, saved, calls, capture, send } =
+    await fixture(t, layout, width, height, theme, lang, plan);
+  const checkProfile = async selected => {
+    await trigger.click();
+    assert.equal(await sheet.locator("header small").innerText(), plan === "free" ? "Free" : "Pro");
+    const root = sheet.locator('[data-level="root"] [role="group"]');
+    assert.equal(await root.locator('button[aria-pressed="true"]').count(), 1);
+    assert.equal(await root.locator('svg[aria-label="Ultra"], button:disabled').count(), 0);
+    assert.equal(await auto.getAttribute("aria-pressed"), String(!selected));
+    assert.equal(await freedom.getAttribute("aria-pressed"), String(selected));
+    assert.ok(await freedom.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.height >= 44 && rect.bottom <= el.closest(".seek-choice-body").getBoundingClientRect().bottom
+        && rect.left >= 0 && rect.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+    }));
+    if (lang === "en") assert.equal(await freedom.locator("small").innerText(), "Same routing as Auto");
+  };
+  const dismiss = async () => {
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({state:"detached"});
+  };
+  const reload = async () => {
+    await page.reload({waitUntil:"domcontentloaded"});
+    await page.locator('#ig-launch').waitFor({state:"detached"});
+    await trigger.waitFor();
+  };
+  await checkProfile(false);
   await freedom.click();
+  assert.equal(await saved(), "freedom");
+  await dismiss();
+  await reload();
+  assert.match(await trigger.innerText(), /Freedom/);
+  await checkProfile(true);
+  await capture("models");
+  await dismiss();
+  await capture("chat");
+  assert.equal(calls.length, 0);
+  const freedomRequest = await send();
+  assert.equal(freedomRequest.model, "instinct");
+  assert.equal(freedomRequest.reasoningEffort, plan === "free" ? "low" : "medium");
+  assert.ok(!("ultraModel" in freedomRequest));
+  assert.doesNotMatch(JSON.stringify(freedomRequest), /freedom/i);
+  await open("assistant");
+  const assistant = page.locator(".ig-assistant-view .seek-model");
+  assert.match(await assistant.innerText(), /Freedom/);
+  await assistant.click();
+  await auto.click();
+  assert.equal(await saved(), "");
+  await dismiss();
+  await open();
+  await reload();
+  assert.doesNotMatch(await trigger.innerText(), /Freedom/);
+  await checkProfile(false);
+  await dismiss();
+  const autoRequest = await send();
+  assert.deepEqual(routing(freedomRequest), routing(autoRequest));
+  await trigger.click();
+  await more.click();
+  assert.equal(await sheet.locator('svg[aria-label="Ultra"]').count(), 3);
+  assert.equal(await auto.getAttribute("aria-pressed"), "true");
+  await freedom.click();
+  assert.equal(await saved(), "freedom");
+  await more.click();
+  await sheet.getByRole("button", {name:/DeepSeek V4 Pro/}).click();
   await sheet.waitFor({state:"detached"});
   assert.equal(await saved(), "freedom");
-  assert.doesNotMatch(await trigger.innerText(), /Freedom/);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 2);
 });
 
-
-// The UI test exercises an Ultra subscription fixture. The real server here
+// UI tests use local subscription fixtures. The real server here
 // receives no credentials, so it must independently enforce ordinary Chat scope.
 test("compiled API sends Auto and Freedom to the same provider with the same instructions and tools", async t => {
   const base = "http://127.0.0.1:1/model-fixture";
@@ -201,10 +259,10 @@ test("compiled API sends Auto and Freedom to the same provider with the same ins
     return new Response("data: " + JSON.stringify({ choices: [next] }) + "\n\ndata: [DONE]\n\n",
       { headers: { "content-type": "text/event-stream" } });
   });
-  const call = async (choice, model) => {
-    const { ultraModel } = resolveModelChoice(choice, true);
+  const call = async (choice, model, overrides = {}) => {
+    const { ultraModel } = resolveModelChoice(choice);
     const body = { messages: [{ role: "user", content: "Create a text file called rainbow.txt about light." }],
-      model, workspace: "chat", reasoningEffort: "low", agent: "mentor", ...(ultraModel ? { ultraModel } : {}) };
+      model, workspace: "chat", reasoningEffort: "low", agent: "mentor", ...(ultraModel ? { ultraModel } : {}), ...overrides };
     const count = requests.length;
     const res = await POST(new Request("http://127.0.0.1/api/index?__path=chat", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -223,6 +281,9 @@ test("compiled API sends Auto and Freedom to the same provider with the same ins
     return turns;
   };
   for (const model of ["instinct", "chat", "f1"]) {
-    assert.deepEqual(await call("freedom", model), await call("", model));
+    const auto = await call("", model);
+    assert.deepEqual(await call("freedom", model), auto);
+    // A stale paid setting must not elevate a Free request on the server.
+    assert.deepEqual(await call("freedom", model, { ultraModel: "deepseek-v4-pro", reasoningEffort: "xhigh" }), auto);
   }
 });

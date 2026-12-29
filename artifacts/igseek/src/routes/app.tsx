@@ -3,7 +3,7 @@ import { TabRecommendationCard } from "@/components/workspace/TabRecommendationC
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { engineDocsQuery } from "@/lib/engine-build-tools";
 import { EngineBuildTools } from "@/components/workspace/EngineBuildTools";
-import { FREEDOM_PROFILE, resolveModelChoice } from "@/lib/model-choice";
+import { canSelectModelChoice, FREEDOM_PROFILE, resolveModelChoice } from "@/lib/model-choice";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
@@ -811,11 +811,11 @@ function Index() {
   const [modelChoice, setModelChoice] = useState(() => {
     try { return localStorage.getItem("igseek:ultra_model") ?? ""; } catch { return ""; }
   });
-  const { ultraModel, freedomSelected } = resolveModelChoice(modelChoice, subscriptionState.isUltra);
+  const { ultraModel, freedomSelected } = resolveModelChoice(modelChoice);
   const modelName = MODELS.find(item => item.id === model)?.name ?? "IGseek";
   const modelLabel = freedomSelected ? FREEDOM_PROFILE.name : modelName;
   const selectModelChoice = (next: string) => {
-    if (!subscriptionState.isUltra) return;
+    if (!canSelectModelChoice(next, subscriptionState.isUltra)) return;
     setModelChoice(next);
     try { localStorage.setItem("igseek:ultra_model", next); } catch {}
   };

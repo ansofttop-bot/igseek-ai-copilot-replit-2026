@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
-import { FREEDOM_PROFILE, resolveModelChoice } from "../src/lib/model-choice.ts";
+import { canSelectModelChoice, FREEDOM_PROFILE, resolveModelChoice } from "../src/lib/model-choice.ts";
 import { isValidUltraModelId, ULTRA_FLAGSHIP_MODELS } from "../src/lib/deepseek-models.ts";
 import { toolNames } from "../src/lib/tool-activity.ts";
 import { workspaceOffersTool } from "../src/lib/chat-workspace-tools.ts";
@@ -10,13 +10,19 @@ import { GLOBAL_CUSTOM_SYSTEM_PROMPT } from "../src/config/global-system-prompt.
 test("Freedom is a device preference, never a provider ID", () => {
   const { id } = FREEDOM_PROFILE;
   assert.equal(isValidUltraModelId(id), false);
-  assert.deepEqual(resolveModelChoice(id, true), { freedomSelected: true, ultraModel: "" });
-  assert.deepEqual(resolveModelChoice(id, false), resolveModelChoice("", false));
+  assert.deepEqual(resolveModelChoice(id), { freedomSelected: true, ultraModel: "" });
+  for (const isUltra of [false, true]) {
+    assert.ok(canSelectModelChoice(id, isUltra));
+    assert.ok(canSelectModelChoice("", isUltra));
+    assert.equal(canSelectModelChoice("unknown", isUltra), false);
+  }
   for (const value of [null, "", "unknown", "IGseek Freedom"]) {
-    assert.deepEqual(resolveModelChoice(value, true), { freedomSelected: false, ultraModel: "" });
+    assert.deepEqual(resolveModelChoice(value), { freedomSelected: false, ultraModel: "" });
   }
   for (const { id } of ULTRA_FLAGSHIP_MODELS) {
-    assert.deepEqual(resolveModelChoice(" " + id + " ", true), { freedomSelected: false, ultraModel: id });
+    assert.equal(canSelectModelChoice(id, false), false);
+    assert.equal(canSelectModelChoice(id, true), true);
+    assert.deepEqual(resolveModelChoice(" " + id + " "), { freedomSelected: false, ultraModel: id });
   }
 });
 
