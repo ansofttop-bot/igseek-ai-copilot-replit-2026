@@ -15,7 +15,7 @@ const fixturePlugin={name:"dialog-browser-fixtures",setup(b){
  b.onResolve({filter:/^\.\/auth-server$/},args=>args.importer.endsWith("/lib/memory-server.ts")?{path:"auth",namespace:"fixture"}:undefined);
  b.onResolve({filter:/^\.\/debian-agent-runtime$/},args=>/assistant-browser-(?:control|tool)\.ts$/.test(args.importer)?{path:"browser",namespace:"fixture"}:undefined);
  b.onLoad({filter:/.*/,namespace:"fixture"},a=>({contents:a.path==="router"?"export const createFileRoute=()=>x=>x":a.path==="auth"?
- 'export const verifyFirebaseIdToken=t=>globalThis.__dialogAuth.get(t)': 'export const runDebianBrowser=p=>globalThis.__dialogBrowser(p)'}));
+ 'export const verifyFirebaseIdToken=t=>globalThis.__dialogAuth.get(t)': 'export const runDebianBrowser=p=>globalThis.__dialogBrowser(p);export const debianWorkspacePaths=()=>{throw Error("fixture workspace unavailable")}'}));
 }};
 const built=await build({stdin:{contents:`export {handleChatPost} from './src/routes/api/chat';export {handleAssistantBrowserControl} from './src/lib/assistant-browser-control';export {executeAssistantBrowser,verifiedBrowserScope} from './src/lib/assistant-browser-tool';`,resolveDir:root},platform:"node",bundle:true,format:"cjs",write:false,external,logLevel:"error",plugins:[fixturePlugin]});
 const box={exports:{}};new Function("module","exports","require","__dirname","__filename",built.outputFiles[0].text)(box,box.exports,createRequire(import.meta.url),root,fileURLToPath(import.meta.url));

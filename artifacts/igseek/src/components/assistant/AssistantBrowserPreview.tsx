@@ -11,12 +11,12 @@ const actionLabels = {
   screenshot: ["Screenshot requested", "Запрошен снимок"], scroll: ["Page scrolled", "Страница прокручена"],
   close: ["Session closed", "Сеанс закрыт"],
 } as const;
-export type BrowserControlReply = { ok: boolean; code?: string; preview?: BrowserPreview; controlId?: string; frameId?: string };
+export type BrowserControlReply = { ok: boolean; code?: string; preview?: BrowserPreview; controlId?: string; frameId?: string; reviewed?:{digest:string;size:number} };
 type Control = (input: Record<string, unknown>, keepalive?: boolean) => Promise<BrowserControlReply>;
 type Manual = {controlId:string;frameId:string};
 const cls = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-border px-2 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-40";
 
-export function AssistantBrowserPreview({ frame, en, control, onManualChange }: { frame: BrowserPreview; en: boolean; control?: Control; onManualChange?: (active:boolean)=>void }) {
+export function AssistantBrowserPreview({ frame, en, control, onManualChange, workspaceFiles=false }: { workspaceFiles?:boolean; frame: BrowserPreview; en: boolean; control?: Control; onManualChange?: (active:boolean)=>void }) {
   const full = useRef<HTMLDialogElement>(null);
   const surface = useRef<HTMLImageElement>(null);
   const previewAlert = useRef<HTMLParagraphElement>(null);
@@ -34,6 +34,9 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
   const mounted = useRef(true);
   const [error,setError] = useState("");
   const [typed,setTyped] = useState("");
+  const [filePath,setFilePath] = useState(frame.suggestedUpload||"");
+  const [selected,setSelected] = useState<{path:string;origin:string;frameId:string;digest:string;size:number}|undefined>();
+  const [fileResult,setFileResult] = useState("");
   const [address,setAddress] = useState("");
   const drag = useRef<{x:number;y:number} | undefined>(undefined);
   const visible = manualFrame || frame;
@@ -49,6 +52,10 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
   const step = visible.status === "ready" && visible.action ? actionLabels[visible.action][en ? 0 : 1] : statuses[visible.status];
   const alt = en ? "Screenshot of the browser page" : "Снимок страницы браузера";
   const failures = (code?:string) => {
+    if(code==="browser_upload_source_unavailable") return en?"This file is unavailable in this conversation. Check its path, type and 2 MiB limit.":"Файл недоступен в этом диалоге. Проверь путь, тип и ограничение 2 МиБ.";
+    if(code==="browser_upload_target_unavailable") return en?"The same HTTPS page must show one visible upload field.":"На той же HTTPS-странице должно быть одно видимое поле для файла.";
+    if(code==="browser_upload_source_changed") return en?"The file changed. Review it again before sharing.":"Файл изменился. Проверь его ещё раз перед отправкой.";
+    if(code==="browser_effect_unconfirmed") return en?"Check the page before trying again: the file may already be attached.":"Проверь страницу перед повтором: файл мог уже прикрепиться.";
     if(code==="browser_busy") return en?"The browser is busy. Try again shortly.":"Браузер занят. Повтори через несколько секунд.";
     if(code==="browser_no_session"||code==="browser_expired"||code==="browser_manual_expired") return en?"Browser session or control expired. Open a page or take control again.":"Сеанс или ручное управление истекли. Открой страницу или перехвати управление заново.";
     if(code==="browser_stale_frame") return en?"Page changed. Refresh the preview.":"Страница изменилась. Обнови снимок.";
@@ -78,7 +85,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
     const before = manualRef.current;
     const requestControl = before ? (leaseControl.current || controlRef.current) : controlRef.current;
     if(action!=="close"&&action!=="manual_takeover"&&!before) return false;
-    busy.current=true; setPending(true); setError("");
+    busy.current=true; setPending(true); setError(""); setSelected(undefined); setFileResult("");
     try {
       const result=await requestControl({action,...(before||{}),...values});
       if(!mounted.current) {
@@ -97,7 +104,10 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
       if(!result.controlId||!result.frameId) {setError(failures());return false;}
       leaseControl.current=requestControl;
       setControl({controlId:result.controlId,frameId:result.frameId});
-      if(action==="manual_takeover") showPreview();
+      if(action==="review_workspace_upload" && result.reviewed && typeof values.path==="string" && result.preview?.origin===values.destinationOrigin && result.preview?.origin){
+        setSelected({path:values.path,origin:result.preview.origin,frameId:result.frameId,digest:result.reviewed.digest,size:result.reviewed.size});
+      }
+      if(action==="manual_takeover") { if (frame.suggestedUpload) setFilePath(result.preview?.origin===frame.origin ? frame.suggestedUpload : ""); showPreview(); }
       return true;
     } catch { if(mounted.current)setError(failures()); return false; }
     finally {busy.current=false;if(mounted.current)setPending(false);}
@@ -151,6 +161,7 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
               <p className="px-3 py-1.5 text-xs text-muted-foreground">{en ? "Snapshot after a browser action" : "Снимок после действия браузера"}</p>
             </>
           )}
+          {workspaceFiles&&frame.suggestedUpload&&!manual&&<p className="px-3 py-1 text-xs">{en?"Suggested attachment":"Предложен файл"}: <bdi>{frame.suggestedUpload}</bdi>. {en?"Take control to review. Nothing has been sent.":"Возьми управление, чтобы проверить. Файл ещё не отправлен."}</p>}
           {(control||manual)&&<div className="ig-a-browser-actions flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
             <button type="button" className={cls+" bg-brand/10"} disabled={pending} onClick={()=>manual?showPreview():void execute("manual_takeover")}>
               <Hand size={15}/>{manual?(en?"Manual controls":"Ручное управление"):(en?"Take control":"Взять управление на себя")}
@@ -188,6 +199,19 @@ export function AssistantBrowserPreview({ frame, en, control, onManualChange }: 
             onPointerCancel={()=>{drag.current=undefined;}}
             onPointerUp={e=>{const start=drag.current;drag.current=undefined;if(!start||pending)return;const rect=e.currentTarget.getBoundingClientRect();const dx=e.clientX-start.x,dy=e.clientY-start.y;const pos=point(start.x,start.y,rect);if(Math.hypot(dx,dy)>16){void wheel(-dx*960/rect.width,-dy*640/rect.height,pos.x,pos.y);}else void execute("manual_click",point(e.clientX,e.clientY,rect));}}/>}
           <div className="space-y-2 border-t border-border p-2">
+            {workspaceFiles&&visible.origin?.startsWith("https://")&&<details open={frame.suggestedUpload?true:undefined} className="rounded-lg border border-border px-3 py-2 text-sm"><summary className="cursor-pointer font-medium">{en?"Attach a workspace file":"Прикрепить файл из диалога"}</summary>
+              <form className="mt-2 flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();if(manual && filePath.trim() && visible.origin)void execute("review_workspace_upload",{path:filePath.trim(),destinationOrigin:visible.origin});}}>
+                <input value={filePath} onChange={e=>{setFilePath(e.target.value);setSelected(undefined);setFileResult("");}} maxLength={240} placeholder="/workspace/downloads/report.csv" aria-label={en?"Workspace file path":"Путь к файлу в диалоге"} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-2" />
+                <button className={cls} disabled={pending||!filePath.trim()}>{en?"Review":"Проверить"}</button>
+              </form>
+              <p className="my-1 text-xs text-muted-foreground">{en?"Up to 2 MiB: TXT, MD, CSV, TSV, PDF, PNG, JPG or WebP.":"До 2 МиБ: TXT, MD, CSV, TSV, PDF, PNG, JPG или WebP."}</p>
+              {selected&&selected.origin===visible.origin&&selected.frameId===manual.frameId&&<div className="mt-2 space-y-2">
+                <p className="break-all">{en?"Attach":"Прикрепить"} <bdi>{selected.path}</bdi> ({selected.size.toLocaleString()} {en?"bytes":"байт"}) {en?"to":"на"} <bdi>{selected.origin}</bdi>? {en?"The site can read it immediately, even before you submit the form.":"Сайт сможет сразу прочитать файл, ещё до отправки формы."}</p>
+                <button type="button" className={cls} disabled={pending} onClick={async()=>{if(await execute("manual_upload",{path:selected.path,destinationOrigin:selected.origin,digest:selected.digest,confirmShare:true})){setFilePath("");setFileResult(en?"Attached to the page. Form not submitted by IGseek.":"Файл прикреплён. IGseek не отправлял форму.");}}}>{en?"Allow attachment":"Разрешить прикрепление"}</button>
+                <button type="button" className={cls} disabled={pending} onClick={()=>setSelected(undefined)}>{en?"Cancel":"Отмена"}</button>
+              </div>}
+              {fileResult&&<p role="status">{fileResult}</p>}
+            </details>}
             <form onSubmit={async e=>{e.preventDefault();if(typed&&await execute("manual_type",{value:typed}))setTyped("");}} className="flex gap-1">
               <input value={typed} onChange={e=>setTyped(e.target.value)} maxLength={2000} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-2 text-sm" placeholder={en?"Type into selected field":"Текст для выбранного поля"} aria-label={en?"Type into webpage":"Ввести текст на странице"}/>
               <button className={cls} disabled={pending||!typed}><Keyboard size={16}/>{en?"Type":"Ввести"}</button>

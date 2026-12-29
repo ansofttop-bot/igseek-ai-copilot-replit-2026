@@ -7,6 +7,7 @@ import type {
   Page,
 } from "playwright-core";
 import { uncertainBrowserEffect } from "./browser-effect-receipts";
+import { attachUpload, type BrowserUpload } from "./workspace-browser-upload";
 import { reserveDownload } from "./browser-download";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -36,12 +37,13 @@ export type DebianBrowserAction =
   | "screenshot"
   | "scroll"
   | "close";
-export const MANUAL_BROWSER_ACTIONS = ["manual_takeover", "manual_release", "manual_click", "manual_type", "manual_key", "manual_scroll", "manual_refresh", "manual_back", "manual_forward", "manual_reload", "manual_open", "manual_close"] as const;
+export const MANUAL_BROWSER_ACTIONS = ["manual_takeover", "manual_release", "manual_click", "manual_type", "manual_key", "manual_scroll", "manual_refresh", "manual_back", "manual_forward", "manual_reload", "manual_open", "manual_close", "manual_upload"] as const;
 export type ManualBrowserAction = typeof MANUAL_BROWSER_ACTIONS[number];
 export const isManualBrowserAction = (action: unknown): action is ManualBrowserAction => typeof action === "string" && (MANUAL_BROWSER_ACTIONS as readonly string[]).includes(action);
 export interface ChromiumRequest {
   scope?: string | null;
   workspaceScope?: string;
+  upload?: BrowserUpload; // trusted handoff prepared by the human-only control endpoint
   preview?: boolean;
   action: DebianBrowserAction | ManualBrowserAction;
   url?: string;
@@ -650,7 +652,7 @@ async function allowManualText(page: Page) {
       !/(?:^|\s)(?:one-time-code|current-password|new-password|cc-\S+)(?:$|\s)/i.test(autocomplete);
   });
 }
-async function manualFrame(s: Session, p: ChromiumRequest, signal: AbortSignal): Promise<Result> {
+async function manualFrame(s: Session, p: ChromiumRequest, signal: AbortSignal, beforeInput:()=>void): Promise<Result> {
   const page = s.page, action = p.action;
   if (action !== "manual_release" && action !== "manual_open") checkPage(s);
   if (s.manual && s.manual.expires < Date.now()) s.manual = undefined;
@@ -672,7 +674,12 @@ async function manualFrame(s: Session, p: ChromiumRequest, signal: AbortSignal):
       if (!safeManualNumber(p.x, 0, 1) || !safeManualNumber(p.y, 0, 1)) throw new Error("Invalid page coordinates.");
       return { x: Math.min(959, Math.floor(p.x * 960)), y: Math.min(639, Math.floor(p.y * 640)) };
     };
-    if (action === "manual_click") {
+    if (action === "manual_upload") {
+      const attached=await attachUpload(page,p.upload,()=>{
+        s.manual!.frameId=randomUUID(); beforeInput();
+      });
+      if(!attached)return fault("browser_upload_target_unavailable","The approved HTTPS page must have one visible file input with a same-origin form.");
+    } else if (action === "manual_click") {
       const pt = coordinate(); await page.mouse.click(pt.x, pt.y);
     } else if (action === "manual_scroll") {
       const pt = coordinate();
@@ -807,7 +814,7 @@ export async function runChromiumBrowser(
     signal.addEventListener("abort", stop, { once: true });
     try {
       signal.throwIfAborted();
-      return isManualBrowserAction(p.action) ? await manualFrame(session, p, signal) : await perform(session, p, workspace, signal, () => { inputAttempted = true; });
+      return isManualBrowserAction(p.action) ? await manualFrame(session, p, signal, () => { inputAttempted = true; }) : await perform(session, p, workspace, signal, () => { inputAttempted = true; });
     } catch (err) {
       if (inputAttempted) {
         if (signal.aborted) stop();

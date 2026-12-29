@@ -9,6 +9,7 @@ import type { ChromiumRequest } from "./chromium-workspace-browser";
 import { MANUAL_BROWSER_ACTIONS } from "./chromium-workspace-browser";
 import { isBrowserObservation, uncertainBrowserEffect, partialBrowserDownload } from "./browser-effect-receipts";
 import { publicUrl } from "./browser-public-network";
+import { MAX_BROWSER_UPLOAD_BYTES } from "./workspace-browser-upload";
 import { reserveDownload } from "./browser-download";
 
 type Provider = Pick<typeof Sandbox, "get" | "create">;
@@ -304,7 +305,8 @@ export async function runVercelSandboxBrowser(
     }
     const id = randomUUID();
     const input = Buffer.from(JSON.stringify(browserArgs));
-    if (input.length > 96 * 1024)
+    const cap=p.action==="manual_upload" ? Math.ceil(MAX_BROWSER_UPLOAD_BYTES/3)*4+96*1024 : 96*1024;
+    if (input.length > cap || (p.action!=="manual_upload" && p.upload))
       return failure(
         "invalid_browser_arguments",
         "Browser request is too large.",

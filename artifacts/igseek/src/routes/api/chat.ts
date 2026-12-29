@@ -1625,7 +1625,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const ru = /[а-яё]/i.test(lastUserMessage) || !/[a-z]/i.test(lastUserMessage.replace(/https?:\/\/.*|www\..*/i,""));
               const run = async (args: Record<string,unknown>) => {
                 const finish = startTool("debian_browser", browserActionName(args.action));
-                const receipt = await executeAssistantBrowser(browserScope, args, {dialogAction:"user",signal:operationSignal,workspaceScope:browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
+                const receipt = await executeAssistantBrowser(browserScope, args, {dialogAction:"user",signal:operationSignal,workspaceScope:isAssistantRequest && !String(args.action).startsWith("watch_long_") ? browserScope : browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
                 finish(receipt.ok === true);
                 return receipt;
               };
@@ -2028,7 +2028,7 @@ ${memoryRowsForPrompt
             const fileHandoff = (wantsWorkspaceFile || (compound && wantsWorkspaceZip)) && verifiedWorkspaceOwner ? beginFileHandoff(verifiedWorkspaceOwner) : undefined;
             // Documents are generated in a new private scope for this turn,
             // ZIP retains its account scope; ordinary workspaces stay unchanged.
-            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : verifiedWorkspaceOwner);
+            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : isAssistantRequest ? browserScope : verifiedWorkspaceOwner);
             // The thread id is only a namespace, never proof of ownership.
             let engineBrowserUsed = false;
             const browserTask = !compound && (browserDownload || browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true)) && !vectorRequested;
@@ -4412,7 +4412,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     const result = await executeAssistantBrowser(browserScope, parseObjectToolArgs(tc.function.arguments), {
                       dialogAction: isEngineRequest ? undefined : "model",
                       signal: operationSignal,
-                      workspaceScope: chatToolScope ?? authed?.id,
+                      workspaceScope: isAssistantRequest ? chatToolScope : (chatToolScope ?? authed?.id),
                       onPreview: (frame) => send("browser_preview", JSON.stringify(frame)),
                     });
                     const action = browserActionName(parseObjectToolArgs(tc.function.arguments).action);

@@ -453,7 +453,7 @@ function AssistantThreadView({
     if(!r.ok||body.ok!==true) return {ok:false,code:body.code};
     const preview=readBrowserPreview(JSON.stringify(body.preview));
     if(preview)markDialogBrowser(uid,threadId,preview.status);
-    return {ok:true,preview,controlId:body.controlId,frameId:body.frameId};
+    return {ok:true,preview,controlId:body.controlId,frameId:body.frameId,reviewed:body.reviewed};
   },[uid,isGuest,threadId]);
   const manualChanged = useCallback((active:boolean) => {
     manualActiveRef.current=active;
@@ -1139,7 +1139,7 @@ function AssistantThreadView({
                 )}
                 {backgroundRunning(m.backgroundStatus,m.backgroundDeadline)&&<div className="my-2 flex items-center gap-2 text-sm text-muted-foreground"><span className="animate-pulse">●</span>{isEn?"Running in the background. You can close the app.":"Работает в фоне. Можно закрыть приложение."}<button className="underline" onClick={stopStreaming}>{isEn?"Stop":"Остановить"}</button></div>}
                 {m.backgroundSaveFailed&&<div role="status" className="my-2 text-sm text-amber-600">{isEn?(m.backgroundLocalSaved?"Cloud save unconfirmed. Saved on this device.":"Cloud save unconfirmed. Keep or copy the visible reply."):(m.backgroundLocalSaved?"Облачное сохранение не подтверждено. Ответ сохранён на этом устройстве.":"Облачное сохранение не подтверждено. Ответ виден только сейчас.")}</div>}
-                {preview && <AssistantBrowserPreview frame={preview} en={isEn} control={!isGuest && messages.filter(x=>browserPreviews.some(p=>p.id===x.id)||x.browserPreview).at(-1)?.id===m.id ? browserControl : undefined} onManualChange={manualChanged} />}
+                {preview && <AssistantBrowserPreview workspaceFiles frame={preview} en={isEn} control={!isGuest && messages.filter(x=>browserPreviews.some(p=>p.id===x.id)||x.browserPreview).at(-1)?.id===m.id ? browserControl : undefined} onManualChange={manualChanged} />}
                 {(m.content || m.role === "user") && (
                   <div
                     data-guided-fallback={m.role==="assistant" && isGuidedHistoryText(m.content) ? "" : undefined}
