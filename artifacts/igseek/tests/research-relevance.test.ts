@@ -72,7 +72,7 @@ test("research query focuses topical terms before organization hints and retains
   assert.equal(focusedResearchQuery("NASA Earth seasons explanation axial tilt site:nasa.gov"),"Earth seasons axial tilt NASA site:nasa.gov");
   assert.equal(focusedResearchQuery("compare NASA NOAA seasons Earth distance sun tilt"),"seasons Earth distance sun tilt NASA NOAA");
 });
-test("seventh same-provider candidate eligible in research; normal results retain original six cap",async t=>{
+test("seventh same-provider candidate eligible in research; normal no longer returns the six irrelevant early results",async t=>{
   const wrong=Array.from({length:6},(_,i)=>hit("Compare text online "+i,"https://comparison.example.com/"+i+".pdf","Compare different text."));
   const entries=[...wrong,nasa];
   t.mock.method(globalThis,"fetch",async(input:string|URL|Request)=>{
@@ -83,5 +83,6 @@ test("seventh same-provider candidate eligible in research; normal results retai
   const query="compare NASA NOAA seasons Earth distance sun tilt";
   const result=await searchWebRich(query,6,"research");
   assert.deepEqual(result.hits.map(h=>h.url),[nasa.url]);assert.equal(result.discardedCount,6);
-  assert.deepEqual((await searchWebRich(query,6)).hits.map(h=>h.url),wrong.map(h=>h.url));
+  const normal=await searchWebRich(query,6);
+  assert.ok(normal.hits.every(h=>h.url===nasa.url));
 });

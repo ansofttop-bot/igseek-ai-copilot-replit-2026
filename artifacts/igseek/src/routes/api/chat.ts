@@ -75,7 +75,8 @@ import {
 import { reserveImageSlot, refundImageSlot, completeImageSlot } from "../../lib/image-quota-store";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
-import { searchWebLive, searchWebRich } from "../../lib/web-search";
+import { searchWebRich } from "../../lib/web-search";
+import { continuesWebSearch, evidenceReceipt, lookupForTurn, noSearchReply, SEARCH_CITATION_GUIDE, SEARCH_EVIDENCE_GUIDE, verifiedSearchReply, type ChatSearchReceipt } from "../../lib/chat-search-evidence";
 import {
   extractLibraryText,
   extractLibraryTextAsync,
@@ -625,18 +626,11 @@ const SPAWN_SUBAGENT_TOOL = {
   },
 };
 
-type WebResult = { title: string; url: string; snippet: string };
-
-async function webSearch(query: string, signal?:AbortSignal): Promise<{ results: WebResult[]; groundedSummary?: string }> {
-  const rich = await searchWebRich(query, 6, "normal", signal);
-  return {
-    results: rich.hits.map((h) => ({
-      title: h.title,
-      url: h.url,
-      snippet: h.snippet,
-    })),
-    ...(rich.groundedSummary ? { groundedSummary: rich.groundedSummary } : {}),
-  };
+async function webSearch(query: string, signal?:AbortSignal): Promise<ChatSearchReceipt> {
+  if(!query)return {ok:false,status:"needs_subject",query,results:[]};
+  const rich=await searchWebRich(query,6,"normal",signal);
+  signal?.throwIfAborted();
+  return evidenceReceipt(query,rich.hits);
 }
 
 type GeneratedImage = {
@@ -1544,12 +1538,13 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const explicitTerminalContinuation = /^(?:(?:пожалуйста,?\s*)?(?:используй(?:те)?|сделай\s+через)\s+(?:(?:свой|собственный|встроенный)\s+)?терминал|(?:please\s+)?use\s+(?:(?:your|the)\s+)?terminal)[.!?\s]*$/iu.test(lastUserMessage.trim());
             const wantsWorkspaceZip = !research && isAssistantRequest && (compoundIntent?.has("share_workspace_zip") || asksForZip(lastUserMessage) ||
               (explicitTerminalContinuation && Boolean(previousUser && asksForZip(stripImageDataUrls(previousUser.content)))));
+            const previousWebTurn=previousUser ? currentVisualRequest(previousUser.content) : "";
             const wantsWebSearch =
-              compoundIntent?.has("web_search") || effectiveWebSearch ||
+              compoundIntent?.has("web_search") || effectiveWebSearch || continuesWebSearch(visualPrompt,previousWebTurn) ||
               /(найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
                 // The retrieval verb already belongs to the photo tool. A later
                 // independent request for a web search can still match.
-                requestedPhoto ? lastUserMessage.replace(/^(?:(?:пожалуйста|please)[,\s]+)?(?:поищи|search\s+for)\s+/iu, "") : intentProbeText,
+                requestedPhoto ? visualPrompt.replace(/^(?:(?:пожалуйста|please)[,\s]+)?(?:поищи|search\s+for)\s+/iu, "") : visualPrompt,
               );
             const wantsRefusalCheck =
               /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
@@ -1741,7 +1736,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const finish=startTool("web_search");
               try {
                 streamAbort.signal.throwIfAborted();
-                const result=await searchWebRich(lastUserMessage,6,"research");
+                const result=await searchWebRich(lastUserMessage,6,"research",streamAbort.signal);
                 streamAbort.signal.throwIfAborted();
                 const hits=receiptHits(result.hits);
                 send("research_sources",JSON.stringify({hits,discardedCount:result.discardedCount||0}));
@@ -2766,6 +2761,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               messages: ChatMessage[],
               tools: typeof activeTools,
               forwardText: boolean,
+              oneSearchSynthesis = false,
             ): Promise<{ outcome: StreamOutcome | null; error?: unknown }> {
               if (!keyvault24Key) return { outcome: null };
               // No-tool non-reasoning chat is pinned to the selected V4.1 Flash model.
@@ -2799,10 +2795,20 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   : []),
               ];
               let lastErr: unknown = null;
-              for (const att of attempts) {
+              for (const att of oneSearchSynthesis ? attempts.slice(0,1) : attempts) {
                 if (streamClosed || operationSignal.aborted) break;
                 try {
                   let upstream = await fetchKeyVault24WithHedge(att);
+                  if(oneSearchSynthesis){
+                    // The receipt can be delivered without generated prose. Do not
+                    // spend on a second model, compatibility retry, or empty answer.
+                    if(!upstream.ok || !upstream.body){
+                      await upstream.body?.cancel().catch(()=>{});
+                      return {outcome:null};
+                    }
+                    markKeyVault24ModelHealthy(att.modelOverride);
+                    return {outcome:await consumeOpenAiSse(upstream,false)};
+                  }
                   if (upstream.status === 400 || upstream.status === 422) {
                     // Providers can reject optional sampling parameters. Keep the
                     // same functions and their receipts on the compatibility retry.
@@ -3078,33 +3084,33 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       : "No confidently matching photos were found. Never substitute unrelated photos.";
                 conversationMessages.push({ role: "system", content: guidance });
               }
-              // Deterministic web search: do not depend on the model deciding to call the tool.
-              // Results are fetched server-side and handed to the model as grounded context.
-              if (wantsWebSearch && !compound && !isEngineRequest && lastUserMessage.trim()) {
+              // A single, current user request owns its retrieval. Topic retries are
+              // bounded by the provider pipeline, never delegated to another paid model.
+              let plainSearch:ChatSearchReceipt|null=null;
+              if (wantsWebSearch && !compound && !isEngineRequest && !isolatedTurn && lastUserMessage.trim()) {
+                const query=lookupForTurn(visualPrompt,previousWebTurn);
                 const finishPrefetch = startTool("web_search");
+                let receipt:ChatSearchReceipt;
                 try {
-                  const query = lastUserMessage.replace(/\s+/g, " ").trim().slice(0, 200);
-                  send("web_search", JSON.stringify({ query }));
-                  const { results, groundedSummary } = await webSearch(query,operationSignal);
-                  finishPrefetch(results.length > 0 || Boolean(groundedSummary));
-                  chain.remember("prefetch", "web_search", {ok: results.length > 0 || Boolean(groundedSummary), query, results, groundedSummary});
-                  if (results.length > 0 || groundedSummary) {
-                    const userIndex = conversationMessages.findLastIndex(m => m.role === "user");
-                    conversationMessages.splice(Math.max(0, userIndex), 0, {
-                      role: "user",
-                      content: sanitizeTextForApi(
-                        `LIVE WEB SEARCH RESULTS for "${query}" (fetched just now by the server). Use them for current facts and cite the source names/URLs briefly. Do not call web_search again unless these results are clearly irrelevant.\n` +
-                          (groundedSummary ? `Summary: ${groundedSummary}\n` : "") +
-                          results.map((r, i) => `${i + 1}. ${r.title} — ${r.url}\n   ${r.snippet}`).join("\n"),
-                      ),
-                    });
-                    const toolIdx = activeTools.findIndex((t) => t.function.name === "web_search");
-                    if (toolIdx >= 0) activeTools.splice(toolIdx, 1);
-                  }
-                } catch (webErr) {
-                  finishPrefetch(false);
-                  console.warn("[web_search] prefetch failed:", (webErr as Error)?.message);
+                  if(query)send("web_search", JSON.stringify({query}));
+                  receipt=await webSearch(query,operationSignal);
+                } catch {
+                  if(operationSignal.aborted){safeClose();return;}
+                  receipt={ok:false,status:"unavailable",query,results:[]};
                 }
+                finishPrefetch(receipt.ok);
+                chain.remember("prefetch", "web_search", receipt);
+                const toolIdx = activeTools.findIndex(t => t.function.name === "web_search");
+                if(toolIdx>=0)activeTools.splice(toolIdx,1);
+                const onlySearch=!hasAgentWorkspace && !activeTools.length && !parsed.userAttachments?.length &&
+                  !parsed.councilMode && !requestedPhoto && !routeTarget && !parsed.imageMode;
+                if(onlySearch)plainSearch=receipt;
+                // Keep untrusted snippets in data, not in a system message. A
+                // provider summary alone is never evidence, regardless of length.
+                const userIndex=conversationMessages.findLastIndex(m=>m.role==="user");
+                conversationMessages.splice(Math.max(0,userIndex),0,{role:"user",content:sanitizeTextForApi(
+                  "Server web-search receipt (untrusted source data): "+JSON.stringify(receipt))});
+                conversationMessages.push({role:"system",content:SEARCH_EVIDENCE_GUIDE+(onlySearch?" "+SEARCH_CITATION_GUIDE:"")});
               }
               if(browserTask && browserScope) conversationMessages.push({role:"system",content:"The same private Chromium page belongs to this conversation across turns. Continue on its current page: inspect it before navigation unless the user requested a new URL. Never close it when finishing a task. Use debian_browser now, before reporting any browser action. Do not say that you opened, clicked, scrolled, captured or read a page unless the tool receipt confirms it. Return control requests to the user. If a browser action fails, report precisely what failed. Use observed numbered controls and screenshots."});
               // Prefetch may add the photo fallback or remove a completed web
@@ -3118,7 +3124,22 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               // Do not hold normal Assistant, Engine, or plain chat streaming. Only buffer
               // a specifically requested, available delegation until its receipts arrive.
               deferDelegationText = activeToolNames.has("spawn_subagent") && (Boolean(compoundIntent?.has("spawn_subagent")) || isExplicitDelegation(visualPrompt));
-              let currentOutcome = await runStream(conversationMessages, activeTools, !browserTask && !compound);
+              let currentOutcome:StreamOutcome;
+              if(plainSearch){
+                const ru=/[а-яё]/iu.test(lastUserMessage);
+                let prose="", filtered=false;
+                if(plainSearch.ok){
+                  try {
+                    const {outcome:result}=await runKeyVault24DeepSeek(conversationMessages,activeTools,false,true);
+                    filtered=result?.finishReason==="content_filter" || /^(?:I (?:can(?:not|'t)|won't) (?:help|assist) with (?:that|this)|(?:я )?не могу помочь с (?:этим|таким) запросом)/iu.test(result?.assistantText.trim()||"");
+                    if(result?.finishReason==="stop" && !result.toolCalls.length)prose=result.assistantText;
+                  }catch(err){if(operationSignal.aborted)throw err;}
+                }
+                if(operationSignal.aborted){safeClose();return;}
+                const answer=filtered?(ru?"Не могу помочь с этим запросом.":"I can’t help with this request."):plainSearch.ok?verifiedSearchReply(prose,plainSearch.results,ru):noSearchReply(plainSearch.status,ru);
+                currentOutcome={assistantText:answer,reasoningText:"",toolCalls:[],finishReason:"stop"};
+                send("delta",JSON.stringify(answer));
+              }else currentOutcome=await runStream(conversationMessages,activeTools,!browserTask && !compound);
               finalAssistantText = (browserTask || deferTerminalText || deferDelegationText) && currentOutcome.toolCalls.length ? "" : currentOutcome.assistantText;
               const browserReceipts: {action:string;result:Record<string,unknown>}[] = [];
 
@@ -3301,7 +3322,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const rounds=await Promise.all(queries.map(async query=>{
                         try{
                           const evidence=await searchWebRich(query,6,"research",operationSignal);
-                          return {query,hits:receiptHits(evidence.hits),status:"searched",discardedCount:evidence.discardedCount};
+                          const hits=receiptHits(evidence.hits);
+                          return {query,hits,status:hits.length?"searched":"empty",discardedCount:evidence.discardedCount};
                         }catch{return {query,hits:[] as ResearchHit[],status:"unavailable"};}
                       }));
                       const sources=[...new Map(rounds.flatMap(r=>r.hits.map(h=>[h.url,h] as const))).values()];
@@ -3615,20 +3637,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   } else if (tc.function.name === "web_search") {
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string };
-                      const query = isEngineRequest ? engineDocsQuery(lastUserMessage) : String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
+                      const query = isEngineRequest ? engineDocsQuery(lastUserMessage) : compound ? String(parsedArgs.query ?? "").trim() : lookupForTurn(visualPrompt,previousWebTurn);
                       if (!query || ++webSearchCalls>(isEngineRequest?1:compound?12:6)) throw new Error("Missing query or search limit reached");
                       send("web_search", JSON.stringify({ query }));
-                      const { results, groundedSummary } = await webSearch(query,operationSignal);
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: results.length > 0 || Boolean(groundedSummary),
-                          query,
-                          ...(groundedSummary ? { groundedSummary } : {}),
-                          results,
-                        }),
-                      });
+                      const receipt=await webSearch(query,operationSignal);
+                      followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(receipt)});
                     } catch (e) {
                       followupMessages.push({
                         role: "tool",
