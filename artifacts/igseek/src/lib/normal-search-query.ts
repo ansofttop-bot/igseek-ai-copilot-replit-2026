@@ -8,9 +8,16 @@ export interface NormalWebQuery {
 }
 
 const POLITE = /^(?:пожалуйста|please|por favor|s'il (?:te|vous) plaît|bitte)(?:[\s,:;!]+|$)/iu;
-const COMMAND = /^(?:(?:можешь|можете)\s+(?:найти|поискать)|найди(?:те)?|поищи(?:те)?|подскажи(?:те)?|скажи(?:те)?|(?:could|can|would)\s+you\s+(?:please\s+)?(?:find|look\s+up|search\s+(?:the\s+(?:web|internet)\s+)?for)|look\s+up|find|search\s+(?:the\s+(?:web|internet)\s+)?for|search(?=\s*:)|busca(?:r)?|encuentra|cherche(?:r|z)?|recherche(?:r|z)?\s+sur\s+(?:le\s+web|internet)|(?:suche|such)\s+nach)(?:[\s,:;!]+|$)/iu;
+const COMMAND = /^(?:(?:можешь|можете)\s+(?:найти|поискать)|найди(?:те)?|поищи(?:те)?|подскажи(?:те)?|скажи(?:те)?|(?:could|can|would)\s+you\s+(?:please\s+)?(?:(?:find\s+out\s+about|find)|look\s+up|search\s+(?:the\s+(?:web|internet)\s+)?for)|look\s+up|find\s+out\s+about|find|search\s+(?:the\s+(?:web|internet)\s+)?for|search(?=\s*:)|busca(?:r)?|encuentra|cherche(?:r|z)?|recherche(?:r|z)?\s+sur\s+(?:le\s+web|internet)|(?:suche|such)\s+nach)(?:[\s,:;!]+|$)/iu;
 const MEDIUM = /^(?:в\s+(?:интернете|сети)|на\s+просторах\s+интернета|on\s+the\s+(?:web|internet)|online|en\s+internet|sur\s+(?:le\s+web|internet)|im\s+(?:internet|web))(?:[\s,:;]+|$)/iu;
 const INFO = /^(?:(?:информаци(?:ю|я)|сведения|инфу)\s+(?:обо?|о|про)|(?:some\s+)?(?:information|info|details|facts)\s+(?:about|on)|(?:información|datos)\s+(?:sobre|acerca\s+de)|(?:des\s+)?(?:informations?|renseignements?)\s+sur|(?:informationen|infos)\s+(?:über|zu))\s+/iu;
+// Only in an unquoted Russian "information about ..." request. A city name
+// stays exactly as typed (even if inflected); only the generic type word is
+// restored to its dictionary form. Don't reinterpret an arbitrary title.
+// This avoids grammar-oriented results for "[city in prepositional case] X".
+const RU_ABOUT = /^(?:информаци(?:ю|я)|сведения|инфу)\s+(?:обо?|о|про)\s+/iu;
+const CITY_TYPE = /^городе(?=\s+)/iu;
+const NAMED_PLACE = /^(?:[\p{Lu}\p{Lo}]|["«“„])/u;
 const TAIL = /\s+на\s+просторах\s+интернета\s*[?.!]?$/iu;
 const QUESTION = /^(?:what\s+(?:is|are)|who\s+(?:is|was)|что\s+(?:это\s+)?такое|кто\s+так(?:ой|ая|ие)|qué\s+es|was\s+ist|qu['’]est-ce\s+que)\s+/iu;
 const QUOTES = /"[^"\n]*"|«[^»\n]*»|“[^”\n]*”|„[^“”\n]*[“”]/gu;
@@ -46,7 +53,11 @@ export function normalizeWebQuery(raw: string): NormalWebQuery {
     // "online banking" / "в сети магазинов" may be the actual topic.
     const ambiguousMedium = /^(?:online|в\s+сети|в\s+интернете\s+вещей)(?=$|\s)/iu.test(query);
     if (!ambiguousMedium || INFO.test(noMedium) || newsRequested(noMedium)) query = noMedium;
+    const russianAbout = RU_ABOUT.test(query);
     query = query.replace(INFO, "").trim();
+    if (russianAbout && CITY_TYPE.test(query) && NAMED_PLACE.test(query.replace(CITY_TYPE, "").trim())) {
+      query = query.replace(CITY_TYPE, "город");
+    }
     // Only strip a final transport clause outside a literal search phrase.
     const outside = query.replace(QUOTES, match => " ".repeat(match.length));
     const tail = TAIL.exec(query);

@@ -4,7 +4,7 @@ import { normalizeWebQuery } from "../src/lib/normal-search-query.ts";
 
 test("both reported searches keep the whole subject and never select news", () => {
   for (const [q, subject] of [
-    ["Найди информацию о городе Москва на просторах интернета", "городе Москва"],
+    ["Найди информацию о городе Москва на просторах интернета", "город Москва"],
     ["Найди в интернете информацию о менеджере телеграмм", "менеджере телеграмм"],
   ]) assert.deepEqual(normalizeWebQuery(q), {query: subject, variants: [subject], isNews: false});
 });
@@ -23,6 +23,27 @@ test("Russian and English wrappers preserve subject and freshness", () => {
     ["Cherche des informations sur les villes de Normandie", "les villes de Normandie"],
     ["Suche nach Informationen über Hall in Tirol", "Hall in Tirol"],
   ]) assert.equal(normalizeWebQuery(q).query, expected);
+});
+
+test("explicit information about a named city restores only the generic type word", () => {
+  for (const [q, subject] of [
+    ["Найди информацию о городе Санкт-Петербург, не область", "город Санкт-Петербург, не область"],
+    ["Найди сведения о городе Ярославле после 1917 года", "город Ярославле после 1917 года"],
+    ["Найди информацию о городе Москва в Айдахо, а не в России", "город Москва в Айдахо, а не в России"],
+    ["Найди информацию о городе «Нижний Новгород» site:example.org filetype:pdf", "город «Нижний Новгород» site:example.org filetype:pdf"],
+    ["Найди сведения о городе 東京", "город 東京"],
+    ["Найди информацию о городе как явлении", "городе как явлении"],
+    ["Найди сведения о «городе Москва»", "«городе Москва»"],
+    ["Найди фильм «О городе Москва»", "фильм «О городе Москва»"],
+    ["городе Москва", "городе Москва"],
+    ["Найди в городе Москва больницу", "в городе Москва больницу"],
+  ]) assert.equal(normalizeWebQuery(q).query, subject, q);
+});
+
+test("English find out about is one wrapper and never becomes the topic", () => {
+  assert.deepEqual(normalizeWebQuery("Find out about AI"), {query:"AI",variants:["AI"],isNews:false});
+  assert.equal(normalizeWebQuery("Could you please find out about AI in hospitals in 2024 site:example.org").query, "AI in hospitals in 2024 site:example.org");
+  assert.equal(normalizeWebQuery('Find the podcast "Find out about AI"').query, 'the podcast "Find out about AI"');
 });
 
 test("no fuzzy substitutions, cross-language rewriting or partial-term fallback", () => {
