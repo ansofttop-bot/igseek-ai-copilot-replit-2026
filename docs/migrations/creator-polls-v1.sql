@@ -32,15 +32,15 @@ CREATE TABLE IF NOT EXISTS igseek_creator.poll_responses (
 );
 -- IDs of voters and verbatim text are never written; a poll-specific keyed digest
 -- is used for idempotency only. Access is server-only, not Firebase/client REST.
-REVOKE ALL ON ALL TABLES IN SCHEMA igseek_creator FROM PUBLIC;
+REVOKE ALL ON TABLE igseek_creator.polls, igseek_creator.poll_responses FROM PUBLIC;
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN
    EXECUTE 'REVOKE ALL ON SCHEMA igseek_creator FROM anon';
-   EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA igseek_creator FROM anon';
+   EXECUTE 'REVOKE ALL ON TABLE igseek_creator.polls, igseek_creator.poll_responses FROM anon';
  END IF;
  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN
    EXECUTE 'REVOKE ALL ON SCHEMA igseek_creator FROM authenticated';
-   EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA igseek_creator FROM authenticated';
+   EXECUTE 'REVOKE ALL ON TABLE igseek_creator.polls, igseek_creator.poll_responses FROM authenticated';
  END IF;
 END $$;
 COMMIT;
