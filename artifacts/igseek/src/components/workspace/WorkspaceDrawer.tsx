@@ -1,3 +1,5 @@
+import { useCreatorPersonalization, CREATOR_SHORTCUT_LABELS } from "@/components/creator/CreatorCustomization";
+import { orderedCreatorSections } from "@/lib/creator-personalization";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -72,6 +74,8 @@ export function WorkspaceDrawer({
   children,
 }: DrawerProps) {
   const t = useT();
+  const personal = useCreatorPersonalization()?.appearance ?? null;
+  const personalSections=orderedCreatorSections(sections,personal);
   const [selectedProject, setSelectedProject] = useState("");
   const [query, setQuery] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -97,12 +101,13 @@ export function WorkspaceDrawer({
             <Search aria-hidden="true" /><span>{t("Search chats")}</span>
           </button>
           <nav aria-label={t("Your workspace")}>
-            {sections.map(([key, label, Icon]) => (
+            {personalSections.map(([key, label, Icon]) => (
               <button type="button" key={key} aria-current={key === active ? "page" : undefined} onClick={() => go(key)}>
                 {key === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}<span>{t(label)}</span>
               </button>
             ))}
           </nav>
+          {personal?.shortcuts.length ? <div className="ig-creator-shortcuts" role="group" aria-label={t("Quick shortcuts")}>{personal.shortcuts.map(id=><button type="button" className="rounded-lg border border-border px-2 text-xs" key={id} onClick={()=>{go(id);}}>{t(CREATOR_SHORTCUT_LABELS[id])}</button>)}</div> : null}
           <div className="ig-chat-rail-history">
             <h2>{t("Chats")}</h2>
             <button type="button" title={t("More")} aria-label={t("Chats") + " · " + t("More")} onClick={openDrawer}>
@@ -180,7 +185,7 @@ export function WorkspaceDrawer({
           <div className="seek-drawer-body" ref={body}>
             {!searching && (
               <nav aria-label={t("Workspace navigation")}>
-                {sections.map(([id, label, Icon]) => (
+                {personalSections.map(([id, label, Icon]) => (
                   <button
                     type="button"
                     key={id}
@@ -196,6 +201,7 @@ export function WorkspaceDrawer({
                 ))}
               </nav>
             )}
+            {!searching && personal?.shortcuts.length ? <div className="ig-creator-shortcuts" role="group" aria-label={t("Quick shortcuts")}>{personal.shortcuts.map(id=><button type="button" className="rounded-lg border border-border px-2 text-xs" aria-current={active===id?"page":undefined} key={id} onClick={()=>{close();go(id);}}>{t(CREATOR_SHORTCUT_LABELS[id])}</button>)}</div> : null}
             {history ? (
               <ChatHistory
                 {...history}

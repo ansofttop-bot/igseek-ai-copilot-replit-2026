@@ -1,3 +1,4 @@
+import { useCreatorPersonalization } from "@/components/creator/CreatorCustomization";
 import { Component, lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { AssistantDisplayName } from "./AssistantDisplayName";
 import { useAssistantAppearance } from "./use-assistant-appearance";
@@ -335,6 +336,8 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   ownerId?: string | null;
 }) {
   const {ref, motion} = useAvatarMotion();
+  const personal = useCreatorPersonalization();
+  const customAvatar=personal && personal.ownerId===ownerId?personal.appearance.avatar:null;
   const appearance = useAssistantAppearance(ownerId ?? null);
   const {gesture, sequence} = useFoxChoreography(state, motion && appearance === "classic");
   const [kitsunGesture, setKitsunGesture] = useState(0);
@@ -383,7 +386,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   const tone = appearance === "kitsun" ? referenceToneMatrix(themeVisuals.isDark, themeVisuals.portraitColor, themeVisuals.accentId) : null;
   const kitsunPoster = <img className="ig-kitsun-poster" src="/kitsun/reference-portrait.webp" alt="" draggable={false} />;
   const avatar = <span className="ig-fox-orb-wrap ig-fox-video-orb">
-    {appearance === "kitsun" ? <span className="ig-kitsun-portrait" data-kitsun-state={KITSUN_STATE[state]} data-kitsun-cue={state} aria-hidden="true"
+    {customAvatar ? <img className="ig-creator-custom-avatar" alt="" draggable={false} src={customAvatar}/> : appearance === "kitsun" ? <span className="ig-kitsun-portrait" data-kitsun-state={KITSUN_STATE[state]} data-kitsun-cue={state} aria-hidden="true"
       data-kitsun-tone={tone ? "adapted" : "original"} style={tone ? {filter:`url(#${kitsunToneId})`} : undefined}>
       {tone && <svg aria-hidden="true" focusable="false" style={{position:"absolute",width:0,height:0,overflow:"hidden"}}>
         <defs><filter id={kitsunToneId} colorInterpolationFilters="sRGB" x="-5%" y="-5%" width="110%" height="110%">

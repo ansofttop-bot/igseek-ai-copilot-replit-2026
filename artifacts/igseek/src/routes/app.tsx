@@ -1,3 +1,4 @@
+import { CreatorPersonalizationContext, useVerifiedCreatorPersonalization } from "@/components/creator/CreatorCustomization";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { engineDocsQuery } from "@/lib/engine-build-tools";
@@ -672,6 +673,7 @@ function Index() {
   const [skillsOpen, setSkillsOpen] = useState(false);
   useKeyboardViewport();
   const [user, setUser] = useState<User>(null);
+  const creatorPersonalization = useVerifiedCreatorPersonalization(user?.id);
   const [spaceDraft, setSpaceDraft] = useState<{owner:string; draft:SpacePublicationDraft} | null>(null);
   // A publication preview is ephemeral and scoped to the current account.
   useEffect(() => { setSpaceDraft(prev => prev?.owner === user?.id ? prev : null); }, [user?.id]);
@@ -4515,6 +4517,7 @@ function Index() {
   ];
 
   return (
+    <CreatorPersonalizationContext.Provider value={creatorPersonalization}>
     <TContext.Provider value={t}>
     <div
       className="seek-root"
@@ -5518,6 +5521,7 @@ function Index() {
 
     </div>
     </TContext.Provider>
+    </CreatorPersonalizationContext.Provider>
   );
 }
 
