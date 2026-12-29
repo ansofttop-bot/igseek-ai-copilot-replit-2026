@@ -96,8 +96,8 @@ class ChromeTest {
                 }
                 waitFor("window.testWorkspace && document.querySelector('[aria-label=Menu]')")
                 evaluate("document.querySelector('[aria-label=Menu]').click()")
-                waitFor("document.querySelector('.seek-drawer [aria-label=Settings]')")
-                evaluate("document.querySelector('.seek-drawer [aria-label=Settings]').click()")
+                waitFor("document.querySelector('.seek-drawer button.seek-config')")
+                evaluate("document.querySelector('.seek-drawer button.seek-config').click()")
                 val appearance = "[...document.querySelectorAll('.seek-settings button span')].find(e => e.textContent === 'Interface')"
                 waitFor(appearance)
                 evaluate("($appearance).click()")
@@ -123,6 +123,7 @@ class ChromeTest {
                     assertEquals(color, activity.window.statusBarColor)
                     assertEquals(color, activity.window.navigationBarColor)
                 }
+                assertImmersive(scenario, "Wave $mode")
             }
         }
     }
@@ -137,37 +138,86 @@ class ChromeTest {
 
     @Test fun followsWebThemeAndRestoresItAfterRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            for (mode in listOf("light", "dark")) {
-                val loaded = CountDownLatch(1)
+            fun evaluate(js: String): String? {
+                val done = CountDownLatch(1)
+                var result: String? = null
+                scenario.onActivity { activity ->
+                    val view = requireNotNull(findWebView(activity.window.decorView))
+                    view.evaluateJavascript(js) { result = it; done.countDown() }
+                }
+                return if (done.await(3, TimeUnit.SECONDS)) result else null
+            }
+            fun loadFixture(marker: String) {
                 scenario.onActivity { activity ->
                     val view = requireNotNull(findWebView(activity.window.decorView))
                     view.stopLoading()
+                    // Use a dedicated origin, independent of production/service-worker cache.
+                    // Never match onPageFinished's URL (which may be about:blank).
                     view.webViewClient = object : android.webkit.WebViewClient() {
-                        override fun onPageFinished(v: WebView, url: String) {
-                            if (url.endsWith("/chrome-test")) {
-                                v.evaluateJavascript("window.IGseekNativeBridge.setTheme('$mode')") {
-                                    loaded.countDown()
-                                }
-                            }
-                        }
+                        override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest) =
+                            android.webkit.WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                                emptyMap<String, String>(), "".byteInputStream())
                     }
-                    view.loadDataWithBaseURL("https://igseekai.vercel.app/chrome-test",
-                        "<!doctype html><body>IGseek</body>", "text/html", "utf-8", null)
+                    view.loadDataWithBaseURL("https://igseek-theme-test.invalid/$marker",
+                        "<!doctype html><body id='$marker'>IGseek</body>", "text/html", "utf-8", null)
                 }
-                assertTrue(loaded.await(15, TimeUnit.SECONDS))
-                repeat(2) { pass ->
-                    if (pass == 1) scenario.recreate()
+            }
+            fun awaitBridge(marker: String, mode: String, setTheme: Boolean) {
+                val changeTheme = if (setTheme) "bridge.setTheme('$mode');" else ""
+                val script = """
+                    (() => {
+                        if (document.body?.id !== '$marker' || document.readyState !== 'complete') return 'page not ready';
+                        const bridge = window.IGseekNativeBridge;
+                        if (!bridge || bridge.getRuntime() !== 'apk') return 'bridge not ready';
+                        $changeTheme
+                        bridge.pageReady();
+                        return bridge.getItem('igseek:theme');
+                    })()
+                """.trimIndent()
+                val deadline = android.os.SystemClock.elapsedRealtime() + 30_000L
+                var observed: String?
+                do {
+                    observed = evaluate(script)
+                    if (observed == "\"$mode\"") return
+                    Thread.sleep(100)
+                } while (android.os.SystemClock.elapsedRealtime() < deadline)
+                fail("$marker: expected native bridge theme $mode, got $observed")
+            }
+            fun assertWindowTheme(mode: String) {
+                val expectedLight = mode == "light"
+                val expectedColor = if (expectedLight) Color.parseColor("#F8F8FA") else Color.BLACK
+                val deadline = android.os.SystemClock.elapsedRealtime() + 8_000L
+                var observed = ""
+                do {
+                    var ok = false
                     scenario.onActivity { activity ->
                         val window = activity.window
-                        val light = mode == "light"
-                        val expected = if (light) Color.parseColor("#F8F8FA") else Color.BLACK
-                        assertEquals(expected, window.statusBarColor)
-                        assertEquals(expected, window.navigationBarColor)
                         val controller = WindowInsetsControllerCompat(window, window.decorView)
-                        assertEquals(light, controller.isAppearanceLightStatusBars)
-                        assertEquals(light, controller.isAppearanceLightNavigationBars)
+                        val status = window.statusBarColor
+                        val navigation = window.navigationBarColor
+                        val statusLight = controller.isAppearanceLightStatusBars
+                        val navigationLight = controller.isAppearanceLightNavigationBars
+                        observed = "status=$status navigation=$navigation lightStatus=$statusLight lightNav=$navigationLight"
+                        ok = status == expectedColor && navigation == expectedColor &&
+                            statusLight == expectedLight && navigationLight == expectedLight
                     }
-                }
+                    if (ok) return
+                    Thread.sleep(100)
+                } while (android.os.SystemClock.elapsedRealtime() < deadline)
+                fail("Expected $mode window, got $observed")
+            }
+            for (mode in listOf("light", "dark")) {
+                loadFixture("apply-$mode")
+                awaitBridge("apply-$mode", mode, setTheme = true)
+                assertWindowTheme(mode)
+                assertImmersive(scenario, "Theme $mode before recreation")
+
+                scenario.recreate()
+                // Load a read-only fixture on the new WebView. Do not write a second time.
+                loadFixture("restore-$mode")
+                awaitBridge("restore-$mode", mode, setTheme = false)
+                assertWindowTheme(mode)
+                assertImmersive(scenario, "Theme $mode after recreation")
             }
         }
     }

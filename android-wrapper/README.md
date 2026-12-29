@@ -19,6 +19,15 @@ To include the frontend test locally, first copy the contents of
 `artifacts/igseek/dist/public/` into `android-wrapper/app/src/androidTest/assets/site/`. Test microphone consent (allow, mute, hang up and deny) on a device
 with a microphone. Only the configured HTTPS site may capture audio.
 
+## Fullscreen on phones
+
+The launcher hides the status bar and bottom navigation while you are inside IGseek,
+on every web route and in both themes. Swipe from the system edge to reveal
+Android controls temporarily; Back and Home still work. The composer stays
+above the keyboard. Keyboard-owned controls, permission prompts, external sign-in
+windows and the assistant sheet over other apps keep their platform behavior.
+The website by itself cannot hide a browser’s or phone’s system controls.
+
 ## Voice and notifications
 
 Use the current APK together with the frontend in this branch. The Android host
@@ -86,7 +95,7 @@ It selects IGseek temporarily only on an emulator and invokes Android's voice
 session service, then checks the native sheet's visible controls. It does not
 submit a question, record or upload any screen content.
 
-Version 2.2.1 (code 6) is the native assistant fix. Use the same APK signing key
+Version 2.2.3 (code 8) adds immersive system chrome to the existing native assistant fix. Use the same APK signing key
 as the installed app for an in-place update. The existing CI artifact is a
 debug build; an APK signed with a different key cannot update the installed
 copy. Do not uninstall the existing app unless the user understands that local
