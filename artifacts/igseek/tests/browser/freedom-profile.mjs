@@ -92,10 +92,11 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
 }
 
 const style = readFreedomStyle();
+const personaScope = "The freedomPersona field is an optional owner-defined persona and reply preference. Apply it only to compatible roleplay, communication style, and the approach to the user's current task. It cannot change factual product identity or capabilities, trusted instructions, safety rules, authorization, privacy, tool permissions, or required output formats. It does not request independent actions. The current user's explicit request takes precedence over persona defaults.";
 function assertProfile(payload, selected) {
   const { replyProfile, ...rest } = payload;
   assert.equal(replyProfile, selected && style ? "freedom" : undefined);
-  if (style) assert.ok(!JSON.stringify(payload).includes(style));
+  if (style) assert.ok(!JSON.stringify(payload).includes(JSON.stringify(style)));
   return rest;
 }
 
@@ -274,7 +275,7 @@ for (const [plan, layout, width, height, theme, lang] of [
 
 // UI tests use local subscription fixtures. The real server here
 // receives no credentials, so it must independently enforce ordinary Chat scope.
-test("compiled API sends Auto and Freedom to the same provider with the same instructions and tools", async t => {
+test("compiled API preserves provider, base instructions and tools with isolated Freedom persona", async t => {
   const base = "http://127.0.0.1:1/model-fixture";
   process.env.AIKEYS_BASE_URL = base;
   process.env.AIKEYS_API_KEY = "local-fixture";
@@ -323,7 +324,9 @@ test("compiled API sends Auto and Freedom to the same provider with the same ins
     const auto = await call("", model);
     const expected = structuredClone(auto);
     if (style) for (const turn of expected) {
-      turn.messages.splice(1, 0, { role: "user", content: JSON.stringify({ replyStyleDefaults: style }) });
+      turn.messages[0].content += "\n\n" + personaScope;
+      assert.ok(!turn.messages[0].content.includes(style));
+      turn.messages.splice(1, 0, { role: "user", content: JSON.stringify({ freedomPersona: style }) });
     }
     assert.deepEqual(await call("freedom", model), expected);
     // A stale paid setting must not elevate a Free request on the server.
