@@ -3,9 +3,10 @@
  * not permissions. The normal single-action paths remain unchanged. */
 export type CompoundTool =
   | "web_search" | "find_web_image" | "deep_research" | "debian_browser"
-  | "create_microtool" | "analyze_data" | "convert_units" | "debian_files" | "debian_terminal" | "share_workspace_file"
+  | "create_artifact" | "create_microtool" | "analyze_data" | "convert_units" | "debian_files" | "debian_terminal" | "share_workspace_file"
   | "share_workspace_zip" | "spawn_subagent" | "skill" | "manage_memory" | "send_push_notification";
 const labels: Record<CompoundTool,[string,string]> = {
+  create_artifact:["Создание файла","Create file"],
   convert_units:["Перевод единиц","Unit conversion"],
   web_search:["Веб-поиск","Web search"],find_web_image:["Поиск изображений","Image search"],
   deep_research:["Deep Research (сбор источников)","Deep Research (evidence gathering)"],

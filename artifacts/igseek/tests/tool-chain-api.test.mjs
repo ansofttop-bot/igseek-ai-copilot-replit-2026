@@ -30,7 +30,7 @@ function mockDownload(t, status=200) {
     return new EventEmitter();
   });
 }
-async function run(t,prompt,provider,{workspace="chat",guest=false}={}) {
+async function run(t,prompt,provider,{workspace="assistant",guest=false}={}) {
   const bodies=[];
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const auth=localAuthority(url);if(auth)return auth;
@@ -52,7 +52,7 @@ async function run(t,prompt,provider,{workspace="chat",guest=false}={}) {
 const receipts=body=>Object.fromEntries(body.messages.filter(m=>m.role==="tool").map(m=>[m.tool_call_id,JSON.parse(m.content)]));
 const names=body=>body.tools.map(t=>t.function.name);
 
-for (const workspace of ["chat","assistant"]) test(workspace+": cold download → terminal → file → attachment, including HTTP 422 compatibility retry",async t=>{
+test("Assistant: cold download → terminal → file → attachment, including HTTP 422 compatibility retry",async t=>{
   const download=mockDownload(t);
   const prompt="Скачай "+address+", выполни команду wc -l в терминале и прикрепи итоговый файл count.txt";
   const {events,bodies,answer}=await run(t,prompt,(_,n)=>{
@@ -61,7 +61,7 @@ for (const workspace of ["chat","assistant"]) test(workspace+": cold download �
       call("write","debian_files",{action:"write",path:"count.txt",content:"{{result:debian_terminal.stdout}}"}),
       call("export","share_workspace_file",{path:"{{result:debian_files.path}}"})]);
     return respond("В файле три строки.");
-  },{workspace});
+  });
   assert.equal(bodies.length,3);
   assert.deepEqual(names(bodies[1]),names(bodies[0]));
   assert.equal(bodies[1].reasoning_effort,undefined);
@@ -192,4 +192,26 @@ test("cumulative SSE arguments, numeric conversion and safe recovery from a miss
   assert.equal(receipts(bodies[3]).fixed.size,2);
   assert.equal(receipts(bodies[3]).export.ok,true);
   assert.equal(answer,"10 м/с.");
+});
+
+
+test("ordinary authenticated Chat: agent-only actions never run; file creation remains available",async t=>{
+  const blocked=["debian_browser","debian_terminal","debian_files","share_workspace_file","share_workspace_zip","spawn_subagent"];
+  const {events,bodies}=await run(t,"Создай файл notes.txt с текстом hello",(_,n)=>n===1
+    ?respond("",[...blocked.map((name,i)=>call("unoffered"+i,name,{})),call("artifact","create_artifact",{title:"notes.txt",language:"text",content:"hello"})])
+    :respond("Готово."),{workspace:"chat"});
+  assert.ok(bodies[0].tools.some(t=>t.function.name==="create_artifact"));
+  assert.ok(bodies.every(b=>!b.tools?.some(t=>blocked.includes(t.function.name))));
+  const toolResults=receipts(bodies.at(-1));assert.ok(blocked.every((_,i)=>toolResults["unoffered"+i]?.error==="tool_unavailable_for_this_turn"));
+  assert.ok(events.some(e=>e.event==="artifact"&&e.data.content==="hello"));
+  assert.ok(!events.some(e=>e.event==="tool_activity"&&blocked.includes(e.data.tool)));
+});
+
+test("mixed Chat requests finish allowed calculations, explicitly leaving terminal work undone",async t=>{
+  const {events,answer,bodies}=await run(t,"Переведи 36 км/ч в м/с и выполни команду в терминале",(_,n)=>n===1
+    ?respond("",[call("input","convert_units",{from:"km/h",to:"m/s",value:36})])
+    :respond("Получилось 10 м/с."),{workspace:"chat"});
+  assert.deepEqual(names(bodies[0]),["convert_units"]);
+  assert.ok(events.some(e=>e.event==="tool_activity"&&e.data.tool==="convert_units"&&e.data.state==="complete"));
+  assert.match(answer,/10 м\/с/);assert.match(answer,/не выполнялись.*Kitsun/);
 });

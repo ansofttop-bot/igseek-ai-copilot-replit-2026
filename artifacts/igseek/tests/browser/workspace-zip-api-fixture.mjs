@@ -71,7 +71,7 @@ export async function makeFixture(t) {
       const response = await POST(new Request("http://127.0.0.1/api/index?__path=chat", {
         method:"POST",
         headers:{"content-type":"application/json",...(guest?{}:{authorization:"Bearer "+tokenFor(user)})},
-        body: JSON.stringify(body || {workspace:"chat",model:"chat",messages:[{role:"user",content:"Attach the ZIP from the Chat terminal."}]}),
+        body: JSON.stringify(body || {workspace:"assistant",model:"chat",messages:[{role:"user",content:"Attach the ZIP from the Chat terminal."}]}),
       }));
       assert.equal(response.status,200);
       const text = await response.text();
@@ -84,9 +84,9 @@ export async function makeFixture(t) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const { test } = await import("node:test");
   const { symlink, link, copyFile } = await import("node:fs/promises");
-  test("ordinary Chat dispatcher returns a genuine owner-only terminal ZIP, never sends model data", async t => {
+  test("Assistant dispatcher returns a genuine owner-only terminal ZIP, never sends model data", async t => {
     const fx = await makeFixture(t);
-    const good=await fx.send({body:{workspace:"chat",model:"chat",messages:[
+    const good=await fx.send({body:{workspace:"assistant",model:"chat",messages:[
       {role:"user",content:"Собери ZIP и прикрепи архив."},
       {role:"assistant",content:"Как его собрать?"},
       {role:"user",content:"Используй свой терминал."},
@@ -114,13 +114,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     assert.doesNotMatch(fake.text,/99999|before it existed/);
     fx.requests.length = 0;
     const noTools=await fx.send({forceNoToolsRetry:true,claimWithoutReceipt:true});
-    assert.ok(fx.requests.some(r=>r.tools.length===0 && r.messages.some(m=>m.role==="system" && m.content.includes("TOOL GUIDE (this call): none."))));
+    // Assistant requires the tool contract; a gateway rejecting the catalog
+    // must not make it retry as unverified, plain prose.
+    assert.ok(fx.requests.length>0&&fx.requests.every(r=>r.tools.includes("share_workspace_zip")));
     checkLiveGuide(fx.requests);
-    assert.match(noTools.events.filter(e=>e.type==="delta").map(e=>e.data).join(""),/^No file was attached/);
+    assert.ok(noTools.events.some(e=>e.type==="error"&&/Unsupported function format/.test(e.data)));
+    assert.ok(!noTools.events.some(e=>e.type==="workspace_zip"));
     assert.doesNotMatch(noTools.text,/99999/);
 
     fx.requests.length = 0;
-    await fx.send({body:{workspace:"chat",model:"chat",messages:[
+    await fx.send({body:{workspace:"assistant",model:"chat",messages:[
       {role:"user",content:"Расскажи о Linux."},
       {role:"assistant",content:"Могу показать."},
       {role:"user",content:"Используй свой терминал."},
@@ -128,7 +131,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     assert.equal(fx.requests.some(r=>r.tools.includes("share_workspace_zip")),false,"an unrelated terminal request never opens the ZIP pipeline");
     for (const content of ["Что такое ZIP-архив?", "Как создать ZIP самостоятельно?", "Не прикрепляй ZIP.", "Cancel the ZIP download."]) {
       fx.requests.length = 0;
-      const ignored = await fx.send({body:{workspace:"chat",model:"chat",messages:[{role:"user",content}]}});
+      const ignored = await fx.send({body:{workspace:"assistant",model:"chat",messages:[{role:"user",content}]}});
       assert.equal(ignored.events.some(e=>e.type==="workspace_zip"),false);
       assert.equal(fx.requests.some(r=>r.tools.includes("share_workspace_zip")),false);
     }

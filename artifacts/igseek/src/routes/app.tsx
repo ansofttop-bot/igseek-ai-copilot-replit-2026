@@ -40,8 +40,7 @@ import { researchEnabled } from "@/lib/research-notebook";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { backgroundRunning, backgroundStatus, cancelBackgroundChat, forgetBackgroundJob, watchBackgroundRecovery, saveBackgroundLocalResult, type BackgroundState } from "@/lib/background-chat-client";
 import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
-import { DialogBrowserResume, markDialogBrowser } from "@/components/assistant/DialogBrowserResume";
-import { AssistantBrowserPreview, type BrowserControlReply } from "@/components/assistant/AssistantBrowserPreview";
+import { AssistantBrowserPreview } from "@/components/assistant/AssistantBrowserPreview";
 import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
 import { takeWelcomeDraft } from "@/lib/launch";
@@ -2402,21 +2401,6 @@ function Index() {
     if (typeof ResizeObserver === "undefined") followChatTail(liveChat.current);
   }, [messages, followChatTail]);
 
-  const normalBrowserControl = async (values:Record<string,unknown>,keepalive=false):Promise<BrowserControlReply> => {
-    const current=subscriptionFirebaseAuth.currentUser, threadId=activeChatId;
-    if(!current||current.uid!==user?.id||!threadId||isGuest)return {ok:false,code:"browser_auth_required"};
-    try{
-      const token=await current.getIdToken();
-      if(subscriptionFirebaseAuth.currentUser?.uid!==current.uid)return {ok:false,code:"browser_auth_required"};
-      const response=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({...values,threadId}),keepalive});
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok||data.ok!==true)return {ok:false,code:data.code};
-      const preview=readBrowserPreview(JSON.stringify(data.preview));
-      if(preview)markDialogBrowser(current.uid,threadId,preview.status);
-      return {ok:true,preview,controlId:data.controlId,frameId:data.frameId};
-    }catch{return {ok:false,code:"browser_unavailable"};}
-  };
-
   const stopStreaming = () => {
     // A background chat keeps its own stream, cancellation token and receipt.
     const key = activeChatId ?? "__pending__";
@@ -2856,6 +2840,7 @@ function Index() {
         ...(deviceFp?{deviceFp}:{}),
       } : {
         messages: payloadMessages,
+        // Legacy field name: background chat uses this for dialog ownership, not browser access.
         ...(chatId && user && !isGuest && !user.id.startsWith("local_") ? {browserChatId:chatId}:{}),
         reasoning: thinking && subscriptionState.isPro,
         councilMode: councilMode && subscriptionState.isPro,
@@ -3000,7 +2985,7 @@ function Index() {
               }
               if (currentEvent === "browser_preview") {
                 const frame=readBrowserPreview(raw);
-                if(frame){if(!isGuest)markDialogBrowser(user?.id,chatId,frame.status);currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
+                if(frame){currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
               } else if (currentEvent === "delta") {
                 try {
                   contentBuf += readTextDelta(raw);
@@ -4869,12 +4854,9 @@ function Index() {
                             onRegenerate={regenerateMessage}
                             onSelectVariant={selectMessageVariant}
                             disableRegenerate={isSending}
-                            browserControl={m.browserPreview && !isGuest && messages.filter(x=>x.browserPreview).at(-1)?.id===m.id ? normalBrowserControl:undefined}
-                            onBrowserManualChange={active=>{if(active)stopStreaming();}}
                             onStopBackground={stopStreaming}
                           />
                         ))}
-                        {verifiedOwner && activeChatId && !messages.some(m=>m.browserPreview) && <DialogBrowserResume key={JSON.stringify([verifiedOwner,activeChatId])} owner={verifiedOwner} dialog={activeChatId} en={lang!=="ru"} control={normalBrowserControl} onManualChange={active=>{if(active)stopStreaming();}}/>}
                         <div aria-hidden="true" />
                       </div>
                     ))}
@@ -7171,7 +7153,7 @@ const MessageBubble = memo(function MessageBubble({
   onRegenerate,
   onSelectVariant,
   disableRegenerate = false,
-  browserControl, onBrowserManualChange, onStopBackground,
+  onStopBackground,
 }: {
   message: ChatMessage;
   arrivalTickets: { current: Set<string> };
@@ -7188,8 +7170,6 @@ const MessageBubble = memo(function MessageBubble({
   onRegenerate?: (id: string) => void;
   onSelectVariant?: (id: string, variantIdx: number) => void;
   disableRegenerate?: boolean;
-  browserControl?: (values:Record<string,unknown>,keepalive?:boolean)=>Promise<BrowserControlReply>;
-  onBrowserManualChange?: (active:boolean)=>void;
   onStopBackground?:()=>void;
 }) {
   // Sample just once per mounted row. History and later token renders stay still.
@@ -7745,7 +7725,7 @@ const MessageBubble = memo(function MessageBubble({
               />
               {backgroundRunning(message.backgroundStatus,message.backgroundDeadline)&&<div className="my-2 flex items-center gap-2 text-sm text-muted-foreground"><span className="animate-pulse">●</span>{isRu?"Работает в фоне. Можно закрыть приложение.":"Running in the background. You can close the app."}<button className="underline" onClick={onStopBackground}>{isRu?"Остановить":"Stop"}</button></div>}
               {message.backgroundSaveFailed&&<div role="status" className="my-2 text-sm text-amber-600">{isRu?(message.backgroundLocalSaved?"Облачное сохранение не подтверждено. Ответ сохранён на этом устройстве.":"Облачное сохранение не подтверждено. Ответ виден только сейчас."):(message.backgroundLocalSaved?"Cloud save unconfirmed. Saved on this device.":"Cloud save unconfirmed. Keep or copy the visible reply.")}</div>}
-              {message.browserPreview&&<AssistantBrowserPreview frame={message.browserPreview} en={!isRu} control={browserControl} onManualChange={onBrowserManualChange}/>}
+              {message.browserPreview&&<AssistantBrowserPreview frame={message.browserPreview} en={!isRu}/>}
               {shouldRenderBubble && (
                 <div
                   data-guided-fallback={isGuidedHistoryText(message.content)?"":undefined}

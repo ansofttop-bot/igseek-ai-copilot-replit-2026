@@ -1,7 +1,7 @@
 // Authenticated human-only controls. This endpoint never invokes an AI provider,
 // creates a browser session, exposes DevTools, or returns page text/form values.
 import { getUserFromToken } from "./memory-server";
-import { verifiedBrowserOwner, verifiedBrowserScope, verifiedChatBrowserScope, browserPreviewFor } from "./assistant-browser-tool";
+import { verifiedBrowserOwner, verifiedBrowserScope, browserPreviewFor } from "./assistant-browser-tool";
 import { runDebianBrowser } from "./debian-agent-runtime";
 import { isManualBrowserAction, type ChromiumRequest } from "./chromium-workspace-browser";
 import { publicUrl } from "./browser-public-network";
@@ -63,7 +63,7 @@ export async function handleAssistantBrowserControl(request: Request, dependenci
     if (body.length > 16_384) return json(413,{ok:false,code:"invalid_browser_arguments"});
     const parsed=parseBrowserControl(JSON.parse(body));
     if (!parsed) return json(400,{ok:false,code:"invalid_browser_arguments"});
-    const scope = verifiedBrowserScope(owner,parsed.threadId) ?? verifiedChatBrowserScope(owner,parsed.threadId);
+    const scope = verifiedBrowserScope(owner,parsed.threadId);
     if (!scope) return json(403,{ok:false,code:"browser_auth_required"});
     const result=await dependencies.run({...parsed.input,scope,preview:true,signal:request.signal});
     if (result.ok!==true) {
