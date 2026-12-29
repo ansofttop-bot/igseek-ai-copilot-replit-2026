@@ -18,6 +18,7 @@ import {
 } from "@/lib/subscription-client";
 import { normalizeLicenseKey, isValidLicenseKeyFormat } from "@/lib/license-key-format";
 import { localeFor, type LangCode } from "@/lib/i18n";
+import { formatSubscriptionTerm, isLifetimeTerm } from "@/lib/subscription-term";
 
 /**
  * Subscription & License Key desk rendered inside ProfileModal and APK settings.
@@ -161,7 +162,7 @@ export function SubscriptionPanel({
     }
   };
 
-  const isLifetime = isPro && subscription.daysLeft > 3650;
+  const isLifetime = isPro && isLifetimeTerm(subscription);
   const isExpired = !isPro && subscription.status === "expired";
   const formattedExpiry = subscription.expiresAt
     ? new Date(subscription.expiresAt).toLocaleDateString(localeFor(lang), {
@@ -267,9 +268,7 @@ export function SubscriptionPanel({
                   ? isRu
                     ? "Бессрочно"
                     : "Lifetime"
-                  : isRu
-                    ? `${subscription.durationDays || 30} дн.`
-                    : `${subscription.durationDays || 30} days`
+                  : formatSubscriptionTerm(subscription.durationDays || 30, isRu)
                 : isRu
                   ? "Free"
                   : "Free"}

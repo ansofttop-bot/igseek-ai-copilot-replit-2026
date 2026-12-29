@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { TEN_YEAR_TERM, LIFETIME_TERM, addSubscriptionTerm, isLifetimeTerm } from "./subscription-term";
 import fs from "node:fs";
 import path from "node:path";
 import firebaseConfig from "../../firebase-applet-config.json";
@@ -25,7 +26,7 @@ import {
 export const PRO_DURATION_DAYS = 30;
 export const PRO_DURATION_MS = PRO_DURATION_DAYS * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LIFETIME_DURATION_DAYS = 36500;
+const LIFETIME_DURATION_DAYS = LIFETIME_TERM;
 const LIFETIME_DISPLAY_DAYS = 9999;
 
 const REDEEMED_KEYS_FILE = path.join(getWritableDataDir(), "redeemed-license-keys.json");
@@ -275,7 +276,9 @@ function resolveDurationDays(
   if (startedAtIso && expiresAtIso) {
     const diffMs = Date.parse(expiresAtIso) - Date.parse(startedAtIso);
     if (Number.isFinite(diffMs) && diffMs > 0) {
-      if (diffMs > 3650 * DAY_MS) return LIFETIME_DURATION_DAYS;
+      if (diffMs >= LIFETIME_DURATION_DAYS * DAY_MS) return LIFETIME_DURATION_DAYS;
+      if (Date.parse(expiresAtIso) === addSubscriptionTerm(Date.parse(startedAtIso), TEN_YEAR_TERM)) return TEN_YEAR_TERM;
+      if (diffMs >= TEN_YEAR_TERM * DAY_MS) return Math.round(diffMs / DAY_MS);
       if (diffMs >= 40 * DAY_MS) return 45;
       const exactDays = Math.round(diffMs / DAY_MS);
       if (exactDays >= 1) return exactDays;
@@ -284,12 +287,8 @@ function resolveDurationDays(
   return PRO_DURATION_DAYS;
 }
 
-function isLifetimePayload(payload: Pick<SignedProofPayload, "txnId" | "durationDays" | "expiresAt">, now = Date.now()): boolean {
-  return (
-    payload.txnId === "pro_lifetime" ||
-    (typeof payload.durationDays === "number" && payload.durationDays >= LIFETIME_DURATION_DAYS) ||
-    payload.expiresAt - now > 3650 * DAY_MS
-  );
+function isLifetimePayload(payload: Pick<SignedProofPayload, "txnId" | "durationDays" | "expiresAt">, _now = Date.now()): boolean {
+  return isLifetimeTerm({ lastKeyId: payload.txnId, durationDays: payload.durationDays });
 }
 
 export function extractProfileFallbackSubscription(
@@ -460,7 +459,7 @@ function findActiveLocalSubscriptionForUser(uid: string, now = Date.now()): Sign
     const startedMs = Date.parse(rec.redeemedAt);
     const days = rec.durationDays || getLicenseKeyDurationDays(keyHash);
     if (!Number.isFinite(startedMs) || startedMs <= 0) continue;
-    const expiresMs = startedMs + days * DAY_MS;
+    const expiresMs = addSubscriptionTerm(startedMs, days);
     if (expiresMs <= now) continue;
     candidates.push({
       uid,
@@ -847,7 +846,7 @@ async function corroborateProfileFallback(
         plan: candidate.tier,
         txnId: fallback.txnId,
         startedAt: startedMs,
-        expiresAt: startedMs + durationDays * DAY_MS,
+        expiresAt: addSubscriptionTerm(startedMs, durationDays),
         durationDays,
       };
     }
@@ -1117,7 +1116,7 @@ async function pgClaimAndActivateKey(params: {
         effectiveDays = Number(existingKey.duration_days || params.durationDays);
         const origMs = existingKey.redeemed_at ? new Date(existingKey.redeemed_at).getTime() : params.now;
         const validOrigMs = Number.isFinite(origMs) && origMs > 0 ? origMs : params.now;
-        if (validOrigMs + effectiveDays * DAY_MS <= params.now) {
+        if (addSubscriptionTerm(validOrigMs, effectiveDays) <= params.now) {
           throw new LicenseKeyError(`Срок действия этого ключа (${effectiveDays} дней) уже истёк.`, 409);
         }
         recovered = true;
@@ -1137,17 +1136,17 @@ async function pgClaimAndActivateKey(params: {
       let startedAtMs: number;
       let expiresAtMs: number;
       if (recovered) {
-        if (currentExpiresMs >= recoveredStartedAtMs + effectiveDays * DAY_MS && currentExpiresMs > params.now) {
+        if (currentExpiresMs >= addSubscriptionTerm(recoveredStartedAtMs, effectiveDays) && currentExpiresMs > params.now) {
           startedAtMs = currentStartedMs > 0 ? currentStartedMs : recoveredStartedAtMs;
           expiresAtMs = currentExpiresMs;
         } else {
           startedAtMs = recoveredStartedAtMs;
-          expiresAtMs = recoveredStartedAtMs + effectiveDays * DAY_MS;
+          expiresAtMs = addSubscriptionTerm(recoveredStartedAtMs, effectiveDays);
         }
       } else {
         const baseStart = activeExp > params.now ? activeExp : params.now;
         startedAtMs = activeExp > params.now ? activeStart : params.now;
-        expiresAtMs = baseStart + effectiveDays * DAY_MS;
+        expiresAtMs = addSubscriptionTerm(baseStart, effectiveDays);
       }
 
       const effectivePlan: LicenseKeyTier =
@@ -1223,7 +1222,7 @@ async function pgClaimAndActivateKey(params: {
       effectiveDays = Number(existingKey.duration_days || params.durationDays);
       const origMs = existingKey.redeemed_at ? new Date(existingKey.redeemed_at).getTime() : params.now;
       const validOrigMs = Number.isFinite(origMs) && origMs > 0 ? origMs : params.now;
-      if (validOrigMs + effectiveDays * DAY_MS <= params.now) {
+      if (addSubscriptionTerm(validOrigMs, effectiveDays) <= params.now) {
         await client.query("ROLLBACK");
         throw new LicenseKeyError(`Срок действия этого ключа (${effectiveDays} дней) уже истёк.`, 409);
       }
@@ -1254,17 +1253,17 @@ async function pgClaimAndActivateKey(params: {
     let startedAtMs: number;
     let expiresAtMs: number;
     if (recovered) {
-      if (currentExpiresMs >= recoveredStartedAtMs + effectiveDays * DAY_MS && currentExpiresMs > params.now) {
+      if (currentExpiresMs >= addSubscriptionTerm(recoveredStartedAtMs, effectiveDays) && currentExpiresMs > params.now) {
         startedAtMs = Number.isFinite(currentStartedMs) && currentStartedMs > 0 ? currentStartedMs : recoveredStartedAtMs;
         expiresAtMs = currentExpiresMs;
       } else {
         startedAtMs = recoveredStartedAtMs;
-        expiresAtMs = recoveredStartedAtMs + effectiveDays * DAY_MS;
+        expiresAtMs = addSubscriptionTerm(recoveredStartedAtMs, effectiveDays);
       }
     } else {
       const baseStart = activeExp > params.now ? activeExp : params.now;
       startedAtMs = activeExp > params.now ? activeStart : params.now;
-      expiresAtMs = baseStart + effectiveDays * DAY_MS;
+      expiresAtMs = addSubscriptionTerm(baseStart, effectiveDays);
     }
 
     const effectivePlan: LicenseKeyTier =
@@ -1355,9 +1354,7 @@ function buildSubscriptionState(params: {
   );
   const lifetime =
     params.isPro &&
-    (params.lastKeyId === "pro_lifetime" ||
-      resolvedDuration >= LIFETIME_DURATION_DAYS ||
-      expMs - now > 3650 * DAY_MS);
+    isLifetimeTerm({ lastKeyId: params.lastKeyId, durationDays: resolvedDuration });
   const daysLeft = !params.isPro
     ? 0
     : lifetime
@@ -1721,6 +1718,9 @@ export async function redeemLicenseKey(
       console.warn("[subscription-pg] Falling through to Path 2 for key redemption");
     }
 
+    if (defaultDurationDays === TEN_YEAR_TERM && options?.skipFirestore) {
+      throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
+    }
     // Path 2: Firestore / Local store / Firebase Auth bridge
     let recovered = false;
     let recoveredStartedAtMs = now;
@@ -1736,7 +1736,7 @@ export async function redeemLicenseKey(
       // Canonical duration from the server-side key registry; the local record
       // may have been poisoned by a client-written Firestore document.
       const days = defaultDurationDays;
-      if (validOrigMs + days * DAY_MS > now) {
+      if (addSubscriptionTerm(validOrigMs, days) > now) {
         recovered = true;
         recoveredStartedAtMs = validOrigMs;
         effectiveDurationDays = days;
@@ -1751,6 +1751,9 @@ export async function redeemLicenseKey(
         defaultDurationDays,
       );
       if (claim.quotaBypassed) {
+        if (defaultDurationDays === TEN_YEAR_TERM) {
+          throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
+        }
         // Firestore quota (429) or rules (403): proceed with Firebase Auth proof + local store
         // so valid license keys ALWAYS activate reliably.
         console.warn("[subscription] Firestore claim bypassed; continuing with Auth proof + local store");
@@ -1764,7 +1767,7 @@ export async function redeemLicenseKey(
           Number.isFinite(origMs) && origMs > 0 ? origMs : now,
           now,
         );
-        if (validOrigMs + effectiveDurationDays * DAY_MS <= now) {
+        if (addSubscriptionTerm(validOrigMs, effectiveDurationDays) <= now) {
           throw new LicenseKeyError(
             `Срок действия этого ключа (${effectiveDurationDays} дней) уже истёк.`,
             409,
@@ -1795,12 +1798,12 @@ export async function redeemLicenseKey(
     let expiresAtMs: number;
 
     if (recovered) {
-      if (existingProof && existingProof.expiresAt > now && existingProof.expiresAt >= recoveredStartedAtMs + effectiveDurationDays * DAY_MS) {
+      if (existingProof && existingProof.expiresAt > now && existingProof.expiresAt >= addSubscriptionTerm(recoveredStartedAtMs, effectiveDurationDays)) {
         startedAtMs = existingProof.startedAt;
         expiresAtMs = existingProof.expiresAt;
       } else {
         startedAtMs = recoveredStartedAtMs;
-        expiresAtMs = recoveredStartedAtMs + effectiveDurationDays * DAY_MS;
+        expiresAtMs = addSubscriptionTerm(recoveredStartedAtMs, effectiveDurationDays);
       }
       markRedeemedLocally(
         keyHash,
@@ -1815,7 +1818,7 @@ export async function redeemLicenseKey(
         existingProof && existingProof.expiresAt > now ? existingProof.expiresAt : now;
       startedAtMs =
         existingProof && existingProof.expiresAt > now ? existingProof.startedAt : now;
-      expiresAtMs = baseStart + effectiveDurationDays * DAY_MS;
+      expiresAtMs = addSubscriptionTerm(baseStart, effectiveDurationDays);
     }
 
     const effectivePlan: LicenseKeyTier =

@@ -1,4 +1,5 @@
 import { validTerm } from "./launch";
+import { formatSubscriptionTerm, isLifetimeTerm } from "./subscription-term";
 import { doc, db, setDoc } from "./firebase";
 import { normalizeLicenseKey } from "./license-key-format";
 import { setUserProStatus } from "./prompt-limits";
@@ -107,7 +108,7 @@ export function readCachedSubscription(
     const sub = parsed?.subscription;
     if (!sub || (!sub.isPro && sub.plan !== "pro" && sub.plan !== "ultra")) return null;
     const expMs = sub.expiresAt ? Date.parse(sub.expiresAt) : 0;
-    const isLifetime = sub.daysLeft > 3650 || sub.lastKeyId === "pro_lifetime";
+    const isLifetime = isLifetimeTerm(sub);
     if (!validTerm(sub)) {
       window.localStorage.removeItem(`${SUB_CACHE_PREFIX}${uid}`);
       return null;
@@ -168,10 +169,7 @@ export async function syncSubscriptionProofToProfileFallback(
 
   const task = (async () => {
     const maxAttempts = Math.max(1, options?.retries ?? 1);
-    const isLifetime =
-      sub.daysLeft > 3650 ||
-      sub.lastKeyId === "pro_lifetime" ||
-      (sub.durationDays || 0) >= 36500;
+    const isLifetime = isLifetimeTerm(sub);
     const planValue = sub.plan === "ultra" || sub.isUltra ? "ultra" : "pro";
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -267,8 +265,8 @@ export function redemptionMessage(
     return isRu ? `Подписка ${tier} по этому ключу восстановлена` : `${tier} subscription restored`;
   }
   return isRu
-    ? `Ключ активирован — ${tier} на ${days} дн.`
-    : `Key activated — ${tier} for ${days} ${days === 1 ? "day" : "days"}`;
+    ? `Ключ активирован — ${tier} на ${formatSubscriptionTerm(days, true)}`
+    : `Key activated — ${tier} for ${formatSubscriptionTerm(days, false)}`;
 }
 
 export async function redeemLicenseKey(
