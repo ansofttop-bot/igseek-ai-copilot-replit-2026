@@ -1,3 +1,4 @@
+import { CreatorPersonalizationContext, useVerifiedCreatorPersonalization } from "@/components/creator/CreatorCustomization";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { engineDocsQuery } from "@/lib/engine-build-tools";
@@ -185,6 +186,7 @@ import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { AccountSettingsScreen } from "@/components/account/AccountSettingsScreen";
+import {CreatorLoginPrompts} from "@/components/creator/CreatorConsent";
 import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
@@ -672,6 +674,7 @@ function Index() {
   const [skillsOpen, setSkillsOpen] = useState(false);
   useKeyboardViewport();
   const [user, setUser] = useState<User>(null);
+  const creatorPersonalization = useVerifiedCreatorPersonalization(user?.id);
   const [spaceDraft, setSpaceDraft] = useState<{owner:string; draft:SpacePublicationDraft} | null>(null);
   // A publication preview is ephemeral and scoped to the current account.
   useEffect(() => { setSpaceDraft(prev => prev?.owner === user?.id ? prev : null); }, [user?.id]);
@@ -4515,6 +4518,7 @@ function Index() {
   ];
 
   return (
+    <CreatorPersonalizationContext.Provider value={creatorPersonalization}>
     <TContext.Provider value={t}>
     <div
       className="seek-root"
@@ -5390,6 +5394,7 @@ function Index() {
           ]);
         }}
       />
+      <CreatorLoginPrompts ownerId={verifiedOwner}/>
       {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">{t("Loading assistant")}</div>}>
           <AssistantPanel onSignIn={() => { setAssistantOpen(false); setAuthOpen(true); }} key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
@@ -5518,6 +5523,7 @@ function Index() {
 
     </div>
     </TContext.Provider>
+    </CreatorPersonalizationContext.Provider>
   );
 }
 

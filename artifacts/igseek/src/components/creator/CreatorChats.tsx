@@ -1,0 +1,99 @@
+import {useEffect,useRef,useState} from "react";
+import {onAuthStateChanged} from "firebase/auth";
+import {auth} from "@/lib/firebase";
+import {useLang} from "@/lib/i18n";
+import {creatorChatCapability,creatorChatKinds,isCreatorDraftId,type CreatorChatKind,type CreatorPublicationDraft,type CreatorThread} from "@/lib/creator-chat-contract";
+import {Lightbulb,FilePenLine,ChartNoAxesColumn,Send,RefreshCw,Plus,Trash2} from "lucide-react";
+
+type Props={ownerId:string;verified:true;capabilities:readonly string[];onReviewTelegram:(draft:{draftId:string;kind:"idea"|"post"})=>void};
+const labels={
+ ru:{idea:"Идея",post:"Пост",poll:"Голосование",need:"Доступ к кабинету не подтверждён.",load:"Загрузка…",error:"Не удалось выполнить действие. Проверьте подключение и повторите.",refresh:"Обновить",input:"Напишите сообщение…",send:"Отправить",ideaHint:"Обсудите идею, продумайте реализацию и подготовьте предложение для владельца.",postHint:"Обсудите новость и подготовьте точный текст поста. Публикация только после проверки.",pollHint:"Обсудите вопрос и варианты ответа. Создание, публикация и закрытие опроса выполняются отдельно.",draft:"Черновик",use:"Использовать ответ",saveReview:"Сохранить и проверить",edit:"Редактировать черновик",reviewSaved:"Открыть проверку",newPoll:"Новый опрос",question:"Вопрос",choice:"Выбор варианта",free:"Свободный ответ",option:"Вариант",add:"Добавить вариант",remove:"Удалить",save:"Сохранить черновик",draftStatus:"Черновик",activeStatus:"Опубликован",closedStatus:"Завершён",publish:"Опубликовать",close:"Завершить",confirm:"Подтвердить",cancel:"Отмена",publishCheck:"Проверьте точный вопрос и варианты. Опрос станет доступен пользователям IGseek.",closeCheck:"Завершить этот опрос? Новые ответы больше не будут приниматься.",results:"Результаты",available:"Результаты будут доступны после завершения опроса.",hidden:"Недостаточно данных для безопасного показа результатов.",voted:"Ответили",skipped:"Пропустили",stale:"Чат изменился на другом устройстве. Обновите его, затем повторите.",invalidPoll:"Введите вопрос и от 2 до 8 разных вариантов.",draftHint:"Это пока только черновик. Уточните текст перед проверкой и отправкой."},
+ en:{idea:"Idea",post:"Post",poll:"Voting",need:"Cabinet access is not verified.",load:"Loading…",error:"Could not complete the action. Check the connection and retry.",refresh:"Refresh",input:"Write a message…",send:"Send",ideaHint:"Discuss a product idea, refine the implementation and prepare a proposal for the owner.",postHint:"Discuss a news item and draft exact copy. Publishing requires review.",pollHint:"Discuss a question and answers. Creating, publishing and closing a poll are separate actions.",draft:"Draft",use:"Use reply",saveReview:"Save and review",edit:"Edit draft",reviewSaved:"Open review",newPoll:"New poll",question:"Question",choice:"Multiple choice",free:"Free text",option:"Option",add:"Add option",remove:"Remove",save:"Save draft",draftStatus:"Draft",activeStatus:"Published",closedStatus:"Closed",publish:"Publish",close:"Close",confirm:"Confirm",cancel:"Cancel",publishCheck:"Review the exact question and options. The poll will become available to IGseek users.",closeCheck:"Close this poll? New responses will no longer be accepted.",results:"Results",available:"Results will be available after closing the poll.",hidden:"Not enough data to safely display results.",voted:"Voted",skipped:"Skipped",stale:"The chat changed on another device. Refresh it before retrying.",invalidPoll:"Enter a question and 2–8 distinct options.",draftHint:"This is a draft only. Refine the text before reviewing and sending."},
+};
+type Labels=typeof labels.en;
+const button="min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-sm font-medium disabled:opacity-45 hover:bg-muted";
+const primary=button+" bg-foreground text-background hover:opacity-85 hover:bg-foreground";
+const field="w-full min-w-0 rounded-xl border border-border bg-background p-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
+class RequestError extends Error{constructor(public status:number){super("Request failed");}}
+async function creatorRequest<T>(owner:string,path:string,signal:AbortSignal,body?:unknown):Promise<T>{
+ const user=auth.currentUser;if(!user||user.uid!==owner||user.isAnonymous)throw new RequestError(401);
+ const token=await user.getIdToken();signal.throwIfAborted();if(auth.currentUser!==user)throw new RequestError(401);
+ const response=await fetch(path,{method:body===undefined?"GET":"POST",headers:{authorization:"Bearer "+token,...(body===undefined?{}:{"content-type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:"same-origin",signal});
+ const value=await response.json();signal.throwIfAborted();
+ if(auth.currentUser!==user)throw new RequestError(401);
+ if(!response.ok||value?.ok!==true)throw new RequestError(response.status||503);return value as T;
+}
+export function CreatorChats(props:Props){
+ const l=labels[useLang()==="ru"?"ru":"en"],[kind,setKind]=useState<CreatorChatKind>("idea");
+ const [valid,setValid]=useState(()=>{const user=auth.currentUser;return props.verified&&!!user&&user.uid===props.ownerId&&!user.isAnonymous;});
+ useEffect(()=>onAuthStateChanged(auth,user=>setValid(props.verified&&!!user&&!user.isAnonymous&&user.uid===props.ownerId)),[props.ownerId,props.verified]);
+ const allowed=creatorChatKinds.filter(k=>props.capabilities.includes(creatorChatCapability[k]));
+ const selected=allowed.includes(kind)?kind:allowed[0];
+ if(!valid||!selected)return <p className="p-3 text-sm text-muted-foreground" role="status">{l.need}</p>;
+ const icons={idea:Lightbulb,post:FilePenLine,poll:ChartNoAxesColumn};
+ return <section className="min-w-0 space-y-3" aria-label="Creator conversations">
+  <div className="grid grid-cols-3 gap-1 rounded-2xl bg-muted/50 p-1" role="tablist" aria-label="Creator workflows">{allowed.map(k=>{const Icon=icons[k];return <button key={k} type="button" className="flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-xs font-medium aria-selected:bg-background aria-selected:shadow-sm sm:text-sm" role="tab" id={"creator-tab-"+k} aria-controls={"creator-panel-"+k} aria-selected={selected===k} onClick={()=>setKind(k)}><Icon size={16} aria-hidden/><span className="break-words">{l[k]}</span></button>;})}</div>
+  <div role="tabpanel" id={"creator-panel-"+selected} aria-labelledby={"creator-tab-"+selected}><CreatorLane key={props.ownerId+":"+selected} owner={props.ownerId} kind={selected} l={l} review={props.onReviewTelegram}/></div>
+ </section>;
+}
+function CreatorLane({owner,kind,l,review}:{owner:string;kind:CreatorChatKind;l:Labels;review:Props["onReviewTelegram"]}){
+ const scope=useRef(new AbortController());
+ const [thread,setThread]=useState<CreatorThread|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[locked,setLocked]=useState(false),[text,setText]=useState("");
+ const [draft,setDraft]=useState(""),[draftOpen,setDraftOpen]=useState(false),[saved,setSaved]=useState<CreatorPublicationDraft|null>(null);
+ const messageEnd=useRef<HTMLDivElement>(null),pending=useRef(false);
+ const handleError=(e:unknown)=>{if(scope.current.signal.aborted)return;if(e instanceof RequestError&&(e.status===401||e.status===403)){setLocked(true);setThread(null);setDraft("");setText("");setSaved(null);setError(l.need);}else setError(e instanceof RequestError&&e.status===409?l.stale:l.error);};
+ async function run(fn:()=>Promise<void>){const op=scope.current;if(pending.current||op.signal.aborted||locked)return;pending.current=true;setBusy(true);setError("");try{await fn();}catch(e){if(scope.current===op)handleError(e);}finally{if(scope.current===op){pending.current=false;if(!op.signal.aborted)setBusy(false);}}}
+ const load=()=>run(async()=>{const v=await creatorRequest<{thread:CreatorThread}>(owner,"/api/creator/chats?kind="+kind,scope.current.signal);if(v.thread?.kind!==kind)throw new Error();setThread(v.thread);});
+ useEffect(()=>{const op=new AbortController();scope.current=op;pending.current=false;void load();return ()=>op.abort();},[]);useEffect(()=>{messageEnd.current?.scrollIntoView?.({block:"nearest"});},[thread?.revision]);
+ const send=()=>run(async()=>{if(!thread||!text.trim())return;const v=await creatorRequest<{thread:CreatorThread}>(owner,"/api/creator/chats",scope.current.signal,{action:"send",kind,revision:thread.revision,text});if(v.thread?.kind!==kind)throw new Error();setThread(v.thread);setText("");});
+ const saveDraft=()=>run(async()=>{if(kind==="poll"||!draft.trim())return;const v=await creatorRequest<{draft:CreatorPublicationDraft}>(owner,"/api/creator/chats",scope.current.signal,{action:"saveDraft",kind,text:draft});if(!isCreatorDraftId(v.draft?.id)||v.draft.kind!==kind||v.draft.text!==draft.trim())throw new Error();setSaved(v.draft);review({draftId:v.draft.id,kind});});
+ if(locked)return <p role="status" className="text-sm text-muted-foreground">{l.need}</p>;
+ const last=thread?.messages.filter(m=>m.role==="assistant").at(-1);
+ return <div className="space-y-4 rounded-2xl border border-border p-3 sm:p-4">
+  <header className="flex items-start gap-3 justify-between"><div className="min-w-0"><h2 className="text-base font-semibold">{l[kind]}</h2><p className="mt-1 text-sm text-muted-foreground">{l[kind==="idea"?"ideaHint":kind==="post"?"postHint":"pollHint"]}</p></div><button type="button" className={button+" shrink-0"} disabled={busy} onClick={()=>void load()} aria-label={l.refresh}><RefreshCw size={16}/></button></header>
+  {error&&<p role="alert" className="rounded-xl border border-border p-3 text-sm">{error}</p>}
+  {!thread&&busy&&<p role="status" className="text-sm text-muted-foreground">{l.load}</p>}
+  {thread&&<><div className="space-y-3 max-h-[44dvh] min-w-0 overflow-y-auto" aria-live="polite">
+   {thread.messages.map(m=><div key={m.id} className={m.role==="user"?"ms-auto w-fit max-w-[94%] rounded-2xl bg-muted px-3 py-2":"me-auto max-w-full px-1 py-2"}><p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{m.content}</p></div>)}<div ref={messageEnd}/></div>
+   <form onSubmit={e=>{e.preventDefault();void send();}} className="flex items-end gap-2"><textarea value={text} onChange={e=>setText(e.target.value)} aria-label={l.input} placeholder={l.input} maxLength={4000} rows={2} className={field+" flex-1 resize-y"} disabled={busy}/><button type="submit" className={primary} disabled={busy||!text.trim()} aria-label={l.send}><Send size={17}/></button></form></>}
+  {kind!=="poll"&&thread&&<section className="space-y-2 border-t border-border pt-3"><h3 className="font-semibold text-sm">{l.draft}</h3><div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={!last||busy} onClick={()=>{setDraft(last!.content);setDraftOpen(true);setSaved(null);}}>{l.use}</button><button type="button" className={button} disabled={busy} onClick={()=>setDraftOpen(!draftOpen)}>{l.edit}</button></div>
+   {draftOpen&&<><textarea className={field} rows={5} aria-label={l.draft} maxLength={4000} value={draft} onChange={e=>{setDraft(e.target.value);setSaved(null);}} disabled={busy}/><p className="text-xs text-muted-foreground">{l.draftHint}</p><button type="button" className={primary} disabled={!draft.trim()||busy} onClick={()=>void saveDraft()}>{l.saveReview}</button></>}
+   {saved&&<button type="button" className={button} disabled={busy} onClick={()=>review({draftId:saved.id,kind:saved.kind})}>{l.reviewSaved}</button>}</section>}
+  {kind==="poll"&&thread&&<CreatorPolls owner={owner} l={l}/>}
+ </div>;
+}
+
+type PollResult={voted:number|null;skipped:number|null;choices:{label:string;count:number|null;percent:number|null}[]|null;summary:string|null;suppressed:boolean};
+type Poll={id:string;title:string;kind:"choice"|"text";options:string[];status:"draft"|"published"|"closed";result:PollResult|null};
+type PollForm={kind:"choice"|"text";title:string;options:string[]};
+const fresh=():PollForm=>({kind:"choice",title:"",options:["",""]});
+function CreatorPolls({owner,l}:{owner:string;l:Labels}){
+ const scope=useRef(new AbortController());
+ const [polls,setPolls]=useState<Poll[]>([]),[form,setForm]=useState<PollForm>(fresh),[edit,setEdit]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loaded,setLoaded]=useState(false),[locked,setLocked]=useState(false);
+ const [confirm,setConfirm]=useState<{action:"publish"|"close";poll:Poll}|null>(null);const pending=useRef(false);
+ const request=(body?:unknown)=>creatorRequest<{poll:Poll;polls:Poll[]}>(owner,"/api/creator/polls",scope.current.signal,body);
+ async function execute(fn:()=>Promise<void>){const op=scope.current;if(pending.current||locked||op.signal.aborted)return;pending.current=true;setBusy(true);setError("");try{await fn();}catch(e){if(scope.current===op&&!op.signal.aborted){if(e instanceof RequestError&&(e.status===401||e.status===403)){setLocked(true);setPolls([]);setError(l.need);}else setError(l.error);}}finally{if(scope.current===op){pending.current=false;if(!op.signal.aborted)setBusy(false);}}}
+ const refresh=()=>execute(async()=>{const data=await request();setPolls(Array.isArray(data.polls)?data.polls:[]);setLoaded(true);});
+ const resultFor=(id:string)=>execute(async()=>{const value=await creatorRequest<{poll:Poll}>(owner,"/api/creator/polls?id="+encodeURIComponent(id),scope.current.signal);upsert(value.poll);});
+ useEffect(()=>{const op=new AbortController();scope.current=op;pending.current=false;void refresh();return ()=>op.abort();},[]);
+ const valid=form.title.trim().length>0&&(form.kind==="text"||form.options.length>=2&&form.options.length<=8&&form.options.every(x=>x.trim())&&new Set(form.options.map(x=>x.trim().toLowerCase())).size===form.options.length);
+ const upsert=(p:Poll)=>{if(!p||typeof p.id!=="string")throw new Error();setPolls(prev=>[p,...prev.filter(x=>x.id!==p.id)]);};
+ const save=()=>execute(async()=>{if(!valid){setError(l.invalidPoll);return;}const payload={title:form.title.trim(),kind:form.kind,options:form.kind==="choice"?form.options.map(x=>x.trim()):[]};const value=await request(edit?{action:"edit",id:edit,...payload}:{action:"draft",requestId:crypto.randomUUID(),...payload});upsert(value.poll);setEdit(null);setForm(fresh());});
+ const finish=()=>execute(async()=>{if(!confirm)return;const value=await request({action:confirm.action,id:confirm.poll.id,confirmed:true,...(confirm.action==="publish"?{expected:{title:confirm.poll.title,kind:confirm.poll.kind,options:confirm.poll.options||[]}}:{})});upsert(value.poll);setConfirm(null);});
+ if(locked)return <p className="text-sm">{l.need}</p>;
+ return <section className="min-w-0 space-y-3 border-t border-border pt-3">
+ <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{l.newPoll}</h3><button className={button} type="button" aria-label={l.refresh} disabled={busy} onClick={()=>void refresh()}><RefreshCw size={16}/></button></div>
+ {error&&<p role="alert" className="text-sm">{error}</p>}
+ <label className="block text-sm">{l.question}<textarea value={form.title} maxLength={280} onChange={e=>setForm(f=>({...f,title:e.target.value}))} className={field} rows={2} disabled={busy}/></label>
+ <select aria-label={l.poll} className={field} value={form.kind} disabled={busy} onChange={e=>setForm(f=>({...f,kind:e.target.value as PollForm["kind"]}))}><option value="choice">{l.choice}</option><option value="text">{l.free}</option></select>
+ {form.kind==="choice"&&<div className="space-y-2">{form.options.map((o,i)=><div key={i} className="flex gap-2"><input className={field} aria-label={l.option+" "+(i+1)} placeholder={l.option+" "+(i+1)} maxLength={120} value={o} disabled={busy} onChange={e=>setForm(f=>({...f,options:f.options.map((x,j)=>i===j?e.target.value:x)}))}/>{form.options.length>2&&<button type="button" className={button} aria-label={l.remove+" "+(i+1)} disabled={busy} onClick={()=>setForm(f=>({...f,options:f.options.filter((_,j)=>j!==i)}))}><Trash2 size={16}/></button>}</div>)}{form.options.length<8&&<button type="button" className={button+" flex items-center gap-2"} disabled={busy} onClick={()=>setForm(f=>({...f,options:[...f.options,""]}))}><Plus size={16}/>{l.add}</button>}</div>}
+ <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={!valid||busy||!loaded} onClick={()=>void save()}>{l.save}</button>{edit&&<button type="button" className={button} disabled={busy} onClick={()=>{setEdit(null);setForm(fresh());}}>{l.cancel}</button>}</div>
+ {polls.map(p=><article key={p.id} className="space-y-2 rounded-xl border border-border p-3">
+ <p className="text-xs text-muted-foreground">{p.status==="draft"?l.draftStatus:p.status==="closed"?l.closedStatus:l.activeStatus}</p><h4 className="break-words font-medium text-sm">{p.title}</h4>
+ {p.kind==="choice"&&<ol className="space-y-1 list-decimal ps-5 text-sm">{(p.options||[]).map((o,i)=><li className="break-words" key={i}>{o}</li>)}</ol>}
+ <div className="flex flex-wrap gap-2">{p.status==="draft"&&<><button type="button" className={button} disabled={busy||!!confirm} onClick={()=>{setEdit(p.id);setForm({title:p.title,kind:p.kind,options:p.kind==="choice"?p.options:["",""]});}}>{l.edit}</button><button type="button" className={button} disabled={busy||!!confirm} onClick={()=>setConfirm({action:"publish",poll:p})}>{l.publish}</button></>}{p.status==="published"&&<button type="button" className={button} disabled={busy||!!confirm} onClick={()=>setConfirm({action:"close",poll:p})}>{l.close}</button>}</div>
+ {p.result&&p.status==="closed"?<div className="space-y-2 text-sm"><h5 className="font-medium">{l.results}</h5>{p.result.suppressed?<p className="text-muted-foreground">{l.hidden}</p>:<><p>{l.voted}: {p.result.voted??"—"} · {l.skipped}: {p.result.skipped??"—"}</p>{p.result.choices?.map((row,i)=><div key={i}><div className="flex justify-between gap-2"><span className="break-words">{row.label}</span><span>{row.percent==null?"—":row.percent+"%"}</span></div>{row.percent!=null&&<div className="h-1.5 rounded-full bg-muted"><div className="h-full rounded-full bg-foreground/70" style={{width:Math.max(0,Math.min(100,row.percent))+"%"}}/></div>}</div>)}{p.result.summary&&<p className="whitespace-pre-wrap break-words">{p.result.summary}</p>}</>}</div>:p.status==="closed"?<button type="button" className={button} disabled={busy} onClick={()=>void resultFor(p.id)}>{l.results}</button>:p.status==="published"&&<p className="text-xs text-muted-foreground">{l.available}</p>}
+ </article>)}
+ {confirm&&<section role="alertdialog" aria-modal="false" aria-label={confirm.action==="publish"?l.publish:l.close} className="space-y-3 rounded-xl border border-border p-3"><p className="text-sm">{confirm.action==="publish"?l.publishCheck:l.closeCheck}</p><p className="font-semibold break-words">{confirm.poll.title}</p>{confirm.poll.kind==="choice"&&<ul className="list-disc ps-4 text-sm">{confirm.poll.options.map((o,i)=><li key={i} className="break-words">{o}</li>)}</ul>}<div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setConfirm(null)}>{l.cancel}</button><button type="button" className={primary} disabled={busy} onClick={()=>void finish()}>{l.confirm}</button></div></section>}
+ </section>;
+}

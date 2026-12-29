@@ -1,3 +1,5 @@
+import { useCreatorPersonalization, CREATOR_SHORTCUT_LABELS } from "@/components/creator/CreatorCustomization";
+import { orderedCreatorSections } from "@/lib/creator-personalization";
 import { Fragment, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -46,6 +48,8 @@ export function NewWorkspaceDrawer({
   children,
 }: NewDrawerProps) {
   const t = useT();
+  const personal = useCreatorPersonalization()?.appearance ?? null;
+  const personalSections=orderedCreatorSections(sections,personal);
   const [selectedProject, setSelectedProject] = useState("");
   const [query, setQuery] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -116,7 +120,7 @@ export function NewWorkspaceDrawer({
         <div className={rail ? "ig-chat-rail-body" : "seek-drawer-body"} ref={rail ? undefined : body}>
           {!inSearch && (
             <nav aria-label={t(rail ? "Your workspace" : "Workspace navigation")}>
-              {sections.map(([id, label, Icon]) => (
+              {personalSections.map(([id, label, Icon]) => (
                 <button
                   type="button"
                   key={id}
@@ -133,6 +137,7 @@ export function NewWorkspaceDrawer({
               ))}
             </nav>
           )}
+          {!inSearch && personal?.shortcuts.length ? <div className="ig-creator-shortcuts" role="group" aria-label={t("Quick shortcuts")}>{personal.shortcuts.map(id=><button type="button" className="rounded-lg border border-border px-2 text-xs" aria-current={active===id?"page":undefined} key={id} onClick={()=>{close();go(id);}}>{t(CREATOR_SHORTCUT_LABELS[id])}</button>)}</div> : null}
           {history ? (
             <ChatHistory
               {...history}

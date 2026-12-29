@@ -1,3 +1,6 @@
+import { creatorAccessForUser } from "../../lib/creator-access";
+import { creatorChatRoleContext, creatorLaneInstruction } from "../../lib/creator-chat-contract";
+import { serveCreatorChats, CreatorChatError } from "../../lib/creator-chats-server";
 import { acceptRecommendation, declinesTabRecommendations, explicitlyRequestsTab, recommendationTool, recommendedTabFor } from "@/lib/tab-recommendation";
 import { serveCanon } from "../../lib/canon-server";
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
@@ -1102,6 +1105,32 @@ const asksForZip = (text: string) => {
   return /(?:\bzip\b|(?:^|[^а-яё])зип(?:[^а-яё]|$))/i.test(text) &&
     action.test(text) && !informational.test(text.trim()) && !denied.test(text);
 };
+
+/** Private fixed creator conversations. They never enter the ordinary chat
+ * tool dispatcher, automatic artifact generation, provider-tool recovery, or
+ * memory/library integrations. The role and lane originate on the server. */
+export async function handleCreatorChatsRequest(request:Request):Promise<Response>{
+  return serveCreatorChats(request,async(kind,user,history,req)=>{
+    const last=history.at(-1)?.content||"";
+    const blocked=history.map(m=>checkContent(m.content)).find(m=>m.blocked);
+    if(blocked?.blocked)return refusalMessage(blocked.category,/[а-яё]/i.test(last)?"ru":"en");
+    if(history.some(m=>isChinaSensitive(m.content)))throw new CreatorChatError(400,"Invalid message");
+    const apiKey=getAiKeysApiKey();
+    if(!apiKey)throw new CreatorChatError(503,"Model unavailable");
+    const signal=AbortSignal.any([req.signal,AbortSignal.timeout(27_000)]);
+    const tier=await resolveEffectiveUserTier(user,req.headers.get("x-igseek-sub-proof"),{readOnly:true});
+    signal.throwIfAborted();
+    try{
+      const upstream=await callKeyVault24DeepSeek(apiKey,getAiKeysBaseUrl(),[
+        {role:"system",content:buildEffectiveWorkspacePrompt("universal","chat")+"\n\n"+creatorLaneInstruction(kind)},
+        ...history.map(m=>({role:m.role,content:m.content})),
+      ],null,"instinct",false,0,undefined,false,false,{signal,headerTimeoutMs:24_000,tier:tier.isUltra?"ultra":tier.isPro?"pro":"free",effort:"low",nonStreaming:true,plainText:true});
+      const answer=await readSourceAnswer(upstream);
+      signal.throwIfAborted();
+      return answer;
+    }catch{throw new CreatorChatError(502,"Draft response unavailable");}
+  });
+}
 
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
@@ -2232,10 +2261,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             const actualSkill=Boolean(buildExplicitSkillContext(lastUserMessage));
             finishSkill?.(actualSkill);
             if(compound && requestedChatSkillId(lastUserMessage))compound.record("skill",actualSkill);
+            // The account role is trusted only after backend verification.
+            // A missing/unavailable role must never interrupt ordinary chat.
+            const verifiedCreatorRole = authed ? await Promise.race([
+              creatorAccessForUser(authed).then(a=>a.role==="cofounder").catch(()=>false),
+              new Promise<boolean>(resolve=>setTimeout(()=>resolve(false),1500)),
+            ]) : false;
             const effectiveSystemCore = buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            ) + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
+            ) + (verifiedCreatorRole ? "\n\n"+creatorChatRoleContext : "") + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             const replyPreferences = isEngineRequest ? undefined : buildReplyPreferences(parsed);
             const effectiveTemperature = resolveEffectiveTemperature(
               parsed.model,

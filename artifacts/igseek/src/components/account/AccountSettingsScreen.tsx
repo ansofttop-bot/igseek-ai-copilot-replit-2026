@@ -11,6 +11,7 @@ import type { ClientSubscriptionState } from "@/lib/subscription-client";
 import { isLifetimeTerm } from "@/lib/subscription-term";
 import type { CloudSyncState } from "@/lib/cloud-sync";
 import "./account-screen.css";
+import {CreatorAccountEntry} from "@/components/creator/CreatorAccountEntry";
 
 interface AccountSettingsScreenProps {
   user: { id: string; name: string; email: string; since: string };
@@ -196,6 +197,7 @@ export function AccountSettingsScreen({
                     <p dir="auto">{user.email || t("Guest")}</p>
                   </div>
                 </div>
+                {!isGuest && isCloudAccount && <CreatorAccountEntry key={user.id} ownerId={user.id}/>}
                 <Dialog.Title id={id + "-title"}>{c.title}</Dialog.Title>
                 <div className="ig-account-ref-rows">
                   {canEditName && onChangeName && <>

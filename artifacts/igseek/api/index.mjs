@@ -31,6 +31,8 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleAssistantRequest',
   'handleDeviceConnectorRequest',
   'handleSpaceRequest',
+  'handleCreatorTelegram',
+  'handlePollParticipantRequest', 'handleCreatorPollRequest', 'handleCreatorStatsRequest',
   'startAssistantScheduler',
   'handleVideoRequest',
   'handleWaveTtsPost',
@@ -217,6 +219,7 @@ async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
 
 const routes = {
   '/api/chat': handlers.handleChatPost,
+  '/api/creator/chats': handlers.handleCreatorChatsRequest,
   '/api/playbook-step': handlers.handlePlaybookStepPost,
   '/api/air-revision': handlers.handleAirRevisionPost,
   '/api/assistant-reference': handlers.handleAssistantReferencePost,
@@ -229,7 +232,13 @@ const routes = {
   '/api/sync': handlers.handleSyncRequest,
   '/api/device-connector': handlers.handleDeviceConnectorRequest,
   '/api/space': handlers.handleSpaceRequest,
+  '/api/polls': handlers.handlePollParticipantRequest,
+  '/api/creator/polls': handlers.handleCreatorPollRequest,
+  '/api/creator/stats': handlers.handleCreatorStatsRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
+  '/api/creator/telegram': handlers.handleCreatorTelegram,
+  '/api/creator/me': handlers.handleCreatorMe,
+  '/api/creator/consent': handlers.handleCreatorConsent,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
         '/api/assistant': handlers.handleAssistantRequest,
