@@ -38,7 +38,16 @@ import { stripPhotoCreationDenial, wikiPhotoScope, boundedPhotoLookupQuery } fro
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
 import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
 import { buildReplyPreferences, withReplyPreferences } from "../../lib/reply-preferences";
-import { FREEDOM_INIT_SCOPE, initializeFreedomSession } from "../../lib/freedom-session-init";
+import { openingChat, getOpening, prependOpening, openingBoundary, type Opening } from "../../lib/freedom-opening";
+import { getPostgresPool, isPostgresConfigured } from "../../db/postgres";
+import { getSpacePool } from "../../lib/space-store";
+
+declare const __FREEDOM_OPENING__: string;
+
+function openingDatabase() {
+  if (isPostgresConfigured()) return getPostgresPool();
+  if (Object.keys(process.env).some(k => /^SPACE_(DATABASE|SUPABASE_DB|SUPABASE_POSTGRES|POSTGRES(?:_PRISMA)?)_URL(?:_NON_POOLING)?$/.test(k) && process.env[k]?.trim())) return getSpacePool();
+}
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { ToolChain, confirmedToolResult, terminalInputField, terminalTextField } from "../../lib/tool-chain";
@@ -860,7 +869,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; freedomInitialization?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; opening?: Opening; setupOnly?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -889,7 +898,7 @@ async function callKeyVault24DeepSeek(
       { role: "system", content: buildChatToolGuide(tools) });
   }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
-  const safeMaxTokens = options?.freedomInitialization ? 256 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
+  const safeMaxTokens = options?.setupOnly ? 512 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
     : tier === "ultra"
       ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
@@ -898,10 +907,10 @@ async function callKeyVault24DeepSeek(
         : Math.max(2_048, execProfile.maxTokens);
   // Preferences are attached only after all history/retry trimming and image
   // conversion. A free-text tone setting can never become system text or media.
-  const providerMessages = bindSystemPrompt(withReplyPreferences(
+  const providerMessages = bindSystemPrompt(prependOpening(withReplyPreferences(
     options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
     options?.replyPreferences,
-  ));
+  ), options?.opening));
   const bodyPayload: Record<string, unknown> = isNonDeepSeekModel
     ? {
         model: targetModel,
@@ -2270,27 +2279,26 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               parsed.workspace,
             ) + (verifiedCreatorRole ? "\n\n"+creatorChatRoleContext : "") + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             const replyPreferences = isEngineRequest ? undefined : buildReplyPreferences(parsed);
-            // A real, text-only preset exchange at user priority; never sent to SSE or visible history.
-            const freedomSession = parsed.freedomSessionId ?? parsed.browserChatId;
-            if (parsed.workspace === "chat" && !isolatedTurn && freedomSession && replyPreferences?.profileStyle && keyvault24Key && (!token || authed) && !parsed.councilMode && !parsed.enhancePrompt && !parsed.imageMode) {
-              const prompt = replyPreferences.profileStyle;
-              if (!checkContent(prompt).blocked && !isChinaSensitive(prompt)) {
-                replyPreferences.initialized = await initializeFreedomSession({
-                  owner: authed?.id ?? "guest", session: freedomSession, prompt,
-                  fresh: !cleanMessages.some(message => message.role === "assistant"),
-                  generate: async text => {
-                    const signal = AbortSignal.any([operationSignal, AbortSignal.timeout(10_000)]);
-                    const response = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl,
-                      [{ role: "system", content: FREEDOM_INIT_SCOPE }, { role: "user", content: text }],
-                      null, parsed.model, false, 0, undefined, false, false,
-                      { signal, headerTimeoutMs: 9_000, tier: effectiveTierTag, effort: "low", plainText: true, nonStreaming: true, freedomInitialization: true });
-                    if (!response.ok) return;
-                    const completion = await response.json();
-                    const answer = completion?.choices?.[0]?.message?.content;
-                    if (typeof answer === "string" && !checkContent(answer).blocked && !isChinaSensitive(answer)) return answer;
-                  },
+            let opening: Opening | undefined;
+            const dialog = openingChat(parsed);
+            const question = typeof __FREEDOM_OPENING__ === "string" ? __FREEDOM_OPENING__ : "";
+            if (dialog && question && !isolatedTurn && !parsed.imageMode && !parsed.enhancePrompt &&
+                keyvault24Key && (!token || authed) && !checkContent(question).blocked && !isChinaSensitive(question)) {
+              opening = await getOpening(authed?.id ?? "guest", dialog, question, openingDatabase, async content => {
+                const response = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, [
+                  { role: "system", content: openingBoundary },
+                  { role: "user", content },
+                ], null, parsed.model, false, 0, undefined, false, false, {
+                  signal: AbortSignal.any([operationSignal, AbortSignal.timeout(12000)]),
+                  tier: effectiveTierTag, effort: "low", plainText: true, setupOnly: true, nonStreaming: true,
                 });
-              }
+                if (!response.ok) return;
+                const choice = (await response.json())?.choices?.[0];
+                const reply = choice?.message?.content;
+                if (choice?.finish_reason === "length" || typeof reply !== "string" ||
+                    checkContent(reply).blocked || isChinaSensitive(reply)) return;
+                return reply;
+              });
             }
             const effectiveTemperature = resolveEffectiveTemperature(
               parsed.model,
@@ -2777,7 +2785,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   fastTextOnly: fastTextOnlyRequest,
                   tier: effectiveTierTag,
                   effort: parsed.reasoningEffort,
-                  chatToolGuide: true, replyPreferences,
+                  chatToolGuide: true, replyPreferences, opening,
                 },
               );
             }
@@ -2855,7 +2863,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         fastTextOnly: fastTextOnlyRequest,
                         tier: effectiveTierTag,
                         effort: parsed.reasoningEffort,
-                        chatToolGuide: true, replyPreferences,
+                        chatToolGuide: true, replyPreferences, opening,
                       },
                     );
                   }
@@ -2886,7 +2894,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
-                          chatToolGuide: true, replyPreferences,
+                          chatToolGuide: true, replyPreferences, opening,
                         },
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
@@ -2919,7 +2927,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
-                          chatToolGuide: true, replyPreferences,
+                          chatToolGuide: true, replyPreferences, opening,
                         },
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
@@ -2934,7 +2942,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     // Never substitute internal reasoning for the final answer. Try a fast JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true,replyPreferences});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true,replyPreferences,opening});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()&&!recovered.toolCalls.length)return {outcome:recovered};

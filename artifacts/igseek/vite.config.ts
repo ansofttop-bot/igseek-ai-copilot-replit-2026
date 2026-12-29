@@ -1,5 +1,4 @@
 import path from 'path';
-import { readFreedomStyle } from './scripts/freedom-style.mjs';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
@@ -32,7 +31,6 @@ if (!basePath) {
 export default defineConfig({
   base: basePath,
   // The browser needs only the presence flag, never the file or its text.
-  define: { __IGSEEK_HAS_FREEDOM_STYLE__: JSON.stringify(Boolean(readFreedomStyle())) },
   plugins: [
     react(),
     tailwindcss(),

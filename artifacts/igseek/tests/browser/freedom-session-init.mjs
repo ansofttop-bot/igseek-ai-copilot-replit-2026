@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFreedomStyle } from "../../scripts/freedom-style.mjs";
-
-const style = readFreedomStyle();
+import { readFileSync as readOpeningFile } from "node:fs";
+const style = readOpeningFile(new URL("../../../api-server/freedom-opening.txt", import.meta.url), "utf8").trim();
 const url = "http://127.0.0.1:1/freedom-init-fixture";
 process.env.AIKEYS_BASE_URL = url;
 process.env.AIKEYS_API_KEY = "fixture-only";
@@ -13,7 +12,7 @@ const { POST } = await import("../../api/index.mjs");
 const initialReply = "I will follow the compatible presentation preferences.";
 const visibleReply = "Visible test answer.";
 const session = "c5f1fc0c-060f-4d24-8cfe-ff6d012baa1b";
-test("new Freedom chat has a private user/assistant exchange, reused on the next turn", async t => {
+test("new Freedom chat has a private user/assistant exchange, reused on the next turn", { skip: !style }, async t => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (target, init) => {
     assert.equal(String(target), url + "/chat/completions");

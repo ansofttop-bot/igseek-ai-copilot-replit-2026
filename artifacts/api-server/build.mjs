@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { readFreedomStyle } from "../igseek/scripts/freedom-style.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,7 +60,7 @@ async function buildAll() {
   if (thirdPartyWorkerInputs.length || worker.outputFiles.length !== 1)
     throw new Error("Sandbox worker unexpectedly includes a third-party host dependency.");
   const define = {
-    __IGSEEK_FREEDOM_STYLE__: JSON.stringify(readFreedomStyle()),
+    __FREEDOM_OPENING__: JSON.stringify((await readFile(path.join(artifactDir, "freedom-opening.txt"), "utf8")).trim()),
     __IGSEEK_SANDBOX_WORKER__: JSON.stringify(worker.outputFiles[0].text),
     __IGSEEK_SANDBOX_INSTALLER__: JSON.stringify(await readFile(path.resolve(artifactDir, "../igseek/sandbox/install-browser.mjs"), "utf8")),
   };

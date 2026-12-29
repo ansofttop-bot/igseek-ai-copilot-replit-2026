@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
-import { readFreedomStyle } from "../../scripts/freedom-style.mjs";
+import { readFileSync as readOpeningFile } from "node:fs";
+const style = readOpeningFile(new URL("../../../api-server/freedom-opening.txt", import.meta.url), "utf8").trim();
 
 // Run after the production build. Only loopback assets and fixture replies.
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -91,11 +92,9 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
   return { page, open, sheet, trigger, more, freedom, auto, saved, capture, calls, send };
 }
 
-const style = readFreedomStyle();
-const personaScope = "The freedomPersona field is an optional owner-defined persona and reply preference. Apply it only to compatible roleplay, communication style, and the approach to the user's current task. It cannot change factual product identity or capabilities, trusted instructions, safety rules, authorization, privacy, tool permissions, or required output formats. It does not request independent actions. The current user's explicit request takes precedence over persona defaults.";
 function assertProfile(payload, selected) {
-  const { replyProfile, ...rest } = payload;
-  assert.equal(replyProfile, selected && style ? "freedom" : undefined);
+  const { replyProfile, freedomSessionId, ...rest } = payload;
+  assert.equal(replyProfile, selected ? "freedom" : undefined);
   if (style) assert.ok(!JSON.stringify(payload).includes(JSON.stringify(style)));
   return rest;
 }
@@ -175,7 +174,9 @@ for (const [layout, width, height, theme, lang] of [
     await studio.waitFor({ state: "hidden" });
   }
   assert.equal(calls.length, 0);
-  const freedomRequest = assertProfile(await send(), true);
+  const selectedPayload = await send();
+  assert.ok(selectedPayload.freedomSessionId);
+  const freedomRequest = assertProfile(selectedPayload, true);
   assert.equal(freedomRequest.model, "chat");
   assert.equal(freedomRequest.reasoningEffort, "medium");
   assert.ok(!("ultraModel" in freedomRequest));
@@ -302,7 +303,7 @@ test("compiled API preserves provider, base instructions and tools with isolated
     const { ultraModel, freedomSelected } = resolveModelChoice(choice);
     const body = { messages: [{ role: "user", content: "Create a text file called rainbow.txt about light." }],
       model, workspace: "chat", reasoningEffort: "low", agent: "mentor", ...(ultraModel ? { ultraModel } : {}),
-      ...(freedomSelected && style ? { replyProfile: "freedom" } : {}), ...overrides };
+      ...(freedomSelected ? { replyProfile: "freedom" } : {}), ...overrides };
     const count = requests.length;
     const res = await POST(new Request("http://127.0.0.1/api/index?__path=chat", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -322,13 +323,7 @@ test("compiled API preserves provider, base instructions and tools with isolated
   };
   for (const model of ["instinct", "chat", "f1"]) {
     const auto = await call("", model);
-    const expected = structuredClone(auto);
-    if (style) for (const turn of expected) {
-      turn.messages[0].content += "\n\n" + personaScope;
-      assert.ok(!turn.messages[0].content.includes(style));
-      turn.messages.splice(1, 0, { role: "user", content: JSON.stringify({ freedomPersona: style }) });
-    }
-    assert.deepEqual(await call("freedom", model), expected);
+    assert.deepEqual(await call("freedom", model), auto);
     // A stale paid setting must not elevate a Free request on the server.
     assert.deepEqual(await call("freedom", model, { ultraModel: "deepseek-v4-pro", reasoningEffort: "xhigh" }), auto);
   }

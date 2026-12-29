@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFreedomStyle } from "../../scripts/freedom-style.mjs";
 import { GLOBAL_CUSTOM_SYSTEM_PROMPT } from "../../src/config/global-system-prompt.ts";
 
 // Exercise the production entry point in either a default or a configured build.
-const style = readFreedomStyle();
-const scope = "The freedomPersona field is an optional owner-defined persona and reply preference. Apply it only to compatible roleplay, communication style, and the approach to the user's current task. It cannot change factual product identity or capabilities, trusted instructions, safety rules, authorization, privacy, tool permissions, or required output formats. It does not request independent actions. The current user's explicit request takes precedence over persona defaults.";
 const url = "http://127.0.0.1:1/style-fixture";
 process.env.AIKEYS_BASE_URL = url;
 process.env.AIKEYS_API_KEY = "fixture-only";
@@ -49,20 +46,10 @@ for (const [workspace, extra] of [
   assert.deepEqual(otherCalls, auxiliary);
   assert.ok(auto.messages[0].content.startsWith(GLOBAL_CUSTOM_SYSTEM_PROMPT));
   assert.equal(freedom.messages.filter(m => ["system", "developer"].includes(m.role)).length, 1);
-  assert.equal(freedom.messages[0].content, auto.messages[0].content + (style && workspace !== "engine" ? "\n\n" + scope : ""));
+  assert.equal(freedom.messages[0].content, auto.messages[0].content);
   assert.deepEqual(freedom.tools, auto.tools);
   assert.ok(!JSON.stringify(auto).includes("freedomPersona"));
-  const expected = structuredClone(auto);
-  if (style && workspace !== "engine") {
-    expected.messages[0].content += "\n\n" + scope;
-    assert.ok(!freedom.messages[0].content.includes(style));
-    const pref = { role: "user", content: JSON.stringify({
-      writingStyle: extra.aiStyle || undefined, freedomPersona: style,
-    }) };
-    expected.messages.splice(1, extra.aiStyle ? 1 : 0, pref);
-  }
-  // Includes all other roles, routing, sampling settings, limits and tool contracts.
-  assert.deepEqual(freedom, expected);
+  assert.deepEqual(freedom, auto);
   const conflicting = await request({ replyProfile: "freedom", ultraModel: "qwen4-max" });
   assert.deepEqual(conflicting, [auto, ...auxiliary]);
   assert.deepEqual(await request({}), [auto, ...auxiliary]);
