@@ -15,7 +15,8 @@ function fixture(){
  const key=k=>JSON.stringify([k.ownerId,k.kind,k.draftId]);
  const handler=createCreatorTelegramHandler({
   async authorize(req){const actor=req.headers.get("authorization");
-   if(actor===owner||actor===other)return {ownerId:actor};
+   if(actor===owner||actor===other)return {ownerId:actor,canPublishIdeas:true};
+   if(actor==="posts-only")return {ownerId:owner,canPublishIdeas:false};
    throw Object.assign(Error(),{status:actor==="member"?403:actor==="offline"?503:401});
   },
   async readDraft(uid,kind,id){return uid===owner&&id===draftId&&kind===current.kind?{...current}:null;},
@@ -80,7 +81,9 @@ test("changed draft, destination, actor, expired approval and invalid text canno
  f.setDraft({...draft,text:" \n\t "});assert.equal((await f.preview()).code,"telegram_draft_invalid");assert.equal(f.deliveries.length,0);
 });
 test("a reviewed idea can be published, two simultaneous confirmations claim exactly once",async()=>{
- const f=fixture();f.setDraft({...draft,kind:"idea"});const first=await f.preview(),second=await f.preview();
+ const f=fixture();f.setDraft({...draft,kind:"idea"});
+ assert.equal((await f.call({action:"preview",kind:"idea",draftId},"posts-only")).status,403);
+ const first=await f.preview(),second=await f.preview();
  let release,entered;
  const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);
  f.setDelivery(async()=>{entered();await gate;return pub;});

@@ -7,8 +7,8 @@ export const handleCreatorTelegram = createCreatorTelegramHandler({
   async authorize(request){
     // Publishing externally is a posts permission, even if the draft was an
     // approved idea. Never authorize from UI state, claims, or client account IDs.
-    const {user}=await requireCreatorCapability(request,"creator:posts");
-    return {ownerId:user.id};
+    const {user,access}=await requireCreatorCapability(request,"creator:posts");
+    return {ownerId:user.id,canPublishIdeas:access.capabilities.includes("creator:ideas")};
   },
   readDraft:getCreatorPublicationDraft,
   config:telegramConfig,

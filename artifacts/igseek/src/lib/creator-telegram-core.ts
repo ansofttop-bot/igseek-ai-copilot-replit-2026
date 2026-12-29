@@ -14,7 +14,7 @@ export interface TelegramLedger {
   finish(key:PublicationKey,attemptId:string,delivery:Delivery):Promise<void>;
 }
 export type TelegramDependencies = {
-  authorize(request:Request):Promise<{ownerId:string}>;
+  authorize(request:Request):Promise<{ownerId:string;canPublishIdeas:boolean}>;
   readDraft(ownerId:string,kind:PublicationKind,draftId:string):Promise<PublicationDraft|null>;
   config():TelegramConfig|undefined;
   ledger:TelegramLedger;
@@ -107,8 +107,8 @@ function priorError(record:PublicationRecord|null,now:number,attempt?:string){
 export function createCreatorTelegramHandler(deps:TelegramDependencies){
   return async function handle(request:Request):Promise<Response>{
     if(request.method!=="GET"&&request.method!=="POST")return error(405,"telegram_invalid_request");
-    let ownerId:string;
-    try{ownerId=(await deps.authorize(request)).ownerId;if(typeof ownerId!=="string"||!ownerId||ownerId.length>256)throw Error();}
+    let ownerId:string,canPublishIdeas=false;
+    try{const actor=await deps.authorize(request);ownerId=actor.ownerId;canPublishIdeas=actor.canPublishIdeas===true;if(typeof ownerId!=="string"||!ownerId||ownerId.length>256)throw Error();}
     catch(e){const status=(e as {status?:unknown})?.status;return status===401?error(401,"creator_auth_required"):
       status===403?error(403,"creator_forbidden"):error(503,"creator_access_unavailable");}
     const c=deps.config();
@@ -124,6 +124,7 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
     const allowed=b.action==="preview"?["action","kind","draftId"]:["action","kind","draftId","confirmationToken","confirm"];
     if(Object.keys(b).some(k=>!allowed.includes(k)))return error(400,"telegram_invalid_request");
     if(b.action==="publish"&&(b.confirm!==true||typeof b.confirmationToken!=="string"))return error(400,"telegram_confirmation_required");
+    if(b.kind==="idea"&&!canPublishIdeas)return error(403,"creator_forbidden");
     const key:PublicationKey={ownerId,kind:b.kind,draftId:b.draftId};
     try{
       await deps.ledger.ready();

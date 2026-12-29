@@ -18,8 +18,9 @@ test("actual creator Telegram handler applies capability and owner filters befor
   let row=null;
   globalThis.__creatorTelegramRouteFixture={
     async authorize(req,capability){authCalls.push(capability);const token=req.headers.get("authorization");
+      if(token==="Bearer fixture-posts-only")return {user:{id:actor},access:{role:"cofounder",capabilities:[capability]}};
       if(token!=="Bearer fixture-creator")throw Object.assign(Error(),{status:token==="Bearer fixture-member"?403:401});
-      return {user:{id:actor},access:{role:"cofounder",capabilities:[capability]}};
+      return {user:{id:actor},access:{role:"cofounder",capabilities:[capability,"creator:ideas"]}};
     },
     async readDraft(uid,kind,draftId){
       reads.push([uid,kind,draftId]);return uid===actor&&kind==="idea"&&draftId===id?
@@ -58,6 +59,7 @@ test("actual creator Telegram handler applies capability and owner filters befor
   const draftRequest={kind:"idea",draftId:id};
   assert.equal((await call({action:"preview",...draftRequest},"fixture-member")).status,403);
   assert.equal((await call({action:"preview",...draftRequest},"not-authorized")).status,401);
+  assert.equal((await call({action:"preview",...draftRequest},"fixture-posts-only")).status,403);
   assert.equal(reads.length,0);assert.equal(network.length,0);
   assert.equal((await call({}, "fixture-creator","GET")).available,true);assert.equal(network.length,0);
   const review=await call({action:"preview",...draftRequest});
