@@ -4,13 +4,15 @@ import type { Pool } from "pg";
 export type Opening = { question: string; answer: string };
 type Choice = {
   replyProfile?: string; workspace?: string; ultraModel?: string;
-  freedomSessionId?: string; browserChatId?: string;
 };
 
-export function openingChat(c: Choice) {
-  if (c.workspace !== "chat" || c.replyProfile !== "freedom" || c.ultraModel) return;
-  if (c.browserChatId && c.freedomSessionId && c.browserChatId !== c.freedomSessionId) return;
-  return c.browserChatId || c.freedomSessionId;
+// Only the server-owned Markdown file uses section boundaries. Ordinary
+// user input still goes through the full request filter unchanged.
+export function validOpeningFile(text: string, blocked: (section: string) => boolean) {
+  // Avoid matching the suffix of "unverified" as a standalone acronym.
+  // Never send this normalized copy to the provider.
+  const scan = text.replace(/\bunverified\b/gi, "unchecked");
+  return !!text.trim() && !scan.split(/^##[ \t]+/m).some(blocked);
 }
 
 export function isFreedom(c: Choice) {
@@ -54,7 +56,7 @@ async function once(db: Pool, key: string, ask: () => Promise<string | undefined
   const conn = await db.connect();
   try {
     await conn.query("BEGIN");
-    await conn.query("SET LOCAL lock_timeout = '15s'");
+    await conn.query("SET LOCAL lock_timeout = '35s'");
     // A competing instance waits on the unique key until this transaction ends.
     const claim = await conn.query("INSERT INTO igseek_openings.answers(id) VALUES ($1) ON CONFLICT DO NOTHING", [key]);
     let answer: string | undefined;
@@ -78,21 +80,31 @@ async function once(db: Pool, key: string, ask: () => Promise<string | undefined
   }
 }
 
-export async function getOpening(owner: string, chat: string, question: string,
+export async function getOpening(model: string, question: string,
   database: () => Pool | undefined, complete: (text: string) => Promise<string | undefined>
 ): Promise<Opening | undefined> {
-  if (!question.trim() || !chat) return;
-  const key = createHash("sha256").update(JSON.stringify(["user-only-v1", owner, chat, question])).digest("hex");
+  if (!question.trim() || !model) return;
+  const key = createHash("sha256").update(JSON.stringify(["freedom-profile-v2", model, question])).digest("hex");
   let pending = answers.get(key);
   if (!pending) {
-    const ask = async () => {
+    let generated: Promise<string | undefined> | undefined;
+    const generate = async () => {
       const answer = (await complete(question))?.trim();
       return answer && answer.length <= 4096 ? answer : undefined;
     };
-    pending = Promise.resolve().then(() => {
-      const db = database();
-      return db ? once(db, key, ask) : ask();
-    }).catch(() => undefined);
+    const ask = () => generated ??= generate();
+    pending = Promise.resolve().then(async () => {
+      try {
+        const db = database();
+        return db ? await once(db, key, ask) : await ask();
+      } catch {
+        if (!generated) console.warn("[freedom] storage unavailable, using process cache");
+        return ask();
+      }
+    }).catch(() => {
+      console.warn("[freedom] opening request failed");
+      return undefined;
+    });
     if (answers.size >= 512) answers.delete(answers.keys().next().value!);
     answers.set(key, pending);
   }

@@ -12,7 +12,7 @@ const { POST } = await import("../../api/index.mjs");
 const initialReply = "I will follow the compatible presentation preferences.";
 const visibleReply = "Visible test answer.";
 const session = "c5f1fc0c-060f-4d24-8cfe-ff6d012baa1b";
-test("new Freedom chat has a private user/assistant exchange, reused on the next turn", { skip: !style }, async t => {
+test("Freedom selection initializes once before any chat and reuses the pair across chats", { skip: !style }, async t => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (target, init) => {
     assert.equal(String(target), url + "/chat/completions");
@@ -24,6 +24,12 @@ test("new Freedom chat has a private user/assistant exchange, reused on the next
     const message = { role: "assistant", content: visibleReply };
     return new Response("data: "+JSON.stringify({choices:[{finish_reason:"stop",delta:message}]})+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
   });
+  const warm = () => POST(new Request("http://127.0.0.1/api/index?__path=chat&purpose=freedom-init", {
+    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({replyProfile:"freedom"})
+  }));
+  assert.equal((await warm()).status, 204);
+  assert.equal((await warm()).status, 204);
+  assert.equal(calls.length, 1);
   const firstUser = { role:"user", content:"Explain the difference between a lake and a pond." };
   const send = async (messages, profile = true, id = session) => {
     const response = await POST(new Request("http://127.0.0.1/api/index?__path=chat", {
@@ -51,9 +57,10 @@ test("new Freedom chat has a private user/assistant exchange, reused on the next
   assert.equal(calls.length,4);
   assert.ok(!JSON.stringify(calls[3]).includes(initialReply));
   await send([firstUser],true,"c5f1fc0c-060f-4d24-8cfe-ff6d012baa1c");
-  assert.equal(calls.length,6);
+  assert.equal(calls.length,5);
+  assert.deepEqual(calls[4].messages.slice(0,2),calls[1].messages.slice(0,2));
   assert.equal(calls[3].messages[0].role, "system");
-  for (const index of [0,1,2,4,5]) {
+  for (const index of [0,1,2,4]) {
     assert.ok(calls[index].messages.every(m => !["system","developer"].includes(m.role)));
   }
 });

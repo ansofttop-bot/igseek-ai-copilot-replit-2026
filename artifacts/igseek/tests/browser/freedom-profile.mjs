@@ -53,6 +53,10 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
     if (url.pathname === "/api/subscription") return route.fulfill({ json: subscription });
     if (url.pathname === "/api/background-chat")
       return route.fulfill({ status: 503, json: { code: "background_unavailable" } });
+    if (url.pathname === "/api/chat" && url.searchParams.get("purpose") === "freedom-init") {
+      assert.deepEqual(req.postDataJSON(), {replyProfile:"freedom"});
+      return route.fulfill({status:204});
+    }
     if (url.pathname === "/api/chat") {
       calls.push(req.postDataJSON());
       return route.fulfill({ contentType: "text/event-stream", body: 'event: delta\ndata: "OK"\n\nevent: done\ndata: {}\n\n' });
@@ -83,7 +87,7 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
     await page.screenshot({ path: join(out, "Freedom-" + plan + "-" + style + "-" + width + "-" + theme + "-" + view + ".png"), animations: "disabled" });
   };
   const send = async () => {
-    const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/chat");
+    const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/chat" && !new URL(r.url()).searchParams.has("purpose"));
     await page.locator("form.seek-compose textarea").fill("What is a rainbow?");
     await page.locator("form.seek-compose button[type=submit]").click();
     return (await request).postDataJSON();
@@ -175,7 +179,7 @@ for (const [layout, width, height, theme, lang] of [
   }
   assert.equal(calls.length, 0);
   const selectedPayload = await send();
-  assert.ok(selectedPayload.freedomSessionId);
+  assert.equal(selectedPayload.freedomSessionId, undefined);
   const freedomRequest = assertProfile(selectedPayload, true);
   assert.equal(freedomRequest.model, "chat");
   assert.equal(freedomRequest.reasoningEffort, "medium");
@@ -290,6 +294,8 @@ test("Freedom keeps tools and routing without system instructions", async t => {
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(String(url), base + "/chat/completions");
     const payload = JSON.parse(init.body);
+    if (payload.stream === false && payload.messages[0]?.content === style)
+      return Response.json({choices:[{finish_reason:"stop", message:{role:"assistant",content:"Ready."}}]});
     requests.push(payload);
     const artifact = { index: 0, id: "fixture", type: "function", function: { name: "create_artifact",
       arguments: JSON.stringify({ title: "rainbow.txt", language: "text", content: "Light" }) } };
@@ -329,6 +335,7 @@ test("Freedom keeps tools and routing without system instructions", async t => {
     const auto = await call("", model);
     const expected = structuredClone(auto);
     for (const turn of expected) turn.messages = turn.messages.filter(m => !["system","developer"].includes(m.role));
+    if (style) for (const turn of expected) turn.messages.unshift({role:"user",content:style},{role:"assistant",content:"Ready."});
     assert.deepEqual(await call("freedom", model), expected);
     // A stale paid setting must not elevate a Free request on the server.
     assert.deepEqual(await call("freedom", model, { ultraModel: "deepseek-v4-pro", reasoningEffort: "xhigh" }), auto);

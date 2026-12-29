@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+const opening = readFileSync(new URL("../../../api-server/freedom-opening.txt", import.meta.url), "utf8").trim();
 import { GLOBAL_CUSTOM_SYSTEM_PROMPT } from "../../src/config/global-system-prompt.ts";
 
 // Exercise the production entry point in either a default or a configured build.
@@ -25,6 +27,8 @@ for (const [workspace, extra] of [
   t.mock.method(globalThis, "fetch", async (target, init) => {
     assert.equal(String(target), url + "/chat/completions");
     const payload = JSON.parse(init.body);
+    if (payload.stream === false && payload.messages[0]?.content === opening)
+      return Response.json({choices:[{finish_reason:"stop", message:{role:"assistant",content:"Ready."}}]});
     seen.push(payload);
     const message = { role: "assistant", content: "Offline response." };
     return payload.stream === false ? Response.json({ choices: [{ finish_reason: "stop", message }] })
@@ -45,6 +49,9 @@ for (const [workspace, extra] of [
   const expected = structuredClone([auto, ...auxiliary]);
   if (workspace !== "engine") {
     for (const turn of expected) turn.messages = turn.messages.filter(m => !["system","developer"].includes(m.role));
+  }
+  if (workspace === "chat" && opening) {
+    for (const turn of expected) turn.messages.unshift({role:"user",content:opening},{role:"assistant",content:"Ready."});
   }
   assert.deepEqual(calls, expected);
   const conflicting = await request({ replyProfile: "freedom", ultraModel: "qwen4-max" });

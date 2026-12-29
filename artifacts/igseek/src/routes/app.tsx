@@ -19,7 +19,7 @@ import { forgetGuided, guidedSlot, registerGuidedRoot } from "@/lib/guided-tree"
 import { castIntent } from "@/lib/cast-intent";
 import { isCastText, CAST_LIMITS } from "@/lib/cast-contract";
 import type { ImportSpaceChat } from "@/components/space/SpaceMarket";
-import { acquisitionBranchId, acquisitionOfThread, openAcquiredChat, isBrowserChatId } from "@/lib/space-chat-import";
+import { acquisitionBranchId, acquisitionOfThread, openAcquiredChat } from "@/lib/space-chat-import";
 import type { SpacePublicationDraft } from "@/components/space/SpaceView";
 import { buildSpaceAppSnapshot, buildSpaceChatSnapshot, buildSpaceImageSnapshot } from "@/lib/space-source-draft";
 import { readArtifactFrame, type Artifact } from "@/lib/artifact-payload";
@@ -812,6 +812,17 @@ function Index() {
     try { return localStorage.getItem("igseek:ultra_model") ?? ""; } catch { return ""; }
   });
   const { ultraModel, freedomSelected } = resolveModelChoice(modelChoice);
+  useEffect(() => {
+    if (!freedomSelected) return;
+    // The server shares this operation with the first turn if it arrives early.
+    void fetch("/api/chat?purpose=freedom-init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ replyProfile: "freedom" }),
+    }).then(response => {
+      if (!response.ok) console.warn("[freedom] initialization unavailable", response.status);
+    }).catch(() => console.warn("[freedom] initialization offline"));
+  }, [freedomSelected]);
   const modelName = MODELS.find(item => item.id === model)?.name ?? "IGseek";
   const modelLabel = freedomSelected ? FREEDOM_PROFILE.name : modelName;
   const selectModelChoice = (next: string) => {
@@ -2850,7 +2861,6 @@ function Index() {
         model,
         agent: !subscriptionState.isPro && (agent === "coder" || agent === "hacker" || agent === "creative") ? "universal" : agent,
         ...freedomReplyProfile(freedomSelected),
-        ...(freedomSelected && isBrowserChatId(chatId) ? { freedomSessionId: chatId } : {}),
         aiStyle: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_style") || "") : "",
         aiCreativity: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_creativity") || "balance") : "balance",
         aiLength: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_length") || "medium") : "medium",

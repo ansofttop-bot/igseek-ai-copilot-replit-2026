@@ -38,7 +38,7 @@ import { stripPhotoCreationDenial, wikiPhotoScope, boundedPhotoLookupQuery } fro
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
 import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
 import { buildReplyPreferences, withReplyPreferences } from "../../lib/reply-preferences";
-import { openingChat, getOpening, prependOpening, freedomHistory, isFreedom, type Opening } from "../../lib/freedom-opening";
+import { validOpeningFile, getOpening, prependOpening, freedomHistory, isFreedom, type Opening } from "../../lib/freedom-opening";
 import { getPostgresPool, isPostgresConfigured } from "../../db/postgres";
 import { getSpacePool } from "../../lib/space-store";
 
@@ -898,7 +898,7 @@ async function callKeyVault24DeepSeek(
       { role: "system", content: buildChatToolGuide(tools) });
   }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
-  const safeMaxTokens = options?.setupOnly ? 512 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
+  const safeMaxTokens = options?.setupOnly ? 1024 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
     : tier === "ultra"
       ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
@@ -1141,9 +1141,47 @@ export async function handleCreatorChatsRequest(request:Request):Promise<Respons
   });
 }
 
+// The only input to this shared exchange is the bundled file. No account,
+// conversation, request body or tool state is ever passed to the provider.
+async function initializeFreedom(key: string, baseUrl: string) {
+  const text = typeof __FREEDOM_OPENING__ === "string" ? __FREEDOM_OPENING__ : "";
+  if (!key || !text.trim()) return;
+  if (!validOpeningFile(text, section => checkContent(section).blocked || isChinaSensitive(section))) {
+    console.warn("[freedom] opening file rejected");
+    return;
+  }
+  const model = resolveKeyVault24DeepSeekModel("chat", false);
+  return getOpening(model, text, openingDatabase, async content => {
+    const response = await callKeyVault24DeepSeek(key, baseUrl, [{role: "user", content}],
+      null, "chat", false, 0, model, false, false, {
+        signal: AbortSignal.timeout(30000), tier: "free", effort: "low",
+        plainText: true, freedom: true, setupOnly: true, nonStreaming: true,
+      });
+    if (!response.ok) {
+      console.warn("[freedom] provider status", response.status);
+      return;
+    }
+    const choice = (await response.json())?.choices?.[0];
+    const reply = choice?.message?.content;
+    if (choice?.finish_reason === "length" || typeof reply !== "string" || !reply.trim() ||
+        checkContent(reply).blocked || isChinaSensitive(reply)) {
+      console.warn("[freedom] unusable opening response");
+      return;
+    }
+    return reply;
+  });
+}
+
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
+  if (new URL(request.url).searchParams.get("purpose") === "freedom-init") {
+    const input = z.object({ replyProfile: z.literal("freedom") }).strict();
+    if (!input.safeParse(await request.json().catch(() => null)).success)
+      return new Response(null, { status: 400 });
+    const ready = await initializeFreedom(keyvault24Key, keyvault24BaseUrl);
+    return new Response(null, { status: ready ? 204 : 503 });
+  }
   if(new URL(request.url).searchParams.get("purpose")==="canon") return serveCanon(request,(key,messages,signal)=>
     callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,"chat",false,0,undefined,false,false,
       {signal,headerTimeoutMs:25_000,tier:"free",effort:"low",plainText:true,nonStreaming:true,guidedGeneration:true}));
@@ -2283,26 +2321,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               parsed.workspace,
             ) + (verifiedCreatorRole ? "\n\n"+creatorChatRoleContext : "") + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             const replyPreferences = isEngineRequest ? undefined : buildReplyPreferences(parsed);
-            let opening: Opening | undefined;
-            const dialog = openingChat(parsed);
-            const question = typeof __FREEDOM_OPENING__ === "string" ? __FREEDOM_OPENING__ : "";
-            if (dialog && question && !isolatedTurn && !parsed.imageMode && !parsed.enhancePrompt &&
-                keyvault24Key && (!token || authed) && !checkContent(question).blocked && !isChinaSensitive(question)) {
-              opening = await getOpening(authed?.id ?? "guest", dialog, question, openingDatabase, async content => {
-                const response = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, [
-                  { role: "user", content },
-                ], null, parsed.model, false, 0, undefined, false, false, {
-                  signal: AbortSignal.any([operationSignal, AbortSignal.timeout(12000)]),
-                  tier: effectiveTierTag, effort: "low", plainText: true, freedom, setupOnly: true, nonStreaming: true,
-                });
-                if (!response.ok) return;
-                const choice = (await response.json())?.choices?.[0];
-                const reply = choice?.message?.content;
-                if (choice?.finish_reason === "length" || typeof reply !== "string" ||
-                    checkContent(reply).blocked || isChinaSensitive(reply)) return;
-                return reply;
-              });
-            }
+            const opening = freedom && parsed.workspace === "chat" && !isolatedTurn &&
+              !parsed.imageMode && !parsed.enhancePrompt && keyvault24Key
+              ? await initializeFreedom(keyvault24Key, keyvault24BaseUrl) : undefined;
             const effectiveTemperature = resolveEffectiveTemperature(
               parsed.model,
               parsed.aiCreativity,
