@@ -43,7 +43,7 @@ export function WebImageCard({ payload, t }: Props) {
       {images.slice(0,4).map((img,i) => <PhotoTile key={img.url+":"+i} img={img} t={t} onOpen={(el) => { trigger.current=el; setPreviewFailed(false); setPreviewSrc(img.url); setSelected(img); }}/>)}
     </div>
     <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }}>
-      <DialogContent className="max-w-4xl max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => { if (trigger.current?.isConnected) { event.preventDefault(); trigger.current.focus(); } }}>
+      <DialogContent data-tool-window="" className="max-w-4xl max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => { if (trigger.current?.isConnected) { event.preventDefault(); trigger.current.focus(); } }}>
         <DialogTitle className="pe-8">{selected?.title || t("View image")}</DialogTitle>
         <DialogDescription>{selected?.source || t("Images")}</DialogDescription>
         {selected && (previewFailed ? <WorkspaceState kind="error" title={t("Image unavailable")} actionLabel={t("Try again")} onAction={() => {setPreviewFailed(false);setPreviewSrc(selected.url);}}/> : <img src={previewSrc||selected.url} referrerPolicy="no-referrer" alt={selected.title || t("View image")} className="max-h-[70dvh] max-w-full mx-auto object-contain rounded-xl" onError={() => {if(safePhotoUrl(selected.thumbnail)&&selected.thumbnail!==previewSrc)setPreviewSrc(selected.thumbnail);else setPreviewFailed(true);}}/>)}

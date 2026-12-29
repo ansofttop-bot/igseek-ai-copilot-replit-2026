@@ -52,6 +52,8 @@ const names = {
   ],
   deep_research: ["Deep Research", "Глубокое исследование", "Investigación profunda", "Recherche approfondie", "بحث معمق"],
   analyze_data: ["Data analysis", "Анализ данных", "Análisis de datos", "Analyse des données", "تحليل البيانات"],
+  engine_infer_json_type: ["TypeScript type", "Тип TypeScript", "Tipo TypeScript", "Type TypeScript", "نوع TypeScript"],
+  engine_check_contrast: ["Text contrast", "Контраст текста", "Contraste de texto", "Contraste du texte", "تباين النص"],
   convert_units: ["Unit conversion", "Перевод единиц", "Conversión de unidades", "Conversion des unités", "تحويل الوحدات"],
   optimize_schedule: ["Schedule optimization", "Расчёт расписания", "Optimización del horario", "Optimisation du planning", "تحسين الجدول الزمني"],
   manage_calendar_event: [
@@ -155,6 +157,7 @@ const names = {
     "متصفح الوكيل",
   ],
 } satisfies Record<ToolName | "thinking" | "reasoning", string[]>;
+export function toolActivityTitle(tool:ToolName,lang:LangCode){return names[tool][languageIndex[lang]];}
 
 const detailsTitles = ["Tool activity", "Действия инструментов", "Actividad de herramientas", "Activité des outils", "نشاط الأدوات"];
 const replyPending = ["Preparing reply", "Готовлю ответ", "Preparando respuesta", "Préparation de la réponse", "جارٍ إعداد الرد"];

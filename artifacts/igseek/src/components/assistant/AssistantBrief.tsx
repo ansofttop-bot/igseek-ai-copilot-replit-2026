@@ -80,7 +80,7 @@ export function AssistantBrief({uid,thread,en,canInsert,onInsert,inline=false,on
   if(inline)return <AssistantInlineTool kind="brief" title={title} description={description} closeLabel={en?"Close brief":"Закрыть памятку"} onClose={close}>{body}</AssistantInlineTool>;
   return <Dialog open={open} onOpenChange={v=>{if(v)reload();setOpen(v);}}>
     <DialogTrigger asChild><button type="button" className="ig-fox-menu-button"><NotebookPen size={16} aria-hidden="true"/>{title}</button></DialogTrigger>
-    <DialogContent className="max-h-[85dvh] w-[calc(100%-1rem)] max-w-md overflow-y-auto p-4 text-foreground">
+    <DialogContent data-tool-window="" className="max-h-[85dvh] w-[calc(100%-1rem)] max-w-md overflow-y-auto p-4 text-foreground">
       <DialogTitle className="pr-7">{title}</DialogTitle>
       <DialogDescription>{description}</DialogDescription>
       {body}

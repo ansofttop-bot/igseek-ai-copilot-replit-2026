@@ -1,4 +1,5 @@
 // Display-only SSE frames. Never put this data in model messages or persisted transcripts.
+import { uploadSource } from "./browser-upload-path";
 const actions = ["open", "click", "fill", "submit_form", "extract", "download", "back", "forward", "reload", "status", "screenshot", "scroll", "close"] as const;
 type BrowserAction = typeof actions[number];
 function isBrowserAction(value: unknown): value is BrowserAction {
@@ -10,6 +11,7 @@ export type BrowserPreview = {
   title?: string;
   action?: BrowserAction;
   screenshot?: string;
+  suggestedUpload?: string;
 };
 
 const MAX_IMAGE_CHARS = 409_600;
@@ -39,6 +41,7 @@ export function readBrowserPreview(raw: string): BrowserPreview | undefined {
     const data = JSON.parse(raw);
     if (!data || !["ready", "unavailable", "error", "closed","expired"].includes(data.status)) return;
     if (data.status !== "ready") return { status: data.status };
-    return { status: "ready", ...(isBrowserAction(data.action) ? {action: data.action} : {}), title: safeTitle(data.title), origin: safeOrigin(data.url), screenshot: screenshot(data.screenshot) };
+    const source=uploadSource(data.suggestedUpload);
+    return { status: "ready",...(source?{suggestedUpload:"/workspace/"+source.rel}:{}), ...(isBrowserAction(data.action) ? {action: data.action} : {}), title: safeTitle(data.title), origin: safeOrigin(data.url), screenshot: screenshot(data.screenshot) };
   } catch { return; }
 }

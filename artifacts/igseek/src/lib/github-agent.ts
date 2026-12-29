@@ -1,3 +1,4 @@
+import { engineDocsQuery } from "./engine-build-tools";
 import { fetchChat, type BackgroundJob } from "./background-chat-client";
 import { auth } from "./firebase";
 import { getGitHubConnection } from "./plugins-store";
@@ -125,6 +126,7 @@ export async function chatWithGitHub(init: RequestInit, context: Pick<Context,"e
   const { messages, model } = JSON.parse(String(init.body)) as {messages:Turn[];model?:string};
   const turns = messages.filter(t=>t.role==="user" && typeof t.content==="string");
   const goal = turns.at(-1)?.content || "";
+  if(context.workspace==="engine" && engineDocsQuery(goal)) return fetchChat(init,context.backgroundJob);
   if (!wantsGitHub(goal,turns.at(-2)?.content) || !getGitHubConnection()) return fetchChat(init,context.backgroundJob);
   const signal = init.signal || new AbortController().signal;
   const history = messages.filter(t=>t.role!=="system" && typeof t.content==="string").slice(0,-1);

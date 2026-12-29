@@ -1,3 +1,7 @@
+import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
+import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
+import { engineDocsQuery } from "@/lib/engine-build-tools";
+import { EngineBuildTools } from "@/components/workspace/EngineBuildTools";
 import { isValidUltraModelId } from "@/lib/deepseek-models";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
@@ -40,8 +44,7 @@ import { researchEnabled } from "@/lib/research-notebook";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { backgroundRunning, backgroundStatus, cancelBackgroundChat, forgetBackgroundJob, watchBackgroundRecovery, saveBackgroundLocalResult, type BackgroundState } from "@/lib/background-chat-client";
 import { readBrowserPreview, type BrowserPreview } from "@/lib/browser-preview";
-import { DialogBrowserResume, markDialogBrowser } from "@/components/assistant/DialogBrowserResume";
-import { AssistantBrowserPreview, type BrowserControlReply } from "@/components/assistant/AssistantBrowserPreview";
+import { AssistantBrowserPreview } from "@/components/assistant/AssistantBrowserPreview";
 import { githubLookup } from "@/lib/github-read";
 import { recoverCloudWrites, subscribeCloudProfile } from "@/lib/sync-repair";
 import { takeWelcomeDraft } from "@/lib/launch";
@@ -265,7 +268,7 @@ import "katex/dist/katex.min.css";
 import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
 import { recentTurns } from "@/lib/chat-window";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
-import { ToolProgress } from "@/components/workspace/ToolProgress";
+import { ToolProgress, toolActivityTitle } from "@/components/workspace/ToolProgress";
 import mermaid from "mermaid";
 
 import logoAsset from "@/assets/igseek-logo.png";
@@ -540,13 +543,7 @@ type ChatMessage = {
   }>;
   notifications?: PushNotificationPayload[];
   refusals?: Array<{ id?: string; action: string; reason: string; alternative: string }>;
-  tabTransitions?: Array<{
-    id?: string;
-    targetTab: "engine" | "flow" | "library" | "saved";
-    title: string;
-    reason: string;
-    suggestedPrompt?: string;
-  }>;
+  tabTransitions?: TabRecommendation[];
   limitCooldown?: LimitCooldownPayload;
 };
 
@@ -2402,21 +2399,6 @@ function Index() {
     if (typeof ResizeObserver === "undefined") followChatTail(liveChat.current);
   }, [messages, followChatTail]);
 
-  const normalBrowserControl = async (values:Record<string,unknown>,keepalive=false):Promise<BrowserControlReply> => {
-    const current=subscriptionFirebaseAuth.currentUser, threadId=activeChatId;
-    if(!current||current.uid!==user?.id||!threadId||isGuest)return {ok:false,code:"browser_auth_required"};
-    try{
-      const token=await current.getIdToken();
-      if(subscriptionFirebaseAuth.currentUser?.uid!==current.uid)return {ok:false,code:"browser_auth_required"};
-      const response=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({...values,threadId}),keepalive});
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok||data.ok!==true)return {ok:false,code:data.code};
-      const preview=readBrowserPreview(JSON.stringify(data.preview));
-      if(preview)markDialogBrowser(current.uid,threadId,preview.status);
-      return {ok:true,preview,controlId:data.controlId,frameId:data.frameId};
-    }catch{return {ok:false,code:"browser_unavailable"};}
-  };
-
   const stopStreaming = () => {
     // A background chat keeps its own stream, cancellation token and receipt.
     const key = activeChatId ?? "__pending__";
@@ -2856,6 +2838,7 @@ function Index() {
         ...(deviceFp?{deviceFp}:{}),
       } : {
         messages: payloadMessages,
+        // Legacy field name: background chat uses this for dialog ownership, not browser access.
         ...(chatId && user && !isGuest && !user.id.startsWith("local_") ? {browserChatId:chatId}:{}),
         reasoning: thinking && subscriptionState.isPro,
         councilMode: councilMode && subscriptionState.isPro,
@@ -3000,7 +2983,7 @@ function Index() {
               }
               if (currentEvent === "browser_preview") {
                 const frame=readBrowserPreview(raw);
-                if(frame){if(!isGuest)markDialogBrowser(user?.id,chatId,frame.status);currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
+                if(frame){currentAssistantMsg.browserPreview=frame;updateLiveUi(true);}
               } else if (currentEvent === "delta") {
                 try {
                   contentBuf += readTextDelta(raw);
@@ -3212,9 +3195,10 @@ function Index() {
                 } catch {  }
               } else if (currentEvent === "tab_transition_event") {
                 try {
-                  const transEvt = JSON.parse(raw);
-                  currentAssistantMsg.tabTransitions = [...(currentAssistantMsg.tabTransitions ?? []), transEvt];
-                  updateLiveUi();
+                  const card = readTabRecommendation(JSON.parse(raw), "chat");
+                  if (card && !currentAssistantMsg.tabTransitions?.length) {
+                    currentAssistantMsg.tabTransitions = [card]; updateLiveUi();
+                  }
                 } catch {  }
               } else if (currentEvent === "memory_updated") {
                 window.dispatchEvent(new CustomEvent("igseek:memory-updated"));
@@ -4534,6 +4518,7 @@ function Index() {
     <TContext.Provider value={t}>
     <div
       className="seek-root"
+      data-workspace-interface={chatLayout === "new" ? "signature" : "classic"}
       onPaste={(e) => {
         const files = Array.from(e.clipboardData?.files ?? []);
         if (files.length) {
@@ -4855,6 +4840,7 @@ function Index() {
                           <MessageBubble
                             key={m.id}
                             message={m}
+                            originalRequest={m.tabTransitions?.length && messages[idx-1]?.role==="user" && !messages[idx-1].images?.length ? messages[idx-1].content : undefined}
                             arrivalTickets={chatArrivalTickets}
                             onRevision={!isSending && !isLocked && activeChatId && isRevisionMessage(m,"assistant") && isRevisionMessage(messages[idx-1],"user") ? openRevision:undefined}
                             archiveOwner={user?.id}
@@ -4869,12 +4855,9 @@ function Index() {
                             onRegenerate={regenerateMessage}
                             onSelectVariant={selectMessageVariant}
                             disableRegenerate={isSending}
-                            browserControl={m.browserPreview && !isGuest && messages.filter(x=>x.browserPreview).at(-1)?.id===m.id ? normalBrowserControl:undefined}
-                            onBrowserManualChange={active=>{if(active)stopStreaming();}}
                             onStopBackground={stopStreaming}
                           />
                         ))}
-                        {verifiedOwner && activeChatId && !messages.some(m=>m.browserPreview) && <DialogBrowserResume key={JSON.stringify([verifiedOwner,activeChatId])} owner={verifiedOwner} dialog={activeChatId} en={lang!=="ru"} control={normalBrowserControl} onManualChange={active=>{if(active)stopStreaming();}}/>}
                         <div aria-hidden="true" />
                       </div>
                     ))}
@@ -6906,109 +6889,6 @@ function RefusalEventCard({
   );
 }
 
-function TabTransitionCard({
-  transition,
-  onNavigate,
-}: {
-  transition: {
-    targetTab: "engine" | "flow" | "library" | "saved";
-    title: string;
-    reason: string;
-    suggestedPrompt?: string;
-  };
-  onNavigate: (tab: WorkspaceTarget, prompt?: string) => void;
-}) {
-  const t = useT();
-  const meta = {
-    engine: {
-      name: t("Engine"),
-      desc: t("Full-stack development workspace, files, and live preview"),
-      icon: Code2,
-      badge: t("IDE & Build"),
-      cardClass: "border-sky-500/25 bg-sky-500/[0.04] dark:bg-sky-500/[0.07]",
-      iconBg: "bg-sky-500/12 text-sky-600 dark:text-sky-400",
-      buttonBg: "bg-sky-600 hover:bg-sky-500 text-white",
-    },
-    flow: {
-      name: t("Assistant: Plans"),
-      desc: t("Describe a task to get a plan and a report."),
-      icon: Workflow,
-      badge: t("Agent & GitHub"),
-      cardClass: "border-indigo-500/25 bg-indigo-500/[0.04] dark:bg-indigo-500/[0.07]",
-      iconBg: "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400",
-      buttonBg: "bg-indigo-600 hover:bg-indigo-500 text-white",
-    },
-    library: {
-      name: t("Library"),
-      desc: t("Storage for files, documents, and attachments"),
-      icon: Library,
-      badge: t("Library"),
-      cardClass: "border-emerald-500/25 bg-emerald-500/[0.04] dark:bg-emerald-500/[0.07]",
-      iconBg: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
-      buttonBg: "bg-emerald-600 hover:bg-emerald-500 text-white",
-    },
-    saved: {
-      name: t("Saved"),
-      desc: t("Bookmarks and saved messages"),
-      icon: Bookmark,
-      badge: t("Archive"),
-      cardClass: "border-amber-500/25 bg-amber-500/[0.04] dark:bg-amber-500/[0.07]",
-      iconBg: "bg-amber-500/12 text-amber-600 dark:text-amber-400",
-      buttonBg: "bg-amber-600 hover:bg-amber-500 text-white",
-    },
-  }[transition.targetTab] || {
-    name: transition.targetTab,
-    desc: t("Specialized platform section"),
-    icon: ExternalLink,
-    badge: t("Section"),
-    cardClass: "border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-[#151518]",
-    iconBg: "bg-zinc-100 dark:bg-white/10 text-zinc-700 dark:text-zinc-200",
-    buttonBg: "bg-zinc-900 hover:bg-zinc-800 dark:bg-[var(--brand)] text-white",
-  };
-
-  const Icon = meta.icon;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className={`w-full max-w-full min-w-0 overflow-hidden rounded-[18px] border ${meta.cardClass} p-3.5`}
-    >
-      <div className="flex items-start gap-3 min-w-0">
-        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${meta.iconBg}`}>
-          <Icon className="h-4.5 w-4.5" />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-medium text-[13px] tracking-tight text-zinc-900 dark:text-zinc-100 break-words">
-              {transition.title}
-            </span>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              · {meta.badge}
-            </span>
-          </div>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed break-words">
-            {transition.reason}
-          </p>
-          <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              {t("Recommended section:")} <strong className="text-zinc-900 dark:text-zinc-100 font-medium">{meta.name}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigate(transition.targetTab, transition.suggestedPrompt)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-colors active:scale-95 ${meta.buttonBg}`}
-            >
-              <span>{t("Open")} {meta.name}</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
 function ImageGenerationPlaceholder({ title, prompt }: { title: string; prompt?: string }) {
   // The provider exposes a result, not percentages or rendering stages.
   const [seconds, setSeconds] = useState(0);
@@ -7156,7 +7036,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
 }
 
 const MessageBubble = memo(function MessageBubble({
-  message,
+  message, originalRequest,
   arrivalTickets,
   onRevision,
   archiveOwner,
@@ -7171,9 +7051,10 @@ const MessageBubble = memo(function MessageBubble({
   onRegenerate,
   onSelectVariant,
   disableRegenerate = false,
-  browserControl, onBrowserManualChange, onStopBackground,
+  onStopBackground,
 }: {
   message: ChatMessage;
+  originalRequest?: string;
   arrivalTickets: { current: Set<string> };
   onRevision?: (id:string,trigger:HTMLButtonElement)=>void;
   archiveOwner?: string | null;
@@ -7188,8 +7069,6 @@ const MessageBubble = memo(function MessageBubble({
   onRegenerate?: (id: string) => void;
   onSelectVariant?: (id: string, variantIdx: number) => void;
   disableRegenerate?: boolean;
-  browserControl?: (values:Record<string,unknown>,keepalive?:boolean)=>Promise<BrowserControlReply>;
-  onBrowserManualChange?: (active:boolean)=>void;
   onStopBackground?:()=>void;
 }) {
   // Sample just once per mounted row. History and later token renders stay still.
@@ -7745,7 +7624,7 @@ const MessageBubble = memo(function MessageBubble({
               />
               {backgroundRunning(message.backgroundStatus,message.backgroundDeadline)&&<div className="my-2 flex items-center gap-2 text-sm text-muted-foreground"><span className="animate-pulse">●</span>{isRu?"Работает в фоне. Можно закрыть приложение.":"Running in the background. You can close the app."}<button className="underline" onClick={onStopBackground}>{isRu?"Остановить":"Stop"}</button></div>}
               {message.backgroundSaveFailed&&<div role="status" className="my-2 text-sm text-amber-600">{isRu?(message.backgroundLocalSaved?"Облачное сохранение не подтверждено. Ответ сохранён на этом устройстве.":"Облачное сохранение не подтверждено. Ответ виден только сейчас."):(message.backgroundLocalSaved?"Cloud save unconfirmed. Saved on this device.":"Cloud save unconfirmed. Keep or copy the visible reply.")}</div>}
-              {message.browserPreview&&<AssistantBrowserPreview frame={message.browserPreview} en={!isRu} control={browserControl} onManualChange={onBrowserManualChange}/>}
+              {message.browserPreview&&<AssistantBrowserPreview frame={message.browserPreview} en={!isRu}/>}
               {shouldRenderBubble && (
                 <div
                   data-guided-fallback={isGuidedHistoryText(message.content)?"":undefined}
@@ -7859,18 +7738,9 @@ const MessageBubble = memo(function MessageBubble({
                   ))}
                 </div>
               ) : null}
-              {message.tabTransitions?.length ? (
+              {Array.isArray(message.tabTransitions) && message.tabTransitions.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
-                  {message.tabTransitions.map((trans, idx) => (
-                    <TabTransitionCard
-                      key={idx}
-                      transition={trans}
-                      onNavigate={(targetTab, prompt) => {
-                        window.dispatchEvent(new CustomEvent("igseek:navigate-tab", { detail: targetTab }));
-                        toast.success(`${t("Opening tab:")} ${targetTab === "flow" ? t("Assistant: Plans") : targetTab.toUpperCase()}`);
-                      }}
-                    />
-                  ))}
+                  {message.tabTransitions.slice(0,1).map((card,idx)=><TabRecommendationCard key={idx} value={card} origin="chat" requestText={originalRequest}/>)}
                 </div>
               ) : null}
               {message.limitCooldown ? (
@@ -8050,6 +7920,7 @@ const MessageBubble = memo(function MessageBubble({
   );
 }, (prev, next) =>
   prev.message === next.message &&
+  prev.originalRequest === next.originalRequest &&
   prev.onRevision === next.onRevision &&
   prev.isStreamingLast === next.isStreamingLast &&
   prev.isPro === next.isPro &&
@@ -9618,7 +9489,7 @@ function EngineView({
   const chatEndRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeEngineReceiptRef = useRef<PromptReceipt | null>(null);
-  const activeEngineJobsRef = useRef<Map<string, { controller: AbortController; receipt: PromptReceipt | null }>>(new Map());
+  const activeEngineJobsRef = useRef<Map<string, { controller: AbortController; receipt: PromptReceipt | null; files: Record<string,string> }>>(new Map());
   const activeChatIdRef = useRef<string | null>(activeChatId ?? null);
   const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -9717,7 +9588,7 @@ function EngineView({
     }
   };
 
-  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>>(INITIAL_ENGINE_MESSAGES);
+  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[]; tabTransitions?: TabRecommendation[] }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
   const engineCanonScope=JSON.stringify([cloudUid,usageUid,activeChatId,selectedProjectId]);
@@ -9729,13 +9600,17 @@ function EngineView({
   const [publishFilesScope, setPublishFilesScope] = useState<string|null>(null);
   const filesRef = useRef<Record<string, string>>(files);
   useEffect(() => {
-    filesRef.current = files;
-  }, [files]);
+    filesRef.current=files;
+    if(activeChatId && publishFilesScope===activeChatId){
+      const job=activeEngineJobsRef.current.get(activeChatId);
+      if(job)job.files=files;
+    }
+  },[files,activeChatId,publishFilesScope]);
 
   const scheduleCloudEngineSave = (
     chatId: string,
     nextFiles: Record<string, string>,
-    nextMessages: Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>,
+    nextMessages: Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[]; tabTransitions?: TabRecommendation[] }>,
     nextActiveFile: string,
     immediate = false
   ) => {
@@ -9833,6 +9708,11 @@ function EngineView({
         }
       }
     } catch {}
+    if(existingEngineJob){
+      setFiles(existingEngineJob.files);setPublishFilesScope(activeChatId);
+    }else if(!localParsed?.files||typeof localParsed.files!=="object"){
+      setFiles(INITIAL_ENGINE_FILES);setPublishFilesScope(activeChatId);setActiveFile("src/App.tsx");setChatMessages(INITIAL_ENGINE_MESSAGES);setHasStarted(false);
+    }
 
     let cancelled = false;
     let unsubCloudEngine: (() => void) | null = null;
@@ -10059,11 +9939,13 @@ function EngineView({
     setPrompt("");
 
     const currentChatId = activeChatId || `engine-${Date.now()}`;
+    const requestFiles={...(activeChatId&&publishFilesScope!==activeChatId?INITIAL_ENGINE_FILES:files)};
+    const engineJob={controller,receipt,files:requestFiles};
     if (!activeChatId) {
       onActiveChatChange?.(currentChatId);
       activeChatIdRef.current = currentChatId;
     }
-    activeEngineJobsRef.current.set(currentChatId, { controller, receipt });
+    setFiles(requestFiles);setPublishFilesScope(currentChatId);activeEngineJobsRef.current.set(currentChatId, engineJob);
     onGeneratingChange?.(currentChatId, true);
 
     try {
@@ -10127,14 +10009,14 @@ Engine Studio automatically parses these blocks and writes files directly into t
           model,
           agent,
           workspace: "engine",
-          libraryFiles: buildChatLibraryPayload(unifiedLibItems, {
+          libraryFiles: engineDocsQuery(targetPrompt)?[]:buildChatLibraryPayload(unifiedLibItems, {
             metadataOnly: !/(library|библиотек|файл|документ|отч[её]т|импорт|используй.*файл)/i.test(
               newChatMsgs[newChatMsgs.length - 1]?.content ?? "",
             ),
           }),
         }),
         signal: controller.signal,
-      }, {workspace:"engine",engineFiles:filesRef.current, imports:githubImports});
+      }, {workspace:"engine",engineFiles:requestFiles, imports:githubImports});
 
       if (!res.ok) throw await readApiError(res);
       if (!res.body) throw new Error(t("Failed to get a response from the server. Please try again."));
@@ -10148,8 +10030,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
       let fullText = "";
       let reasoningText = "";
       let activeToolStatus = "";
+      let engineActivities:ToolActivity[]=[];
       let lastLivePushAt = 0;
       const engineVectorArtifacts: Artifact[] = [];
+      let engineRecommendation: TabRecommendation | null = null;
 
       const formatStreamingPreview = (rawText: string, rawReasoning: string, toolStatus: string) => {
         const cleaned = rawText
@@ -10181,6 +10065,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
             role: "assistant" as const,
             content: previewContent,
             ...(engineVectorArtifacts.length?{artifacts:[...engineVectorArtifacts]}:{}),
+            ...(engineRecommendation?{tabTransitions:[engineRecommendation]}:{}),
           },
         ]);
       };
@@ -10214,6 +10099,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
           {
             {
               if(currentEvent==="done"){engineDone=true;continue;}
+              if(currentEvent==="tab_transition_event"){
+                try {const card=readTabRecommendation(JSON.parse(raw),"engine"); if (!engineRecommendation && card) {engineRecommendation=card; pushStreamingBubble(true);}} catch { /* invalid frame */ }
+                continue;
+              }
               if(currentEvent==="stream_warning"){engineInterrupted=true;toast.warning(t("Response interrupted. Partial result preserved."));continue;}
               if (currentEvent === "delta") {
                 try {
@@ -10227,14 +10116,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 } catch {}
               } else if (currentEvent === "tool_activity") {
                 try {
-                  const frame = JSON.parse(raw);
-                  const label = typeof frame?.label === "string" ? frame.label.trim() : "";
-                  const detail = typeof frame?.detail === "string" ? frame.detail.trim() : "";
-                  if (frame?.status === "running") {
-                    activeToolStatus = detail ? `${label}: ${detail}` : label || "Debian Linux…";
-                  } else if (frame?.status === "done" || frame?.status === "error") {
-                    activeToolStatus = "";
-                  }
+                  engineActivities=applyActivityFrame(engineActivities,raw);
+                  const running=[...engineActivities].reverse().find(item=>item.state==="running");
+                  activeToolStatus=running?toolActivityTitle(running.tool,lang):"";
                   pushStreamingBubble(true);
                 } catch {}
               } else if (currentEvent === "artifact") {
@@ -10264,20 +10148,21 @@ Engine Studio automatically parses these blocks and writes files directly into t
       }
 
       if(!engineDone||engineInterrupted) throw new Error(t("Response interrupted. Retry before applying files."));
-      if (!fullText.trim() && collectedArtifacts.length === 0 && engineVectorArtifacts.length === 0) {
+      if (!fullText.trim() && collectedArtifacts.length === 0 && engineVectorArtifacts.length === 0 && !engineRecommendation) {
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
-      const parsedEngine = res.headers.has("x-igseek-github")
+      const parsedEngine = engineDocsQuery(targetPrompt) ? parseEngineFileBlocks(fullText,collectedArtifacts,"reference") : res.headers.has("x-igseek-github")
         ? { filesMap: Object.fromEntries(githubImports), updatedList: [...githubImports.keys()], cleanChatText: fullText }
-        : parseEngineFileBlocks(fullText, collectedArtifacts);
+        : parseEngineFileBlocks(fullText,collectedArtifacts,engineActivities.some(a=>a.tool==="engine_infer_json_type"||a.tool==="engine_check_contrast"||a.tool==="convert_units")?"explicit-files":"generate");
       const updatedFilesList = parsedEngine.updatedList;
       const newFilesMap = parsedEngine.filesMap;
-      const nextFiles = { ...filesRef.current, ...newFilesMap };
+      controller.signal.throwIfAborted();
+      const nextFiles={...engineJob.files,...newFilesMap};
 
       let cleanText = parsedEngine.cleanChatText;
       if (!cleanText) {
-        cleanText = engineVectorArtifacts.length ? (lang==="ru"?"Интерактивная анимация создана.":"Interactive animation created.") : "✅ " + t("Code generated successfully! Updated files available in Files tab.");
+        cleanText = engineRecommendation && !updatedFilesList.length ? t("Recommended section:") : engineVectorArtifacts.length ? (lang==="ru"?"Интерактивная анимация создана.":"Interactive animation created.") : "✅ " + t("Code generated successfully! Updated files available in Files tab.");
       }
 
       const nextChatMsgs = [
@@ -10288,6 +10173,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           content: cleanText,
           filesUpdated: updatedFilesList.length ? updatedFilesList : undefined,
           ...(engineVectorArtifacts.length?{artifacts:engineVectorArtifacts}:{}),
+          ...(engineRecommendation?{tabTransitions:[engineRecommendation]}:{}),
         },
       ];
 
@@ -10341,14 +10227,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       }
     } finally {
-      activeEngineJobsRef.current.delete(currentChatId);
-      onGeneratingChange?.(currentChatId, false);
-      if (activeEngineReceiptRef.current === receipt) {
-        activeEngineReceiptRef.current = null;
-      }
-      if (activeChatIdRef.current === currentChatId) {
-        abortControllerRef.current = null;
-        setIsGenerating(false);
+      if(activeEngineJobsRef.current.get(currentChatId)===engineJob){
+        activeEngineJobsRef.current.delete(currentChatId);onGeneratingChange?.(currentChatId,false);
+        if(activeEngineReceiptRef.current===receipt)activeEngineReceiptRef.current=null;
+        if(activeChatIdRef.current===currentChatId){abortControllerRef.current=null;setIsGenerating(false);}
       }
     }
   };
@@ -10360,6 +10242,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       <div className="relative inline-block text-left ig-engine-project-select">
         <button
           type="button"
+          aria-expanded={projectMenuOpen}
           onClick={() => setProjectMenuOpen((v) => !v)}
           className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
             currentProj
@@ -10375,7 +10258,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         </button>
 
         {projectMenuOpen && (
-          <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#18181b] p-2.5 shadow-2xl z-50 text-zinc-900 dark:text-white backdrop-blur-xl">
+          <div data-tool-menu="project" className="absolute left-0 mt-2 w-64 rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#18181b] p-2.5 shadow-2xl z-50 text-zinc-900 dark:text-white backdrop-blur-xl">
             <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 border-b border-zinc-100 dark:border-white/5 flex items-center justify-between">
               <span>{t("Projects (Library)")}</span>
               {onNavigateToLibrary && (
@@ -10453,6 +10336,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
     );
   };
 
+  const buildTools=<EngineBuildTools key={engineCanonScope} canDraft={!prompt.trim() && !isGenerating} onDraft={value=>{
+    if(prompt.trim()||isGenerating)return;setPrompt(value);if(hasStarted)setEngineTab("chat");requestAnimationFrame(()=>(hasStarted?engineActiveComposerRef:engineStartComposerRef).current?.focus());
+  }}/>;
   if(engineCanon && engineCanon.scope===engineCanonScope) {
     // Bind only the loaded project listed for the current authenticated owner.
     // Unknown, loading and guest projects may still start with an explicitly pasted excerpt.
@@ -10525,7 +10411,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
               <h1>{t("What shall we build?")}</h1>
               <p>{t("Describe a component or an app to build.")}</p>
             </div>
-            <div className="ig-page-actions">{renderProjectSelector()}</div>
+            <div className="ig-page-actions">{buildTools}{renderProjectSelector()}</div>
           </header>
 
           <div className="mx-auto w-full">
@@ -10764,6 +10650,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 <span>{t("New chat")}</span>
               </button>
               {renderProjectSelector()}
+              {buildTools}
             </div>
 
             <div className="flex items-center rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-1 text-xs font-medium">
@@ -10819,7 +10706,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           {engineTab === "chat" && (
             <div data-engine-view="chat" className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
               <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth flex flex-col gap-3 p-2 rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/50 dark:bg-zinc-900/40 shadow-inner">
-                {chatMessages.map((msg) => (
+                {chatMessages.map((msg,idx) => (
                   <div
                     key={msg.id}
                     className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
@@ -10840,6 +10727,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                       }`}
                     >
                       {msg.role === "assistant" ? <EngineMarkdown content={msg.id === "init" ? t(msg.content) : msg.content} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
+                      {msg.role==="assistant" && msg.tabTransitions?.length ? <TabRecommendationCard value={msg.tabTransitions[0]} origin="engine" requestText={chatMessages[idx-1]?.role==="user"?chatMessages[idx-1].content:undefined}/> : null}
                       {!!msg.artifacts?.length && <div className="mt-3 min-w-0 w-full space-y-2">{msg.artifacts.map(a=><ArtifactCard key={a.id} artifact={a} t={t}/>)}</div>}
 
                       {isLongTextOverLimit(msg.id === "init" ? t(msg.content) : msg.content) && (

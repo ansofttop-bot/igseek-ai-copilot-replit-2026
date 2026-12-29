@@ -59,8 +59,9 @@ test("state interruption preserves first visible pose, times agree at 30/60fps, 
   const a1=createReferenceEvents(), b1=createReferenceEvents();
   assert.deepEqual(a1.apply(rest(),"files",120,true),b1.apply(rest(),"files",.08,true));
 });
-test("all 32 verified running tools take precedence over narration; no fake tool from an orphan receipt",()=>{
-  assert.equal(toolNames.length,32);
+test("all registered running tools take precedence over narration; no fake tool from an orphan receipt",()=>{
+  assert.equal(new Set(toolNames).size,toolNames.length);
+  assert.ok(toolNames.includes("engine_infer_json_type") && toolNames.includes("engine_check_contrast"));
   assert.deepEqual(foxToolFrame(applyActivityFrame([],'{"id":1,"tool":"debian_terminal","state":"complete"}')),{state:"thinking",detail:""});
   for(const tool of toolNames) {
     const incoming=applyActivityFrame([],JSON.stringify({id:1,state:"running",tool}));

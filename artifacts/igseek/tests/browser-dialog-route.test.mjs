@@ -15,7 +15,7 @@ const fixturePlugin={name:"dialog-browser-fixtures",setup(b){
  b.onResolve({filter:/^\.\/auth-server$/},args=>args.importer.endsWith("/lib/memory-server.ts")?{path:"auth",namespace:"fixture"}:undefined);
  b.onResolve({filter:/^\.\/debian-agent-runtime$/},args=>/assistant-browser-(?:control|tool)\.ts$/.test(args.importer)?{path:"browser",namespace:"fixture"}:undefined);
  b.onLoad({filter:/.*/,namespace:"fixture"},a=>({contents:a.path==="router"?"export const createFileRoute=()=>x=>x":a.path==="auth"?
- 'export const verifyFirebaseIdToken=t=>globalThis.__dialogAuth.get(t)': 'export const runDebianBrowser=p=>globalThis.__dialogBrowser(p)'}));
+ 'export const verifyFirebaseIdToken=t=>globalThis.__dialogAuth.get(t)': 'export const runDebianBrowser=p=>globalThis.__dialogBrowser(p);export const debianWorkspacePaths=()=>{throw Error("fixture workspace unavailable")}'}));
 }};
 const built=await build({stdin:{contents:`export {handleChatPost} from './src/routes/api/chat';export {handleAssistantBrowserControl} from './src/lib/assistant-browser-control';export {executeAssistantBrowser,verifiedBrowserScope} from './src/lib/assistant-browser-tool';`,resolveDir:root},platform:"node",bundle:true,format:"cjs",write:false,external,logLevel:"error",plugins:[fixturePlugin]});
 const box={exports:{}};new Function("module","exports","require","__dirname","__filename",built.outputFiles[0].text)(box,box.exports,createRequire(import.meta.url),root,fileURLToPath(import.meta.url));
@@ -46,9 +46,9 @@ const cmd=async(who,dialog,txt,prior=[])=>{
  const frames=[...body.matchAll(/event: browser_preview\ndata: ([^\n]+)/g)].map(x=>JSON.parse(x[1]));assert.ok(frames.length,body.slice(0,600));return frames.at(-1);
 };
 const control=async(who,dialog,action,rest={})=>{const r=await handleAssistantBrowserControl(req(who,"browser-control",{threadId:dialog,action,...rest}));return {status:r.status,...await r.json()};};
-test("actual Chat/Kitsun requests: stable page, Back, scroll, screen, manual reload/reacquire, guest separation, close and expiry",async t=>{
+test("actual Kitsun requests: stable page, Back, scroll, screen, manual reload/reacquire, guest separation, close and expiry",async t=>{
  t.after(()=>{delete globalThis.__dialogAuth;delete globalThis.__dialogBrowser;});
- for(const dialog of [chat,as,"space-"+randomUUID()+"--"+randomUUID()]){
+ for(const dialog of [as,delegate]){
   const prior=[{role:"user",content:"open https://example.com/first"},{role:"assistant",content:"Page opened."}];
   const before=creations;
   assert.equal((await cmd("a",dialog,"open https://example.com/first")).title,"/first y=0");
@@ -72,14 +72,19 @@ test("actual Chat/Kitsun requests: stable page, Back, scroll, screen, manual rel
  const block=await executeAssistantBrowser(verifiedBrowserScope(A,as),{action:"close"},{dialogAction:"model"});assert.equal(block.code,"browser_user_close_required");assert.equal(actions.length,n);
  assert.equal((await control("b",as,"status")).status,403);
  assert.equal((await cmd("a",delegate,"статус браузера")).status,"closed");
- await cmd("a",chat,"open https://example.com/private");
- assert.equal((await cmd("b",chat,"browser status")).status,"closed");
- assert.equal((await cmd("a",other,"browser status")).status,"closed");
- assert.equal((await cmd("g",chat,"open https://example.com/anon")).status,"unavailable");
- assert.equal((await cmd("a",undefined,"open https://example.com/no-id")).status,"unavailable");
- const lease=await control("a",chat,"manual_takeover");assert.ok(lease.controlId);
- assert.equal((await control("a",chat,"close")).preview.status,"closed");
- assert.equal((await control("a",chat,"status")).active,false);
+ const before=actions.length;
+ for (const [who,dialog] of [["a",chat],["a","space-"+randomUUID()+"--"+randomUUID()],["g",other],["a",undefined]]) {
+  const request = req(who,"chat",{workspace:"chat",browserChatId:dialog,messages:[{role:"user",content:"open https://example.com/private"}]});
+  const result = await handleChatPost(request);
+  assert.equal(result.status,200);const body=await result.text();
+  assert.match(body,/event: tab_transition_event/);assert.doesNotMatch(body,/event: browser_preview|event: tool_activity/);
+  if(dialog && who==="a") for(const action of ["status","screenshot","manual_takeover","close"]) assert.equal((await control(who,dialog,action)).status,403);
+ }
+ const optedOut=await handleChatPost(req("a","chat",{workspace:"chat",browserChatId:chat,messages:[{role:"user",content:"Запусти команду ls в терминале, не предлагай переход"}]}));
+ const optoutBody=await optedOut.text();assert.equal(optedOut.status,200);assert.doesNotMatch(optoutBody,/event: tab_transition_event|event: tool_activity/);assert.match(optoutBody,/Никаких действий не выполнено/);
+ assert.equal(actions.length,before,"an ordinary chat never opens, resumes or controls a browser");
+ assert.equal((await cmd("g",as,"open https://example.com/anon")).status,"unavailable");
+
 });
 
 test("compatible production releases reuse a private VM name; previews and changed worker protocols do not",async()=>{
