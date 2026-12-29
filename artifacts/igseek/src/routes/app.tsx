@@ -185,6 +185,7 @@ import { BorderBeam } from "@/components/premium/PremiumPrimitives";
 import { CornerBrackets, ScanlineBeam } from "@/components/premium/KineticEffects";
 import { ApkSettingsScreen } from "@/components/apk/ApkSettingsScreen";
 import { AccountSettingsScreen } from "@/components/account/AccountSettingsScreen";
+import {PollPrompt} from "@/components/creator/PollPrompt";
 import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { ApkModelAgentSheet, type EffortLevel } from "@/components/apk/ApkModelAgentSheet";
 
@@ -5390,6 +5391,7 @@ function Index() {
           ]);
         }}
       />
+      <PollPrompt ownerId={verifiedOwner}/>
       {assistantOpen && user && !isGuest && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/90 text-sm">{t("Loading assistant")}</div>}>
           <AssistantPanel onSignIn={() => { setAssistantOpen(false); setAuthOpen(true); }} key={user.id} nativeLayout={apkRuntime} onClose={() => setAssistantOpen(false)} />
