@@ -33,8 +33,12 @@ test("poll shape is bounded, replay only accepts confirmed server response",()=>
   assert.equal(readPollReply({ok:true,submitted:"skip",alreadyHandled:true},"vote"),true);
 });
 test("Telegram preview keeps exact text and requires destination, server token and expiry",()=>{
-  const p={ok:true,text:"  Exact\npublication!\n",destinationLabel:"IGseek",confirmationToken:"opaque",expiresAt:"2026-12-29T00:20:00Z"};
+  const p={ok:true,text:"  Exact\npublication!\n",destinationLabel:"IGseek",destinationType:"channel",confirmationToken:"opaque",expiresAt:"2026-12-29T00:20:00Z"};
   assert.equal(readTelegramPreview(p)?.text,p.text);
+  assert.equal(readTelegramPreview(p)?.destinationType,"channel");
+  assert.equal(readTelegramPreview({...p,destinationType:"private"})?.destinationType,"private");
+  assert.equal(readTelegramPreview({...p,destinationType:undefined}),null);
+  assert.equal(readTelegramPreview({...p,destinationType:"supergroup"}),null);
   assert.equal(readTelegramPreview({...p,confirmationToken:""}),null);
   assert.equal(readTelegramPreview({...p,destinationLabel:""}),null);
   assert.equal(readTelegramPreview({...p,expiresAt:"unknown"}),null);
