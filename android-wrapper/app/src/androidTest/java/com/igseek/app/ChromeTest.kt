@@ -147,26 +147,41 @@ class ChromeTest {
                 }
                 return if (done.await(3, TimeUnit.SECONDS)) result else null
             }
-            fun loadFixture(marker: String) {
+            fun loadFixture(marker: String): java.util.concurrent.atomic.AtomicBoolean {
+                val url = "https://igseek-theme-test.invalid/$marker"
+                val served = java.util.concurrent.atomic.AtomicBoolean(false)
+                val html = "<!doctype html><meta charset='utf-8'><body id='$marker'>IGseek</body>"
                 scenario.onActivity { activity ->
                     val view = requireNotNull(findWebView(activity.window.decorView))
                     view.stopLoading()
-                    // Use a dedicated origin, independent of production/service-worker cache.
-                    // Never match onPageFinished's URL (which may be about:blank).
+                    // Use the same intercepted HTTP navigation as the workspace test.
+                    // This origin has no production/service-worker cache. Supply HTML
+                    // directly for this main-frame URL; deny any other resource load.
                     view.webViewClient = object : android.webkit.WebViewClient() {
-                        override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest) =
-                            android.webkit.WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                        override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                            if (r.isForMainFrame && r.url.toString() == url) {
+                                served.set(true)
+                                return android.webkit.WebResourceResponse("text/html", "utf-8", 200, "OK",
+                                    mapOf("Cache-Control" to "no-store"), html.byteInputStream())
+                            }
+                            return android.webkit.WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
                                 emptyMap<String, String>(), "".byteInputStream())
+                        }
                     }
-                    view.loadDataWithBaseURL("https://igseek-theme-test.invalid/$marker",
-                        "<!doctype html><body id='$marker'>IGseek</body>", "text/html", "utf-8", null)
+                    view.loadUrl(url)
                 }
+                return served
             }
-            fun awaitBridge(marker: String, mode: String, setTheme: Boolean) {
+            fun awaitBridge(marker: String, mode: String, setTheme: Boolean, served: java.util.concurrent.atomic.AtomicBoolean) {
                 val changeTheme = if (setTheme) "bridge.setTheme('$mode');" else ""
                 val script = """
                     (() => {
-                        if (document.body?.id !== '$marker' || document.readyState !== 'complete') return 'page not ready';
+                        if (document.body?.id !== '$marker' || document.readyState !== 'complete') {
+                            return 'page not ready: ' + JSON.stringify({
+                                origin: location.origin, path: location.pathname, state: document.readyState,
+                                marker: document.body?.id
+                            });
+                        }
                         const bridge = window.IGseekNativeBridge;
                         if (!bridge || bridge.getRuntime() !== 'apk') return 'bridge not ready';
                         $changeTheme
@@ -178,10 +193,10 @@ class ChromeTest {
                 var observed: String?
                 do {
                     observed = evaluate(script)
-                    if (observed == "\"$mode\"") return
+                    if (served.get() && observed == "\"$mode\"") return
                     Thread.sleep(100)
                 } while (android.os.SystemClock.elapsedRealtime() < deadline)
-                fail("$marker: expected native bridge theme $mode, got $observed")
+                fail("$marker: expected native bridge theme $mode, intercepted HTML=${served.get()}, got $observed")
             }
             fun assertWindowTheme(mode: String) {
                 val expectedLight = mode == "light"
@@ -207,15 +222,13 @@ class ChromeTest {
                 fail("Expected $mode window, got $observed")
             }
             for (mode in listOf("light", "dark")) {
-                loadFixture("apply-$mode")
-                awaitBridge("apply-$mode", mode, setTheme = true)
+                awaitBridge("apply-$mode", mode, setTheme = true, served = loadFixture("apply-$mode"))
                 assertWindowTheme(mode)
                 assertImmersive(scenario, "Theme $mode before recreation")
 
                 scenario.recreate()
                 // Load a read-only fixture on the new WebView. Do not write a second time.
-                loadFixture("restore-$mode")
-                awaitBridge("restore-$mode", mode, setTheme = false)
+                awaitBridge("restore-$mode", mode, setTheme = false, served = loadFixture("restore-$mode"))
                 assertWindowTheme(mode)
                 assertImmersive(scenario, "Theme $mode after recreation")
             }
