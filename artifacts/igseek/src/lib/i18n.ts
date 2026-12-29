@@ -1122,6 +1122,8 @@ const DICT: Record<string, Dict> = {
   "Disconnect Google": { ru: "Отключить Google", es: "Desconectar Google", fr: "Déconnecter Google", ar: "فصل Google" },
   "Create event": { ru: "Создать событие", es: "Crear evento", fr: "Créer un événement", ar: "إنشاء حدث" },
   "Upcoming": { ru: "Предстоящие", es: "Próximos", fr: "À venir", ar: "القادمة" },
+  "Yesterday": { ru: "Вчера", es: "Ayer", fr: "Hier", ar: "أمس" },
+  "Earlier": { ru: "Ранее", es: "Antes", fr: "Plus tôt", ar: "سابقًا" },
   "Today": { ru: "Сегодня", es: "Hoy", fr: "Aujourd'hui", ar: "اليوم" },
   "Week": { ru: "Неделя", es: "Semana", fr: "Semaine", ar: "أسبوع" },
   "Month": { ru: "Месяц", es: "Mes", fr: "Mois", ar: "شهر" },

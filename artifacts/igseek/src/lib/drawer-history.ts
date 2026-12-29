@@ -1,9 +1,21 @@
 export type DrawerChat = {
   id: string;
   title: string;
+  updated_at?: string;
   is_saved: boolean;
   project_id: string | null;
 };
+
+export function groupDrawerChats(rows: readonly DrawerChat[], now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+  const groups = { Today: [] as DrawerChat[], Yesterday: [] as DrawerChat[], Earlier: [] as DrawerChat[] };
+  for (const chat of rows) {
+    const time = Date.parse(chat.updated_at ?? "");
+    groups[time >= today ? "Today" : time >= yesterday ? "Yesterday" : "Earlier"].push(chat);
+  }
+  return Object.entries(groups).filter(([, chats]) => chats.length > 0);
+}
 
 export function drawerHistory(
   chats: readonly DrawerChat[],

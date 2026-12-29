@@ -34,7 +34,7 @@ const sections = [
   ["more", "More", LayoutGrid],
 ] as const;
 
-type DrawerProps = {
+export type DrawerProps = {
   open: boolean;
   openDrawer?: () => void;
   close: () => void;
@@ -46,7 +46,7 @@ type DrawerProps = {
   children?: ReactNode;
 };
 
-type HistoryProps = {
+export type HistoryProps = {
   activeChatId: string | null;
   chats: readonly DrawerChat[];
   files?: ReadonlyMap<string, HistoryFile>;
@@ -257,7 +257,7 @@ export function WorkspaceDrawer({
   );
 }
 
-function HistoryEntry({ chat, history: props, rail, editing, setEditing }: {
+export function HistoryEntry({ chat, history: props, rail, editing, setEditing }: {
   chat: DrawerChat;
   history: HistoryProps;
   rail?: boolean;

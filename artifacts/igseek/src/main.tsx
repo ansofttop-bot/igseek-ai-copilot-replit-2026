@@ -30,6 +30,9 @@ import './styles/menus.css';
 import './styles/tool-windows.css';
 import './styles/liquid-glass-controls.css';
 import './styles/figma-font.css';
+import './styles/new-chat.css';
+import './styles/workspace-sidebar.css';
+import './styles/workspace-plugins.css';
 
 // Use the same host and safe areas on the landing, sign-in and workspace routes.
 applyAppRuntime();

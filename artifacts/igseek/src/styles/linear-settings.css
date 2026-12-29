@@ -58,47 +58,8 @@ html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";positi
 /* The one-column mobile picker becomes a compact desktop popover. Existing
    Radix bindings continue to own modal focus, tier gates and scroll locking. */
 .ig-key-shade,.igseek-dialog-overlay.ig-device-shade {background:rgb(8 10 14 / .54);backdrop-filter:none;}
-/* Real providers share one list and one detail area, not four permanent cards. */
-.ig-connections {max-width:920px;margin-inline:auto;padding:16px clamp(12px,3vw,32px) 36px;font-size:0.875rem;width:100%;container-type:inline-size;}
-.ig-connections-heading {padding-bottom:18px;border-bottom:1px solid var(--ig-ui-border);margin-bottom:20px;}
-.ig-connections-heading h2 {font-size:1.5rem;line-height:1.25;letter-spacing:-.03em;font-weight:600;color:var(--ig-ui-text);}
-.ig-connections-heading p {margin-top:4px;font-size:0.875rem;color:var(--ig-ui-muted);}
-.ig-connections-layout {display:grid;grid-template-columns:minmax(120px,160px) minmax(0,1fr);gap:clamp(12px,2.4vw,28px);align-items:start;}
-.ig-provider-list {display:grid;min-width:0;gap:2px;}
-.ig-provider-list button {display:flex;align-items:center;gap:9px;min-width:0;min-height:38px;border-radius:var(--ig-ui-radius-sm);padding:7px 10px;text-align:start;color:var(--ig-ui-secondary);background:transparent;}
-.ig-provider-list button > svg {flex:none;}
-.ig-provider-list button > span {flex:1;font-weight:500;}
-.ig-provider-list button[aria-pressed=true] {color:var(--ig-ui-text);background:var(--ig-ui-selected);}
-.ig-provider-count {margin:12px 10px 0;font-size:0.75rem;color:var(--ig-ui-muted);}
-.ig-provider-detail {
-  background: var(--ig-ui-panel);
-  padding: clamp(14px, 2.25vw, 22px);
-  border: 1px solid var(--ig-ui-edge);
-  border-radius: var(--ig-ui-radius-lg);
-  box-shadow: var(--ig-ui-elevation);
-  min-width: 0;
-}
-.ig-provider-detail[hidden] {display:none;}
-.ig-provider-detail h3 {font-size:1rem;letter-spacing:-.015em;}
-.ig-provider-detail button,.ig-provider-detail [class*=rounded-2xl],.ig-provider-detail a[class*=border] {border-radius:var(--ig-ui-radius-sm);box-shadow:none;}
-.ig-provider-detail form > div:focus-within {outline:2px solid var(--ig-ui-focus);outline-offset:1px;}
-.ig-provider-detail .ig-service-rows {margin:6px 0 0;}
-.ig-provider-detail .ig-service-row {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;min-height:54px;border-bottom:1px solid var(--ig-ui-border);}
-.ig-provider-detail .ig-service-row:last-child {border-bottom:0;padding-bottom:0;}
-.ig-service-row > div,.ig-provider-detail header {min-width:0;}
-.ig-service-row p {line-height:1.45;}
-.ig-service-row p:first-of-type {font-size:0.875rem;}
-.ig-service-row p:nth-of-type(2) {font-size:0.75rem;}
 .ig-repo-inline {background:var(--ig-ui-panel);border-color:var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);}
 .ig-repo-inline button {flex:none;}
-@container (max-width:570px) {
-  .ig-connections-layout {grid-template-columns:minmax(0,1fr);gap:14px;}
-  .ig-provider-list {grid-template-columns:1fr 1fr;border:1px solid var(--ig-ui-border);background:var(--ig-ui-sunken);border-radius:var(--ig-ui-radius-md);padding:3px;}
-  .ig-provider-list button {justify-content:center;min-height:44px;}
-  .ig-provider-list button > span {flex:0 1 auto;min-width:0;}
-  .ig-provider-list button[aria-pressed=true] {background:var(--ig-ui-panel);box-shadow:0 0 0 1px var(--ig-ui-border);}
-  .ig-provider-count {grid-column:1/-1;margin:0;padding:4px 8px;text-align:center;border-top:1px solid var(--ig-ui-border);}
-}
 /* Subscription stays a key-entry and plan comparison; no checkout or entitlement changes. */
 .ig-license > :is(section:first-child,form),.ig-license > section:last-child > div:last-child {border-color:var(--ig-ui-border);border-radius:var(--ig-ui-radius-md);background:var(--ig-ui-panel);}
 .ig-license :is(h2,h3) {white-space:normal;}
@@ -139,9 +100,8 @@ html.apk-shell .ig-settings-mobile button[role=switch]::after {content:"";positi
     max-height:calc(var(--ig-keyboard-height,100dvh) - max(env(safe-area-inset-top),12px));
     border-radius:12px 12px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 -4px 24px #0002;
   }
-  .ig-provider-detail {padding:12px;}
-  .ig-provider-detail :is(button,input),.ig-license button,.ig-device-sheet :is(button,input:not([type=checkbox]),select),.ig-key-sheet button,.ig-profile-panel .ig-profile-modes button {min-height:44px;}
-  .ig-license input,.ig-key-sheet input,.ig-provider-detail input,.ig-device-sheet input:not([type=checkbox]),.ig-device-sheet textarea {font-size:1rem;}
+  .ig-license button,.ig-device-sheet :is(button,input:not([type=checkbox]),select),.ig-key-sheet button,.ig-profile-panel .ig-profile-modes button {min-height:44px;}
+  .ig-license input,.ig-key-sheet input,.ig-device-sheet input:not([type=checkbox]),.ig-device-sheet textarea {font-size:1rem;}
   .ig-license-form input {padding-inline-end:102px;}
   .ig-license-form button[aria-label],.ig-license-form button[title] {min-width:44px;min-height:44px;}
   .ig-settings-mobile .ig-settings-appearance button[title],.ig-settings-mobile label:has(.ig-custom-accent-input) {min-height:44px;min-width:44px;}

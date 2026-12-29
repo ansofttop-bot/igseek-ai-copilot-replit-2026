@@ -83,9 +83,9 @@
   .ig-summary-item .ig-summary-item-status { grid-column: 2; text-align: start; margin: 0; }
 }
 
-/* Only the in-conversation tool chooser. Leave the new chat, rail, sidebar,
- * Plugins route and other portalled menus untouched. */
-.seek-shell:is([data-page="assistant"],[data-page="chat"]:not([data-new-chat="true"])) .seek-compose > .seek-picker {
+/* Style the shared tool chooser in new and active chats alike. The composer
+ * controls, rail, sidebar and dedicated Plugins page stay untouched. */
+.seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
   --picker-divider: color-mix(in srgb, var(--ig-ui-text) 10%, transparent);
   background: var(--ig-ui-panel);
   color: var(--ig-ui-text);
@@ -130,10 +130,10 @@
   .ig-summary-overlay[data-state="closed"] { animation: ig-tool-shade-out 180ms ease-in; }
   .ig-summary-sheet[data-state="open"]     { animation: ig-tool-window-in 220ms cubic-bezier(.16,.76,.25,1); }
   .ig-summary-sheet[data-state="closed"]   { animation: ig-tool-window-out 180ms ease-in; }
-  .seek-shell:is([data-page="assistant"],[data-page="chat"]:not([data-new-chat="true"])) .seek-compose > .seek-picker {
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
     animation: ig-tool-picker-in 180ms cubic-bezier(.2,.8,.25,1);
   }
-  .seek-shell:is([data-page="assistant"],[data-page="chat"]:not([data-new-chat="true"])) .seek-compose > .seek-picker[data-exiting] {
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker[data-exiting] {
     pointer-events: none;
     animation: ig-tool-picker-out 180ms ease-in forwards;
   }
@@ -150,14 +150,14 @@
 @keyframes ig-tool-shade-out  { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .ig-summary-sheet[data-state], .ig-summary-overlay[data-state],
-  .seek-shell:is([data-page="assistant"],[data-page="chat"]:not([data-new-chat="true"])) .seek-compose > .seek-picker {
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
     animation: none;
     transition: none;
   }
 }
 @media (forced-colors: active) {
   [role="dialog"].ig-summary-sheet,
-  .seek-shell:is([data-page="assistant"],[data-page="chat"]:not([data-new-chat="true"])) .seek-compose > .seek-picker {
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;

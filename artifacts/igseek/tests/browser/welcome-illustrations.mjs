@@ -51,6 +51,7 @@ for(const [theme,lang,accent,width,height] of [
     await page.addInitScript(({theme,lang,accent,seed})=>{
       const uid="local_welcome_vector";
       localStorage.setItem("igseek:local_user",JSON.stringify({uid,email:"motion@example.invalid",displayName:"Vector",token:"fixture"}));
+      localStorage.setItem("igseek:new-chat-layout:" + uid, "old");
       for(const [k,v] of [["clean_slate_v6","1"],["has_logged_in","1"],["lang",lang],["theme",theme],["accent",accent]])
         localStorage.setItem("igseek:"+k,v);
       sessionStorage.removeItem("igseek:welcome-last:"+uid);

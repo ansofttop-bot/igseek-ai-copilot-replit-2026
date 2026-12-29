@@ -55,7 +55,7 @@ function ThemePreview({ mode, selected, onClick, title }: {
 
 export function ApkSettingsScreen({
   t, lang, onLanguageChange, user, isGuest, subscription, sync, onSync, onSignOut,
-  onOpenPro, theme, onThemeChange, accent, onAccentChange, onOpenDrawer, onClose, children,
+  onOpenPro, theme, onThemeChange, accent, onAccentChange, onOpenDrawer, onClose, children, newChatSetting,
 }: {
   t: (key: string) => string;
   lang: string;
@@ -74,6 +74,7 @@ export function ApkSettingsScreen({
   onOpenDrawer: () => void;
   onClose: () => void;
   children?: ReactNode;
+  newChatSetting?: ReactNode;
 }) {
   const isEn = lang === "en";
   const isDark = theme === "dark";
@@ -182,6 +183,7 @@ export function ApkSettingsScreen({
               <ThemePreview mode="dark" title={isEn ? "Dark" : "Тёмная"} selected={isDark} onClick={() => onThemeChange("dark")} />
               <ThemePreview mode="light" title={isEn ? "Light" : "Светлая"} selected={!isDark} onClick={() => onThemeChange("light")} />
             </div>
+            <div className="mt-3.5 pt-3.5 border-t border-border/60">{newChatSetting}</div>
             <div className="mt-3.5 pt-3.5 border-t border-border/60">
               <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
             </div>

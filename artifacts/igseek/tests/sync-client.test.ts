@@ -251,10 +251,11 @@ test("profile changes propagate without trusting a plan or echoing private field
   await tick();
   assert.equal(prefs.theme, "dark");
   assert.equal(prefs.plan, undefined);
-  await a.api.firebaseClient.from("profiles").update({ theme: "light", lang: "en" }).eq("id", owner);
+  await a.api.firebaseClient.from("profiles").update({ theme: "light", lang: "en", new_chat_layout: "old" }).eq("id", owner);
   await tick();
   assert.equal(prefs.theme, "light");
   assert.equal(prefs.lang, "en");
+  assert.equal(prefs.new_chat_layout, "old");
   server.data.set("profiles/" + owner, { ...server.data.get("profiles/" + owner), subscription_proof: "signed.fixture" });
   server.emit();
   assert.equal(checks, 1);
