@@ -1,4 +1,4 @@
-/** Production Kitsun, legacy Chat badge and actual WebGL in Chromium. All network is locally fulfilled. */
+/** Production Kitsun, Chat tool icon and actual WebGL in Chromium. All network is locally fulfilled. */
 const {join,resolve,basename} = require('node:path');
 const assert = require('node:assert/strict');
 const deps=process.env.QA_DEPS||resolve(__dirname,'../../node_modules');
@@ -52,7 +52,7 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
    unexpected.push(url.href);return route.abort();
  });
  await page.goto(origin);await page.addStyleTag({content:Buffer.from(css[1]).toString()+clampStyle});
- await page.locator('.ig-mini-fox img').first().waitFor();
+ await page.locator('.ig-tool-motion-icon[data-tool="debian_browser"][data-status="running"]').first().waitFor();
  assert.equal(resources.includes(lazyPart),false);assert.equal(resources.some(p=>p.startsWith('/kitsun/')),false);
  await page.evaluate(light=>{localStorage.setItem('igseek:assistant-appearance:v1:guest','kitsun');const el=document.documentElement;el.style.setProperty('--seek-bg',light?'#f9f9fb':'#09090b');window.regularChat(false);},light);
  const stage=page.locator('[data-ig-fox-surface]'),st=stage.getByRole('status'),button=stage.getByRole('button');
@@ -91,7 +91,7 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
  }
  await button.focus();await page.keyboard.press('Enter');await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>window.openCalls),2);
  await page.evaluate(()=>{document.documentElement.style.fontSize='200%';document.documentElement.dataset.igKeyboardOpen=''});const box=await button.boundingBox();assert.ok(box.width>=44&&box.height>=44);
- await page.evaluate(()=>window.regularChat());await page.locator('.ig-mini-fox img').first().waitFor();assert.equal(await page.locator('canvas,[data-ig-fox-surface]').count(),0);
+ await page.evaluate(()=>window.regularChat());await page.locator('.ig-tool-motion-icon[data-tool="debian_browser"][data-status="running"]').first().waitFor();assert.equal(await page.locator('canvas,[data-ig-fox-surface]').count(),0);
  await page.evaluate(()=>window.unmount());assert.deepEqual(unexpected,[]);await page.close();
  console.log('PASS '+mode+'; normal Chat isolated, menu trigger and nickname available');
  }

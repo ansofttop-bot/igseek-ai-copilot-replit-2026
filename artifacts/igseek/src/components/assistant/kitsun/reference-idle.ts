@@ -7,7 +7,7 @@ import type { ReferencePose } from "./reference-motion.ts";
  * Durations are seconds. Envelopes are sampled analytically at normalized
  * time, so pauses and small timing variation do not depend on frame rate.
  */
-type Phrase = { name: string; seconds: number; play: (p: ReferencePose, u: number) => void };
+type Phrase = { name: string; seconds: number; opening?: boolean; play: (p: ReferencePose, u: number) => void };
 const smooth = (v: number) => { const x = Math.min(1, Math.max(0, v)); return x*x*(3-2*x); };
 const hold = (u: number, a: number, b: number, c: number, d: number) =>
   smooth((u-a)/(b-a))*(1-smooth((u-c)/(d-c)));
@@ -93,6 +93,74 @@ export const IDLE_PHRASES: readonly Phrase[] = [
     p.leftEarCurl=.18*release; p.rightEarCurl=-.12*release;
     p.smile=.23*release; p.mouth=.10*arc(u,.40,.73);
   }},
+  // Five longer, more readable phrases. These remain local mesh movements:
+  // the fox's seated paws and bottom silhouette do not hop around the screen.
+  {name:"brush-and-snuggle", seconds:3.18, opening:true, play(p,u) {
+    // Brush the tail outward, bring it back in, then softly rest against it.
+    const outward=hold(u,.01,.18,.27,.54), inward=hold(u,.34,.57,.72,.95);
+    p.tailWag=-.73*outward+.81*inward;
+    p.tailLift=.65*arc(u,.08,.54)-.20*arc(u,.57,.96);
+    p.bodyTilt=-.14*outward+.20*inward;
+    p.eyeLookY=-.48*hold(u,.10,.26,.65,.90);
+    p.headTilt=.39*arc(u,.30,.95);
+    p.headYaw=.29*arc(u,.21,.94);
+  }},
+  {name:"curiosity-duet", seconds:3.10, opening:true, play(p,u) {
+    // Two genuinely different poses, each with a soft visual "hold": eyes lead,
+    // ears turn in response, and the head follows before noticing the other side.
+    const first=hold(u,.03,.20,.31,.52), second=hold(u,.42,.64,.76,.98);
+    p.eyeLookX=-.65*hold(u,.01,.10,.31,.46)+.66*hold(u,.40,.55,.75,.93);
+    p.headTilt=-.66*first+.63*second;
+    p.headYaw=-.48*first+.45*second;
+    p.headLift=.17*arc(u,.05,.95);
+    p.leftEarCurl=.78*arc(u,.02,.28)-.25*second;
+    p.rightEarCurl=.74*arc(u,.44,.74)-.19*first;
+  }},
+  {name:"dream-and-awaken", seconds:3.83, opening:true, play(p,u) {
+    // Rather than the earlier quick sleepy-nod, she drifts into a brief
+    // closed-eye rest; the ears rise first when she wakes, then the head.
+    const doze=hold(u,.04,.30,.58,.77), perk=arc(u,.60,.97);
+    p.leftBlink=.99*hold(u,.01,.21,.61,.77);
+    p.rightBlink=.99*hold(u,.025,.225,.625,.80);
+    p.headLift=-.65*doze+.43*perk;
+    p.headTilt=.49*doze-.23*perk;
+    p.bodyStretch=-.30*doze;
+    p.leftEarCurl=-.33*doze+.44*arc(u,.56,.81);
+    p.rightEarCurl=.37*doze-.48*arc(u,.59,.85);
+    p.tailLift=-.31*doze+.15*perk;
+    p.smile=.24*arc(u,.76,.97);
+  }},
+  {name:"sit-tall-and-relax", seconds:3.32, opening:true, play(p,u) {
+    // Intentional posture adjustment: straighten the seated body, chin up,
+    // breathe, and relax back onto the paws without sliding or bouncing.
+    const reach=hold(u,.08,.36,.56,.80), settle=arc(u,.63,.98);
+    p.bodyStretch=.69*reach-.17*settle;
+    p.bodyLift=.25*reach;
+    p.headLift=.57*hold(u,.01,.26,.58,.82)-.24*settle;
+    p.headStretch=.25*reach;
+    p.breath=.19*reach+.18*settle;
+    p.headTilt=-.19*reach+.19*settle;
+    p.leftEarCurl=.23*reach-.12*settle;
+    p.rightEarCurl=-.23*reach+.14*settle;
+    p.tailLift=.40*arc(u,.20,.78);
+    p.leftBlink=.38*settle; p.rightBlink=.36*settle;
+  }},
+  {name:"peek-and-smile", seconds:2.85, opening:true, play(p,u) {
+    // A bashful peek from one side with an asymmetrical expression, small
+    // delighted tail sweep, then a soft return. No extra tap/event implied.
+    const peek=hold(u,.025,.23,.49,.82), grin=hold(u,.24,.39,.60,.91);
+    p.headTilt=.73*peek;
+    p.headYaw=.42*peek-.25*arc(u,.72,.97);
+    p.eyeLookX=-.41*hold(u,.03,.17,.48,.70);
+    p.eyeLookY=.37*arc(u,.30,.84);
+    p.smile=.62*grin;
+    p.leftBlink=.28*arc(u,.12,.43);
+    p.rightBlink=.86*arc(u,.22,.48);
+    p.leftEarCurl=.31*arc(u,.15,.61);
+    p.rightEarCurl=-.48*arc(u,.09,.58);
+    p.tailWag=.62*arc(u,.37,.70)-.23*arc(u,.67,.95);
+    p.tailLift=.28*grin;
+  }},
 ];
 
 /** Small per-mount shuffle bag. Never repeat until the repertoire is exhausted,
@@ -114,7 +182,12 @@ export function createReferenceIdle(seed: number) {
         const j=Math.floor(random()*(i+1)); [deck[i],deck[j]]=[deck[j],deck[i]];
       }
       const last=deck.length-1;
-      if(deck[last]===previous) [deck[0],deck[last]]=[deck[last],deck[0]];
+      // From a fresh mount (or after exhausting a full bag), randomly open
+      // with one of the larger, longer gestures. Every remaining card plays
+      // in uniformly shuffled order, without repeating a boundary action.
+      const openings=deck.map((id,i)=>IDLE_PHRASES[id].opening && id!==previous ? i : -1).filter(i=>i>=0);
+      const first=openings[Math.floor(random()*openings.length)];
+      if(first!==undefined) [deck[first],deck[last]]=[deck[last],deck[first]];
     }
     previous=deck.pop()!;
     return previous;
@@ -127,7 +200,7 @@ export function createReferenceIdle(seed: number) {
     /** Entering idle again resets its clock, but not the repertoire. */
     enter() { active=undefined; },
     sample(p:ReferencePose, age:number) {
-      if(!active) active=schedule(.67+.65*random());
+      if(!active) active=schedule(.44+.28*random());
       while(age>=active.start+active.duration) {
         const end=active.start+active.duration;
         active=schedule(end+.78+1.23*random());
