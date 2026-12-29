@@ -31,7 +31,7 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleAssistantRequest',
   'handleDeviceConnectorRequest',
   'handleSpaceRequest',
-  'handleCreatorTelegram',
+  'handleCreatorTelegram', 'handleCreatorMe', 'handleCreatorConsent', 'handleCreatorChatsRequest',
   'handlePollParticipantRequest', 'handleCreatorPollRequest', 'handleCreatorStatsRequest',
   'startAssistantScheduler',
   'handleVideoRequest',
