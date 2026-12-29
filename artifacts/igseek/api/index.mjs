@@ -230,6 +230,7 @@ const routes = {
   '/api/device-connector': handlers.handleDeviceConnectorRequest,
   '/api/space': handlers.handleSpaceRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
+  '/api/creator/telegram': handlers.handleCreatorTelegram,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
         '/api/assistant': handlers.handleAssistantRequest,
