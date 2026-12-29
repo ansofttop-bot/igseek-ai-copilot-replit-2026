@@ -98,6 +98,7 @@ function priorError(record:PublicationRecord|null,now:number,attempt?:string){
   if(record.state==="unconfirmed"||(record.state==="sending"&&now-record.startedAt>30_000))return error(409,"telegram_outcome_unconfirmed");
   if(record.state==="sending")return error(409,"telegram_publication_busy");
   if(record.state==="rejected"&&record.attemptId===attempt)return error(409,"telegram_confirmation_invalid");
+  return undefined;
 }
 
 // No external delivery from GET or preview. Before any delivery, claim the
@@ -107,7 +108,7 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
   return async function handle(request:Request):Promise<Response>{
     if(request.method!=="GET"&&request.method!=="POST")return error(405,"telegram_invalid_request");
     let ownerId:string;
-    try{ownerId=(await deps.authorize(request)).ownerId;if(!ownerId||ownerId.length>256)throw Error();}
+    try{ownerId=(await deps.authorize(request)).ownerId;if(typeof ownerId!=="string"||!ownerId||ownerId.length>256)throw Error();}
     catch(e){const status=(e as {status?:unknown})?.status;return status===401?error(401,"creator_auth_required"):
       status===403?error(403,"creator_forbidden"):error(503,"creator_access_unavailable");}
     const c=deps.config();
