@@ -1,3 +1,5 @@
+import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
+import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
@@ -118,6 +120,7 @@ type AssistantChatMessage = {
   content: string;
   activities?: ToolActivity[];
   workspaceCards?: WorkspaceActionCardData[];
+  tabTransitions?: TabRecommendation[];
   webImages?: WebImagePayload[];
   artifacts?: Artifact[];
   sourceTurn?: boolean;
@@ -357,6 +360,7 @@ function AssistantThreadView({
         const recovered:AssistantChatMessage={...current,id:result.meta.id,role:"assistant",createdAt:result.meta.createdAt,
           content:result.content||current?.content||"",artifacts:result.artifacts??current?.artifacts,
           webImages:result.webImages??current?.webImages,browserPreview:result.browserPreview??current?.browserPreview,
+          tabTransitions: result.tabTransitions?.map(v=>readTabRecommendation(v,"assistant")).filter((c):c is TabRecommendation=>!!c).slice(0,1) ?? current?.tabTransitions,
           backgroundStatus:result.status,backgroundDeadline:result.deadline,pending:false,stopped:result.status==="cancelled",
           backgroundSaveFailed:Boolean(result.localOnly),backgroundLocalSaved:Boolean(result.localOnly),
           error:undefined,
@@ -697,6 +701,7 @@ function AssistantThreadView({
         const receiveWorkspaceFile=createWorkspaceFileReceiver(castContext.ownerId);
         let activities: ToolActivity[] = [];
         let workspaceCards: WorkspaceActionCardData[] = [];
+        let recommendation:TabRecommendation | null=null;
         let webImages: WebImagePayload[] = [];
         let proposedAction:AssistantConversationAction|null=null;
         let invalidAction=false;
@@ -719,6 +724,12 @@ function AssistantThreadView({
               if(!parsed||parsed.action!==requestedAction||proposedAction||active.current?.controller!==controller)invalidAction=true;
               else proposedAction=parsed;
             }
+            return;
+          }
+          if (event === "tab_transition_event" && !recommendation && (!ephemeralTurn || featureIntent==="microtool") && (!featureIntent || featureIntent==="microtool") && active.current?.controller===controller) {
+            try {const card=readTabRecommendation(JSON.parse(data),"assistant");
+              if(card && (!featureIntent || card.targetTab==="engine")) { recommendation=card; setMessages(prev=>prev.map(m=>m.id===assistantId?{...m,tabTransitions:[card]}:m)); }
+            } catch { /* untrusted frame */ }
             return;
           }
           if(featureIntent && event!=="delta") {
@@ -875,7 +886,7 @@ function AssistantThreadView({
         }
 
         if (active.current?.controller !== controller) return;
-        if (!fullText.trim() && !workspaceCards.length && !webImages.length && !artifacts.length && !previewStatus) {
+        if (!fullText.trim() && !recommendation && !workspaceCards.length && !webImages.length && !artifacts.length && !previewStatus) {
           throw new Error(isEn ? "The Assistant returned no reply." : "Ассистент не вернул ответ.");
         }
         const browserSummary = {
@@ -1166,6 +1177,7 @@ function AssistantThreadView({
                     {m.webImages.map(card => <WebImageCard key={card.id} payload={card} t={t} />)}
                   </div>
                 ) : null}
+                {m.role==="assistant" && m.tabTransitions?.length ? <TabRecommendationCard value={m.tabTransitions[0]} origin="assistant" requestText={messages[idx-1]?.role==="user" && !messages[idx-1].sourceTurn && !messages[idx-1].sourceNames?.length ? messages[idx-1].content : undefined}/> : null}
                 {m.role === "assistant" && m.artifacts?.length ? (
                   <div className="mt-2 w-full min-w-0 space-y-2">
                     {m.artifacts.map(a => <ArtifactCard key={a.id} messageId={m.id} artifact={a} t={t} archiveOwner={castContext.ownerId} castContext={castContext} />)}

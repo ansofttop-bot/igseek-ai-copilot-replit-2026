@@ -1,3 +1,4 @@
+import { acceptRecommendation, declinesTabRecommendations, explicitlyRequestsTab, recommendationTool, recommendedTabFor } from "@/lib/tab-recommendation";
 import { serveCanon } from "../../lib/canon-server";
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
 import { GUIDED_LANGUAGE, isGuidedChatBody } from "../../lib/guided-choices";
@@ -513,24 +514,6 @@ const REFUSAL_TOOL = {
         alternative: { type: "string" },
       },
       required: ["action", "reason", "alternative"],
-    },
-  },
-};
-
-const TAB_TRANSITION_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "suggest_tab_transition",
-    description: "Show an interactive switch button ONLY when user asks to open the dedicated UI tab: 'engine' (live preview IDE), 'flow' (Plans inside Assistant; label it Assistant: Plans), or 'library' (Library UI). For bash/Linux commands, files, or web browsing, use debian_terminal / debian_files / debian_browser directly.",
-    parameters: {
-      type: "object",
-      properties: {
-        target_tab: { type: "string", enum: ["engine", "flow", "library", "saved"] },
-        title: { type: "string" },
-        reason: { type: "string" },
-        suggested_prompt: { type: "string" },
-      },
-      required: ["target_tab", "title", "reason"],
     },
   },
 };
@@ -1207,7 +1190,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const canUseVisual = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
         const directPhoto = canUseVisual ? visualIntent.photo : null;
         const directImage = canUseVisual && visualIntent.direct;
-        if (!keyvault24Key && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
+        const routeOrigin = isEngineRequest ? "engine" : isAssistantRequest ? "assistant" : "chat";
+        const routeTarget = isolatedTurn || compoundIntent || research || interactiveRequest || castRequest === "explicit" || vectorRequested || parsed.enhancePrompt || parsed.imageMode || parsed.councilMode
+          ? null : recommendedTabFor(routeOrigin, visualPrompt);
+        const directRecommendation=!!routeTarget && explicitlyRequestsTab(visualPrompt);
+        if (!keyvault24Key && !directRecommendation && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
           return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
         }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
@@ -1374,11 +1361,22 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 stopKeepAlive();
               }
             };
+            let routeShown = false, routeFailed = false, hasReply = false;
+            const showRoute = (called: unknown) => {
+              const card = acceptRecommendation(routeTarget,called,routeShown);
+              if (!card || streamAbort.signal.aborted) return false;
+              routeShown=true; emitFrame("tab_transition_event",JSON.stringify(card)); return true;
+            };
             const send = (event: string, data: string) => {
               // Providers can emit prose before a tool call (or even without
               // making one). For an explicit workspace download never stream
               // that unverified claim or allow it into saved chat history.
               if ((compound || downloadOutcome || deferTerminalText || deferDelegationText) && (event === "delta" || event === "reasoning")) return;
+              if (event === "delta") hasReply = true;
+              if (event === "error" || event === "stream_warning") routeFailed = true;
+              // Some providers ignore optional tool calls. Only add the same local, inert
+              // recommendation to a successful ordinary response with a strong intent match.
+              if (event === "done" && routeTarget && hasReply && !routeFailed && !routeShown) showRoute(routeTarget);
               emitFrame(event, data);
             };
             const safeClose = () => {
@@ -1393,6 +1391,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
             const startTool = createToolReporter(send, streamAbort.signal);
             sendComment("connected");
+            if (routeTarget && directRecommendation) {
+              // No model, network action, or forced navigation for an explicit local route.
+              const finish=startTool("suggest_tab_transition");
+              finish(showRoute(routeTarget)); send("done","1"); safeClose(); return;
+            }
             keepAliveTimer = setInterval(() => {
               sendComment("ping");
             }, 2500);
@@ -1507,11 +1510,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const wantsDebianBrowser = browserDownload || compoundIntent?.has("debian_browser") || Boolean(directBrowser) ||
               browserIntent(lastUserMessage, cleanMessages, isAssistantRequest) ||
               (isShortFollowup && browserIntent(intentProbeText, cleanMessages, isAssistantRequest));
-            const wantsTabTransition =
-              !wantsDebianTerminal &&
-              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|flow\b|флоу|воркфлоу|assistant plans|планы (ассистента|помощника)|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
-                intentProbeText,
-              );
+            const wantsTabTransition = !!routeTarget;
 
             const needsLibraryPrefetch = !compound && (isEngineRequest || wantsLibrary || hasFileTranslatorContext);
 
@@ -1570,8 +1569,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
               if(kind==="microtool"&&complexProjectIntent(visualPrompt)) {
                 // No automatic tab change or false successful creation receipt.
                 const reason=say("This needs a full project with server-side functionality, not a local widget.","Для этого нужна полноценная разработка с серверной логикой, а не локальный виджет.");
-                if(!isAssistantRequest)send("tab_transition_event",JSON.stringify({id:"engine_"+crypto.randomUUID(),targetTab:"engine",title:say("Open Engine","Открыть Engine"),reason,suggestedPrompt:visualPrompt.slice(0,2000)}));
-                emitReply(reason+" "+say("Continue in Engine to build the full project. I have not created or deployed it.","Предлагаю продолжить в Engine. Проект ещё не создан и не опубликован."));send("done","1");safeClose();return;
+                const maySuggest=!declinesTabRecommendations(visualPrompt);
+                if (maySuggest) send("tab_transition_event",JSON.stringify({targetTab:"engine"}));
+                emitReply(reason+" "+(maySuggest
+                  ? say("Continue in Engine to build the full project. I have not created or deployed it.","Предлагаю продолжить в Engine. Проект ещё не создан и не опубликован.")
+                  : say("I haven't created or deployed the project.","Проект не создан и не опубликован.")));send("done","1");safeClose();return;
               }
               const finish=startTool(featureActivities[kind]);
               const fail=(reason:string)=>{finish(false);emitReply(reason);};
@@ -2067,7 +2069,6 @@ ${memoryRowsForPrompt
                     ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
                     ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
                     ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
-                    ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
                     ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
                     ...(compoundIntent?.has("deep_research") ? [DEEP_RESEARCH_TOOL] : []),
                     ...(compoundIntent?.has("create_microtool") ? [COMPOUND_MICROTOOL_TOOL] : []),
@@ -2079,6 +2080,8 @@ ${memoryRowsForPrompt
                     ...(wantsSubagent ? [SPAWN_SUBAGENT_TOOL] : []),
                   ]
                 : [];
+
+            if (routeTarget) activeTools.push(recommendationTool(routeTarget));
 
             if(compound) {
               // No implicit unrelated Gmail/Calendar/account operations on a
@@ -4257,29 +4260,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                   } else if (tc.function.name === "suggest_tab_transition") {
                     try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        target_tab?: "engine" | "flow" | "library" | "saved";
-                        title?: string;
-                        reason?: string;
-                        suggested_prompt?: string;
-                      };
-                      const transitionPayload = {
-                        id: tc.id,
-                        targetTab: parsedArgs.target_tab || "engine",
-                        title: parsedArgs.title || "Open dedicated workspace",
-                        reason: parsedArgs.reason || "This request requires tools from a dedicated workspace tab",
-                        suggestedPrompt: parsedArgs.suggested_prompt || lastUserMessage,
-                      };
-                      send("tab_transition_event", JSON.stringify(transitionPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          target_tab: transitionPayload.targetTab,
-                          message: `Интерактивная кнопка перехода во вкладку «${transitionPayload.targetTab}» показана пользователю в чате. Теперь обязательно объясни пользователю границы возможностей текстового чата (почему нельзя полноценно собрать/запустить или выгрузить проект прямо здесь в обычном тексте) и предложи нажать на появившуюся кнопку перехода.`,
-                        }),
-                      });
+                      const args = parseToolArgsSafe(tc.function.arguments) as {target_tab?:unknown};
+                      const ok = showRoute(args.target_tab);
+                      followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(ok
+                        ? {ok:true,status:"suggested",target_tab:routeTarget,navigated:false,data_transferred:false}
+                        : {ok:false,error:"No matching recommendation available or it was already shown."})});
                     } catch (e) {
                       followupMessages.push({
                         role: "tool",

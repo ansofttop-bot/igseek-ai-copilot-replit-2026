@@ -1,3 +1,5 @@
+import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
+import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { isValidUltraModelId } from "@/lib/deepseek-models";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
@@ -540,13 +542,7 @@ type ChatMessage = {
   }>;
   notifications?: PushNotificationPayload[];
   refusals?: Array<{ id?: string; action: string; reason: string; alternative: string }>;
-  tabTransitions?: Array<{
-    id?: string;
-    targetTab: "engine" | "flow" | "library" | "saved";
-    title: string;
-    reason: string;
-    suggestedPrompt?: string;
-  }>;
+  tabTransitions?: TabRecommendation[];
   limitCooldown?: LimitCooldownPayload;
 };
 
@@ -3212,9 +3208,10 @@ function Index() {
                 } catch {  }
               } else if (currentEvent === "tab_transition_event") {
                 try {
-                  const transEvt = JSON.parse(raw);
-                  currentAssistantMsg.tabTransitions = [...(currentAssistantMsg.tabTransitions ?? []), transEvt];
-                  updateLiveUi();
+                  const card = readTabRecommendation(JSON.parse(raw), "chat");
+                  if (card && !currentAssistantMsg.tabTransitions?.length) {
+                    currentAssistantMsg.tabTransitions = [card]; updateLiveUi();
+                  }
                 } catch {  }
               } else if (currentEvent === "memory_updated") {
                 window.dispatchEvent(new CustomEvent("igseek:memory-updated"));
@@ -4855,6 +4852,7 @@ function Index() {
                           <MessageBubble
                             key={m.id}
                             message={m}
+                            originalRequest={m.tabTransitions?.length && messages[idx-1]?.role==="user" && !messages[idx-1].images?.length ? messages[idx-1].content : undefined}
                             arrivalTickets={chatArrivalTickets}
                             onRevision={!isSending && !isLocked && activeChatId && isRevisionMessage(m,"assistant") && isRevisionMessage(messages[idx-1],"user") ? openRevision:undefined}
                             archiveOwner={user?.id}
@@ -6906,109 +6904,6 @@ function RefusalEventCard({
   );
 }
 
-function TabTransitionCard({
-  transition,
-  onNavigate,
-}: {
-  transition: {
-    targetTab: "engine" | "flow" | "library" | "saved";
-    title: string;
-    reason: string;
-    suggestedPrompt?: string;
-  };
-  onNavigate: (tab: WorkspaceTarget, prompt?: string) => void;
-}) {
-  const t = useT();
-  const meta = {
-    engine: {
-      name: t("Engine"),
-      desc: t("Full-stack development workspace, files, and live preview"),
-      icon: Code2,
-      badge: t("IDE & Build"),
-      cardClass: "border-sky-500/25 bg-sky-500/[0.04] dark:bg-sky-500/[0.07]",
-      iconBg: "bg-sky-500/12 text-sky-600 dark:text-sky-400",
-      buttonBg: "bg-sky-600 hover:bg-sky-500 text-white",
-    },
-    flow: {
-      name: t("Assistant: Plans"),
-      desc: t("Describe a task to get a plan and a report."),
-      icon: Workflow,
-      badge: t("Agent & GitHub"),
-      cardClass: "border-indigo-500/25 bg-indigo-500/[0.04] dark:bg-indigo-500/[0.07]",
-      iconBg: "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400",
-      buttonBg: "bg-indigo-600 hover:bg-indigo-500 text-white",
-    },
-    library: {
-      name: t("Library"),
-      desc: t("Storage for files, documents, and attachments"),
-      icon: Library,
-      badge: t("Library"),
-      cardClass: "border-emerald-500/25 bg-emerald-500/[0.04] dark:bg-emerald-500/[0.07]",
-      iconBg: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
-      buttonBg: "bg-emerald-600 hover:bg-emerald-500 text-white",
-    },
-    saved: {
-      name: t("Saved"),
-      desc: t("Bookmarks and saved messages"),
-      icon: Bookmark,
-      badge: t("Archive"),
-      cardClass: "border-amber-500/25 bg-amber-500/[0.04] dark:bg-amber-500/[0.07]",
-      iconBg: "bg-amber-500/12 text-amber-600 dark:text-amber-400",
-      buttonBg: "bg-amber-600 hover:bg-amber-500 text-white",
-    },
-  }[transition.targetTab] || {
-    name: transition.targetTab,
-    desc: t("Specialized platform section"),
-    icon: ExternalLink,
-    badge: t("Section"),
-    cardClass: "border-zinc-200/80 dark:border-white/10 bg-white/90 dark:bg-[#151518]",
-    iconBg: "bg-zinc-100 dark:bg-white/10 text-zinc-700 dark:text-zinc-200",
-    buttonBg: "bg-zinc-900 hover:bg-zinc-800 dark:bg-[var(--brand)] text-white",
-  };
-
-  const Icon = meta.icon;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className={`w-full max-w-full min-w-0 overflow-hidden rounded-[18px] border ${meta.cardClass} p-3.5`}
-    >
-      <div className="flex items-start gap-3 min-w-0">
-        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${meta.iconBg}`}>
-          <Icon className="h-4.5 w-4.5" />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-medium text-[13px] tracking-tight text-zinc-900 dark:text-zinc-100 break-words">
-              {transition.title}
-            </span>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              · {meta.badge}
-            </span>
-          </div>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed break-words">
-            {transition.reason}
-          </p>
-          <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              {t("Recommended section:")} <strong className="text-zinc-900 dark:text-zinc-100 font-medium">{meta.name}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigate(transition.targetTab, transition.suggestedPrompt)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-colors active:scale-95 ${meta.buttonBg}`}
-            >
-              <span>{t("Open")} {meta.name}</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
 function ImageGenerationPlaceholder({ title, prompt }: { title: string; prompt?: string }) {
   // The provider exposes a result, not percentages or rendering stages.
   const [seconds, setSeconds] = useState(0);
@@ -7156,7 +7051,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
 }
 
 const MessageBubble = memo(function MessageBubble({
-  message,
+  message, originalRequest,
   arrivalTickets,
   onRevision,
   archiveOwner,
@@ -7174,6 +7069,7 @@ const MessageBubble = memo(function MessageBubble({
   browserControl, onBrowserManualChange, onStopBackground,
 }: {
   message: ChatMessage;
+  originalRequest?: string;
   arrivalTickets: { current: Set<string> };
   onRevision?: (id:string,trigger:HTMLButtonElement)=>void;
   archiveOwner?: string | null;
@@ -7859,18 +7755,9 @@ const MessageBubble = memo(function MessageBubble({
                   ))}
                 </div>
               ) : null}
-              {message.tabTransitions?.length ? (
+              {Array.isArray(message.tabTransitions) && message.tabTransitions.length ? (
                 <div className="mt-2.5 space-y-2 w-full min-w-0">
-                  {message.tabTransitions.map((trans, idx) => (
-                    <TabTransitionCard
-                      key={idx}
-                      transition={trans}
-                      onNavigate={(targetTab, prompt) => {
-                        window.dispatchEvent(new CustomEvent("igseek:navigate-tab", { detail: targetTab }));
-                        toast.success(`${t("Opening tab:")} ${targetTab === "flow" ? t("Assistant: Plans") : targetTab.toUpperCase()}`);
-                      }}
-                    />
-                  ))}
+                  {message.tabTransitions.slice(0,1).map((card,idx)=><TabRecommendationCard key={idx} value={card} origin="chat" requestText={originalRequest}/>)}
                 </div>
               ) : null}
               {message.limitCooldown ? (
@@ -8050,6 +7937,7 @@ const MessageBubble = memo(function MessageBubble({
   );
 }, (prev, next) =>
   prev.message === next.message &&
+  prev.originalRequest === next.originalRequest &&
   prev.onRevision === next.onRevision &&
   prev.isStreamingLast === next.isStreamingLast &&
   prev.isPro === next.isPro &&
@@ -9717,7 +9605,7 @@ function EngineView({
     }
   };
 
-  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>>(INITIAL_ENGINE_MESSAGES);
+  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[]; tabTransitions?: TabRecommendation[] }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
   const engineCanonScope=JSON.stringify([cloudUid,usageUid,activeChatId,selectedProjectId]);
@@ -9735,7 +9623,7 @@ function EngineView({
   const scheduleCloudEngineSave = (
     chatId: string,
     nextFiles: Record<string, string>,
-    nextMessages: Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[] }>,
+    nextMessages: Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[]; tabTransitions?: TabRecommendation[] }>,
     nextActiveFile: string,
     immediate = false
   ) => {
@@ -10150,6 +10038,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       let activeToolStatus = "";
       let lastLivePushAt = 0;
       const engineVectorArtifacts: Artifact[] = [];
+      let engineRecommendation: TabRecommendation | null = null;
 
       const formatStreamingPreview = (rawText: string, rawReasoning: string, toolStatus: string) => {
         const cleaned = rawText
@@ -10181,6 +10070,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
             role: "assistant" as const,
             content: previewContent,
             ...(engineVectorArtifacts.length?{artifacts:[...engineVectorArtifacts]}:{}),
+            ...(engineRecommendation?{tabTransitions:[engineRecommendation]}:{}),
           },
         ]);
       };
@@ -10214,6 +10104,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
           {
             {
               if(currentEvent==="done"){engineDone=true;continue;}
+              if(currentEvent==="tab_transition_event"){
+                try {const card=readTabRecommendation(JSON.parse(raw),"engine"); if (!engineRecommendation && card) {engineRecommendation=card; pushStreamingBubble(true);}} catch { /* invalid frame */ }
+                continue;
+              }
               if(currentEvent==="stream_warning"){engineInterrupted=true;toast.warning(t("Response interrupted. Partial result preserved."));continue;}
               if (currentEvent === "delta") {
                 try {
@@ -10264,7 +10158,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       }
 
       if(!engineDone||engineInterrupted) throw new Error(t("Response interrupted. Retry before applying files."));
-      if (!fullText.trim() && collectedArtifacts.length === 0 && engineVectorArtifacts.length === 0) {
+      if (!fullText.trim() && collectedArtifacts.length === 0 && engineVectorArtifacts.length === 0 && !engineRecommendation) {
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
@@ -10277,7 +10171,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
 
       let cleanText = parsedEngine.cleanChatText;
       if (!cleanText) {
-        cleanText = engineVectorArtifacts.length ? (lang==="ru"?"Интерактивная анимация создана.":"Interactive animation created.") : "✅ " + t("Code generated successfully! Updated files available in Files tab.");
+        cleanText = engineRecommendation && !updatedFilesList.length ? t("Recommended section:") : engineVectorArtifacts.length ? (lang==="ru"?"Интерактивная анимация создана.":"Interactive animation created.") : "✅ " + t("Code generated successfully! Updated files available in Files tab.");
       }
 
       const nextChatMsgs = [
@@ -10288,6 +10182,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           content: cleanText,
           filesUpdated: updatedFilesList.length ? updatedFilesList : undefined,
           ...(engineVectorArtifacts.length?{artifacts:engineVectorArtifacts}:{}),
+          ...(engineRecommendation?{tabTransitions:[engineRecommendation]}:{}),
         },
       ];
 
@@ -10819,7 +10714,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
           {engineTab === "chat" && (
             <div data-engine-view="chat" className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
               <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth flex flex-col gap-3 p-2 rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/50 dark:bg-zinc-900/40 shadow-inner">
-                {chatMessages.map((msg) => (
+                {chatMessages.map((msg,idx) => (
                   <div
                     key={msg.id}
                     className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
@@ -10840,6 +10735,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                       }`}
                     >
                       {msg.role === "assistant" ? <EngineMarkdown content={msg.id === "init" ? t(msg.content) : msg.content} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
+                      {msg.role==="assistant" && msg.tabTransitions?.length ? <TabRecommendationCard value={msg.tabTransitions[0]} origin="engine" requestText={chatMessages[idx-1]?.role==="user"?chatMessages[idx-1].content:undefined}/> : null}
                       {!!msg.artifacts?.length && <div className="mt-3 min-w-0 w-full space-y-2">{msg.artifacts.map(a=><ArtifactCard key={a.id} artifact={a} t={t}/>)}</div>}
 
                       {isLongTextOverLimit(msg.id === "init" ? t(msg.content) : msg.content) && (

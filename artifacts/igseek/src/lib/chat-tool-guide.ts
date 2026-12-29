@@ -27,7 +27,7 @@ const HOW: Record<string, string> = {
   manage_google_task: "Use Google Tasks for the requested list or change; a confirmation card is not a saved task.",
   send_push_notification: "Use the app notification integration. Distinguish handoff to the app from verified device delivery.",
   spawn_subagent: "Delegate a separate requested subtask. Never delegate to gain unavailable capabilities; verify reported deliverables.",
-  suggest_tab_transition: "Show navigation only when asked to open a matching view. A tab button does not perform the task.",
+  suggest_tab_transition: "Recommend the offered destination if explicitly requested or better suited to this task. Never claim the user switched, the project was built, or any data was transferred.",
   refuse_unsupported_request: "Explain the unavailable action and a feasible alternative.",
 };
 
