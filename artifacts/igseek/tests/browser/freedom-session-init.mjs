@@ -7,7 +7,7 @@ const url = "http://127.0.0.1:1/freedom-init-fixture";
 process.env.AIKEYS_BASE_URL = url;
 process.env.AIKEYS_API_KEY = "fixture-only";
 delete process.env.VERCEL;
-for (const key of ["SUPABASE_DB_URL","SUPABASE_POSTGRES_URL","POSTGRES_URL","POSTGRES_DATABASE_URL","NEON_DATABASE_URL","POSTGRES_PRISMA_URL","POSTGRES_URL_NON_POOLING","DATABASE_URL","DATABASE_URL_UNPOOLED","PG_CONNECTION_STRING","PGHOST","PGUSER","PGDATABASE"]) delete process.env[key];
+for (const key of ["SUPABASE_DB_URL","SUPABASE_POSTGRES_URL","POSTGRES_URL","POSTGRES_DATABASE_URL","NEON_DATABASE_URL","POSTGRES_PRISMA_URL","POSTGRES_URL_NON_POOLING","DATABASE_URL","DATABASE_URL_UNPOOLED","PG_CONNECTION_STRING","PGHOST","PGUSER","PGDATABASE","SPACE_POSTGRES_URL","SPACE_POSTGRES_PRISMA_URL","SPACE_POSTGRES_URL_NON_POOLING"]) delete process.env[key];
 
 const { POST } = await import("../../api/index.mjs");
 const initialReply = "I will follow the compatible presentation preferences.";

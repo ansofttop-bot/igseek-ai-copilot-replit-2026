@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
+import { getSpacePool } from "./space-store";
 
 export type FreedomExchange = { prompt: string; reply: string };
 
@@ -39,11 +40,39 @@ export function validFreedomInitialization(text: string): boolean {
 const memory = new Map<string, FreedomExchange>();
 const inFlight = new Map<string, Promise<FreedomExchange | undefined>>();
 let ready: Promise<unknown> | undefined;
+function hasDedicatedStore() {
+  return Boolean((process.env.SPACE_POSTGRES_URL || process.env.SPACE_POSTGRES_PRISMA_URL || process.env.SPACE_POSTGRES_URL_NON_POOLING || "").trim());
+}
+function hasDatabase() { return isPostgresConfigured() || hasDedicatedStore(); }
+function pool() { return isPostgresConfigured() ? getPostgresPool() : getSpacePool(); }
 function prepareTable() {
-  if (!ready) ready = getPostgresPool().query("CREATE SCHEMA IF NOT EXISTS igseek_sync")
-    .then(() => getPostgresPool().query(`CREATE TABLE IF NOT EXISTS igseek_sync.freedom_session_history (
-      session_key text PRIMARY KEY, prompt text NOT NULL, reply text NOT NULL
-    )`)).catch(error => { ready = undefined; throw error; });
+  if (!ready) ready = (async () => {
+    const client = await pool().connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL statement_timeout='8000ms'; SET LOCAL lock_timeout='5000ms'; SET LOCAL search_path=pg_catalog,pg_temp");
+      await client.query("SELECT pg_advisory_xact_lock(733821420,3)");
+      const role = (await client.query("SELECT current_user AS role")).rows[0]?.role;
+      if (!role || ["anon", "authenticated", "service_role"].includes(role)) throw Error("Invalid private storage role");
+      await client.query(`CREATE SCHEMA IF NOT EXISTS igseek_sync;
+        CREATE TABLE IF NOT EXISTS igseek_sync.freedom_session_history (
+          session_key text PRIMARY KEY, prompt text NOT NULL, reply text NOT NULL
+        );
+        ALTER TABLE igseek_sync.freedom_session_history ENABLE ROW LEVEL SECURITY;
+        REVOKE ALL ON SCHEMA igseek_sync FROM PUBLIC;
+        REVOKE ALL ON igseek_sync.freedom_session_history FROM PUBLIC;`);
+      const owner = await client.query("SELECT 1 FROM pg_namespace n JOIN pg_class t ON t.relnamespace=n.oid WHERE n.nspname='igseek_sync' AND t.relname='freedom_session_history' AND n.nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user) AND t.relowner=n.nspowner");
+      if (owner.rowCount !== 1) throw Error("Unexpected private storage owner");
+      for (const name of ["anon", "authenticated", "service_role"]) {
+        if (!(await client.query("SELECT 1 FROM pg_roles WHERE rolname=$1", [name])).rowCount) continue;
+        await client.query(`REVOKE ALL ON igseek_sync.freedom_session_history FROM ${name}`);
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  })().catch(error => { ready = undefined; throw error; });
   return ready;
 }
 function remember(key: string, value: FreedomExchange) {
@@ -67,7 +96,7 @@ export async function initializeFreedomSession(input: {
     return { prompt: input.prompt, reply };
   };
   const task = (async () => {
-    if (!isPostgresConfigured()) {
+    if (!hasDatabase()) {
       // Local development: cache the exchange for this process.
       // Production requires durable storage rather than silently paying twice.
       if (process.env.VERCEL === "1") return;
@@ -76,7 +105,7 @@ export async function initializeFreedomSession(input: {
       return exchange;
     }
     await prepareTable();
-    const client = await getPostgresPool().connect();
+    const client = await pool().connect();
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL lock_timeout='10s'");
