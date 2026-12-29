@@ -1,3 +1,4 @@
+import { tickDurableWatches } from "./dialog-watch";
 import * as webpush from "web-push";
 import { z } from "zod";
 import type { AssistantSettings } from "../assistant-contract";
@@ -89,6 +90,7 @@ async function sendPush(owner: string) {
   }));
 }
 export async function backgroundTick() {
+  if(backgroundEnabled())await tickDurableWatches().catch(()=>{}); // never block independent briefings
   if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) return;
   await initStore();
   const schedules=(await getPostgresPool().query("SELECT owner_id,data FROM igseek_assistant_records WHERE kind='schedule' AND data->>'enabled'='true' ORDER BY owner_id")).rows;

@@ -8,7 +8,7 @@ import type { Sandbox } from "@vercel/sandbox";
 import type { ChromiumRequest } from "./chromium-workspace-browser";
 import { MANUAL_BROWSER_ACTIONS } from "./chromium-workspace-browser";
 import { isBrowserObservation, uncertainBrowserEffect, partialBrowserDownload } from "./browser-effect-receipts";
-import { publicUrl } from "./browser-public-network";
+import { publicUrl, publicWatchUrl } from "./browser-public-network";
 import { reserveDownload } from "./browser-download";
 
 type Provider = Pick<typeof Sandbox, "get" | "create">;
@@ -42,7 +42,7 @@ const noSession = () =>
 const idle = { ok: true, engine: "chromium", action: "status", active: false };
 const closed = { ok: true, engine: "chromium", action: "close", active: false };
 const actions = new Set([
-  "open",
+  "open", "new_tab","list_tabs","close_tab","switch_tab","watch_start","watch_status","watch_stop",
   "click",
   "fill",
   "submit_form",
@@ -186,7 +186,8 @@ export async function runVercelSandboxBrowser(
   if (!isVercelBrowserEnabled()) return unavailable();
   if (!actions.has(p.action))
     return failure("browser_invalid_action", "Unsupported browser action.");
-  const startsSession = p.action === "open" || (p.action === "download" && Boolean(p.url));
+  if(p.action==="watch_start"){try{publicWatchUrl(p.url!);}catch{return failure("browser_watch_target","Use one public HTTPS document URL without query or fragment.");}}
+  const startsSession = p.action === "open" || p.action==="new_tab" || p.action==="watch_start" || (p.action === "download" && Boolean(p.url));
   if (startsSession || p.action === "manual_open") {
     try {
       publicUrl(

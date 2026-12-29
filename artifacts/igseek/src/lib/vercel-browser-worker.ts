@@ -16,7 +16,7 @@ const UUID =
 const MAX_INPUT = 96 * 1024,
   MAX_OUTPUT = 550 * 1024;
 const actions = new Set([
-  "open",
+  "open", "new_tab","list_tabs","close_tab","switch_tab","watch_start","watch_status","watch_stop",
   "click",
   "fill",
   "submit_form",

@@ -2,7 +2,7 @@
 // Never carry a lock between users/turns or persist page content in a receipt.
 type Receipt = Record<string, unknown>;
 export const isBrowserObservation = (action: string) =>
-  ["extract", "status", "screenshot", "manual_refresh"].includes(action);
+  ["extract", "list_tabs","watch_status", "status", "screenshot", "manual_refresh"].includes(action);
 export const uncertainBrowserEffect = (): Receipt => ({
   ok: false, engine: "chromium", outcome: "unconfirmed", code: "browser_effect_unconfirmed",
   error: "Browser input may already have taken effect. Inspect the page without repeating the action.",

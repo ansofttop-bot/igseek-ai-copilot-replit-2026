@@ -7,6 +7,8 @@ import type {
   Page,
 } from "playwright-core";
 import { uncertainBrowserEffect } from "./browser-effect-receipts";
+import { DialogTabs } from "./dialog-browser-tabs";
+import { DialogUrlWatch } from "./dialog-browser-monitor";
 import { reserveDownload } from "./browser-download";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -18,12 +20,12 @@ import https from "node:https";
 import net from "node:net";
 import {
   openEgressProxy,
-  publicUrl,
+  publicUrl, publicWatchUrl,
   resolvePublicHost,
 } from "./browser-public-network";
 
 export type DebianBrowserAction =
-  | "open"
+  | "open" | "new_tab" | "list_tabs" | "close_tab" | "switch_tab" | "watch_start" | "watch_status" | "watch_stop"
   | "click"
   | "fill"
   | "submit_form"
@@ -45,6 +47,7 @@ export interface ChromiumRequest {
   preview?: boolean;
   action: DebianBrowserAction | ManualBrowserAction;
   url?: string;
+  tabId?: number;
   linkIndex?: number;
   linkText?: string;
   elementIndex?: number;
@@ -65,6 +68,8 @@ interface Session {
   browser: Browser;
   context: BrowserContext;
   page: Page;
+  tabs: DialogTabs<Page>;
+  watch?: DialogUrlWatch;
   proxy: Awaited<ReturnType<typeof openEgressProxy>>;
   home: string;
   elements: Handles;
@@ -110,6 +115,7 @@ async function disposeHandles(s: Session) {
 }
 async function discard(s: Session) {
   clearTimeout(s.idle);
+  s.watch?.stop();
   s.proxy.close();
   try {
     await s.browser.close();
@@ -130,7 +136,7 @@ function idle(key: string, s: Session) {
   s.idle.unref();
 }
 const actions = new Set([
-  "open",
+  "open", "new_tab","list_tabs","close_tab","switch_tab","watch_start","watch_status","watch_stop",
   "click",
   "fill",
   "submit_form",
@@ -192,15 +198,15 @@ async function start(key: string) {
       return route.continue();
     });
     const page = await context.newPage();
-    context.on("page", (popup) => {
-      if (popup !== page) void popup.close().catch(() => {});
-    });
+    const tabs=new DialogTabs<Page>();tabs.attach(page);
+    // Keep popups without switching behind the user. Context egress policy covers each tab.
+    context.on("page", popup=>{if(!tabs.attach(popup))void popup.close().catch(()=>{});});
     const s: Session = {
       browser,
       proxy,
       home,
       context,
-      page,
+      page, tabs,
       elements: [],
       forms: [],
       links: [],
@@ -210,6 +216,7 @@ async function start(key: string) {
       if (sessions.get(key) === s) {
         sessions.delete(key);
         clearTimeout(s.idle);
+        s.watch?.stop();
         s.proxy.close();
         void fs.rm(s.home, { recursive: true, force: true }).catch(() => {});
       }
@@ -536,10 +543,47 @@ async function perform(
   signal: AbortSignal,
   beforeInput: () => void,
 ): Promise<Result> {
-  const page = s.page,
-    action = p.action;
-  if (action === "open") {
-    await page.goto(address(p.url).href, { waitUntil: "domcontentloaded" });
+  const action=p.action;
+  if(action==="watch_start") {
+    const target=publicWatchUrl(p.url!);
+    if(s.watch?.summary().state==="running")return fault("browser_watch_busy","Stop the current watch before starting another.");
+    const watch=new DialogUrlWatch(target);s.watch=watch;
+    const result=await watch.start();
+    if(result.state!=="running"&&result.state!=="complete")return fault("browser_watch_failed","Could not read the public document. No watch is active.");
+    return {ok:true,engine:"chromium",action,watch:result};
+  }
+  if(action==="watch_stop")s.watch?.stop();
+  if(action==="watch_stop"||action==="watch_status")return {ok:true,engine:"chromium",action,watch:s.watch?.summary()??{state:"none"}};
+  if(action==="list_tabs") {
+    const tabs=await Promise.all(s.tabs.entries().map(async ([id,t])=>{
+      const url=displayUrl(t.url());
+      return {id,active:t===s.page,origin:url?new URL(url).origin:"",title:url?bounded(await t.title().catch(()=>""),120):""};
+    }));return {ok:true,engine:"chromium",action,tabs};
+  }
+  if(action==="close_tab"){
+    const target=s.tabs.find(p.tabId);if(!target)return fault("browser_tab_missing","Tab no longer exists.");
+    const remaining=s.tabs.entries().find(([,t])=>t!==target)?.[1];if(!remaining)return fault("browser_last_tab","Use close browser to close the last tab.");
+    if(s.page===target){await disposeHandles(s);s.page=remaining;}
+    await target.close();return {ok:true,engine:"chromium",action};
+  }
+  if(action==="switch_tab") {
+    const target=s.tabs.find(p.tabId); if(!target||!displayUrl(target.url()))return fault("browser_tab_missing","List public tabs and choose a current tab number.");
+    await disposeHandles(s);s.page=target;await target.bringToFront();
+  }
+  if(action==="new_tab"&&s.page.url()!=="about:blank"){
+    if(!s.tabs.room())return fault("browser_tab_limit","The dialog has six open tabs.");
+    const t=await s.context.newPage();
+    try{
+      if(!s.tabs.attach(t))throw Error();
+      await t.goto(address(p.url).href,{waitUntil:"domcontentloaded"});
+      await disposeHandles(s);s.page=t;
+    } catch {await t.close().catch(()=>{});throw Error("Could not open tab.");}
+  }else if(action==="new_tab"||action==="open"){
+    await s.page.goto(address(p.url).href, { waitUntil: "domcontentloaded" });
+  }
+  const page=s.page;
+  if(action==="open"||action==="new_tab"||action==="switch_tab"){
+    // New active snapshot below.
   } else if (action === "download")
     return downloadFile(s, p, workspace, signal);
   else {
@@ -720,13 +764,18 @@ export async function runChromiumBrowser(
   if (s) clearTimeout(s.idle);
   try {
     if (s?.manual && s.manual.expires < Date.now()) s.manual = undefined;
+    if(s?.page.isClosed()){
+      const remaining=s.tabs.entries()[0]?.[1];
+      if(remaining){s.page=remaining;s.manual=undefined;await disposeHandles(s);}
+      else {await release(key,s);s=undefined;}
+    }
     if (p.action === "manual_close") {
       if (s) await release(key, s);
       return {ok:true, engine:"chromium", action:p.action, active:false};
     }
     // Status can recover the handle during a human lease, never the page content.
     if (s?.manual && p.action === "status") return {ok:true,engine:"chromium",action:"status",active:true};
-    if (s?.manual && !isManualBrowserAction(p.action))
+    if (s?.manual && !isManualBrowserAction(p.action) && p.action!=="watch_stop" && p.action!=="watch_status")
       return fault("browser_manual_control", "The user is controlling this page. Wait for them to return control.");
     if (isManualBrowserAction(p.action) && !s)
       return fault("browser_no_session", "Open a page with the assistant first; this browser has expired.");
@@ -761,8 +810,9 @@ export async function runChromiumBrowser(
       };
     if (p.signal?.aborted)
       return fault("browser_cancelled", "Browser action cancelled.");
+    if(p.action==="watch_start"){try{publicWatchUrl(p.url!);}catch{return fault("browser_watch_target","Use one public HTTPS document URL without query or fragment.");}}
     const directDownload = p.action === "download" && Boolean(p.url);
-    if (p.action === "open" || directDownload) {
+    if (p.action === "open" || p.action==="new_tab" ||p.action==="watch_start"|| directDownload) {
       try {
         address(p.url);
       } catch {
@@ -785,7 +835,7 @@ export async function runChromiumBrowser(
       }
     }
     if (!s) {
-      if (p.action !== "open")
+      if (p.action !== "open" && p.action!=="new_tab"&&p.action!=="watch_start")
         return fault("browser_no_session", "Open a public page first.");
       try {
         s = await start(key);
