@@ -229,7 +229,7 @@ export function FigmaPublicLanding({demo,about,onPick}: {demo:()=>void;about:()=
           {navigation.map(({page:target,icon:Icon,label})=><a key={target} href={`#${target}`} aria-current={page===target?"page":undefined} onClick={()=>jump(target)}><Icon aria-hidden="true"/><span>{label}</span></a>)}
         </div>
         <LanguageSelector lang={lang} theme={theme} setTheme={setTheme}/>
-        <Link to="/login" search={{next:"",mobile_auth:"",state:""}} className="ig-fl-button ig-fl-button-accent ig-fl-signin">{lp("Войти","Sign in","Acceder","Connexion","تسجيل الدخول")}<ArrowRightToLine aria-hidden="true"/></Link>
+        {page !== "home" && <Link to="/login" search={{next:"",mobile_auth:"",state:""}} className="ig-fl-button ig-fl-button-accent ig-fl-signin">{lp("Войти","Sign in","Acceder","Connexion","تسجيل الدخول")}<ArrowRightToLine aria-hidden="true"/></Link>}
       </nav>
     </header>
     <main className="ig-fl-main">

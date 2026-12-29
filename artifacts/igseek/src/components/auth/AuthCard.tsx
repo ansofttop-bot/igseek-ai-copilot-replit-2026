@@ -1,3 +1,5 @@
+import { LayoutPicker } from "@/components/workspace/LayoutPicker";
+import type { NewChatLayout } from "@/lib/chat-layout";
 import { IgseekMark } from "./IgseekMark";
 import { useEffect, useId, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -53,6 +55,7 @@ export function AuthCard({
   const [isApkWebView, setIsApkWebView] = useState<boolean>(() => isEmbeddedWebView());
   const [mode, setMode] = useState<"signin" | "signup">(defaultMode);
   const [signupStep, setSignupStep] = useState<"credentials" | "accent">("credentials");
+  const [layout, setLayout] = useState<NewChatLayout>("new");
   const [selectedAccent, setSelectedAccent] = useState<AccentId | null>(null);
   const [showEmailForm, setShowEmailForm] = useState<boolean>(publicLayout);
   const [isForgot, setIsForgot] = useState(false);
@@ -128,6 +131,7 @@ export function AuthCard({
           data: {
             display_name: email.trim().split("@")[0],
             accent: selectedAccent,
+            new_chat_layout: layout,
             theme: getStoredTheme(),
             lang: readStoredLang(),
             needs_accent_onboarding: false,
@@ -395,6 +399,7 @@ export function AuthCard({
       ) : mode === "signup" && signupStep === "accent" ? (
         <form onSubmit={handleFormSubmit} className="w-full flex flex-col gap-4 text-left">
           <button
+            autoFocus
             type="button"
             onClick={() => {
               setSignupStep("credentials");
@@ -458,6 +463,8 @@ export function AuthCard({
               })}
             </div>
           </div>
+
+          <LayoutPicker value={layout} onChange={setLayout} disabled={loading !== null} />
 
           <button
             type="submit"
