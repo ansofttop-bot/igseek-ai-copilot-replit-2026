@@ -1,4 +1,5 @@
 import { Switch } from "@/components/ui/switch";
+import { isLifetimeTerm } from "@/lib/subscription-term";
 import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -62,7 +63,7 @@ export function ApkSettingsScreen({
   onLanguageChange: (lang: "ru" | "en") => void;
   user: UserInfo;
   isGuest: boolean;
-  subscription: { isPro?: boolean; isUltra?: boolean; daysLeft?: number };
+  subscription: { isPro?: boolean; isUltra?: boolean; daysLeft?: number; lastKeyId?: string | null; durationDays?: number };
   sync: SyncInfo;
   onSync: () => void;
   onSignOut: () => void;
@@ -166,7 +167,7 @@ export function ApkSettingsScreen({
               <button type="button" onClick={onOpenPro} className={`apk-settings-pro ${isPro ? "is-active" : ""}`}>
                 <Crown className="h-4 w-4" />
                 {isPro
-                  ? (subscription.daysLeft && subscription.daysLeft > 3650 ? `${planLabel} ∞` : `${planLabel} · ${subscription.daysLeft ?? 0} ${isEn ? "d" : "дн."}`)
+                  ? (isLifetimeTerm(subscription) ? `${planLabel} ∞` : `${planLabel} · ${subscription.daysLeft ?? 0} ${isEn ? "d" : "дн."}`)
                   : "IGseek Pro"}
               </button>
             </div>

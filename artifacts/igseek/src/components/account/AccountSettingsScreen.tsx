@@ -8,6 +8,7 @@ import {
 import { IgseekMark } from "@/components/auth/IgseekMark";
 import { localeFor, type LangCode } from "@/lib/i18n";
 import type { ClientSubscriptionState } from "@/lib/subscription-client";
+import { isLifetimeTerm } from "@/lib/subscription-term";
 import type { CloudSyncState } from "@/lib/cloud-sync";
 import "./account-screen.css";
 
@@ -254,7 +255,7 @@ export function AccountSettingsScreen({
                   <img className="ig-account-ref-knot" src="/redesign/hero-knot.webp" alt="" aria-hidden="true" />
                   <div>
                     <h2>{plan}</h2>
-                    <p>{c.currentPlan}{isPaid && subscription.expiresAt && subscription.daysLeft <= 3650
+                    <p>{c.currentPlan}{isPaid && subscription.expiresAt && !isLifetimeTerm(subscription)
                       ? " · " + new Date(subscription.expiresAt).toLocaleDateString(localeFor(lang), { day: "numeric", month: "short", year: "numeric" })
                       : ""}</p>
                   </div>

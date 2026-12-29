@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { TEN_YEAR_TERM } from "./subscription-term";
 export { normalizeLicenseKey, isValidLicenseKeyFormat } from "./license-key-format";
 
 export type LicenseKeyTier = "pro" | "ultra";
@@ -278,6 +279,8 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
  * Plaintext keys are never bundled in source code.
  */
 export const ULTRA_LICENSE_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  // 2026-12-29: one owner-requested ten-year Ultra key. SHA-256 only.
+  ["b9752ff3063cafe86a41cd153f645898a54c572d8bc2b68ef5f668cb31d89131", TEN_YEAR_TERM],
   // 2026-12-21: one-time Ultra keys.
   ["528d3fb2b7d8c6c36d8bda2b2c2d6b17479177ae060ed24004642d5a76903276", 30],
   ["94d69c6ff3cd74b7f26a67d4bfe4a66501d8a89e74d11acbab91201fbf385315", 30],
