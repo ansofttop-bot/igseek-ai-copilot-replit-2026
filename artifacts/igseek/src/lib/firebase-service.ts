@@ -1,3 +1,4 @@
+import { cacheChatLayout, type NewChatLayout } from "./chat-layout";
 import { bounded, keepLocal, ownedBy } from "./sync-merge";
 import {
   auth,
@@ -118,6 +119,7 @@ export interface ProfileRecord {
   ai_length?: string;
   aiLength?: string;
   accent?: string;
+  new_chat_layout?: NewChatLayout;
   needs_accent_onboarding?: boolean;
   defaults_v2_migrated?: boolean;
   plan?: string;
@@ -2206,6 +2208,9 @@ export const firebaseClient = {
           'auth/network-request-failed',
         );
         clearLocalFallbackSession();
+        // Seed the same fallback as Settings before the first profile read.
+        const layout = options?.data?.new_chat_layout === 'old' ? 'old' : 'new';
+        cacheChatLayout(cred.user.uid, layout);
         if (name) {
           await withTimeout(updateProfile(cred.user, { displayName: name }), 3000).catch(() => {});
         }
@@ -2230,6 +2235,7 @@ export const firebaseClient = {
               theme: options?.data?.theme || readPreferredTheme(),
               lang: options?.data?.lang || readPreferredLang(),
               accent: options?.data?.accent || 'default',
+              new_chat_layout: layout,
               needs_accent_onboarding: options?.data?.needs_accent_onboarding ?? false,
               defaults_v2_migrated: true,
               model: 'instinct',

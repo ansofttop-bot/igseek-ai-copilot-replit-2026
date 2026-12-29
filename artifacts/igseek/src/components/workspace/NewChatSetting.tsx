@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang } from "@/lib/i18n";
-
-export type NewChatLayout = "new" | "old";
-const key = (owner: string) => "igseek:new-chat-layout:" + owner;
+import { cacheChatLayout, chatLayoutKey, type NewChatLayout } from "@/lib/chat-layout";
 
 function read(owner: string): NewChatLayout {
   try {
-    return localStorage.getItem(key(owner)) === "old" ? "old" : "new";
+    return localStorage.getItem(chatLayoutKey(owner)) === "old" ? "old" : "new";
   } catch {
     return "new";
   }
@@ -18,11 +16,7 @@ export function useNewChatLayout(owner?: string) {
   const pending = useRef<{ owner: string; value: NewChatLayout } | null>(null);
   const apply = useCallback((uid: string, value: NewChatLayout) => {
     setChoice({ owner: uid, value });
-    try {
-      localStorage.setItem(key(uid), value);
-    } catch {
-      /* Session state still works. */
-    }
+    cacheChatLayout(uid, value);
   }, []);
   const fromProfile = useCallback(
     (uid: string, value: unknown) => {
@@ -37,7 +31,7 @@ export function useNewChatLayout(owner?: string) {
   useEffect(() => {
     if (!owner) return;
     const sync = (event: StorageEvent) => {
-      if (event.key === key(owner)) {
+      if (event.key === chatLayoutKey(owner)) {
         pending.current = null;
         setChoice({ owner, value: read(owner) });
       }
@@ -53,12 +47,13 @@ export function useNewChatLayout(owner?: string) {
   return { value: owner && choice?.owner === owner ? choice.value : fallback, select, fromProfile };
 }
 
-const labels = {
-  ru: ["Дизайн чата и меню", "Новый", "Старый"],
-  en: ["Chat and sidebar", "New", "Old"],
-  es: ["Diseño de chat y menú", "Nuevo", "Anterior"],
-  fr: ["Chat et menu", "Nouveau", "Ancien"],
-  ar: ["تصميم المحادثة والقائمة", "جديد", "قديم"],
+export const layoutNames = { new: "Signature", old: "Classic" };
+export const layoutLabels = {
+  ru: "Дизайн чата и меню",
+  en: "Chat and sidebar",
+  es: "Diseño de chat y menú",
+  fr: "Chat et menu",
+  ar: "تصميم المحادثة والقائمة",
 };
 
 export function NewChatSetting({
@@ -68,7 +63,7 @@ export function NewChatSetting({
   value: NewChatLayout;
   onChange: (choice: NewChatLayout) => void;
 }) {
-  const [label, modern, classic] = labels[useLang()];
+  const label = layoutLabels[useLang()];
   return (
     <div className="ig-start-setting">
       <span>{label}</span>
@@ -81,7 +76,7 @@ export function NewChatSetting({
             aria-pressed={value === option}
             onClick={() => onChange(option)}
           >
-            {option === "new" ? modern : classic}
+            {layoutNames[option]}
           </button>
         ))}
       </div>

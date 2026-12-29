@@ -51,6 +51,8 @@ import { TrailerDialog } from "@/components/Trailer";
 import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
 import { HomeAssistOverlay } from "@/components/assistant/HomeAssistOverlay";
 import { NewChatWelcome } from "@/components/workspace/NewChatWelcome";
+import { LayoutPicker, SignatureNotice } from "@/components/workspace/LayoutPicker";
+import type { NewChatLayout } from "@/lib/chat-layout";
 import { NewChatSetting, useNewChatLayout } from "@/components/workspace/NewChatSetting";
 import { PluginsView } from "@/components/plugins/PluginsView";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
@@ -4471,6 +4473,13 @@ function Index() {
     setSettingsOpen(false);
     openProfileTab(section);
   };
+  const changeChatLayout = (value: NewChatLayout) => {
+    setRailHidden(false);
+    chooseLayout(value);
+    if (!isGuest) {
+      void supabase.from("profiles").update({ new_chat_layout: value }).eq("id", user.id);
+    }
+  };
   const Drawer: typeof NewWorkspaceDrawer = chatLayout === "old" ? WorkspaceDrawer : NewWorkspaceDrawer;
   const newChatVisible = tab === "chat" && messages.length === 0 && !historySelection;
   const pickWelcomePrompt = (prompt: string) => {
@@ -4811,6 +4820,10 @@ function Index() {
                       : "seek-secondary"
                 }
               >
+                {newChatVisible && !localChatTool && chatLayout === "old" && prefsHydrated &&
+                  !isGuest && !needsAccentOnboarding && (
+                    <SignatureNotice key={user.id} owner={user.id} onEnable={() => changeChatLayout("new")} />
+                  )}
                 <AnimatePresence mode="wait">
                   {tab === "chat" &&
                     (messages.length === 0 && historySelection===activeChatId && activeChatId ? (
@@ -5406,13 +5419,7 @@ function Index() {
             isGuest={isGuest}
             usageUid={usageUid}
             initialTab={profileInitialTab}
-            newChatSetting={<NewChatSetting value={chatLayout} onChange={value => {
-              setRailHidden(false);
-              chooseLayout(value);
-              if (!isGuest) {
-                void supabase.from("profiles").update({ new_chat_layout: value }).eq("id", user.id);
-              }
-            }} />}
+            newChatSetting={<NewChatSetting value={chatLayout} onChange={changeChatLayout} />}
             subscription={subscriptionState}
             getToken={getSubscriptionAuthToken}
             onSubscriptionChange={(next) => applySubscriptionState(next, user.id)}
@@ -5478,7 +5485,10 @@ function Index() {
         {user && !isGuest && needsAccentOnboarding && (
           <AccentOnboardingModal
             theme={theme}
-            onConfirm={async (pickedAccent) => {
+            key={user.id}
+            onConfirm={async (pickedAccent, layout) => {
+              setRailHidden(false);
+              chooseLayout(layout);
               setAccent(pickedAccent);
               applyAccent(pickedAccent, theme);
               pendingOnboardingUidRef.current = null;
@@ -5488,6 +5498,7 @@ function Index() {
                   .from("profiles")
                   .update({
                     accent: pickedAccent,
+                    new_chat_layout: layout,
                     needs_accent_onboarding: false,
                     updated_at: new Date().toISOString(),
                   })
@@ -11585,9 +11596,10 @@ function AccentOnboardingModal({
   onConfirm,
 }: {
   theme: "light" | "dark";
-  onConfirm: (accent: AccentId) => void | Promise<void>;
+  onConfirm: (accent: AccentId, layout: NewChatLayout) => void | Promise<void>;
 }) {
   const t = useT();
+  const [layout, setLayout] = useState<NewChatLayout>("new");
   const [picked, setPicked] = useState<AccentId | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -11596,19 +11608,21 @@ function AccentOnboardingModal({
     if (!picked || saving) return;
     setSaving(true);
     try {
-      await onConfirm(picked);
+      await onConfirm(picked, layout);
     } finally {
       setSaving(false);
     }
   };
 
   return (
+    <MemoryDialog.Root open>
+    <MemoryDialog.Content asChild aria-describedby={undefined}>
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 backdrop-blur-md p-4 overflow-y-auto"
+      className="fixed inset-0 z-[80] flex items-start justify-center bg-black/75 backdrop-blur-md p-4 overflow-y-auto"
     >
       <motion.form
         onSubmit={handleSubmit}
@@ -11616,16 +11630,16 @@ function AccentOnboardingModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 8 }}
         transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-md rounded-3xl border border-border bg-background/95 p-6 shadow-2xl backdrop-blur-2xl"
+        className="my-auto w-full max-w-md rounded-3xl border border-border bg-background/95 p-6 shadow-2xl backdrop-blur-2xl"
       >
         <div className="flex items-center gap-3 mb-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)] shrink-0">
             <Palette className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-foreground">
+            <MemoryDialog.Title className="text-base font-bold text-foreground">
               {t("Choose interface accent color")}
-            </h2>
+            </MemoryDialog.Title>
             <p className="text-xs text-muted-foreground">
               {t("Required once during account registration")}
             </p>
@@ -11642,6 +11656,7 @@ function AccentOnboardingModal({
             return (
               <button
                 key={item.id}
+                aria-pressed={isSelected}
                 type="button"
                 onClick={() => {
                   setPicked(item.id);
@@ -11665,6 +11680,10 @@ function AccentOnboardingModal({
           })}
         </div>
 
+        <div className="mb-5">
+          <LayoutPicker value={layout} onChange={setLayout} disabled={saving} />
+        </div>
+
         <button
           type="submit"
           disabled={!picked || saving}
@@ -11674,6 +11693,8 @@ function AccentOnboardingModal({
         </button>
       </motion.form>
     </motion.div>
+    </MemoryDialog.Content>
+    </MemoryDialog.Root>
   );
 }
 

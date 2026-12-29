@@ -76,21 +76,23 @@ const copy = {
   },
 };
 
-const layouts = ["landscape", "origami", "plan"] as const;
+export const greetings = ["landscape", "origami", "plan"] as const;
 
 export function NewChatWelcome({
   theme,
   onPick,
   show,
+  previewLayout,
 }: {
   theme: Theme;
   onPick: (prompt: string) => void;
   show: boolean;
+  previewLayout?: (typeof greetings)[number];
 }) {
   const lang = useLang();
   const text = copy[lang];
   // The parent keys this component by account and new-chat visit, never by draft.
-  const [layout] = useState(() => layouts[Math.floor(Math.random() * layouts.length)]);
+  const [layout] = useState(() => previewLayout ?? greetings[Math.floor(Math.random() * greetings.length)]);
   return (
     <section className="ig-start" data-layout={layout}>
       {layout === "landscape" ? (
