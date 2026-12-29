@@ -4,7 +4,7 @@ import type { WebSearchHit } from "./web-search";
 // provider names. It is lexical retrieval, not a factual or semantic verifier.
 const STOP = new Set((
   "а без в во для до за и из или к ко как какая какие какой кто между мне мы на над не но о об обо от по под при про с со такую у чем чего что это где когда почему " +
-  "найди найдите найти поищи посмотри расскажи расскажите подскажи пожалуйста покажи дай узнать информацию информация сведения данные " +
+  "найди найдите найти поищи поищите посмотри посмотрите расскажи расскажите подскажи подскажите пожалуйста покажи покажите дай дайте узнать информацию информация инфу сведения данные " +
   "a an and are as at be by can do does for from has have how i in into is it me of on or please show tell that the this to what when where which who with would you about find search information " +
   "de del el en la las los un una y et le les du des sur une der die das im und ein eine über"
 ).split(/\s+/));
@@ -50,12 +50,13 @@ function forms(word:string):Set<string> {
 }
 type Term={keys:Set<string>;name:boolean};
 function makeTerms(raw:string):{terms:Term[];extras:Term[]} {
-  const trimmed=raw.replace(/^\s*(?:(?:найди(?:те)?|поищи|посмотри)\s+)?(?:в (?:сети|интернете)|по интернету)(?=\s)/iu," ")
-    .replace(/(?:^|\s)на просторах интернета(?=$|[\s.?!])/giu," ")
-    .replace(/^\s*(?:search\s+(?:the\s+)?(?:web|internet)\s+(?:for\s+)?|look\s+up\s+)/iu," ");
+  const trimmed=raw.trim()
+    .replace(/^(?:(?:пожалуйста|please)\s+)?(?:(?:найди(?:те)?|поищи(?:те)?|посмотри(?:те)?|можешь найти|find|search for)\s+)?(?:в\s+(?:сети|интернете)|по интернету|on the (?:web|internet))(?=\s)/iu," ")
+    .replace(/\s+на просторах интернета[\s.?!]*$/iu," ")
+    .replace(/^\s*(?:search\s+(?:the\s+)?(?:web|internet)\s+(?:for\s+)?|look\s+up\s+|что (?:это )?такое\s+|кто так(?:ой|ая|ие)\s+)/iu," ");
   const tokens=words(trimmed), informative=tokens.filter(w=>!STOP.has(norm(w)));
   const strong:Term[]=[], extras:Term[]=[], seen=new Set<string>();
-  for (const token of informative.slice(0,48)) {
+  for (const token of informative) {
     const word=norm(token);
     if(seen.has(word)) continue;
     seen.add(word);
@@ -92,9 +93,120 @@ function urlKey(url:URL) {
 function withoutPromo(text:string) {
   return text.replace(/(?:подпиш(?:итесь|ись)|подписывай(?:тесь|ся)|follow us|subscribe to (?:us|our))\s+[^.!?\n]{0,100}/giu," ");
 }
-function score(plan:ReturnType<typeof makeTerms>,title:Set<string>,snippet:Set<string>) {
+type Phrase={words:string[];exact:boolean};
+type QueryPlan=ReturnType<typeof makeTerms>&{phrases:Phrase[];excluded:Phrase[];sites:string[];blockedSites:string[];broadNews:boolean};
+function genericNews(raw:string) {
+  const cleaned=raw.trim().replace(/^(?:найди(?:те)?|поищи(?:те)?|find|search for|show)\s+/iu,"")
+    .replace(/[\s.?!]+$/u,"");
+  return /^(?:(?:последние|свежие|главные|актуальные|сегодняшние|latest|recent|top|breaking|daily|current|today|today's|the)\s+)*(?:новости|news|headlines)(?:\s+(?:сегодня|today))?$/iu.test(cleaned);
+}
+const languageIntent = /(?:\b(?:grammar|spelling|declension|pronunciation|etymology|orthography|how to spell|how to pronounce)\b|(?<![\p{L}\p{N}])(?:грамматик[\p{L}]*|правописани[\p{L}]*|орфографи[\p{L}]*|произношени[\p{L}]*|склонени[\p{L}]*|склонять|падеж[\p{L}]*|этимологи[\p{L}]*|как правильно(?:\s+(?:писать|говорить|сказать))?)(?![\p{L}\p{N}]))/iu;
+const languageHeadline = /(?:\b(?:grammar|spelling|declension|pronunciation|etymology|orthography|how to spell|how to pronounce|dictionary entry)\b|(?<![\p{L}\p{N}])(?:грамматик[\p{L}]*|правописани[\p{L}]*|орфографи[\p{L}]*|произношени[\p{L}]*|склонени[\p{L}]*|склонять|падеж[\p{L}]*|этимологи[\p{L}]*|как правильно\s+(?:писать|говорить|сказать))(?![\p{L}\p{N}])|как правильно\s*[:—–-].{0,120}(?<![\p{L}\p{N}])или(?=\s|$|[?]))/iu;
+const QUOTE_END:Record<string,string[]> = {'"':['"'],"«":["»"],"“":["”"],"„":["“","”"]};
+const isOpening=(c:string):boolean=>Object.prototype.hasOwnProperty.call(QUOTE_END,c);
+
+// Keep literal quoted strings and signed operators apart from prose. In
+// particular, OR inside a quoted string does not open a new alternative.
+function chunks(raw:string):string[]|undefined {
+  const tokens:string[]=[];
+  for(let i=0;i<raw.length;){
+    if(/\s/u.test(raw[i])) {i++;continue;}
+    const start=i;
+    while(i<raw.length && !/\s/u.test(raw[i])){
+      if(isOpening(raw[i])){
+        const ends=QUOTE_END[raw[i++]];
+        while(i<raw.length && !ends.includes(raw[i]))i++;
+        if(i===raw.length)return;
+      } else if(/[»”]/u.test(raw[i]))return;
+      i++;
+    }
+    tokens.push(raw.slice(start,i));
+  }
+  return tokens;
+}
+function siteDomain(raw:string):string|undefined {
+  const value=raw.replace(/\.$/u,"").toLowerCase();
+  if(!/^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u.test(value)||value.length>253)return;
+  try {
+    const host=new URL("https://"+value).hostname;
+    if(!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/u.test(host))return;
+    if(host.length>253)return;
+    return host;
+  } catch {return;}
+}
+function parsePlans(raw:string):QueryPlan[]|undefined {
+  if(!raw||raw.length>4096)return;
+  const tokens=chunks(raw);
+  if(!tokens?.length||tokens.length>96)return;
+  const plans:QueryPlan[]=[];
+  let plain:string[]=[],phrases:Phrase[]=[],excluded:Phrase[]=[],sites:string[]=[],blockedSites:string[]=[];
+  const flush=()=>{
+    if(!plain.length&&!phrases.length&&!excluded.length&&!sites.length&&!blockedSites.length)return false;
+    const rawPlain=plain.join(" ");
+    const terms=makeTerms(rawPlain);
+    if(phrases.length) {
+      // A quoted subject supplies the anchor; descriptors remain ranking hints.
+      if(terms.terms.every(t=>Array.from(t.keys).some(k=>DESCRIPTOR.has(k)))) {
+        terms.extras.push(...terms.terms);terms.terms=[];
+      }
+    }
+    plans.push({...terms,phrases,excluded,sites,blockedSites,broadNews:!phrases.length&&genericNews(rawPlain)});
+    plain=[];phrases=[];excluded=[];sites=[];blockedSites=[];
+    return true;
+  };
+  for(const token of tokens){
+    if(token==="OR") {if(!flush()||plans.length>=12)return;continue;}
+    if(token==="AND")continue;
+    const site=token.match(/^(-?)site:(.*)$/iu);
+    if(site){
+      // A malformed or path-qualified site must never turn into an unrestricted
+      // request. Multiple constraints in the same branch are conjunctive.
+      const quoted=site[2].match(/^"([^"]+)"$/u);
+      const host=siteDomain(quoted?quoted[1]:site[2]);
+      if(!host)return;
+      (site[1]?blockedSites:sites).push(host);
+      continue;
+    }
+    const literal=token.match(/^(-?)(["«“„])([\s\S]*)$/u);
+    if(literal){
+      const ends=QUOTE_END[literal[2]];
+      const end=Array.from(literal[3]).findIndex(c=>ends.includes(c));
+      if(end<0)return;
+      const chars=Array.from(literal[3]);
+      if(!/^[.,;:!?]*$/u.test(chars.slice(end+1).join("")))return;
+      const items=words(chars.slice(0,end).join(""));
+      if(!items.length||items.length>64)return;
+      (literal[1]?excluded:phrases).push({words:items,exact:true});
+      continue;
+    }
+    // Do not silently relax complex/ambiguous quote or Boolean group syntax.
+    if(/["«»“”„]/u.test(token)||(tokens.includes("OR")&&/[()]/u.test(token)))return;
+    // A minus attached to a word is an exclusion, not a required concept;
+    // a dash in a hyphenated product name or a signed number is not.
+    if(/^-\p{L}/u.test(token)){
+      const items=words(token.slice(1));
+      if(items.length)excluded.push({words:items,exact:false});
+      continue;
+    }
+    plain.push(token);
+  }
+  if(!flush())return;
+  return plans;
+}
+function phraseIn(tokens:string[],phrase:Phrase):boolean {
+  const length=phrase.words.length;
+  if(length>tokens.length)return false;
+  const keys=phrase.exact?[]:phrase.words.map(w=>forms(w));
+  for(let i=0;i<=tokens.length-length;i++){
+    if(phrase.words.every((q,j)=>phrase.exact
+      ?norm(q)===norm(tokens[i+j])
+      :Array.from(forms(tokens[i+j])).some(k=>keys[j].has(k))))return true;
+  }
+  return false;
+}
+function score(plan:QueryPlan,title:Set<string>,snippet:Set<string>) {
   const {terms,extras}=plan;
-  if(!terms.length) return -1;
+  if(!terms.length) return plan.phrases.length?18:-1;
   let coverage=0,titleCount=0,snippetCount=0;
   for(const term of terms) {
     const a=has(title,term),b=has(snippet,term);
@@ -109,23 +221,41 @@ function score(plan:ReturnType<typeof makeTerms>,title:Set<string>,snippet:Set<s
 }
 
 export function selectNormalSearchHits(query:string, hits:readonly WebSearchHit[], limit=6):{hits:WebSearchHit[];discardedCount:number} {
-  const sites:string[]=[];
-  const raw=query.slice(0,2000).replace(/(?:^|\s)site:([^\s]+)/giu,(_,s:string)=>{
-    sites.push(s.toLowerCase().replace(/\.$/,"")); return " ";
-  });
-  const plans=raw.split(/\s+OR\s+/u).slice(0,6).map(makeTerms);
+  const plans=parsePlans(query);
+  if(!plans)return {hits:[],discardedCount:hits.length};
   const best=new Map<string,{hit:WebSearchHit;score:number;idx:number}>();
+  const wantsLanguage=languageIntent.test(query);
   for (const [idx,hit] of hits.entries()) {
     if(!hit || typeof hit.title!=="string" || typeof hit.snippet!=="string" || typeof hit.url!=="string")continue;
     const url=cleanUrl(hit.url);
-    if(!url || (sites.length && !sites.some(s=>domainMatch(url.hostname,s))))continue;
+    if(!url)continue;
     const headline=withoutPromo(hit.title.slice(0,500)).trim(), excerpt=withoutPromo(hit.snippet.slice(0,1200)).trim();
     if(!headline && !excerpt)continue;
     // Some instant-answer APIs insert the complete request in place of a missing
     // headline; it contributes no title evidence. Provider / URL never score.
     const echo=norm(headline)===norm(query.trim()) && /^(?:найди|поищи|find|search|look up)\s/iu.test(query.trim());
-    const title=evidence(echo?"":headline), snippet=evidence(excerpt);
-    const relevance=Math.max(...plans.map(p=>score(p,title,snippet)));
+    const exposedTitle=echo?"":headline;
+    const title=evidence(exposedTitle), snippet=evidence(excerpt);
+    const ht=words(exposedTitle), st=words(excerpt);
+    const rawTitle=words(hit.title.slice(0,500)), rawSnippet=words(hit.snippet.slice(0,1200));
+    const relevance=Math.max(...plans.map(p=>{
+      if(!p.sites.every(s=>domainMatch(url.hostname,s))||p.blockedSites.some(s=>domainMatch(url.hostname,s)))return -1;
+      if(p.excluded.some(x=>phraseIn(rawTitle,x)||phraseIn(rawSnippet,x)))return -1;
+      if(!p.phrases.every(x=>phraseIn(ht,x)||phraseIn(st,x)))return -1;
+      // A user asking for general news supplied no thematic keyword. A
+      // genuine news-provider result is eligible by intent, not by requiring
+      // every headline to literally say "latest news". Never permit echoes.
+      if(p.broadNews) {
+        const authentic=new Set(["Google News","Bing News","DuckDuckGo News"]).has(hit.source);
+        const titleIsTopic=genericNews(exposedTitle);
+        return authentic&&ht.length>=2&&!titleIsTopic?15+Math.min(st.length,60)/60:-1;
+      }
+      const base=score(p,title,snippet);
+      if(base<0)return -1;
+      const literalBonus=Math.min(3,p.phrases.filter(x=>phraseIn(ht,x)).length*1.5);
+      const grammarPenalty=!wantsLanguage&&languageHeadline.test(exposedTitle)?5:0;
+      return Math.max(.1,base+literalBonus-grammarPenalty);
+    }));
     if(relevance<0)continue;
     const key=urlKey(url), old=best.get(key);
     if(!old||relevance>old.score)best.set(key,{hit,score:relevance,idx});
