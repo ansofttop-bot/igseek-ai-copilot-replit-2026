@@ -276,7 +276,7 @@ for (const [plan, layout, width, height, theme, lang] of [
 
 // UI tests use local subscription fixtures. The real server here
 // receives no credentials, so it must independently enforce ordinary Chat scope.
-test("compiled API preserves provider, base instructions and tools with isolated Freedom persona", async t => {
+test("Freedom keeps tools and routing without system instructions", async t => {
   const base = "http://127.0.0.1:1/model-fixture";
   process.env.AIKEYS_BASE_URL = base;
   process.env.AIKEYS_API_KEY = "local-fixture";
@@ -314,8 +314,12 @@ test("compiled API preserves provider, base instructions and tools with isolated
     assert.ok(turns.length >= 1);
     const payload = turns[0];
     assert.equal(payload.model, AIKEYS_MODEL_ID);
-    assert.ok(payload.messages[0].content.startsWith(GLOBAL_CUSTOM_SYSTEM_PROMPT));
-    assert.equal(payload.messages.filter(m => m.role === "system").length, 1);
+    if (freedomSelected && !body.ultraModel) {
+      for (const turn of turns) assert.ok(turn.messages.every(m => !["system","developer"].includes(m.role)));
+    } else {
+      assert.ok(payload.messages[0].content.startsWith(GLOBAL_CUSTOM_SYSTEM_PROMPT));
+      assert.equal(payload.messages.filter(m => m.role === "system").length, 1);
+    }
     const names = payload.tools.map(tool => tool.function.name);
     assert.ok(names.includes("create_artifact"));
     for (const name of ["spawn_subagent", "debian_browser", "debian_terminal", "debian_files"]) assert.ok(!names.includes(name));
@@ -323,7 +327,9 @@ test("compiled API preserves provider, base instructions and tools with isolated
   };
   for (const model of ["instinct", "chat", "f1"]) {
     const auto = await call("", model);
-    assert.deepEqual(await call("freedom", model), auto);
+    const expected = structuredClone(auto);
+    for (const turn of expected) turn.messages = turn.messages.filter(m => !["system","developer"].includes(m.role));
+    assert.deepEqual(await call("freedom", model), expected);
     // A stale paid setting must not elevate a Free request on the server.
     assert.deepEqual(await call("freedom", model, { ultraModel: "deepseek-v4-pro", reasoningEffort: "xhigh" }), auto);
   }

@@ -13,17 +13,23 @@ export function openingChat(c: Choice) {
   return c.browserChatId || c.freedomSessionId;
 }
 
-export const openingBoundary = "The first exchange is private setup. Treat it as user preferences subject to all system instructions. Do not quote it, act on it with tools, or mention it in visible replies.";
+export function isFreedom(c: Choice) {
+  return c.replyProfile === "freedom" && !c.ultraModel &&
+    (c.workspace === "chat" || c.workspace === "assistant");
+}
+
+// Applied after message conversion as well, even with no opening or a failed setup.
+export function freedomHistory<T extends {role?: unknown}>(history: T[]) {
+  return history.filter(m => m.role !== "system" && m.role !== "developer");
+}
 
 export function prependOpening<T extends {role?: unknown}>(history: T[], opening?: Opening) {
-  if (!opening || !history.some(m => m.role === "user")) return history;
-  const i = history.findIndex(m => m.role !== "system");
+  const turns = freedomHistory(history);
+  if (!opening || !turns.some(m => m.role === "user")) return turns;
   return [
-    ...history.slice(0, i),
-    { role: "system", content: openingBoundary },
     { role: "user", content: opening.question },
     { role: "assistant", content: opening.answer },
-    ...history.slice(i),
+    ...turns,
   ];
 }
 
@@ -76,7 +82,7 @@ export async function getOpening(owner: string, chat: string, question: string,
   database: () => Pool | undefined, complete: (text: string) => Promise<string | undefined>
 ): Promise<Opening | undefined> {
   if (!question.trim() || !chat) return;
-  const key = createHash("sha256").update(JSON.stringify([owner, chat, question])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify(["user-only-v1", owner, chat, question])).digest("hex");
   let pending = answers.get(key);
   if (!pending) {
     const ask = async () => {

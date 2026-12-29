@@ -42,14 +42,18 @@ test("new Freedom chat has a private user/assistant exchange, reused on the next
   assert.equal(calls.length,2);
   assert.equal(calls[0].stream,false);
   assert.equal(calls[0].tools,undefined);
-  assert.deepEqual(calls[0].messages.slice(1),[{role:"user",content:style}]);
-  assert.deepEqual(calls[1].messages.slice(1,3),[{role:"user",content:style},{role:"assistant",content:initialReply}]);
+  assert.deepEqual(calls[0].messages,[{role:"user",content:style}]);
+  assert.deepEqual(calls[1].messages.slice(0,2),[{role:"user",content:style},{role:"assistant",content:initialReply}]);
   await send([firstUser,{role:"assistant",content:visibleReply},{role:"user",content:"Give me an example."}]);
   assert.equal(calls.length,3);
-  assert.deepEqual(calls[2].messages.slice(1,3),[{role:"user",content:style},{role:"assistant",content:initialReply}]);
+  assert.deepEqual(calls[2].messages.slice(0,2),[{role:"user",content:style},{role:"assistant",content:initialReply}]);
   await send([firstUser],false);
   assert.equal(calls.length,4);
   assert.ok(!JSON.stringify(calls[3]).includes(initialReply));
   await send([firstUser],true,"c5f1fc0c-060f-4d24-8cfe-ff6d012baa1c");
   assert.equal(calls.length,6);
+  assert.equal(calls[3].messages[0].role, "system");
+  for (const index of [0,1,2,4,5]) {
+    assert.ok(calls[index].messages.every(m => !["system","developer"].includes(m.role)));
+  }
 });

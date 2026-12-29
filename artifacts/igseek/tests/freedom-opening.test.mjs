@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openingChat, prependOpening, getOpening } from "../src/lib/freedom-opening.ts";
+import { isFreedom, openingChat, prependOpening, getOpening } from "../src/lib/freedom-opening.ts";
 
 test("only an unambiguous Freedom chat gets an opening", () => {
   const request = { workspace: "chat", replyProfile: "freedom", freedomSessionId: "a" };
@@ -26,7 +26,7 @@ test("one generation per owner, chat and file version even under concurrent send
   const wire = prependOpening(visible, pair);
   assert.deepEqual(wire.slice(-3), [{role:"user",content:"start"}, {role:"assistant",content:"start1"},visible[1]]);
   assert.equal(visible.length, 2);
-  assert.equal(prependOpening(visible), visible);
+  assert.deepEqual(prependOpening(visible), [visible[1]]);
 });
 
 test("empty, failed or incomplete setup never inserts a lone prompt and failures can retry", async () => {
@@ -35,4 +35,19 @@ test("empty, failed or incomplete setup never inserts a lone prompt and failures
   assert.equal(await run("hello", async () => { throw Error("offline"); }), undefined);
   assert.equal(await run("hello", async () => " "), undefined);
   assert.equal((await run("hello", async () => "ok")).answer, "ok");
+});
+
+test("Freedom strips all privileged turns even on retries without setup", () => {
+  const turns = [{role:"user", content:"question"}, {role:"assistant", content:"answer"}, {role:"tool", content:"result"}];
+  const mixed = [{role:"system",content:"root"}, turns[0], {role:"developer",content:"extra"}, turns[1], turns[2], {role:"system",content:"retry"}];
+  assert.deepEqual(prependOpening(mixed), turns);
+  assert.deepEqual(prependOpening(mixed, {question:"setup",answer:"ready"}), [
+    {role:"user",content:"setup"}, {role:"assistant",content:"ready"}, ...turns
+  ]);
+  for (const workspace of ["chat", "assistant"]) {
+    assert.equal(isFreedom({workspace, replyProfile:"freedom"}), true);
+    assert.equal(isFreedom({workspace}), false);
+    assert.equal(isFreedom({workspace, replyProfile:"freedom", ultraModel:"other"}), false);
+  }
+  assert.equal(isFreedom({workspace:"engine",replyProfile:"freedom"}), false);
 });

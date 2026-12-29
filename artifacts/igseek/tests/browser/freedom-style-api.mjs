@@ -39,17 +39,14 @@ for (const [workspace, extra] of [
     assert.ok(seen.length > start);
     return seen.slice(start);
   };
-  // Assistant can issue an extra tool-recovery call. Personalization is only
-  // for the ordinary response. Any auxiliary calls must be identical.
   const [auto, ...auxiliary] = await request({});
-  const [freedom, ...otherCalls] = await request({ replyProfile: "freedom" });
-  assert.deepEqual(otherCalls, auxiliary);
+  const calls = await request({ replyProfile: "freedom" });
   assert.ok(auto.messages[0].content.startsWith(GLOBAL_CUSTOM_SYSTEM_PROMPT));
-  assert.equal(freedom.messages.filter(m => ["system", "developer"].includes(m.role)).length, 1);
-  assert.equal(freedom.messages[0].content, auto.messages[0].content);
-  assert.deepEqual(freedom.tools, auto.tools);
-  assert.ok(!JSON.stringify(auto).includes("freedomPersona"));
-  assert.deepEqual(freedom, auto);
+  const expected = structuredClone([auto, ...auxiliary]);
+  if (workspace !== "engine") {
+    for (const turn of expected) turn.messages = turn.messages.filter(m => !["system","developer"].includes(m.role));
+  }
+  assert.deepEqual(calls, expected);
   const conflicting = await request({ replyProfile: "freedom", ultraModel: "qwen4-max" });
   assert.deepEqual(conflicting, [auto, ...auxiliary]);
   assert.deepEqual(await request({}), [auto, ...auxiliary]);
