@@ -10,6 +10,7 @@ export { handleGitHubAuth } from "./routes/api/auth-github";
 export { handleSubscriptionRequest } from "./routes/api/subscription";
 export { handleSyncRequest } from "./routes/api/sync";
 export { handleAssistantBrowserControl } from "./lib/assistant-browser-control";
+export { handleCreatorMe, handleCreatorConsent } from "./lib/creator-access";
 export { handleAssistantRequest } from "./lib/assistant-server";
 export { handleDeviceConnectorRequest } from "./lib/device-connector-server";
 export { handleSpaceRequest } from "./lib/space-server";

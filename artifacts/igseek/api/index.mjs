@@ -230,6 +230,8 @@ const routes = {
   '/api/device-connector': handlers.handleDeviceConnectorRequest,
   '/api/space': handlers.handleSpaceRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
+  '/api/creator/me': handlers.handleCreatorMe,
+  '/api/creator/consent': handlers.handleCreatorConsent,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
         '/api/assistant': handlers.handleAssistantRequest,
