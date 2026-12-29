@@ -1,6 +1,7 @@
 // Bundle only for the disposable VM. No host SDK, cloud credentials, shell or listening port.
 // Commands, arguments and stdout never contain URLs, form input, page text or screenshots.
 import fs from "node:fs/promises";
+import { MAX_BROWSER_UPLOAD_BYTES } from "./workspace-browser-upload";
 import { watch } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,10 +14,10 @@ import {
 const ROOT = "/tmp/igseek-browser";
 const UUID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const MAX_INPUT = 96 * 1024,
+const NORMAL_INPUT = 96 * 1024, MAX_INPUT = Math.ceil(MAX_BROWSER_UPLOAD_BYTES/3)*4 + NORMAL_INPUT,
   MAX_OUTPUT = 550 * 1024;
 const actions = new Set([
-  "open",
+  "open", "new_tab","list_tabs","close_tab","switch_tab","watch_start","watch_status","watch_stop",
   "click",
   "fill",
   "submit_form",
@@ -63,7 +64,7 @@ async function execute(id: string) {
     })();
     if (buf.length > MAX_INPUT) throw Error();
     const p = JSON.parse(buf.toString()) as ChromiumRequest;
-    if (!p || typeof p !== "object" || !actions.has(p.action)) throw Error();
+    if (!p || typeof p !== "object" || !actions.has(p.action) || (p.action!=="manual_upload" && (buf.length>NORMAL_INPUT || p.upload))) throw Error();
     // Scope and all control flags belong to the VM, not the transported request.
     result = await runChromiumBrowser(
       {

@@ -3,7 +3,7 @@
 import { publicUrl } from "./browser-public-network";
 
 type Message = {role:string;content:string};
-export type DirectBrowserCommand = {action:"open"|"screenshot"|"scroll"|"reload"|"back"|"forward"|"close"|"status";url?:string;direction?:"up"|"down"|"left"|"right";pixels?:number};
+export type DirectBrowserCommand = {action:"watch_long_start"|"watch_long_stop"|"watch_long_status"|"open"|"new_tab"|"list_tabs"|"switch_tab"|"close_tab"|"watch_start"|"watch_stop"|"watch_status"|"screenshot"|"scroll"|"reload"|"back"|"forward"|"close"|"status";url?:string;tab_id?:number;direction?:"up"|"down"|"left"|"right";pixels?:number};
 const host = /^(?:https?:\/\/[^\s]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}(?:[/?#][^\s]*)?)$/i;
 function address(text:string) {
   const value=text.trim().replace(/^<|>$/g,"");
@@ -22,6 +22,25 @@ function explicitOpen(text:string) {
 export function directBrowserCommand(text:string, history:Message[], assistant:boolean):DirectBrowserCommand|undefined {
   const raw=text.trim(), url=explicitOpen(raw);
   if(url)return {action:"open",url};
+  // Standalone instructions from the user only, never a site or model.
+  if(assistant){
+    const t=raw.replace(/[.!?]+$/,"").trim();
+    if(/^(?:покажи (?:открытые )?вкладки(?: браузера)?|список вкладок|(?:show|list)(?: open)? tabs)$/iu.test(t))return {action:"list_tabs"};
+    const select=/^(?:переключись на вкладку|перейди (?:на|во?) вкладку|открой вкладку|switch to tab|select tab)\s+#?(\d{1,5})$/iu.exec(t);
+    if(select&&+select[1]>=1&&+select[1]<=10000)return {action:"switch_tab",tab_id:+select[1]};
+    const close=/^(?:закрой вкладку|close tab)\s+#?(\d{1,5})$/iu.exec(t);
+    if(close&&+close[1]>=1&&+close[1]<=10000)return {action:"close_tab",tab_id:+close[1]};
+    const add=/^(?:открой (?:в новой вкладке|новую вкладку)|open (?:a )?new tab)\s+(?:с\s+)?(\S+)$/iu.exec(raw)??/^(?:открой|open)\s+(\S+)\s+(?:в новой вкладке|in (?:a )?new tab)$/iu.exec(raw);
+    if(add){const target=address(add[1]);if(target)return {action:"new_tab",url:target};}
+    const durable=/^(?:следи постоянно за|отслеживай постоянно|постоянно отслеживай|постоянный мониторинг|начни постоянный мониторинг|monitor continuously|monitor in background)\s+(https:\/\/[^\s]+)$/iu.exec(raw);
+    if(durable){const target=address(durable[1]);if(target)return {action:"watch_long_start",url:target};}
+    if(/^(?:статус постоянного мониторинга|статус фонового мониторинга|background monitor status)$/iu.test(t))return {action:"watch_long_status"};
+    if(/^(?:останови постоянный мониторинг|останови фоновый мониторинг|stop background monitoring)$/iu.test(t))return {action:"watch_long_stop"};
+    const watch=/^(?:отслеживай|следи за|начни мониторинг|мониторь|monitor|watch)\s+(https:\/\/[^\s]+)$/iu.exec(raw);
+    if(watch){const target=address(watch[1]);if(target)return {action:"watch_start",url:target};}
+    if(/^(?:статус мониторинга|что изменилось на странице|monitor(?:ing)? status|watch status)$/iu.test(t))return {action:"watch_status"};
+    if(/^(?:останови мониторинг|отмени мониторинг|перестань следить|stop monitoring|stop watch)$/iu.test(t))return {action:"watch_stop"};
+  }
   // This is a standalone instruction, not a question about how screenshots work.
   const normalized=raw.toLowerCase().replace(/[.!?]+$/,"").trim();
   if(normalized.length>120 || /^(?:не\s|не надо|как\s|что\s|почему\s|how\s|don['’]t\s)/i.test(normalized))return;
@@ -61,6 +80,15 @@ export function browserReceiptText(action:string, r:Record<string,unknown>, ru:b
   const err=String(r.code||"");
   if(r.ok!==true){
     const map:Record<string,[string,string]>={
+      browser_watch_scheduler_unavailable:["Фоновый планировщик недоступен или ещё не подтвердил регулярные проверки. Новая задача не создана. Для короткой проверки в текущем сеансе напиши «следи за https://…».","The background scheduler is unavailable or has no verified recent ticks. No new job was created. For a short session watch use “monitor https://…”."],
+      browser_watch_storage_unavailable:["Не удалось проверить хранилище фоновых задач. Статус не подтверждён.","The background job store could not be checked. Status unconfirmed."],
+      browser_watch_long_busy:["У тебя уже есть фоновая проверка. Останови её в исходном диалоге, чтобы начать новую.","You already have a background watch. Stop it in its original dialog before starting another."],
+      browser_watch_target:["Для мониторинга нужна публичная HTTPS-ссылка без параметров и фрагмента.","Use a public HTTPS document URL without query parameters or a fragment."],
+      browser_watch_failed:["Страница не вернула доступный текстовый документ до 512 КиБ. Мониторинг не начался.","No accessible text document under 512 KiB was returned. Monitoring did not start."],
+      browser_watch_busy:["В этом диалоге уже есть мониторинг. Сначала напиши «останови мониторинг».","This dialog already has a watch. Type “stop monitoring” first."],
+      browser_tab_missing:["Вкладка недоступна. Напиши «покажи вкладки», чтобы получить актуальный список.","That tab is unavailable. Type “list tabs” for the current list."],
+      browser_tab_limit:["Открыты шесть вкладок. Закрой ненужную командой «закрой вкладку 2».","Six tabs are open. Close an unused one, for example “close tab 2”."],
+      browser_last_tab:["Это последняя вкладка. Чтобы закрыть сеанс, напиши «закрой браузер».","This is the last tab. Type “close browser” to end the session."],
       browser_download_limit:["Файл больше 8 МиБ. Выбери файл поменьше.","The file exceeds the 8 MiB download limit."],
       browser_download_http:["Сайт не отдал файл. Проверь прямую ссылку.","The site did not return the file. Check the direct URL."],
       browser_download_failed:["Не удалось сохранить файл. Проверь ссылку и имя файла.","Could not save the file. Check the URL and filename."],
@@ -77,6 +105,23 @@ export function browserReceiptText(action:string, r:Record<string,unknown>, ru:b
       browser_cancelled:["Действие прервано или не успело завершиться.","The action was cancelled or timed out."],
     };
     return (map[err]??["Браузер не смог выполнить действие. Попробуй обновить страницу или открыть сайт заново.","The browser could not complete the action. Try refreshing or reopening the site."])[ru?0:1];
+  }
+  if(action==="list_tabs"){
+    const rows=Array.isArray(r.tabs)?r.tabs.slice(0,6):[];
+    return rows.length?rows.map(t=>{
+      const safe=(v:unknown)=>String(v||"").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069<>*_`\[\]#]/g," ").trim().slice(0,100);
+      return String(Number(t.id))+ ". "+(safe(t.title)||safe(t.origin)||(ru?"Пустая вкладка":"Blank tab"))+(t.active?(ru?" (активна)":" (active)"):"");
+    }).join("\n"):(ru?"Нет открытых вкладок.":"No open tabs.");
+  }
+  if(action==="close_tab")return ru?"Вкладка закрыта.":"Tab closed.";
+  if(action.startsWith("watch_")){
+    const w=r.watch as {state?:string;checks?:number;changes?:number;errors?:number}|undefined;
+    if(!w||w.state==="none")return action.startsWith("watch_long_")?(ru?"В этом диалоге нет фонового мониторинга.":"No background watch in this dialog."):(ru?"В этом сеансе нет мониторинга.":"No watch in this session.");
+    if(action==="watch_long_start")return ru?"Ссылка поставлена на фоновую проверку раз в 15 минут на 24 часа, даже после закрытия браузера. Первая проверка ещё не выполнена. Для результата: «статус постоянного мониторинга». Для отмены: «останови постоянный мониторинг».":"Queued a background check every 15 minutes for 24 hours, independent of the browser session. First check pending. Type “background monitor status” or “stop background monitoring”.";
+    const details=ru?`Проверок: ${w.checks??0}, изменений документа: ${w.changes??0}, ошибок: ${w.errors??0}.`:`Successful checks: ${w.checks??0}; document changes: ${w.changes??0}; errors: ${w.errors??0}.`;
+    if(action==="watch_start")return ru?"Первая проверка прошла. Проверяю публичный документ каждую минуту до 10 минут, пока жив сеанс. Результат: «статус мониторинга». Отмена: «останови мониторинг».":"First check succeeded. Checking the public document every minute for up to 10 minutes while this session lasts. Type “monitor status” or “stop monitoring”.";
+    const labels:Record<string,[string,string]>={paused:["Нет свежих подтверждений работы планировщика.","No recent scheduler heartbeat."],running:["Мониторинг идёт.","Monitoring is active."],stopped:["Мониторинг остановлен.","Monitoring stopped."],complete:["Мониторинг завершён.","Monitoring complete."],failed:["Мониторинг завершён с ошибкой.","Monitoring ended with an error."]};
+    return (labels[w.state||""]??["Статус неизвестен.","Unknown status."])[ru?0:1]+" "+details;
   }
   if(action==="close")return ru?"Браузер закрыт.":"Browser closed.";
   if(action==="status" && r.reason==="expired")return ru?"Срок сеанса браузера истёк.":"The browser session expired.";

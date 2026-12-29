@@ -9,6 +9,7 @@ import { AssistantError, defaultSettings, encrypt, initStore, list, localClock, 
 import { accessToken, assertGoogleIdentity, beginGoogle, disconnectGoogle, finishGoogle, oauthConfigured } from "./google";
 import { briefing, buildPlan, draft, inbox, workspacePreview } from "./intelligence";
 import { executePlan, savePlan, withReviewRevision } from "./execution";
+import {isDurableWatchConfigured} from "./dialog-watch";
 import { backgroundTick, backgroundEnabled, pushConfigured, pushKey, savePush } from "./background";
 
 const Input=z.object({action:z.enum(["status","briefing","inbox","draft","plan","savePlan","execute","settings","connect","disconnect","push"]),data:z.record(z.string(),z.unknown()).default({})});
@@ -34,7 +35,7 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
       if (request.method !== "GET") return json(405,{error:"Method not allowed"});
       const secret = process.env.CRON_SECRET;
       if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return json(401,{error:"Unauthorized"});
-      if (!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) {
+      if (!backgroundEnabled() || (!isDurableWatchConfigured() && (!oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()))) {
         return json(503,{error:"Background delivery is not configured"});
       }
       await backgroundTick();

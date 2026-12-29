@@ -77,6 +77,13 @@ export function publicUrl(raw: string): URL {
   checkHost(url.hostname);
   return url;
 }
+// A watch repeats a request, so disallow credentials, query strings, and
+// fragments and require TLS before allocating a browser/worker.
+export function publicWatchUrl(raw:string): URL {
+  const url=publicUrl(raw);
+  if(url.protocol!=="https:"||url.search||url.hash)throw Error("Invalid watch target.");
+  return url;
+}
 export async function resolvePublicHost(host: string): Promise<string> {
   const name = checkHost(host);
   if (net.isIP(name)) return name;

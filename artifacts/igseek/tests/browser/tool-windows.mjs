@@ -21,13 +21,16 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-for (const [width, height, theme, reduced] of [
+for (const [width, height, theme, reduced, layout = "new"] of [
+  [390, 844, "dark", false, "old"],
   [393, 852, "dark", false], [1280, 800, "light", false], [320, 562, "light", true],
 ]) test(`tool surfaces ${width}×${height}, ${theme}, motion ${reduced ? "off" : "on"}`, async t => {
   const ctx = await browser.newContext({viewport:{width,height}, hasTouch:width<600, isMobile:width<600,
     locale:"ru-RU", colorScheme:theme, reducedMotion:reduced?"reduce":"no-preference", serviceWorkers:"block"});
   t.after(() => ctx.close());
-  await ctx.addInitScript(theme => {
+  await ctx.addInitScript(({theme,layout}) => {
+    localStorage.setItem("igseek:new-chat-layout:tool_windows_fixture",layout);
+    localStorage.setItem("igseek:local_db:profiles",JSON.stringify({tool_windows_fixture:{id:"tool_windows_fixture",theme,lang:"ru",defaults_v2_migrated:true,new_chat_layout:layout}}));
     localStorage.setItem("igseek:theme",theme);
     localStorage.setItem("igseek:local_user",JSON.stringify({uid:"tool_windows_fixture",email:"test@example.invalid",displayName:"QA",token:"fixture"}));
     localStorage.setItem("igseek:has_logged_in","1");
@@ -35,7 +38,7 @@ for (const [width, height, theme, reduced] of [
     localStorage.setItem("igseek:lang","ru");
     window.toolWindowAnimations=[];
     document.addEventListener("animationstart",e=>{if(e.target.matches(".ig-summary-sheet,.ig-summary-overlay,.seek-picker"))window.toolWindowAnimations.push(e.animationName);});
-  },theme);
+  },{theme,layout});
   let requests=0;
   await ctx.route("**/*",route=>{
     const url=new URL(route.request().url());
@@ -112,7 +115,7 @@ for (const [width, height, theme, reduced] of [
   });
   assert.ok(dimensions.x>=-1 && dimensions.y>=-1 && dimensions.right<=width+1 && dimensions.bottom<=height+1);
   assert.ok(dimensions.scrollable && dimensions.fits);
-  assert.equal(dimensions.bg,theme==="light"?"rgb(255, 255, 255)":"rgb(17, 17, 17)");
+  assert.equal(dimensions.bg,theme==="light"?"rgb(255, 255, 255)":layout==="old"?"rgb(17, 17, 17)":"rgb(0, 0, 0)");
   if(shotDir)await page.screenshot({path:join(shotDir,`receipt-${width}.png`)});
   await body.evaluate(el=>{el.scrollTop=el.scrollHeight;});
   assert.ok(await body.evaluate(el=>el.scrollTop>0));

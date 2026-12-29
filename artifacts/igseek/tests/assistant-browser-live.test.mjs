@@ -56,6 +56,15 @@ test("real Chromium: JS, observed controls, isolation, navigation, JPEG and canc
   };
   const lookup=(r,label)=>{const item=r.elements.find(e=>e.label===label); assert.ok(item,label);return item.index;};
   let current=await run(a,"open",{url:origin+"/lesson"});
+  await run(a,"new_tab",{url:origin+"/second"});
+  const tabs=await run(a,"list_tabs");
+  assert.deepEqual(tabs.tabs.map(t=>[t.id,t.active,t.title]),[[1,false,"Reading exercise"],[2,true,"Next chapter"]]);
+  assert.equal((await run(a,"switch_tab",{tab_id:1})).title,"Reading exercise");
+  await run(a,"close_tab",{tab_id:2},{dialogAction:"user"});
+  assert.deepEqual((await run(a,"list_tabs")).tabs.map(t=>t.id),[1]);
+  assert.equal((await executeAssistantBrowser(a,{action:"switch_tab",tab_id:2})).code,"browser_tab_missing");
+  assert.equal((await executeAssistantBrowser(a,{action:"close_tab",tab_id:1},{dialogAction:"user"})).code,"browser_last_tab");
+  assert.equal((await executeAssistantBrowser(b,{action:"list_tabs"})).code,"browser_no_session");
   assert.match(current.text,/JS ready: new/);
   current=await run(a,"fill",{element_index:lookup(current,"Word"),value:"volcano"});
   current=await run(a,"click",{element_index:lookup(current,"Remember word")});

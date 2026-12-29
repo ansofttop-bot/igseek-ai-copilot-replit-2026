@@ -172,6 +172,11 @@ test("explicit backend opt-in, per-owner private transport and bounded lifetime"
     JSON.stringify(f.cmds),
     /example\.com|private fixture content|local-account/,
   );
+  const upload={name:"sample.csv",mime:"text/csv",origin:"https://forms.example",base64:Buffer.alloc(110_000,65).toString("base64")};
+  assert.equal((await call(a,"manual_upload",{upload})).ok,true);
+  assert.deepEqual(f.payloads.at(-1),{action:"manual_upload",upload});
+  assert.equal((await call(a,"fill",{upload})).code,"invalid_browser_arguments");
+  assert.doesNotMatch(JSON.stringify(f.cmds),/forms\.example|sample\.csv|QUFB/);
   assert.equal((await call(b, "extract")).code, "browser_no_session");
   assert.equal((await call(a, "close")).ok, true);
   assert.equal(f.handles.size, 0);

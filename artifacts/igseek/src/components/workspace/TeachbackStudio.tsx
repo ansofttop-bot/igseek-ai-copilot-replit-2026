@@ -87,7 +87,7 @@ export default function TeachbackStudio({ru,close,restoreFocus}:Props){
   const graded=prediction&&verdict!==null&&schema?gradeTeachPrediction(schema.fields,cards,prediction,verdict):null;
   return <Dialog.Root open onOpenChange={v=>{if(!v)close();}}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/55"/>
-    <Dialog.Content data-testid="tb-studio" onOpenAutoFocus={e=>{e.preventDefault();heading.current?.focus();}} onCloseAutoFocus={e=>{e.preventDefault();restoreFocus();}}
+    <Dialog.Content data-tool-window="" data-testid="tb-studio" onOpenAutoFocus={e=>{e.preventDefault();heading.current?.focus();}} onCloseAutoFocus={e=>{e.preventDefault();restoreFocus();}}
       onPaste={e=>e.stopPropagation()} onDragOver={e=>e.stopPropagation()} onDrop={e=>e.stopPropagation()}
       className="fixed inset-x-0 bottom-0 z-[81] mx-auto flex max-h-[94dvh] w-full max-w-[43rem] min-w-0 flex-col overflow-hidden rounded-t-[1.5rem] border border-border bg-background text-foreground shadow-2xl sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-h-[88dvh] sm:w-[min(94vw,43rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border p-3 sm:px-5">

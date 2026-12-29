@@ -14,6 +14,8 @@ export const toolNames = [
   "web_search",
   "deep_research",
   "find_web_image",
+  "engine_infer_json_type",
+  "engine_check_contrast",
   "convert_units",
   "analyze_data",
   "optimize_schedule",

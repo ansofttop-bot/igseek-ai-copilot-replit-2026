@@ -1,7 +1,9 @@
+import { acceptRecommendation, declinesTabRecommendations, explicitlyRequestsTab, recommendationTool, recommendedTabFor } from "@/lib/tab-recommendation";
 import { serveCanon } from "../../lib/canon-server";
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
 import { GUIDED_LANGUAGE, isGuidedChatBody } from "../../lib/guided-choices";
-import { compoundToolIntent, CompoundReceipts, requestsBrowserDownload } from "../../lib/compound-tool-turn";
+import { workspaceOffersTool } from "../../lib/chat-workspace-tools";
+import { compoundToolIntent, CompoundReceipts, requestsBrowserDownload, type CompoundTool } from "../../lib/compound-tool-turn";
 import { ANALYZE_DATA_TOOL, runAnalyzeData } from "../../lib/analyze-data";
 import { receiptHits, type ResearchHit } from "../../lib/research-notebook";
 import { MICRO_TOOL_PROMPT, parseMicroTool, calculateMicroTool, initialMicroValues } from "../../lib/micro-tool";
@@ -93,7 +95,8 @@ import {
 import { isBrowserChatId } from "../../lib/space-chat-import";
 import { directBrowserCommand, browserIntent, browserReceiptText } from "../../lib/browser-intent";
 import { representativeBrowserReceipt } from "../../lib/browser-effect-receipts";
-import { DEBIAN_BROWSER_TOOL, verifiedBrowserOwner, verifiedBrowserScope, verifiedChatBrowserScope, engineBrowserScope, browserActionName, executeAssistantBrowser } from "../../lib/assistant-browser-tool";
+import { DEBIAN_BROWSER_TOOL, verifiedBrowserOwner, verifiedBrowserScope, engineBrowserScope, browserActionName, executeAssistantBrowser } from "../../lib/assistant-browser-tool";
+import { ENGINE_TYPE_TOOL, ENGINE_CONTRAST_TOOL, inferEngineType, checkEngineContrast, engineDocsQuery } from "../../lib/engine-build-tools";
 import { CONVERT_UNITS_TOOL, runConvertUnits } from "../../lib/convert-units";
 import { runScheduleScenarioTool, SCHEDULE_SCENARIO_LANGUAGE } from "../../lib/schedule-scenario";
 import { OPTIMIZE_SCHEDULE_TOOL } from "../../lib/optimize-schedule";
@@ -513,24 +516,6 @@ const REFUSAL_TOOL = {
         alternative: { type: "string" },
       },
       required: ["action", "reason", "alternative"],
-    },
-  },
-};
-
-const TAB_TRANSITION_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "suggest_tab_transition",
-    description: "Show an interactive switch button ONLY when user asks to open the dedicated UI tab: 'engine' (live preview IDE), 'flow' (Plans inside Assistant; label it Assistant: Plans), or 'library' (Library UI). For bash/Linux commands, files, or web browsing, use debian_terminal / debian_files / debian_browser directly.",
-    parameters: {
-      type: "object",
-      properties: {
-        target_tab: { type: "string", enum: ["engine", "flow", "library", "saved"] },
-        title: { type: "string" },
-        reason: { type: "string" },
-        suggested_prompt: { type: "string" },
-      },
-      required: ["target_tab", "title", "reason"],
     },
   },
 };
@@ -1109,6 +1094,15 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
   return new Response(stream,{headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-store, no-transform","x-accel-buffering":"no"}});
 }
 
+// Classify an actual export request, not instructions about how to use ZIP.
+const asksForZip = (text: string) => {
+  const action = /(?:созда|собер|сдела|выгруз|сохран|прикреп|упаку|запаку|пришл|отправ|скинь|отда|скача|передай|дай|\bbuild\b|\bcreate\b|\bdownload\b|\battach\b|\bsend\b|\bexport\b|\bpack\b|\bshare\b)/i;
+  const informational = /^(?:что такое|как (?:мне |самостоятельно )?(?:созда|собра|выгруз|сдела|прикреп|скача)|what (?:is|are)\b|how (?:to|do i|can i)\b)/i;
+  const denied = /(?:\b(?:cancel|abort)\b|\b(?:do not|don['’]t|never|not)\s+(?:build|create|download|attach|send|export|pack|share)\b|(?:^|\s)(?:отмени|отставить|не\s+(?:надо|нужно|созда|собир|сдела|выгруж|прикреп|отправ|скачи|присыл)))/i;
+  return /(?:\bzip\b|(?:^|[^а-яё])зип(?:[^а-яё]|$))/i.test(text) &&
+    action.test(text) && !informational.test(text.trim()) && !denied.test(text);
+};
+
 export async function handleChatPost(request: Request): Promise<Response> {
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
@@ -1185,9 +1179,24 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
         const rawUserTurn = [...cleanMessages].reverse().find(m => m.role === "user")?.content ?? "";
         const lastUserMessage = stripImageDataUrls(rawUserTurn);
+        const engineDocsOnly = isEngineRequest && !!engineDocsQuery(lastUserMessage);
         const visualPrompt = currentVisualRequest(rawUserTurn);
-        const browserDownload = !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && requestsBrowserDownload(visualPrompt);
-        const compoundIntent = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode ? compoundToolIntent(visualPrompt) : null;
+        const hasAgentWorkspace = isAssistantRequest || isEngineRequest;
+        const browserDownload = hasAgentWorkspace && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && requestsBrowserDownload(visualPrompt);
+        const requestedCompound = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode ? compoundToolIntent(visualPrompt) : null;
+        // Preserve independent Chat stages without granting a private OS workspace.
+        const chatStages = new Set<CompoundTool>();
+        if (requestedCompound && !hasAgentWorkspace) for (const name of requestedCompound) {
+          if (workspaceOffersTool("chat", name)) chatStages.add(name);
+          else if (name === "share_workspace_file" && !requestsBrowserDownload(visualPrompt)) chatStages.add("create_artifact");
+        }
+        // A request for a file alone is fulfilled by an ordinary artifact. Explicit
+        // operating-system steps are never counted as completed in the receipt.
+        const skippedAgentStages = !hasAgentWorkspace && !!requestedCompound &&
+          ["debian_browser","debian_terminal","spawn_subagent","share_workspace_zip"].some(n=>requestedCompound.has(n as CompoundTool));
+        // Do not synthesize the supposed output of an unavailable operation.
+        if (skippedAgentStages) chatStages.delete("create_artifact");
+        const compoundIntent = hasAgentWorkspace ? requestedCompound : chatStages.size ? chatStages : null;
         const castRequest = !compoundIntent && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode &&
           !parsed.councilMode && !parsed.userAttachments?.length && !parsed.webSearch &&
           isCastText(rawUserTurn, CAST_LIMITS.topic) && !isChinaSensitive(lastUserMessage) ? castIntent(visualPrompt) : null;
@@ -1195,19 +1204,26 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const precedingUser = cleanMessages.filter(m=>m.role==="user").at(-2);
         const previousVectorPrompt = precedingUser ? currentVisualRequest(precedingUser.content) : "";
         const vectorFollowup = !isolatedTurn && !parsed.enhancePrompt && isVectorSceneEdit(visualPrompt,previousVectorPrompt);
-        const vectorRequested = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
+        const vectorRequested = !engineDocsOnly && !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
 
         const hasEditableImageContext =
           Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) ||
           Boolean(parsed.userAttachments?.some(a => a.dataUrl?.startsWith("data:image/"))) ||
           cleanMessages.some(m => m.role === "user" && m.content.includes("](data:image/"));
         const visualIntent = chatVisualIntent(visualPrompt, parsed.imageMode, hasEditableImageContext);
-        const directBrowser = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
+        const directBrowser = !engineDocsOnly && !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
           ? directBrowserCommand(visualPrompt, cleanMessages, isAssistantRequest) : undefined;
+        const chatNeedsAgent = !hasAgentWorkspace && !isolatedTurn && !parsed.imageMode && !parsed.enhancePrompt && !parsed.councilMode &&
+          (Boolean(directBrowser) || asksForZip(visualPrompt) && !requestedCompound || (requestedCompound ? !chatStages.size :
+            !asksForDocumentOutput(visualPrompt) && (isTerminalActionRequest(visualPrompt) || isExplicitDelegation(visualPrompt))));
         const canUseVisual = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
         const directPhoto = canUseVisual ? visualIntent.photo : null;
         const directImage = canUseVisual && visualIntent.direct;
-        if (!keyvault24Key && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
+        const routeOrigin = isEngineRequest ? "engine" : isAssistantRequest ? "assistant" : "chat";
+        const routeTarget = isolatedTurn || compoundIntent || research || interactiveRequest || castRequest === "explicit" || vectorRequested || parsed.enhancePrompt || parsed.imageMode || parsed.councilMode
+          ? null : recommendedTabFor(routeOrigin, visualPrompt);
+        const directRecommendation=!!routeTarget && explicitlyRequestsTab(visualPrompt);
+        if (!keyvault24Key && !directRecommendation && !chatNeedsAgent && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
           return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
         }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
@@ -1245,6 +1261,18 @@ export async function handleChatPost(request: Request): Promise<Response> {
               "x-accel-buffering": "no",
             },
           });
+        }
+
+        if (chatNeedsAgent) {
+          const reason = /[а-яё]/i.test(visualPrompt)
+            ? "Браузер, терминал и субагенты доступны в Kitsun, а не в обычном чате. Никаких действий не выполнено."
+            : "Browser, terminal and subagent actions are available in Kitsun, not in ordinary chat. No action was performed.";
+          const suggestion = declinesTabRecommendations(visualPrompt) ? "" :
+            `event: tab_transition_event\ndata: ${JSON.stringify({targetTab:"assistant"})}\n\n`;
+          // A recommendation is optional, never an implicit mode switch,
+          // navigation, launch or transfer of the conversation.
+          return new Response(`${suggestion}event: delta\ndata: ${JSON.stringify(reason)}\n\nevent: done\ndata: 1\n\n`,
+            {headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-store"}});
         }
 
         if(castRequest==="explicit") {
@@ -1374,11 +1402,22 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 stopKeepAlive();
               }
             };
+            let routeShown = false, routeFailed = false, hasReply = false;
+            const showRoute = (called: unknown) => {
+              const card = acceptRecommendation(routeTarget,called,routeShown);
+              if (!card || streamAbort.signal.aborted) return false;
+              routeShown=true; emitFrame("tab_transition_event",JSON.stringify(card)); return true;
+            };
             const send = (event: string, data: string) => {
               // Providers can emit prose before a tool call (or even without
               // making one). For an explicit workspace download never stream
               // that unverified claim or allow it into saved chat history.
               if ((compound || downloadOutcome || deferTerminalText || deferDelegationText) && (event === "delta" || event === "reasoning")) return;
+              if (event === "delta") hasReply = true;
+              if (event === "error" || event === "stream_warning") routeFailed = true;
+              // Some providers ignore optional tool calls. Only add the same local, inert
+              // recommendation to a successful ordinary response with a strong intent match.
+              if (event === "done" && routeTarget && hasReply && !routeFailed && !routeShown) showRoute(routeTarget);
               emitFrame(event, data);
             };
             const safeClose = () => {
@@ -1393,6 +1432,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
             const startTool = createToolReporter(send, streamAbort.signal);
             sendComment("connected");
+            if (routeTarget && directRecommendation) {
+              // No model, network action, or forced navigation for an explicit local route.
+              const finish=startTool("suggest_tab_transition");
+              finish(showRoute(routeTarget)); send("done","1"); safeClose(); return;
+            }
             keepAliveTimer = setInterval(() => {
               sendComment("ping");
             }, 2500);
@@ -1467,16 +1511,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(создай|сделай|подготовь|экспортируй|упакуй|упаков|запакуй|запаков|положи|запиши|выгрузи|оформи|скинь|дай|отдай|пришли|сформируй|собери).{0,40}(файл|артефакт|документ|отч[её]т|таблиц|json|yaml|архив|скачиваем|сайт|лендинг|\.[a-z0-9]{1,5}\b)|сохрани.{0,30}(как файл|в файл|файлом)|в\s+виде\s+файла|как\s+файл|в\s+файл|файлом\b|файл\s+с\s+кодом|код\s+в\s+файл|скачай|скачать\s+файл|артефакт|artifact|downloadable\s+file|(create|pack|save|put|export|write|package|wrap).{0,24}(file|artifact|document|spreadsheet)|as\s+a\s+file|into\s+a\s+file|(напиши|создай|сделай|сгенерируй|набросай|разработай|собери|write|build|create|make|generate|code).{0,40}(программ\w*|скрипт\w*|приложени\w*|игр[уыа]\b|веб-?страниц\w*|страниц[уы]\b|сайт\w*|лендинг\w*|калькулятор\w*|бот[ау]?\b|парсер\w*|утилит\w*|модул\w*|библиотек\w*|компонент\w*|program|script|app|application|game|web\s*page|landing\s*page|calculator|bot|parser|utility|component|tool)|(напиши|создай|сделай|сгенерируй|write|build|create|generate).{0,30}(код|code).{0,24}(на\s+|in\s+)?(c\+\+|cpp|c#|python|питон|js|javascript|ts|typescript|html|css|rust|go|golang|java|kotlin|swift|php|ruby|bash|sh|sql)/i.test(
                 intentProbeText,
               );
-            const asksForZip = (text: string) => {
-              const action = /(?:созда|собер|сдела|выгруз|сохран|прикреп|упаку|запаку|пришл|отправ|скинь|отда|скача|передай|дай|\bbuild\b|\bcreate\b|\bdownload\b|\battach\b|\bsend\b|\bexport\b|\bpack\b|\bshare\b)/i;
-              const informational = /^(?:что такое|как (?:мне |самостоятельно )?(?:созда|собра|выгруз|сдела|прикреп|скача)|what (?:is|are)\b|how (?:to|do i|can i)\b)/i;
-              const denied = /(?:\b(?:cancel|abort)\b|\b(?:do not|don['’]t|never|not)\s+(?:build|create|download|attach|send|export|pack|share)\b|(?:^|\s)(?:отмени|отставить|не\s+(?:надо|нужно|созда|собир|сдела|выгруж|прикреп|отправ|скачи|присыл)))/i;
-              return /(?:\bzip\b|(?:^|[^а-яё])зип(?:[^а-яё]|$))/i.test(text) &&
-                action.test(text) && !informational.test(text.trim()) && !denied.test(text);
-            };
             const previousUser = cleanMessages.filter(message => message.role === "user").at(-2);
             const explicitTerminalContinuation = /^(?:(?:пожалуйста,?\s*)?(?:используй(?:те)?|сделай\s+через)\s+(?:(?:свой|собственный|встроенный)\s+)?терминал|(?:please\s+)?use\s+(?:(?:your|the)\s+)?terminal)[.!?\s]*$/iu.test(lastUserMessage.trim());
-            const wantsWorkspaceZip = !research && !isEngineRequest && (compoundIntent?.has("share_workspace_zip") || asksForZip(lastUserMessage) ||
+            const wantsWorkspaceZip = !research && isAssistantRequest && (compoundIntent?.has("share_workspace_zip") || asksForZip(lastUserMessage) ||
               (explicitTerminalContinuation && Boolean(previousUser && asksForZip(stripImageDataUrls(previousUser.content)))));
             const wantsWebSearch =
               compoundIntent?.has("web_search") || effectiveWebSearch ||
@@ -1493,27 +1530,23 @@ export async function handleChatPost(request: Request): Promise<Response> {
               /(уведомл|пуш|push|напомн|таймер|будильн|разбуд|оповест|пришли.{0,18}(уведомл|пуш|напомин)|поставь.{0,16}(таймер|будильн|напомин)|через\s+\d+\s*(сек|мин|час|дн|sec|min|hour)|в\s+\d{1,2}[:.]\d{2}|notify|notification|alert\b|remind\b|alarm\b|timer\b|ping\s+me)/i.test(
                 intentProbeText,
               );
-            const wantsDebianTerminal = compoundIntent?.has("debian_terminal") ||
+            const wantsDebianTerminal = hasAgentWorkspace && (compoundIntent?.has("debian_terminal") ||
               /(терминал|консол[ьи]|командн\w*\s+строк|linux|линукс|debian|дебиан|bash|shell|шелл|выполни\s+команд|запусти\s+(скрипт|код|команд|python|питон|node)|проверь\s+(код|скрипт|в\s+терминале|на\s+линукс)|посчитай\s+(через|на)\s+(python|питон|код)|uname\b|ls\s+-|cat\s+|grep\s+|curl\s+|python3?\s+|node\s+-e|run\s+(command|script|bash|shell|python|node|in\s+terminal)|execute\s+(command|code|script)|debian\s+terminal)/i.test(
                 intentProbeText,
-              );
-            const wantsDebianFiles =
+              ));
+            const wantsDebianFiles = hasAgentWorkspace && (
               wantsDebianTerminal ||
               /(файлов\w*\s+(менеджер|систем)|workspace|воркспейс|создай\s+(папк|директори|каталог)|список\s+файлов|покажи\s+файлы|прочитай\s+файл|удали\s+файл|переименуй\s+файл|перемести\s+файл|file\s+manager|list\s+files|read\s+file|write\s+file|create\s+folder|mkdir\b)/i.test(
                 intentProbeText,
-              );
-            const wantsWorkspaceFile = !research && !isEngineRequest && (compoundIntent?.has("share_workspace_file") || (!wantsWorkspaceZip && wantsDebianFiles &&
+              ));
+            const wantsWorkspaceFile = !research && isAssistantRequest && (compoundIntent?.has("share_workspace_file") || (!wantsWorkspaceZip && wantsDebianFiles &&
               (asksForDocumentOutput(visualPrompt) || (explicitTerminalContinuation && Boolean(previousUser && asksForDocumentOutput(currentVisualRequest(previousUser.content)))))));
-            const wantsDebianBrowser = browserDownload || compoundIntent?.has("debian_browser") || Boolean(directBrowser) ||
+            const wantsDebianBrowser = hasAgentWorkspace && (browserDownload || compoundIntent?.has("debian_browser") || Boolean(directBrowser) ||
               browserIntent(lastUserMessage, cleanMessages, isAssistantRequest) ||
-              (isShortFollowup && browserIntent(intentProbeText, cleanMessages, isAssistantRequest));
-            const wantsTabTransition =
-              !wantsDebianTerminal &&
-              /(engine|энжин|движок|live preview|предпросмотр|full.?stack|фуллстек|ide\b|веб-приложени|flow\b|флоу|воркфлоу|assistant plans|планы (ассистента|помощника)|автономн.{0,14}агент|открой библиотек|open library|вкладк.{0,14}(библиотек|engine|flow|saved)|сохран[её]нн)/i.test(
-                intentProbeText,
-              );
+              (isShortFollowup && browserIntent(intentProbeText, cleanMessages, isAssistantRequest)));
+            const wantsTabTransition = !!routeTarget;
 
-            const needsLibraryPrefetch = !compound && (isEngineRequest || wantsLibrary || hasFileTranslatorContext);
+            const needsLibraryPrefetch = !engineDocsOnly && !compound && (isEngineRequest || wantsLibrary || hasFileTranslatorContext);
 
             // Ordinary text turns do not need auth, subscription, library or memory
             // queries on the critical path before the model can start generating.
@@ -1570,8 +1603,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
               if(kind==="microtool"&&complexProjectIntent(visualPrompt)) {
                 // No automatic tab change or false successful creation receipt.
                 const reason=say("This needs a full project with server-side functionality, not a local widget.","Для этого нужна полноценная разработка с серверной логикой, а не локальный виджет.");
-                if(!isAssistantRequest)send("tab_transition_event",JSON.stringify({id:"engine_"+crypto.randomUUID(),targetTab:"engine",title:say("Open Engine","Открыть Engine"),reason,suggestedPrompt:visualPrompt.slice(0,2000)}));
-                emitReply(reason+" "+say("Continue in Engine to build the full project. I have not created or deployed it.","Предлагаю продолжить в Engine. Проект ещё не создан и не опубликован."));send("done","1");safeClose();return;
+                const maySuggest=!declinesTabRecommendations(visualPrompt);
+                if (maySuggest) send("tab_transition_event",JSON.stringify({targetTab:"engine"}));
+                emitReply(reason+" "+(maySuggest
+                  ? say("Continue in Engine to build the full project. I have not created or deployed it.","Предлагаю продолжить в Engine. Проект ещё не создан и не опубликован.")
+                  : say("I haven't created or deployed the project.","Проект не создан и не опубликован.")));send("done","1");safeClose();return;
               }
               const finish=startTool(featureActivities[kind]);
               const fail=(reason:string)=>{finish(false);emitReply(reason);};
@@ -1618,14 +1654,14 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const browserOwner = verifiedBrowserOwner(authed);
             const browserScope = isEngineRequest ? engineBrowserScope(browserOwner) : isAssistantRequest
               ? verifiedBrowserScope(browserOwner, parsed.browserThreadId)
-              : verifiedChatBrowserScope(browserOwner, parsed.browserChatId);
+              : undefined;
             // Straightforward browser instructions must execute even if the selected
             // model ignores tools or is unavailable. The receipt, not prose, is authoritative.
-            if (directBrowser) {
+            if (hasAgentWorkspace && directBrowser) {
               const ru = /[а-яё]/i.test(lastUserMessage) || !/[a-z]/i.test(lastUserMessage.replace(/https?:\/\/.*|www\..*/i,""));
               const run = async (args: Record<string,unknown>) => {
                 const finish = startTool("debian_browser", browserActionName(args.action));
-                const receipt = await executeAssistantBrowser(browserScope, args, {dialogAction:"user",signal:operationSignal,workspaceScope:browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
+                const receipt = await executeAssistantBrowser(browserScope, args, {dialogAction:"user",signal:operationSignal,workspaceScope:isAssistantRequest && !String(args.action).startsWith("watch_long_") ? browserScope : browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
                 finish(receipt.ok === true);
                 return receipt;
               };
@@ -2028,10 +2064,10 @@ ${memoryRowsForPrompt
             const fileHandoff = (wantsWorkspaceFile || (compound && wantsWorkspaceZip)) && verifiedWorkspaceOwner ? beginFileHandoff(verifiedWorkspaceOwner) : undefined;
             // Documents are generated in a new private scope for this turn,
             // ZIP retains its account scope; ordinary workspaces stay unchanged.
-            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : verifiedWorkspaceOwner);
+            const chatToolScope = fileHandoff?.scope ?? (chatArchiveOwner ? chatWorkspaceOwnerScope(chatArchiveOwner) : isAssistantRequest ? browserScope : verifiedWorkspaceOwner);
             // The thread id is only a namespace, never proof of ownership.
             let engineBrowserUsed = false;
-            const browserTask = !compound && (browserDownload || browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true)) && !vectorRequested;
+            const browserTask = hasAgentWorkspace && !compound && (browserDownload || browserIntent(lastUserMessage, cleanMessages, isAssistantRequest, true)) && !vectorRequested;
             const supportsTools = !isEngineRequest;
             const wantsCalendarTool =
               wantsCalendar &&
@@ -2047,14 +2083,14 @@ ${memoryRowsForPrompt
               /(субагент|подагент|делегируй|распредели.{0,16}задач|subagent|sub-agent|delegate|parallel agent)/i.test(
                 intentProbeText,
               );
-            const activeTools: HfTool[] = research ? [] : vectorRequested ? [VECTOR_ANIMATION_TOOL, ...(wantsWebSearch && !isEngineRequest ? [WEB_SEARCH_TOOL] : [])] : isEngineRequest
-              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, ...(browserScope ? [DEBIAN_BROWSER_TOOL] : []), SPAWN_SUBAGENT_TOOL]
+            const candidates: HfTool[] = engineDocsOnly ? [WEB_SEARCH_TOOL] : research ? [] : vectorRequested ? [VECTOR_ANIMATION_TOOL, ...(wantsWebSearch && !isEngineRequest ? [WEB_SEARCH_TOOL] : [])] : isEngineRequest
+              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, ...(browserScope ? [DEBIAN_BROWSER_TOOL] : []), SPAWN_SUBAGENT_TOOL, ENGINE_TYPE_TOOL, ENGINE_CONTRAST_TOOL, CONVERT_UNITS_TOOL]
               : supportsTools
                 ? [
                     ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
                       ? [FILE_TRANSLATOR_TOOL]
                       : []),
-                    ...((wantsArtifact || (parsed.workspace === "chat" && asksForDocumentOutput(lastUserMessage))) && !wantsWorkspaceZip && !wantsWorkspaceFile ? [ARTIFACT_TOOL] : []),
+                    ...((compoundIntent?.has("create_artifact") || wantsArtifact || (parsed.workspace === "chat" && asksForDocumentOutput(lastUserMessage))) && !wantsWorkspaceZip && !wantsWorkspaceFile ? [ARTIFACT_TOOL] : []),
                     ...(fileHandoff ? [SHARE_WORKSPACE_FILE_TOOL] : []),
                     ...(wantsWorkspaceZip && chatArchiveOwner ? [SHARE_WORKSPACE_ZIP_TOOL] : []),
                     ...(wantsImageGen ? [IMAGE_TOOL] : []),
@@ -2067,7 +2103,6 @@ ${memoryRowsForPrompt
                     ...(wantsLibrary ? [SEARCH_AND_READ_LIBRARY_TOOL] : []),
                     ...(wantsMemory ? [MANAGE_MEMORY_TOOL, MEMORY_TOOL] : []),
                     ...(wantsRefusalCheck ? [REFUSAL_TOOL] : []),
-                    ...(wantsTabTransition ? [TAB_TRANSITION_TOOL] : []),
                     ...(wantsWebSearch ? [WEB_SEARCH_TOOL] : []),
                     ...(compoundIntent?.has("deep_research") ? [DEEP_RESEARCH_TOOL] : []),
                     ...(compoundIntent?.has("create_microtool") ? [COMPOUND_MICROTOOL_TOOL] : []),
@@ -2080,6 +2115,8 @@ ${memoryRowsForPrompt
                   ]
                 : [];
 
+            const activeTools = candidates.filter(t => workspaceOffersTool(parsed.workspace, t.function.name));
+            if (!engineDocsOnly && routeTarget && workspaceOffersTool(parsed.workspace,"suggest_tab_transition")) activeTools.push(recommendationTool(routeTarget));
             if(compound) {
               // No implicit unrelated Gmail/Calendar/account operations on a
               // compound research turn; only explicitly named capabilities.
@@ -2090,7 +2127,7 @@ ${memoryRowsForPrompt
               }
             }
             const libraryCatalogBlock =
-              libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
+              !engineDocsOnly && libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
                 ? sanitizeTextForApi(`\n\nUSER LIBRARY CATALOG (files, documents, reports, plan artifacts & images currently available in the shared Library — use search_and_read_library or translate_file_with_deepseek to read full content):\n${libraryItems
                     .slice(0, 25)
                     .map((item) => {
@@ -2143,13 +2180,13 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             }
             // Match instructions to perform an operation, not “what is a terminal?”,
             // examples in attachments or a terminal mentioned in an earlier turn.
-            const asksTerminalAction = explicitTerminalContinuation || isTerminalActionRequest(visualPrompt);
+            const asksTerminalAction = hasAgentWorkspace && (explicitTerminalContinuation || isTerminalActionRequest(visualPrompt));
             let downloaded = false;
             let downloadError: Record<string, unknown> | undefined;
             const finishToolReply = (prose: string) => {
               if(compound) {
                 const ru=/[а-яё]/i.test(lastUserMessage);
-                const complete = compound.complete() && (!browserDownload || downloaded) && Boolean(prose.trim()) && !operationSignal.aborted && !incompleteToolFollowup;
+                const complete = !skippedAgentStages && compound.complete() && (!browserDownload || downloaded) && Boolean(prose.trim()) && !operationSignal.aborted && !incompleteToolFollowup;
                 const status = complete ? "" : (ru ? "Работа выполнена частично. Ниже указаны результаты проверенных действий." : "The task is partial. See the verified actions below.");
                 let result = prose.trim();
                 if (browserDownload && !downloaded) {
@@ -2159,7 +2196,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 } else if (browserDownload && compound.requested.has("debian_terminal") && !terminal.passed) {
                   result = ru ? "Файл скачан. Выполнение команды не подтверждено." : "The file downloaded. Command execution was not confirmed.";
                 }
-                const answer=[result,(!result ? compound.partialEvidence(ru) : ""),status,
+                const missingAgent = skippedAgentStages ? (ru ? "Шаги, требующие инструментов помощника, не выполнялись. Их можно продолжить в Kitsun." : "Steps requiring agent tools were not run. Continue those in Kitsun.") : "";
+                const answer=[result,(!result ? compound.partialEvidence(ru) : ""),status,missingAgent,
                   !complete || compound.requested.size > 4 ? compound.summary(ru) : ""].filter(Boolean).join("\n\n");
                 emitFrame("delta",JSON.stringify(answer));return answer;
               }
@@ -3036,6 +3074,9 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               if(browserTask && browserScope) conversationMessages.push({role:"system",content:"The same private Chromium page belongs to this conversation across turns. Continue on its current page: inspect it before navigation unless the user requested a new URL. Never close it when finishing a task. Use debian_browser now, before reporting any browser action. Do not say that you opened, clicked, scrolled, captured or read a page unless the tool receipt confirms it. Return control requests to the user. If a browser action fails, report precisely what failed. Use observed numbered controls and screenshots."});
               // Prefetch may add the photo fallback or remove a completed web
               // search. Authorize exactly the catalog actually sent to this round.
+              if (!hasAgentWorkspace && requestedCompound && [...requestedCompound].some(n => !workspaceOffersTool("chat", n))) {
+                conversationMessages.push({role:"system",content:"Ordinary Chat cannot operate an interactive browser, terminal, OS files or subagents. Complete only available independent stages. Name any remaining blocked stage and suggest Kitsun. Do not claim execution or substitute a guessed result."});
+              }
               if(compound)conversationMessages.push({role:"system",content:compound.guidance()+" Separate search queries by source/topic, use actual receipts for browser verification and numerical inputs, create source files and attach each requested file. Do not send a completion notification before other stages are attempted. If some stages fail, describe the useful evidence and partial work anyway."});
               const activeToolNames = new Set(activeTools.map((tool) => tool.function.name));
               deferTerminalText = asksTerminalAction || (wantsDebianTerminal && activeToolNames.has("debian_terminal"));
@@ -3539,8 +3580,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   } else if (tc.function.name === "web_search") {
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string };
-                      const query = String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
-                      if (!query || ++webSearchCalls>(compound?12:6)) throw new Error("Missing query or search limit reached");
+                      const query = isEngineRequest ? engineDocsQuery(lastUserMessage) : String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
+                      if (!query || ++webSearchCalls>(isEngineRequest?1:compound?12:6)) throw new Error("Missing query or search limit reached");
                       send("web_search", JSON.stringify({ query }));
                       const { results, groundedSummary } = await webSearch(query,operationSignal);
                       followupMessages.push({
@@ -4257,29 +4298,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                   } else if (tc.function.name === "suggest_tab_transition") {
                     try {
-                      const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
-                        target_tab?: "engine" | "flow" | "library" | "saved";
-                        title?: string;
-                        reason?: string;
-                        suggested_prompt?: string;
-                      };
-                      const transitionPayload = {
-                        id: tc.id,
-                        targetTab: parsedArgs.target_tab || "engine",
-                        title: parsedArgs.title || "Open dedicated workspace",
-                        reason: parsedArgs.reason || "This request requires tools from a dedicated workspace tab",
-                        suggestedPrompt: parsedArgs.suggested_prompt || lastUserMessage,
-                      };
-                      send("tab_transition_event", JSON.stringify(transitionPayload));
-                      followupMessages.push({
-                        role: "tool",
-                        tool_call_id: tc.id,
-                        content: JSON.stringify({
-                          ok: true,
-                          target_tab: transitionPayload.targetTab,
-                          message: `Интерактивная кнопка перехода во вкладку «${transitionPayload.targetTab}» показана пользователю в чате. Теперь обязательно объясни пользователю границы возможностей текстового чата (почему нельзя полноценно собрать/запустить или выгрузить проект прямо здесь в обычном тексте) и предложи нажать на появившуюся кнопку перехода.`,
-                        }),
-                      });
+                      const args = parseToolArgsSafe(tc.function.arguments) as {target_tab?:unknown};
+                      const ok = showRoute(args.target_tab);
+                      followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(ok
+                        ? {ok:true,status:"suggested",target_tab:routeTarget,navigated:false,data_transferred:false}
+                        : {ok:false,error:"No matching recommendation available or it was already shown."})});
                     } catch (e) {
                       followupMessages.push({
                         role: "tool",
@@ -4412,7 +4435,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     const result = await executeAssistantBrowser(browserScope, parseObjectToolArgs(tc.function.arguments), {
                       dialogAction: isEngineRequest ? undefined : "model",
                       signal: operationSignal,
-                      workspaceScope: chatToolScope ?? authed?.id,
+                      workspaceScope: isAssistantRequest ? chatToolScope : (chatToolScope ?? authed?.id),
                       onPreview: (frame) => send("browser_preview", JSON.stringify(frame)),
                     });
                     const action = browserActionName(parseObjectToolArgs(tc.function.arguments).action);
@@ -4422,6 +4445,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     browserReceipts.push({action,result});
                     followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
+                  } else if (isEngineRequest && (tc.function.name===ENGINE_TYPE_TOOL.function.name || tc.function.name===ENGINE_CONTRAST_TOOL.function.name)) {
+                    const args=parseObjectToolArgs(tc.function.arguments);
+                    const result=tc.function.name===ENGINE_TYPE_TOOL.function.name?inferEngineType(args):checkEngineContrast(args);
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
                   } else if (tc.function.name === "convert_units") {
                     const result = runConvertUnits(parseObjectToolArgs(tc.function.arguments));
                     if (result.ok && currentOutcome.toolCalls.length === 1) {
@@ -4450,10 +4477,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     return;
                   }
                   const name = tc.function.name;
-                  if (!isToolName(name) || !offered.has(name)) {
+                  if (!isToolName(name) || !offered.has(name) || !workspaceOffersTool(parsed.workspace, name)) {
                     chain.remember(tc.id, name, null);
                     if(compound && isToolName(name) && compound.requested.has(name as any))compound.record(name,false);
-                    if (name === "debian_terminal") { terminal.failed++; deferTerminalText = true; }
+                    if (hasAgentWorkspace && name === "debian_terminal") { terminal.failed++; deferTerminalText = true; }
                     followupMessages.push({
                       role: "tool",
                       tool_call_id: tc.id,

@@ -113,7 +113,7 @@ export function CameraCapture({
         if (!open) close();
       }}
     >
-      <DialogContent
+      <DialogContent data-tool-window=""
         overlayClassName="z-[119]"
         className="z-[120] max-h-[92dvh] w-[calc(100%-1rem)] overflow-y-auto rounded-2xl p-4"
       >
