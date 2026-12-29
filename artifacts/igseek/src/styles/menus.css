@@ -210,6 +210,22 @@ html :is(.seek-menu, .seek-picker, .ig-model-sheet) button:focus-visible,
   font-weight: 550;
 }
 .ig-model-sheet header button { background: transparent; }
+/* Use Auto's alpha channel verbatim, including the cutouts in the fox. */
+.ig-freedom-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  -webkit-mask: url("/fox/fox-logo.png") center / contain no-repeat;
+  mask: url("/fox/fox-logo.png") center / contain no-repeat;
+  background: linear-gradient(125deg, #56606f 12%, #bbc3ce 37%, #747f90 55%, #aeb8c7 72%, #505a68 90%);
+}
+:root.dark .ig-freedom-logo {
+  background: linear-gradient(125deg, #8c97a8 12%, #f9fbff 37%, #aab4c3 55%, #e8ecf3 72%, #8793a3 90%);
+}
+@media (forced-colors: active) {
+  .ig-freedom-logo { forced-color-adjust: none; background: ButtonText !important; }
+}
+.ig-model-sheet .ig-profile-heading { padding: 4px 12px; font-weight: 550; }
 .ig-model-sheet .seek-choice-icon { color: var(--ig-ui-secondary); }
 .ig-model-sheet .seek-choice-links { border-color: var(--ig-ui-edge); }
 .ig-model-sheet .seek-choice-body { scroll-padding-block: 8px; }

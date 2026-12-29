@@ -3,7 +3,7 @@ import { TabRecommendationCard } from "@/components/workspace/TabRecommendationC
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { engineDocsQuery } from "@/lib/engine-build-tools";
 import { EngineBuildTools } from "@/components/workspace/EngineBuildTools";
-import { isValidUltraModelId } from "@/lib/deepseek-models";
+import { canSelectModelChoice, FREEDOM_PROFILE, resolveModelChoice } from "@/lib/model-choice";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
@@ -808,14 +808,15 @@ function Index() {
   const [lang, setLang] = useState<LangCode>(readStoredLang);
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
-  const [ultraModel, setUltraModelState] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem("igseek:ultra_model")?.trim();
-      return isValidUltraModelId(saved) ? saved : "";
-    } catch { return ""; }
+  const [modelChoice, setModelChoice] = useState(() => {
+    try { return localStorage.getItem("igseek:ultra_model") ?? ""; } catch { return ""; }
   });
-  const setUltraModel = (next: string) => {
-    setUltraModelState(next);
+  const { ultraModel, freedomSelected } = resolveModelChoice(modelChoice);
+  const modelName = MODELS.find(item => item.id === model)?.name ?? "IGseek";
+  const modelLabel = freedomSelected ? FREEDOM_PROFILE.name : modelName;
+  const selectModelChoice = (next: string) => {
+    if (!canSelectModelChoice(next, subscriptionState.isUltra)) return;
+    setModelChoice(next);
     try { localStorage.setItem("igseek:ultra_model", next); } catch {}
   };
   const [effort, setEffortState] = useState<EffortLevel>(() => {
@@ -4545,7 +4546,7 @@ function Index() {
         ru={lang==="ru"} close={()=>setTeachback(null)} restoreFocus={()=>composerRef.current?.form?.querySelector<HTMLButtonElement>("button.seek-plus")?.focus({preventScroll:true})}/></Suspense>}
       {playbook && playbookInScope && <Suspense fallback={null}><PlaybookStudio key={JSON.stringify([playbook.owner,playbook.chat])}
         ru={lang==="ru"} canAsk={!!subscriptionFirebaseAuth.currentUser && !isGuest && !subscriptionFirebaseAuth.currentUser.isAnonymous && subscriptionFirebaseAuth.currentUser.uid===user.id}
-        modelLabel={(subscriptionState.isUltra && ultraModel ? ultraModel : MODELS.find(m=>m.id===model)?.name || "IGseek") + (playbookFreeBasic ? " · Free · Low" : "")}
+        modelLabel={(subscriptionState.isUltra && ultraModel ? ultraModel : modelLabel) + (playbookFreeBasic ? " · Free · Low" : "")}
         timeoutMs={subscriptionState.isPro && (effort==="medium" || effort==="high" || effort==="xhigh") ? 90_000 : 30_000}
         request={submitPlaybook} close={()=>setPlaybook(null)} restoreFocus={()=>composerRef.current?.form?.querySelector<HTMLButtonElement>("button.seek-plus")?.focus({preventScroll:true})}/></Suspense>}
       {revisionSource && revisionInScope && <ReplyRevisionLab key={JSON.stringify([revisionSource.owner,revisionSource.chat,revisionSource.id])}
@@ -4755,6 +4756,7 @@ function Index() {
                 menu={showMenu}
                 holdMenu={() => setHomeAssistOpen(true)}
                 chooseModel={showModel}
+                freedomSelected={freedomSelected}
                 wave={() => go("wave")}
                 actions={messages.length ? chatActions : undefined}
               />
@@ -4906,6 +4908,7 @@ function Index() {
                               lang={lang}
                               model={model}
                               ultraModel={ultraModel}
+                              freedomSelected={freedomSelected}
                               effort={subscriptionState.isPro ? effort : "low"}
                               onOpenPro={() => openProfileTab("subscription")}
                               controlsHost={foxControlsHost}
@@ -5268,7 +5271,7 @@ function Index() {
                     ) : null
                   }
                   model={
-                    (MODELS.find((m) => m.id === model)?.name || "IGseek").replace("IGseek ", "") +
+                    modelLabel.replace("IGseek ", "") +
                     " · " +
                     (agent === "universal"
                       ? (() => {
@@ -5341,13 +5344,14 @@ function Index() {
         isUltra={Boolean(subscriptionState.isUltra)}
         model={model}
         ultraModel={ultraModel}
+        freedomSelected={freedomSelected}
         effort={subscriptionState.isPro ? effort : "low"}
         agent={agent}
         models={MODELS}
         agents={AGENTS}
         onClose={() => setModelSheetOpen(false)}
         onSelectModel={(next) => setModel(next as ModelId)}
-        onSelectUltraModel={setUltraModel}
+        onSelectModelChoice={selectModelChoice}
         onSelectEffort={setEffort}
         onSelectAgent={(next) => setAgent(next as AgentId)}
         onOpenPro={() => openProfileTab("subscription")}

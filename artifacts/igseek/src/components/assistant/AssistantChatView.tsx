@@ -1,3 +1,4 @@
+import { FREEDOM_PROFILE } from "@/lib/model-choice";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
@@ -167,6 +168,7 @@ type AssistantChatProps = {
   lang: string;
   model: string;
   ultraModel?: string;
+  freedomSelected?: boolean;
   effort: EffortLevel;
   onOpenPro: () => void;
   controlsHost: HTMLElement | null;
@@ -196,6 +198,7 @@ function AssistantThreadView({
   lang,
   model,
   ultraModel = "",
+  freedomSelected = false,
   effort,
   onOpenPro,
   controlsHost,
@@ -960,7 +963,7 @@ function AssistantThreadView({
 
   const activeEffort = isPro ? effort : "low";
   const modelDisplayName =
-    (model === "f1" ? "F1" : model === "chat" ? "Chat" : "Instinct") +
+    (freedomSelected ? FREEDOM_PROFILE.shortName : model === "f1" ? "F1" : model === "chat" ? "Chat" : "Instinct") +
     " · " +
     (activeEffort === "xhigh"
       ? "Max"
