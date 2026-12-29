@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { TEN_YEAR_TERM } from "./subscription-term";
+import { TEN_YEAR_TERM, LIFETIME_TERM } from "./subscription-term";
 export { normalizeLicenseKey, isValidLicenseKeyFormat } from "./license-key-format";
 
 export type LicenseKeyTier = "pro" | "ultra";
@@ -278,7 +278,16 @@ export const CUSTOM_DURATION_KEY_HASHES: ReadonlyMap<string, number> = new Map([
  * Pre-registered SHA-256 hashes for IGseek Ultra license keys mapped to exact duration in days.
  * Plaintext keys are never bundled in source code.
  */
+// Single owner-issued gift for the confirmed new account only. The key
+// itself is never in the code; other accounts cannot redeem its digest.
+const OWNER_BOUND_LIFETIME_ULTRA_HASH = "5483e9edd78736113cc132002c572d591d3f763cc53c1e380152e0c84c4d85e7";
+// Compare an exact UID hash without publishing the recipient identifier.
+const OWNER_BOUND_LIFETIME_ULTRA_UID_SHA256 = "241c331b78b7046cc147bc2bae7dafc05490175ed5528390f821d6ddbc19cd36";
+export const isOwnerBoundLifetimeUltraKey = (hash: string) => hash === OWNER_BOUND_LIFETIME_ULTRA_HASH;
+export const matchesOwnerBoundLifetimeUltraUid = (uid: string) => crypto.createHash("sha256").update(uid, "utf8").digest("hex") === OWNER_BOUND_LIFETIME_ULTRA_UID_SHA256;
+export const isOwnerBoundLifetimeUltraTxn = (txnId: string) => txnId === `key_${OWNER_BOUND_LIFETIME_ULTRA_HASH.slice(0,12)}`;
 export const ULTRA_LICENSE_KEY_HASHES: ReadonlyMap<string, number> = new Map([
+  [OWNER_BOUND_LIFETIME_ULTRA_HASH, LIFETIME_TERM],
   // 2026-12-29: one owner-requested ten-year Ultra key. SHA-256 only.
   ["b9752ff3063cafe86a41cd153f645898a54c572d8bc2b68ef5f668cb31d89131", TEN_YEAR_TERM],
   // 2026-12-21: one-time Ultra keys.
