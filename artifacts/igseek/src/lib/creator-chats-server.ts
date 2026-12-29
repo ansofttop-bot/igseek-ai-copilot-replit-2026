@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
-import {getPostgresPool,withUserRlsTransaction} from "../db/postgres";
+import {getCreatorPool} from "./creator-storage";
+import type {PoolClient} from "pg";
 import {requireCreatorCapability,CreatorAccessError} from "./creator-access";
 import {creatorChatCapability,creatorChatKinds,isCreatorDraftId,type CreatorChatKind,type CreatorPublicationDraft,type CreatorThread} from "./creator-chat-contract";
 
@@ -10,7 +11,7 @@ const TABLES=["threads","drafts"];
 const qualified=TABLES.map(t=>SCHEMA+"."+t);
 let ready:Promise<void>|undefined;
 async function migratePrivateStore(){
- const db=await getPostgresPool().connect();
+ const db=await getCreatorPool().connect();
  try{
   await db.query("BEGIN");
   await db.query("SET LOCAL statement_timeout = '8000ms'");
@@ -45,9 +46,24 @@ async function migratePrivateStore(){
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}
 }
 async function init(){ready??=migratePrivateStore().catch(e=>{ready=undefined;throw e;});await ready;}
+// The selected creator-only pool also owns the private DDL above. Do not mix
+// direct/general pools, and never query the existing Space tables.
+async function withCreatorTransaction<T>(owner:string,fn:(db:PoolClient)=>Promise<T>):Promise<T>{
+ if(!owner||owner!==owner.trim()||owner.length>128)throw new CreatorChatError(403,"Unavailable");
+ const db=await getCreatorPool().connect();
+ try{
+  await db.query("BEGIN");
+  await db.query("SET LOCAL statement_timeout = '8000ms'");
+  await db.query("SELECT set_config('app.current_user_id',$1,true)",[owner]);
+  const result=await fn(db);
+  await db.query("COMMIT");
+  return result;
+ }catch(error){try{await db.query("ROLLBACK");}catch{}throw error;}finally{db.release();}
+}
+
 async function thread(owner:string,kind:CreatorChatKind,capabilities:readonly string[]){
  await init();
- return withUserRlsTransaction(owner,async db=>{
+ return withCreatorTransaction(owner,async db=>{
   // Fixed, idempotent rows only. Existing normal user chats are never queried.
   const allowed=creatorChatKinds.filter(k=>capabilities.includes(creatorChatCapability[k]));
   if(!allowed.includes(kind))throw new CreatorChatError(403,"Unavailable");
@@ -59,13 +75,13 @@ async function thread(owner:string,kind:CreatorChatKind,capabilities:readonly st
 }
 async function commit(owner:string,previous:CreatorThread,next:CreatorThread){
  await init();
- return withUserRlsTransaction(owner,async db=>{
+ return withCreatorTransaction(owner,async db=>{
   const result=await db.query("UPDATE igseek_creator_chats_v1.threads SET revision=$3,messages=$4::jsonb,updated_at=now() WHERE owner_id=$1 AND kind=$2 AND revision=$5",[owner,previous.kind,next.revision,JSON.stringify(next.messages),previous.revision]);
   return result.rowCount===1;
  });
 }
 async function saveDraft(owner:string,kind:"idea"|"post",text:string):Promise<CreatorPublicationDraft>{
- await init();return withUserRlsTransaction(owner,async db=>{
+ await init();return withCreatorTransaction(owner,async db=>{
   const id=randomUUID();const row=(await db.query("INSERT INTO igseek_creator_chats_v1.drafts(owner_id,id,kind,text) VALUES($1,$2,$3,$4) RETURNING created_at",[owner,id,kind,text])).rows[0];
   return {id,kind,text,version:1,createdAt:new Date(row.created_at).toISOString()};
  });
@@ -74,7 +90,7 @@ async function saveDraft(owner:string,kind:"idea"|"post",text:string):Promise<Cr
  * Drafts are immutable; edits always receive a different UUID. */
 export async function getCreatorPublicationDraft(ownerId:string,kind:"idea"|"post",draftId:string):Promise<CreatorPublicationDraft|null>{
  if(!isCreatorDraftId(draftId)||(kind!=="idea"&&kind!=="post"))return null;
- await init();return withUserRlsTransaction(ownerId,async db=>{
+ await init();return withCreatorTransaction(ownerId,async db=>{
   const row=(await db.query("SELECT text,created_at FROM igseek_creator_chats_v1.drafts WHERE owner_id=$1 AND id=$2 AND kind=$3",[ownerId,draftId,kind])).rows[0];
   return row?{id:draftId,kind,text:row.text,version:1,createdAt:new Date(row.created_at).toISOString()}:null;
  });
