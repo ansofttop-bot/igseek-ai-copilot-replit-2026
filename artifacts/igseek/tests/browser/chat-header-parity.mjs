@@ -25,6 +25,7 @@ for(const [width,height,lang,theme] of [[320,740,"ru","dark"],[360,800,"ru","dar
     t.after(()=>ctx.close());
     await ctx.addInitScript(({lang,theme})=>{
       localStorage.setItem("igseek:local_user",JSON.stringify({uid:"local_composer_parity",email:"composer@example.invalid",displayName:"Fixture",token:"fixture-only"}));
+      localStorage.setItem("igseek:new-chat-layout:local_composer_parity", "old");
       for(const [k,v] of Object.entries({clean_slate_v6:"1",has_logged_in:"1",lang,theme,accent:"default"}))localStorage.setItem("igseek:"+k,v);
       // Exercise the real speech hook with a deterministic local recognizer
       // callback, never the microphone or a remote transcription provider.

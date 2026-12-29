@@ -27,6 +27,7 @@ for (const [width,mode] of [[393,"no-preference"],[1080,"reduce"]]) test("model 
   await ctx.addInitScript(()=>{
     if(localStorage.getItem("igseek:local_user"))return;
     localStorage.setItem("igseek:local_user",JSON.stringify({uid:"guest",email:"guest@example.invalid",displayName:"Guest",token:"fixture"}));
+    localStorage.setItem("igseek:new-chat-layout:guest", "old");
     for(const [k,v] of Object.entries({clean_slate_v6:"1",has_logged_in:"1",lang:"en",theme:"dark"}))localStorage.setItem("igseek:"+k,v);
     const date="2026-01-01T10:00:00Z";
     localStorage.setItem("igseek:guest-store",JSON.stringify({chats:[{id:"fixture",title:"Restored conversation",updated_at:date,is_saved:false,project_id:null}],messages:{fixture:[

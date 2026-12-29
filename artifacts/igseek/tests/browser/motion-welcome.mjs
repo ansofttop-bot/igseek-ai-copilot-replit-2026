@@ -30,6 +30,7 @@ for (const [width, height, lang, theme, reducedMotion] of [
   await ctx.addInitScript(({lang,theme})=>{
     const uid="local_welcome_motion";
     localStorage.setItem("igseek:local_user", JSON.stringify({uid,email:"motion@example.invalid",displayName:"Motion",token:"fixture"}));
+    localStorage.setItem("igseek:new-chat-layout:" + uid, "old");
     for (const [key,value] of [["clean_slate_v6","1"],["has_logged_in","1"],["lang",lang],["theme",theme],["accent","default"]])
       localStorage.setItem("igseek:"+key,value);
     window.__welcomeEvents=[];

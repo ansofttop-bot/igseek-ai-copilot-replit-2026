@@ -1,0 +1,251 @@
+/* Shared only by the new welcome, navigation and integrations. */
+:root {
+  --start-font: "IGseek Public Inter", Arial, sans-serif;
+  --start-bg: #fff;
+  --start-ink: #111113;
+  --start-muted: #525258;
+  --start-subtle: #65656e;
+  --start-panel: #f5f5f7;
+  --start-raised: #fff;
+  --start-line: #dedee4;
+  --start-accent: #e40019;
+  --start-on-accent: #fff;
+  --start-link: #d60016;
+  --start-logo: url("/new-chat/logo-light.png");
+}
+:root.dark {
+  --start-bg: #000;
+  --start-ink: #f6f6f7;
+  --start-muted: #bcbcc2;
+  --start-subtle: #aeaeb6;
+  --start-panel: #151517;
+  --start-raised: #242426;
+  --start-line: #343437;
+  --start-link: #ff5968;
+  --start-logo: url("/new-chat/logo-dark.png");
+}
+:root[data-accent]:not([data-accent="default"]) {
+  --start-accent: var(--brand);
+  --start-on-accent: var(--brand-on);
+  --start-link: color-mix(in srgb, var(--brand) 38%, var(--start-ink));
+}
+.ig-workspace-logo {
+  display: inline-flex;
+  align-items: center;
+  font: 680 1.25rem/1.1 var(--start-font);
+  letter-spacing: -.05em;
+  gap: 8px;
+  white-space: nowrap;
+}
+.ig-workspace-logo::before {
+  content: "";
+  flex: none;
+  width: 1.5em;
+  aspect-ratio: 1;
+  background: var(--start-logo) center/contain no-repeat;
+}
+.seek-shell[data-page="chat"][data-chat-layout="new"] {
+  background: var(--start-bg);
+  padding-top: max(16px, env(safe-area-inset-top));
+
+  & > .seek-head {
+    flex: none;
+    width: min(calc(100% - 32px), 480px);
+    min-height: 58px;
+    margin: 0 auto;
+    border-radius: 999px;
+    border: 1px solid #e6e6ea;
+    background: var(--start-raised);
+    padding: 6px;
+    box-shadow: 0 8px 22px #14141c10, 0 2px 6px #14141c05;
+    color: var(--start-ink);
+    font-family: var(--start-font);
+  }
+  & > .seek-head :is(.seek-round, .seek-model-trigger, .seek-actions > button):enabled {
+    color: inherit;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    &::before { content: none !important; }
+    &:hover { background: var(--start-panel); }
+  }
+  & > .seek-head .seek-actions > button.seek-wave:enabled {
+    color: var(--start-on-accent);
+    background: var(--start-accent);
+    &:hover { filter: brightness(.92); }
+  }
+  & > .seek-head :is(.seek-wave, .seek-round) svg { width: 22px; height: 22px; stroke-width: 1.8; }
+  & > .seek-head .seek-model-trigger { gap: 9px; padding-inline: 8px; }
+  & > .seek-head .seek-model-trigger .seek-brand {
+    gap: 8px;
+    font-weight: 680;
+    color: var(--start-ink);
+    & b { font-weight: inherit; }
+    & i {
+      display: block;
+      mask-image: none !important; /* Replace the shared header's inline legacy mask for this screen only. */
+      background: var(--start-logo) center/contain no-repeat;
+    }
+  }
+  & .seek-chat:has(.ig-start) {
+    max-width: none;
+    width: 100%;
+    container-type: inline-size;
+  }
+}
+.dark .seek-shell[data-page="chat"][data-chat-layout="new"] > .seek-head {
+  background: var(--start-panel);
+  border-color: var(--start-line);
+}
+.ig-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto;
+  width: 100%;
+  padding-block: 12px clamp(16px, 8.5dvh, 78px);
+  text-align: center;
+  color: var(--start-ink);
+  font-family: var(--start-font);
+  & h1 {
+    margin: 0;
+    padding: 0 12px;
+    font-size: min(9.23cqw, 2.25rem);
+    font-weight: 560;
+    line-height: 1.14;
+    letter-spacing: -.065em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  & h1 span, & button > svg:first-child { color: var(--start-link); }
+  & button { min-height: 44px; display: flex; align-items: center; }
+  & button > svg { flex: none; width: 20px; height: 20px; stroke-width: 1.6; }
+  & button:active { opacity: .7; }
+  &:dir(rtl) h1 { letter-spacing: normal; }
+}
+.ig-start[data-layout="landscape"] { padding-bottom: clamp(16px, 6.5dvh, 60px); }
+.ig-start-scene {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  overflow: clip;
+  margin-bottom: 18px;
+  & img {
+    flex: none;
+    width: min(136%, 630px);
+    max-width: none;
+    height: auto;
+  }
+}
+.ig-start .ig-start-idea {
+  margin-top: 26px;
+  border-radius: 999px;
+  background: var(--start-panel);
+  padding: 8px 22px;
+  font-size: .875rem;
+  font-weight: 510;
+  letter-spacing: -.025em;
+  gap: 9px;
+  & svg { width: 18px; height: 18px; }
+  &:hover { background: var(--ig-ui-hover); }
+}
+.ig-start-fox {
+  width: min(44cqw, 172px);
+  position: relative;
+  margin-bottom: 35px;
+  & img { width: 100%; height: auto; position: relative; }
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 96% 16% -7%;
+    background: radial-gradient(ellipse, #9a230d35, transparent 70%);
+  }
+}
+.ig-start[data-layout="origami"] {
+  padding-bottom: clamp(16px, 10dvh, 90px);
+  & h1 { font-size: min(12cqw, 2.875rem); letter-spacing: -.07em; }
+  & p { margin: 10px 12px 0; color: var(--start-muted); font-size: 1.125rem; letter-spacing: -.025em; }
+}
+.ig-start[data-layout="plan"] {
+  width: min(84%, 390px);
+  padding-bottom: clamp(16px, 7.5dvh, 68px);
+  align-items: stretch;
+  text-align: start;
+  & h1 {
+    font-size: min(11.25cqw, 2.75rem);
+    line-height: 1.065;
+    padding: 0;
+    letter-spacing: -.073em;
+    & span::after {
+      display: inline-block;
+      content: "";
+      width: .05em;
+      height: .84em;
+      background: var(--start-accent);
+      margin-inline-start: .13em;
+      vertical-align: -.1em;
+      border-radius: 2px;
+    }
+  }
+}
+.ig-start-actions {
+  margin-top: 40px;
+  & button {
+    width: 100%;
+    min-height: 57px;
+    gap: 14px;
+    padding: 8px 2px;
+    font-size: 1rem;
+    font-weight: 460;
+    letter-spacing: -.025em;
+    text-align: start;
+    & + button { border-top: 1px solid var(--start-line); }
+    & svg:last-child { margin-inline-start: auto; color: var(--start-subtle); width: 17px; }
+    &:hover { color: var(--start-link); }
+  }
+}
+@media (min-width: 740px) {
+  .seek-shell[data-page="chat"][data-chat-layout="new"] {
+    padding-top: max(30px, env(safe-area-inset-top));
+    & > .seek-head { min-height: 70px; padding: 9px; width: 390px; }
+    & > .seek-head .seek-model-trigger .seek-brand { font-size: 23px; }
+    & > .seek-head :is(.seek-round, .seek-actions > button) { width: 50px; height: 50px; }
+  }
+  .ig-start:is([data-layout="origami"], [data-layout="plan"]) { padding-bottom: 32px; }
+  .ig-start[data-layout="landscape"] {
+    & h1 { font-size: clamp(2.5rem, 5cqw, 3.625rem); }
+    & .ig-start-scene img { width: min(96%, 93dvh, 910px); }
+    & .ig-start-idea { margin-top: 32px; min-height: 50px; font-size: 1rem; padding-inline: 28px; gap: 11px; }
+  }
+  .ig-start-fox { width: min(27dvh, 252px); }
+  .ig-start[data-layout="origami"] {
+    & h1 { font-size: 4.25rem; }
+    & p { font-size: 1.5rem; }
+  }
+  .ig-start[data-layout="plan"] {
+    width: min(82%, 616px);
+    & h1 { font-size: min(10cqw, 5rem); line-height: 1.04; }
+    & .ig-start-actions { margin-top: 60px; }
+    & button { min-height: 68px; font-size: 1.375rem; gap: 18px; }
+    & button svg { width: 24px; height: 24px; }
+  }
+}
+@media (max-height: 660px) {
+  .ig-start[data-layout] { padding-block: 12px; }
+  .ig-start[data-layout] .ig-start-scene img { width: min(136%, 78dvh); }
+  .ig-start-fox { width: min(42cqw, 23dvh); margin-bottom: 16px; }
+  .ig-start-actions { margin-top: 20px; }
+  .ig-start-actions button { min-height: 46px; }
+}
+.ig-start-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: .875rem;
+  font-weight: 530;
+  & > div { display: flex; border-radius: 999px; padding: 3px; background: var(--ig-ui-sunken); }
+  & button { padding: 7px 13px; font-size: .8125rem; border-radius: 999px; color: var(--ig-ui-muted); }
+  & button[aria-pressed=true] { color: var(--ig-ui-text); background: var(--ig-ui-panel); box-shadow: 0 1px 4px #0001; }
+}

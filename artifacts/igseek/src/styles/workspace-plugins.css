@@ -1,0 +1,282 @@
+.seek-shell[data-page="plugins"] {
+  padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+  background: var(--start-bg);
+  & .seek-secondary { width: 100%; max-width: none; padding: 0; }
+}
+.ig-connections {
+  --card-inset: 18px;
+  --card-radius: 26px;
+  --card-gap: 16px;
+  --row-size: 72px;
+  --row-icon: 20px;
+  width: min(calc(100% - 32px), 580px);
+  margin: 0 auto;
+  padding: 16px 0 32px;
+  color: var(--start-ink);
+  font: 400 .875rem/1.4 var(--start-font);
+  letter-spacing: -.02em;
+  & button, & a { letter-spacing: inherit; }
+  & button:disabled { cursor: not-allowed; }
+  & button:enabled:hover, & a:hover { filter: brightness(.92); }
+  & svg { flex: none; }
+  & [role="alert"] { color: var(--ig-ui-danger); margin-block: 12px; }
+}
+.ig-plugins-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  & button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    min-height: 44px;
+    & svg { width: 18px; height: 18px; stroke-width: 1.7; }
+  }
+  & .ig-workspace-logo { font-size: min(1.25rem, 5.7vw); margin-inline-end: auto; letter-spacing: -.05em; }
+  & .ig-plugin-settings { width: 44px; flex: none; background: #f0f0f2; }
+  & .ig-plugin-back {
+    min-width: 108px;
+    gap: 7px;
+    padding-inline: 16px;
+    color: var(--start-on-accent);
+    background: var(--start-accent);
+    font-size: min(.9375rem, 4.5vw);
+    font-weight: 610;
+    &:dir(rtl) svg { transform: rotate(180deg); }
+  }
+}
+.dark .ig-plugins-header .ig-plugin-settings { background: #212123; }
+.ig-connections-heading {
+  margin: 29px 4px 25px;
+  & h1 { font-size: min(2.5rem, 16vw); line-height: 1.15; font-weight: 570; letter-spacing: -.07em; }
+  & p { margin-top: 11px; max-width: 235px; font-size: 1rem; line-height: 1.4; color: var(--start-muted); }
+}
+.ig-connections-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--card-gap);
+}
+.ig-provider-detail {
+  overflow: clip;
+  min-width: 0;
+  background: var(--start-panel);
+  border-radius: var(--card-radius);
+  & h2 { font-size: 1.5rem; line-height: 1.15; font-weight: 590; letter-spacing: -.055em; }
+}
+#ig-provider-google { padding: var(--card-inset); }
+.ig-google-heading, .ig-google-login, .ig-google-status, .ig-service-row, .ig-service-row button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ig-google-heading, .ig-service-row { flex-wrap: wrap; }
+.ig-service-row > div { flex: 1 1 7.5rem; }
+.ig-google-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: #fff;
+  border-radius: 50%;
+  flex: none;
+  & svg { width: 22px; height: 22px; }
+}
+.ig-google-login {
+  margin-inline-start: auto;
+  min-height: 44px;
+  justify-content: center;
+  padding: 6px 21px;
+  min-width: 105px;
+  background: var(--start-ink);
+  color: var(--start-bg);
+  font-weight: 580;
+  border-radius: 999px;
+  gap: 9px;
+  & span:nth-child(2) { display: none; }
+  & svg { width: 16px; height: 16px; }
+}
+.ig-google-info { color: var(--start-muted); margin: 14px 0 18px; line-height: 1.43; }
+.ig-google-status { margin-bottom: 12px; font-size: .8125rem; & svg { width: 16px; } }
+.ig-service-row {
+  border-top: 1px solid var(--start-line);
+  min-height: var(--row-size);
+  padding-block: 6px;
+  & > svg { width: var(--row-icon); height: var(--row-icon); stroke-width: 1.65; color: var(--start-link); }
+  & h3 { font-size: .9375rem; font-weight: 590; letter-spacing: -.037em; }
+  & p { font-size: .75rem; margin-top: 3px; color: var(--start-muted); }
+  & button {
+    min-height: 44px;
+    min-width: 109px;
+    justify-content: center;
+    margin-inline-start: auto;
+    border-radius: 999px;
+    background: var(--start-raised);
+    padding: 6px 12px;
+    flex: none;
+    gap: 7px;
+    font-size: .75rem;
+    font-weight: 460;
+    & svg { width: 14px; height: 14px; }
+    &[aria-pressed=true] { color: var(--start-on-accent); background: var(--start-accent); }
+    &[aria-expanded=true] svg { transform: rotate(90deg); }
+  }
+}
+.ig-github-heading {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 22px 20px;
+  background: #111113;
+  color: #fff;
+  min-height: 152px;
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    width: 52%;
+    aspect-ratio: 720 / 729;
+    top: 50%;
+    transform: translateY(-50%);
+    inset-inline-end: -11%;
+    background: url("/new-chat/github-knot.png") center/contain no-repeat;
+  }
+  & h2 { display: flex; gap: 10px; align-items: center; font-size: 1.625rem; }
+  & h2 svg { width: 30px; height: 30px; }
+  & p { margin-top: 16px; color: #dddde0; width: 48%; line-height: 1.43; text-wrap: pretty; }
+}
+.dark .ig-github-heading { background-color: #1e1e20; }
+.ig-github-body {
+  padding: 22px 20px 30px;
+  & .ig-token-heading, & .ig-token-input, & .ig-token-heading a, & .ig-gh-connect, & .ig-gh-disconnect {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  & .ig-token-heading {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    & label { font-size: 1.0625rem; font-weight: 590; letter-spacing: -.04em; }
+    & a { min-height: 30px; color: var(--start-link); gap: 6px; }
+    & svg { width: 16px; height: 16px; }
+  }
+  & .ig-token-input {
+    min-height: 52px;
+    padding-inline: 14px 4px;
+    background: var(--start-raised);
+    color: var(--start-subtle);
+    border: 1px solid var(--start-line);
+    border-radius: 16px;
+    &:focus-within { outline: 2px solid var(--ig-ui-focus); }
+    & svg { width: 20px; height: 20px; stroke-width: 1.7; }
+    & button { display: grid; place-items: center; width: 44px; height: 44px; }
+    & input {
+      flex: 1;
+      min-width: 0;
+      color: var(--start-ink);
+      background: transparent;
+      border: none;
+      font-size: 1rem;
+      outline: none;
+      &::placeholder { color: var(--start-subtle); }
+    }
+  }
+  & .ig-gh-connect, & .ig-gh-disconnect {
+    margin-top: 15px;
+    background: var(--start-accent);
+    color: var(--start-on-accent);
+    min-height: 52px;
+    width: 100%;
+    border-radius: 999px;
+    justify-content: center;
+    font-size: .9375rem;
+    font-weight: 620;
+    & svg { width: 20px; height: 20px; }
+  }
+  & .ig-gh-disconnect { margin-top: 0; background: var(--start-raised); color: inherit; }
+  & .ig-github-note {
+    display: flex;
+    gap: 10px;
+    color: var(--start-muted);
+    margin-top: 28px;
+    line-height: 1.45;
+    & svg { width: 18px; height: 20px; }
+    & summary { margin-top: 6px; cursor: pointer; }
+  }
+}
+@media (min-width: 960px) {
+  .ig-connections {
+    --card-gap: 24px;
+    --card-inset: clamp(24px, 2.35vw, 36px);
+    --card-radius: 32px;
+    --row-icon: 26px;
+    --row-size: 100px;
+    padding: 36px 0 72px;
+    width: min(calc(100% - 80px), 1324px);
+    font-size: 1rem;
+  }
+  .ig-connections-layout { grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); }
+  .ig-plugins-header {
+    gap: 14px;
+    & .ig-workspace-logo { font-size: 1.75rem; margin-inline-start: 18px; gap: 14px; }
+    & .ig-plugin-settings { width: 50px; height: 50px; }
+    & .ig-plugin-back { min-height: 50px; padding-inline: 26px; font-size: 1rem; }
+    & button svg { width: 20px; height: 20px; }
+  }
+  .ig-connections-heading {
+    margin: 54px 0 48px;
+    & h1 { font-size: 4rem; }
+    & p { font-size: 1.375rem; max-width: none; margin-top: 17px; }
+  }
+  .ig-provider-detail h2 { font-size: 2.25rem; }
+  .ig-google-heading { gap: 14px; }
+  .ig-google-icon { width: 50px; height: 50px; & svg { width: 28px; height: 28px; } }
+  .ig-google-login {
+    min-height: 54px;
+    padding-inline: 24px;
+    & span:first-child { display: none; }
+    & span:nth-child(2) { display: inline; }
+  }
+  .ig-google-info { margin: 23px 0 28px; font-size: 1.125rem; line-height: 1.333; }
+  .ig-service-row {
+    gap: 16px;
+    & h3 { font-size: 1.3125rem; }
+    & p { font-size: 1rem; }
+    & button { padding: 8px 20px; font-size: .9375rem; min-width: 130px; min-height: 46px; gap: 12px; }
+    & button svg { width: 18px; height: 18px; }
+  }
+  .ig-github-heading {
+    min-height: 220px;
+    padding: 40px var(--card-inset);
+    & h2 { gap: 14px; }
+    & h2 svg { width: 40px; height: 40px; }
+    & p { font-size: 1.1875rem; margin-top: 28px; width: 54%; }
+    &::before { width: 48%; inset-inline-end: -6%; }
+  }
+  .ig-github-body {
+    padding: 30px var(--card-inset);
+    & .ig-token-heading { margin-bottom: 14px; }
+    & .ig-token-heading label { font-size: 1.25rem; }
+    & .ig-token-input, & .ig-gh-connect { min-height: 60px; font-size: 1.125rem; }
+    & .ig-gh-connect { margin-top: 22px; }
+    & .ig-github-note { margin-top: 38px; }
+  }
+}
+@media (max-width: 375px) {
+  .ig-connections { --card-inset: 14px; width: calc(100% - 24px); }
+  .ig-plugins-header {
+    gap: 6px;
+    & .ig-workspace-logo { font-size: min(1.0625rem, 5.5vw); gap: 5px; }
+    & .ig-plugin-back { min-width: 0; padding-inline: 12px; font-size: min(.8125rem, 5vw); }
+  }
+  .ig-google-heading { gap: 6px; }
+  .ig-google-login { padding-inline: 12px; }
+  .ig-service-row {
+    gap: 6px;
+    & h3 { font-size: .875rem; }
+    & button { min-width: 94px; padding-inline: 8px; gap: 4px; }
+  }
+  .ig-github-heading, .ig-github-body { padding-inline: var(--card-inset); }
+  .ig-github-heading p { font-size: .8125rem; width: 55%; }
+}
