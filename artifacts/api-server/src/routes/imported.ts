@@ -96,6 +96,9 @@ router.all("/assistant-reference", bridge((handlers as unknown as {handleAssista
 router.all("/browser-control", bridge((handlers as unknown as { handleAssistantBrowserControl: Handler }).handleAssistantBrowserControl));
 router.all("/device-connector", bridge((handlers as unknown as { handleDeviceConnectorRequest: Handler }).handleDeviceConnectorRequest));
 router.all("/space", bridge((handlers as unknown as { handleSpaceRequest: Handler }).handleSpaceRequest));
+router.all("/polls", bridge((handlers as unknown as {handlePollParticipantRequest:Handler}).handlePollParticipantRequest));
+router.all("/creator/polls", bridge((handlers as unknown as {handleCreatorPollRequest:Handler}).handleCreatorPollRequest));
+router.all("/creator/stats", bridge((handlers as unknown as {handleCreatorStatsRequest:Handler}).handleCreatorStatsRequest));
 router.all("/background-chat", bridge(request => (handlers as unknown as {handleBackgroundChat:(req:Request,handler:Handler,schedule:(p:Promise<void>)=>void)=>Promise<Response>}).handleBackgroundChat(request, ((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler, p => { void p.catch(()=>{}); })));
 router.all("/chat", bridge(((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler));
 router.all("/assistant", bridge(async (request) => {

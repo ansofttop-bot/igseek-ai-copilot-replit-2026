@@ -31,6 +31,7 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleAssistantRequest',
   'handleDeviceConnectorRequest',
   'handleSpaceRequest',
+  'handlePollParticipantRequest', 'handleCreatorPollRequest', 'handleCreatorStatsRequest',
   'startAssistantScheduler',
   'handleVideoRequest',
   'handleWaveTtsPost',
@@ -229,6 +230,9 @@ const routes = {
   '/api/sync': handlers.handleSyncRequest,
   '/api/device-connector': handlers.handleDeviceConnectorRequest,
   '/api/space': handlers.handleSpaceRequest,
+  '/api/polls': handlers.handlePollParticipantRequest,
+  '/api/creator/polls': handlers.handleCreatorPollRequest,
+  '/api/creator/stats': handlers.handleCreatorStatsRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
   ...(typeof handlers.handleAssistantRequest === 'function'
     ? {
