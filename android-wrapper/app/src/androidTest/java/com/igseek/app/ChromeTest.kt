@@ -96,8 +96,8 @@ class ChromeTest {
                 }
                 waitFor("window.testWorkspace && document.querySelector('[aria-label=Menu]')")
                 evaluate("document.querySelector('[aria-label=Menu]').click()")
-                waitFor("document.querySelector('.seek-drawer [aria-label=Settings]')")
-                evaluate("document.querySelector('.seek-drawer [aria-label=Settings]').click()")
+                waitFor("document.querySelector('.seek-drawer button.seek-config')")
+                evaluate("document.querySelector('.seek-drawer button.seek-config').click()")
                 val appearance = "[...document.querySelectorAll('.seek-settings button span')].find(e => e.textContent === 'Interface')"
                 waitFor(appearance)
                 evaluate("($appearance).click()")
