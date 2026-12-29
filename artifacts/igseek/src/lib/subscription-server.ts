@@ -18,6 +18,9 @@ import {
   getLicenseKeyTier,
   hashLicenseKey,
   isKnownLicenseKeyHash,
+  isOwnerBoundLifetimeUltraKey,
+  matchesOwnerBoundLifetimeUltraUid,
+  isOwnerBoundLifetimeUltraTxn,
   isValidLicenseKeyFormat,
   normalizeLicenseKey,
   type LicenseKeyTier,
@@ -255,7 +258,8 @@ export function verifySubscriptionProof(
       parsed.uid !== expectedUid ||
       typeof parsed.expiresAt !== "number" ||
       typeof parsed.startedAt !== "number" ||
-      !parsed.txnId
+      !parsed.txnId ||
+      (isOwnerBoundLifetimeUltraTxn(parsed.txnId) && !matchesOwnerBoundLifetimeUltraUid(expectedUid))
     ) {
       return null;
     }
@@ -455,7 +459,7 @@ function findActiveLocalSubscriptionForUser(uid: string, now = Date.now()): Sign
   const store = readLocalRedeemedStore();
   const candidates: SignedProofPayload[] = [];
   for (const [keyHash, rec] of Object.entries(store)) {
-    if (!rec || rec.redeemedBy !== uid) continue;
+    if (!rec || rec.redeemedBy !== uid || isOwnerBoundLifetimeUltraKey(keyHash)) continue;
     const startedMs = Date.parse(rec.redeemedAt);
     const days = rec.durationDays || getLicenseKeyDurationDays(keyHash);
     if (!Number.isFinite(startedMs) || startedMs <= 0) continue;
@@ -827,6 +831,9 @@ async function corroborateProfileFallback(
   const task = (async () => {
     const candidates = findKnownLicenseHashesByPrefix(prefix);
     for (const candidate of candidates) {
+      // The fixed-account lifetime gift may be restored only from its signed
+      // durable subscription record, never a self-writable Firestore claim.
+      if (isOwnerBoundLifetimeUltraKey(candidate.hash)) continue;
       const fetched = await fetchRedeemedKeyRecord(authed, candidate.hash);
       if (fetched.transientError) {
         transientFailure = true;
@@ -1115,6 +1122,10 @@ async function pgClaimAndActivateKey(params: {
         }
         effectiveDays = Number(existingKey.duration_days || params.durationDays);
         const origMs = existingKey.redeemed_at ? new Date(existingKey.redeemed_at).getTime() : params.now;
+        if (isOwnerBoundLifetimeUltraKey(params.keyHash) &&
+          (effectiveDays !== LIFETIME_TERM || !existingKey.redeemed_at || !Number.isFinite(origMs) || origMs <= 0 || origMs > params.now)) {
+          throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
+        }
         const validOrigMs = Number.isFinite(origMs) && origMs > 0 ? origMs : params.now;
         if (addSubscriptionTerm(validOrigMs, effectiveDays) <= params.now) {
           throw new LicenseKeyError(`Срок действия этого ключа (${effectiveDays} дней) уже истёк.`, 409);
@@ -1221,6 +1232,10 @@ async function pgClaimAndActivateKey(params: {
       }
       effectiveDays = Number(existingKey.duration_days || params.durationDays);
       const origMs = existingKey.redeemed_at ? new Date(existingKey.redeemed_at).getTime() : params.now;
+        if (isOwnerBoundLifetimeUltraKey(params.keyHash) &&
+          (effectiveDays !== LIFETIME_TERM || !existingKey.redeemed_at || !Number.isFinite(origMs) || origMs <= 0 || origMs > params.now)) {
+          throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
+        }
       const validOrigMs = Number.isFinite(origMs) && origMs > 0 ? origMs : params.now;
       if (addSubscriptionTerm(validOrigMs, effectiveDays) <= params.now) {
         await client.query("ROLLBACK");
@@ -1607,6 +1622,15 @@ export async function redeemLicenseKey(
   }
 
   const keyHash = hashLicenseKey(normalized);
+  const ownerBoundLifetime = isOwnerBoundLifetimeUltraKey(keyHash);
+  if (ownerBoundLifetime && (!authed.isJwt || !authed.signInProvider || authed.signInProvider === "anonymous" ||
+      !matchesOwnerBoundLifetimeUltraUid(authed.id))) {
+    recordFailedAttempt(actorKey);
+    throw new LicenseKeyError("Неверный ключ активации. Проверьте правильность ввода.", 400);
+  }
+  if (ownerBoundLifetime && (options?.skipFirestore || !(isPostgresConfigured() || isSupabaseRestConfigured()))) {
+    throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
+  }
   if (!isKnownLicenseKeyHash(keyHash, options?.extraAllowedHashes, normalized)) {
     recordFailedAttempt(actorKey);
     throw new LicenseKeyError("Неверный ключ активации. Проверьте правильность ввода.", 400);
@@ -1625,7 +1649,7 @@ export async function redeemLicenseKey(
     throw new LicenseKeyError("Этот ключ уже был использован.", 409);
   }
 
-  if (!options?.skipFirestore && isRedeemedLocally(keyHash)) {
+  if (!ownerBoundLifetime && !options?.skipFirestore && isRedeemedLocally(keyHash)) {
     const localRec = readLocalRedeemedStore()[keyHash];
     const remoteFetched = await fetchRedeemedKeyRecord(authed, keyHash);
     const owner = remoteFetched.record?.redeemedBy || localRec?.redeemedBy;
@@ -1643,8 +1667,10 @@ export async function redeemLicenseKey(
 
     // Path 1: Postgres or Supabase PostgREST is configured (reliable atomic lock & cross-device sync immune to Firestore 429)
     if (!options?.skipFirestore && (isPostgresConfigured() || isSupabaseRestConfigured())) {
-      const existingFsFetched = await fetchRedeemedKeyRecord(authed, keyHash);
-      const existingFs = existingFsFetched.record;
+      // For the owner-bound key, the durable service claim is the only lock
+      // authority. A local cache or ordinary client-writable claim cannot
+      // grant it, restore it, or block its confirmed owner.
+      const existingFs = ownerBoundLifetime ? null : (await fetchRedeemedKeyRecord(authed, keyHash)).record;
       if (existingFs && existingFs.redeemedBy !== authed.id) {
         markRedeemedLocally(
           keyHash,
@@ -1666,6 +1692,16 @@ export async function redeemLicenseKey(
       });
 
       if (pgRes) {
+        if (ownerBoundLifetime) {
+          // Existing Supabase upsert can return without a confirmed write.
+          // Require its durable signed record, not a local success or mirror.
+          const persisted = await pgGetUserSubscription(authed.id, true);
+          if (!persisted || persisted.plan !== "ultra" || persisted.durationDays !== LIFETIME_TERM ||
+              persisted.txnId !== pgRes.txnId || persisted.startedAt !== pgRes.startedAtMs ||
+              persisted.expiresAt !== pgRes.expiresAtMs || persisted.expiresAt <= Date.now()) {
+            throw new LicenseKeyError("Не удалось подтвердить запись подписки. Повторите попытку позднее.", 503);
+          }
+        }
         if (!pgRes.recovered) markRedeemedLocally(keyHash, authed.id, redeemedAtIso, pgRes.durationDays, pgRes.plan);
         const startedIso = new Date(pgRes.startedAtMs).toISOString();
         const expiresIso = new Date(pgRes.expiresAtMs).toISOString();
@@ -1714,11 +1750,12 @@ export async function redeemLicenseKey(
           }),
         };
       }
+      if (ownerBoundLifetime) throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
       // Fall through cleanly to Path 2 (Firestore + Firebase Auth + signed proof) so valid keys always activate.
       console.warn("[subscription-pg] Falling through to Path 2 for key redemption");
     }
 
-    if (defaultDurationDays === TEN_YEAR_TERM && options?.skipFirestore) {
+    if (ownerBoundLifetime || (defaultDurationDays === TEN_YEAR_TERM && options?.skipFirestore)) {
       throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.", 503);
     }
     // Path 2: Firestore / Local store / Firebase Auth bridge

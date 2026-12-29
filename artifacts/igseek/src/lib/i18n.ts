@@ -5,6 +5,7 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "Quick shortcuts": {ru:"Быстрые переходы",es:"Accesos rápidos",fr:"Raccourcis",ar:"اختصارات"},
   "Your workspace": { ru: "Рабочее пространство", es: "Tu espacio de trabajo", fr: "Votre espace de travail", ar: "مساحة عملك" },
   "Create & explore": { ru: "Создание и поиск", es: "Crear y explorar", fr: "Créer et explorer", ar: "الإنشاء والاستكشاف" },
   "Setup & help": { ru: "Настройка и справка", es: "Ajustes y ayuda", fr: "Réglages et aide", ar: "الإعداد والمساعدة" },
