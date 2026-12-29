@@ -3,7 +3,7 @@ import { TabRecommendationCard } from "@/components/workspace/TabRecommendationC
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { engineDocsQuery } from "@/lib/engine-build-tools";
 import { EngineBuildTools } from "@/components/workspace/EngineBuildTools";
-import { canSelectModelChoice, FREEDOM_PROFILE, resolveModelChoice } from "@/lib/model-choice";
+import { canSelectModelChoice, FREEDOM_PROFILE, freedomReplyProfile, resolveModelChoice } from "@/lib/model-choice";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
 import { compoundToolIntent } from "@/lib/compound-tool-turn";
@@ -2849,6 +2849,7 @@ function Index() {
         webSearch,
         model,
         agent: !subscriptionState.isPro && (agent === "coder" || agent === "hacker" || agent === "creative") ? "universal" : agent,
+        ...freedomReplyProfile(freedomSelected),
         aiStyle: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_style") || "") : "",
         aiCreativity: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_creativity") || "balance") : "balance",
         aiLength: subscriptionState.isPro ? (window.localStorage.getItem("igseek:ai_length") || "medium") : "medium",

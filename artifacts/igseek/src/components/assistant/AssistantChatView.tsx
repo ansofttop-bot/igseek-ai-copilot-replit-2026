@@ -1,4 +1,4 @@
-import { FREEDOM_PROFILE } from "@/lib/model-choice";
+import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
@@ -660,6 +660,7 @@ function AssistantThreadView({
             workspace:"assistant",
           } : {
             ...presentation,
+            ...freedomReplyProfile(freedomSelected),
             messages: sourceTurn||featureIntent||explicitCast ? [{ role:"user", content:text }] : historyPayload,
             ...(sourceTurn ? { assistantSources: evidence } : {}),
             ...(photos.length ? { userAttachments: photos } : {}),
@@ -942,7 +943,7 @@ function AssistantThreadView({
         }
       }
     },
-    [openLocalTool,localTool,input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, t, routeScope, jumpToLatest, assistantAppearance],
+    [openLocalTool,localTool,input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, freedomSelected, t, routeScope, jumpToLatest, assistantAppearance],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
