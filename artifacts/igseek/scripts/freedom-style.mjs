@@ -1,29 +1,14 @@
 import { readFileSync } from "node:fs";
 
-// Build-time allowlist. No part of an input line is copied into the output.
-const options = new Map([
-  ["tone=direct", "Use a direct tone and lead with the answer."],
-  ["tone=neutral", "Use a neutral, matter-of-fact tone."],
-  ["tone=friendly", "Use a friendly, conversational tone."],
-  ["length=short", "Prefer a concise answer with only the necessary details."],
-  ["length=balanced", "Balance brevity with enough explanation to be useful."],
-  ["length=detailed", "Prefer a fuller explanation with relevant details and examples."],
-  ["format=plain", "Prefer plain paragraphs without decorative formatting."],
-  ["format=markdown", "Use Markdown headings or lists when they improve readability."],
-]);
+// Owner-editable persona text; only the backend receives the text itself.
+// The frontend uses a boolean to enable the profile selector.
+export const MAX_FREEDOM_PERSONA_LENGTH = 8000;
 
 export function parseFreedomStyle(source) {
-  if (typeof source !== "string" || source.length > 256) return "";
-  const selected = new Map();
-  for (const line of source.split(/\r?\n/)) {
-    if (line === "") continue;
-    const preference = options.get(line);
-    if (!preference) return "";
-    const key = line.split("=")[0];
-    if (selected.has(key)) return "";
-    selected.set(key, preference);
-  }
-  return ["tone", "length", "format"].map(key => selected.get(key)).filter(Boolean).join(" ");
+  if (typeof source !== "string" || source.length > MAX_FREEDOM_PERSONA_LENGTH) return "";
+  // Reject binary/control characters; allow ordinary paragraphs in any language.
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(source)) return "";
+  return source.replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n").trim();
 }
 
 export function readFreedomStyle() {
