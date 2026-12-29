@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { FREEDOM_PROFILE } from "@/lib/model-choice";
 import { ActionMenu, navigateActions, type WorkspaceAction as Action } from "./ActionMenu";
 import {
   ArrowLeft,
@@ -107,6 +108,7 @@ export function Header({
   hideNavigation = false,
   wave,
   chooseModel,
+  freedomSelected = false,
   actions,
   children,
 }: {
@@ -118,6 +120,7 @@ export function Header({
   hideNavigation?: boolean;
   wave?: () => void;
   chooseModel?: () => void;
+  freedomSelected?: boolean;
   actions?: Action[];
   children?: ReactNode;
 }) {
@@ -164,11 +167,16 @@ export function Header({
       ) : chooseModel ? (
         <button
           className="seek-model-trigger"
-          aria-label={`IGseek · ${t("AI Model")}`}
+          aria-label={`${freedomSelected ? FREEDOM_PROFILE.name : "IGseek"} · ${t("AI Model")}`}
           onClick={chooseModel}
           aria-haspopup="dialog"
         >
-          <Brand />
+          {freedomSelected ? (
+            <span className="seek-brand">
+              <span className="ig-freedom-logo" aria-hidden="true" />
+              {FREEDOM_PROFILE.shortName}
+            </span>
+          ) : <Brand />}
           <ChevronDown />
         </button>
       ) : (

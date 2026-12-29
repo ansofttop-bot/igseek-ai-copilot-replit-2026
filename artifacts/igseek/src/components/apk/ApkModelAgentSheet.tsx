@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Bot, Check, ChevronRight, Clock3, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { FREEDOM_PROFILE } from "@/lib/model-choice";
 import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
 export type EffortLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
@@ -45,13 +46,14 @@ export function ApkModelAgentSheet({
   isUltra = false,
   model,
   ultraModel = "",
+  freedomSelected = false,
   effort = "low",
   agent,
   models,
   agents,
   onClose,
   onSelectModel,
-  onSelectUltraModel,
+  onSelectModelChoice,
   onSelectEffort,
   onSelectAgent,
   onOpenPro,
@@ -61,13 +63,14 @@ export function ApkModelAgentSheet({
   isUltra?: boolean;
   model: string;
   ultraModel?: string;
+  freedomSelected?: boolean;
   effort?: EffortLevel;
   agent: string;
   models: Option[];
   agents: AgentOption[];
   onClose: () => void;
   onSelectModel: (id: string) => void;
-  onSelectUltraModel?: (id: string) => void;
+  onSelectModelChoice?: (id: string) => void;
   onSelectEffort?: (level: EffortLevel) => void;
   onSelectAgent: (id: string) => void;
   onOpenPro: () => void;
@@ -113,6 +116,8 @@ export function ApkModelAgentSheet({
     back();
   };
   const currentModel = isUltra && ULTRA_FLAGSHIP_MODELS.find((item) => item.id === ultraModel);
+  const autoSelected = !currentModel && !freedomSelected;
+  const choiceName = freedomSelected ? FREEDOM_PROFILE.name : currentModel ? currentModel.name : t("Auto");
   const unavailableLabel = t("Temporarily unavailable");
   const activeLevel = isPro ? effort : "low";
   const link = (target: keyof typeof linkIcons, detail: string) => {
@@ -187,30 +192,41 @@ export function ApkModelAgentSheet({
                   );
                 })}
                 <div className="seek-choice-links">
-                  {onSelectUltraModel && link("models", currentModel ? currentModel.name : t("Auto"))}
+                  {onSelectModelChoice && link("models", choiceName)}
                   {onSelectEffort && link("effort", t(levels[activeLevel]))}
                   {link("agent", agents.find((item) => item.id === agent)?.name ?? agent)}
                 </div>
               </>
             )}
-            {page === "models" && onSelectUltraModel && (
+            {page === "models" && onSelectModelChoice && (
               <>
                 <button
-                  aria-pressed={!currentModel}
-                  onClick={() => select(!isUltra, () => onSelectUltraModel(""))}
+                  aria-pressed={autoSelected}
+                  onClick={() => select(!isUltra, () => onSelectModelChoice(""))}
                 >
                   <img src="/fox/fox-logo.png" alt="" />
                   <span>
                     {t("Auto")}
                     <small>IGseek Core</small>
                   </span>
-                  {!currentModel && <Check />}
+                  {autoSelected && <Check />}
+                </button>
+                <button
+                  aria-pressed={freedomSelected}
+                  onClick={() => select(!isUltra, () => onSelectModelChoice(FREEDOM_PROFILE.id))}
+                >
+                  <span className="ig-freedom-logo" aria-hidden="true" />
+                  <span>
+                    {FREEDOM_PROFILE.name}
+                    <small>{t("Same routing as Auto")}</small>
+                  </span>
+                  {!isUltra ? <Lock aria-label="Ultra" /> : freedomSelected && <Check />}
                 </button>
                 {ULTRA_FLAGSHIP_MODELS.map((item) => (
                   <button
                     key={item.id}
                     aria-pressed={isUltra && item.id === ultraModel}
-                    onClick={() => select(!isUltra, () => onSelectUltraModel(item.id))}
+                    onClick={() => select(!isUltra, () => onSelectModelChoice(item.id))}
                   >
                     <img alt="" src={item.logo} className={item.invertOnDark ? "dark:invert" : ""} />
                     <span>

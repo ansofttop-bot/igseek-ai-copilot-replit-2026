@@ -91,6 +91,7 @@ const DICT: Record<string, Dict> = {
   "Weigh the pros and cons": { ru: "Взвесим плюсы и минусы", es: "Sopesa los pros y los contras", fr: "Peser le pour et le contre", ar: "وازن بين الإيجابيات والسلبيات" },
   "Ask me which options I am considering and what matters to me, then compare them in a table.": { ru: "Спроси, между какими вариантами я выбираю и что для меня важно. Затем сравни варианты в таблице.", es: "Pregúntame qué opciones considero y qué me importa. Luego compáralas en una tabla.", fr: "Demande-moi quelles options j’envisage et ce qui compte pour moi, puis compare-les dans un tableau.", ar: "اسألني عن الخيارات التي أفكر بها وما يهمني، ثم قارن بينها في جدول." },
   "Temporarily unavailable": { ru: "Временно недоступна", es: "No disponible temporalmente", fr: "Temporairement indisponible", ar: "غير متاح مؤقتًا" },
+  "Same routing as Auto": { ru: "Маршрутизация как в «Авто»", es: "Mismo enrutamiento que Auto", fr: "Même routage qu’Auto", ar: "نفس توجيه الوضع التلقائي" },
   "More models": { ru: "Больше моделей", es: "Más modelos", fr: "Autres modèles", ar: "المزيد من النماذج" },
   "Reasoning level": { ru: "Уровень рассуждений", es: "Nivel de razonamiento", fr: "Niveau de raisonnement", ar: "مستوى التفكير" },
   "Complex tasks and detailed analysis": { ru: "Сложные задачи и подробный анализ", es: "Tareas complejas y análisis detallado", fr: "Tâches complexes et analyse détaillée", ar: "المهام المعقدة والتحليل المفصل" },
