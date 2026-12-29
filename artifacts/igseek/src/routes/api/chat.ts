@@ -38,6 +38,7 @@ import { stripPhotoCreationDenial, wikiPhotoScope, boundedPhotoLookupQuery } fro
 import { SOURCE_CHARS, SOURCE_LIMIT, SOURCE_NAME } from "../../lib/assistant-sources";
 import { executeWorkspaceTask, TASK_GOAL_LIMIT, WorkspaceTaskInput } from "../../lib/workspace-task";
 import { buildReplyPreferences, withReplyPreferences } from "../../lib/reply-preferences";
+import { FREEDOM_INIT_SCOPE, initializeFreedomSession } from "../../lib/freedom-session-init";
 import { sourceQuestion, readSourceAnswer } from "../../lib/assistant-source-response";
 import { MAX_CHAT_MESSAGES } from "../../lib/chat-window";
 import { ToolChain, confirmedToolResult, terminalInputField, terminalTextField } from "../../lib/tool-chain";
@@ -158,6 +159,7 @@ const BodySchema = z.object({
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
   assistantPresentation: assistantPresentationSchema.optional(),
   replyProfile: z.literal("freedom").optional(),
+  freedomSessionId: z.string().max(80).refine(isBrowserChatId).optional(),
   aiStyle: z.string().max(2000).optional(),
   aiCreativity: z.enum(["exact", "balance", "vivid", "chaos"]).optional(),
   aiLength: z.enum(["short", "medium", "long", "unlimited"]).optional(),
@@ -858,7 +860,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; freedomInitialization?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -887,7 +889,7 @@ async function callKeyVault24DeepSeek(
       { role: "system", content: buildChatToolGuide(tools) });
   }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
-  const safeMaxTokens = options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
+  const safeMaxTokens = options?.freedomInitialization ? 256 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
     : tier === "ultra"
       ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
@@ -2268,6 +2270,28 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               parsed.workspace,
             ) + (verifiedCreatorRole ? "\n\n"+creatorChatRoleContext : "") + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             const replyPreferences = isEngineRequest ? undefined : buildReplyPreferences(parsed);
+            // A real, text-only preset exchange at user priority; never sent to SSE or visible history.
+            const freedomSession = parsed.freedomSessionId ?? parsed.browserChatId;
+            if (parsed.workspace === "chat" && !isolatedTurn && freedomSession && replyPreferences?.profileStyle && keyvault24Key && (!token || authed) && !parsed.councilMode && !parsed.enhancePrompt && !parsed.imageMode) {
+              const prompt = replyPreferences.profileStyle;
+              if (!checkContent(prompt).blocked && !isChinaSensitive(prompt)) {
+                replyPreferences.initialized = await initializeFreedomSession({
+                  owner: authed?.id ?? "guest", session: freedomSession, prompt,
+                  fresh: !cleanMessages.some(message => message.role === "assistant"),
+                  generate: async text => {
+                    const signal = AbortSignal.any([operationSignal, AbortSignal.timeout(10_000)]);
+                    const response = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl,
+                      [{ role: "system", content: FREEDOM_INIT_SCOPE }, { role: "user", content: text }],
+                      null, parsed.model, false, 0, undefined, false, false,
+                      { signal, headerTimeoutMs: 9_000, tier: effectiveTierTag, effort: "low", plainText: true, nonStreaming: true, freedomInitialization: true });
+                    if (!response.ok) return;
+                    const completion = await response.json();
+                    const answer = completion?.choices?.[0]?.message?.content;
+                    if (typeof answer === "string" && !checkContent(answer).blocked && !isChinaSensitive(answer)) return answer;
+                  },
+                });
+              }
+            }
             const effectiveTemperature = resolveEffectiveTemperature(
               parsed.model,
               parsed.aiCreativity,
