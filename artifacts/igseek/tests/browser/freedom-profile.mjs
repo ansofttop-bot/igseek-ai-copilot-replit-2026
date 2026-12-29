@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
+import { readFreedomStyle } from "../../scripts/freedom-style.mjs";
 
 // Run after the production build. Only loopback assets and fixture replies.
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -90,6 +91,43 @@ async function fixture(t, layout, width, height, theme, lang = "ru", plan = "ult
   return { page, open, sheet, trigger, more, freedom, auto, saved, capture, calls, send };
 }
 
+const style = readFreedomStyle();
+function assertProfile(payload, selected) {
+  const { replyProfile, ...rest } = payload;
+  assert.equal(replyProfile, selected && style ? "freedom" : undefined);
+  if (style) assert.ok(!JSON.stringify(payload).includes(style));
+  return rest;
+}
+
+for (const plan of ["free", "pro", "ultra"]) test("Assistant style follows live selection · " + plan, async t => {
+  const { page, open, sheet, more, freedom, auto, send } = await fixture(t, "new", 390, 844, "dark", "en", plan);
+  await open("assistant");
+  const assistant = page.locator(".ig-assistant-view .seek-model");
+  const select = async row => {
+    await assistant.click();
+    if (plan === "ultra") await more.click();
+    await row.click();
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+  };
+  await select(freedom);
+  const first = assertProfile(await send(), true);
+  assert.equal(first.workspace, "assistant");
+  assert.ok(!first.ultraModel);
+  assert.equal(first.reasoningEffort, plan === "free" ? "low" : "medium");
+  await select(auto);
+  const second = assertProfile(await send(), false);
+  assert.equal(second.workspace, "assistant");
+  assert.equal(second.model, first.model);
+  assert.equal(second.reasoningEffort, first.reasoningEffort);
+  assert.ok(!second.ultraModel);
+  if (plan === "ultra") {
+    await select(sheet.getByRole("button", {name:/DeepSeek V4 Pro/}));
+    const paid = assertProfile(await send(), false);
+    assert.equal(paid.ultraModel, "deepseek-v4-pro");
+  }
+});
+
 const routing = ({ messages, clientTimeIso, clientLocalTime, browserChatId, imageQuota, ...rest }) => rest;
 
 for (const [layout, width, height, theme, lang] of [
@@ -136,7 +174,7 @@ for (const [layout, width, height, theme, lang] of [
     await studio.waitFor({ state: "hidden" });
   }
   assert.equal(calls.length, 0);
-  const freedomRequest = await send();
+  const freedomRequest = assertProfile(await send(), true);
   assert.equal(freedomRequest.model, "chat");
   assert.equal(freedomRequest.reasoningEffort, "medium");
   assert.ok(!("ultraModel" in freedomRequest));
@@ -151,7 +189,7 @@ for (const [layout, width, height, theme, lang] of [
   await page.keyboard.press("Escape");
   await open();
   assert.doesNotMatch(await trigger.innerText(), /Freedom/);
-  const autoRequest = await send();
+  const autoRequest = assertProfile(await send(), false);
   assert.deepEqual(routing(freedomRequest), routing(autoRequest));
   await trigger.click();
   await more.click();
@@ -202,7 +240,7 @@ for (const [plan, layout, width, height, theme, lang] of [
   await dismiss();
   await capture("chat");
   assert.equal(calls.length, 0);
-  const freedomRequest = await send();
+  const freedomRequest = assertProfile(await send(), true);
   assert.equal(freedomRequest.model, "instinct");
   assert.equal(freedomRequest.reasoningEffort, plan === "free" ? "low" : "medium");
   assert.ok(!("ultraModel" in freedomRequest));
@@ -219,7 +257,7 @@ for (const [plan, layout, width, height, theme, lang] of [
   assert.doesNotMatch(await trigger.innerText(), /Freedom/);
   await checkProfile(false);
   await dismiss();
-  const autoRequest = await send();
+  const autoRequest = assertProfile(await send(), false);
   assert.deepEqual(routing(freedomRequest), routing(autoRequest));
   await trigger.click();
   await more.click();
@@ -260,9 +298,10 @@ test("compiled API sends Auto and Freedom to the same provider with the same ins
       { headers: { "content-type": "text/event-stream" } });
   });
   const call = async (choice, model, overrides = {}) => {
-    const { ultraModel } = resolveModelChoice(choice);
+    const { ultraModel, freedomSelected } = resolveModelChoice(choice);
     const body = { messages: [{ role: "user", content: "Create a text file called rainbow.txt about light." }],
-      model, workspace: "chat", reasoningEffort: "low", agent: "mentor", ...(ultraModel ? { ultraModel } : {}), ...overrides };
+      model, workspace: "chat", reasoningEffort: "low", agent: "mentor", ...(ultraModel ? { ultraModel } : {}),
+      ...(freedomSelected && style ? { replyProfile: "freedom" } : {}), ...overrides };
     const count = requests.length;
     const res = await POST(new Request("http://127.0.0.1/api/index?__path=chat", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -282,7 +321,11 @@ test("compiled API sends Auto and Freedom to the same provider with the same ins
   };
   for (const model of ["instinct", "chat", "f1"]) {
     const auto = await call("", model);
-    assert.deepEqual(await call("freedom", model), auto);
+    const expected = structuredClone(auto);
+    if (style) for (const turn of expected) {
+      turn.messages.splice(1, 0, { role: "user", content: JSON.stringify({ replyStyleDefaults: style }) });
+    }
+    assert.deepEqual(await call("freedom", model), expected);
     // A stale paid setting must not elevate a Free request on the server.
     assert.deepEqual(await call("freedom", model, { ultraModel: "deepseek-v4-pro", reasoningEffort: "xhigh" }), auto);
   }

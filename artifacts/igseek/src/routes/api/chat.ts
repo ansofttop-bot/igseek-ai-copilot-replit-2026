@@ -157,6 +157,7 @@ const BodySchema = z.object({
   browserChatId: z.string().max(80).refine(isBrowserChatId).optional(),
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
   assistantPresentation: assistantPresentationSchema.optional(),
+  replyProfile: z.literal("freedom").optional(),
   aiStyle: z.string().max(2000).optional(),
   aiCreativity: z.enum(["exact", "balance", "vivid", "chaos"]).optional(),
   aiLength: z.enum(["short", "medium", "long", "unlimited"]).optional(),
