@@ -18,6 +18,7 @@ test("unavailable metrics are null, actual zero is not missing, entitlement tota
   assert.equal(result?.totalUsers,null);assert.equal(result?.activeUsers,0);
   assert.deepEqual(result?.subscriptions,{pro:0,ultra:4,total:4});
   assert.equal(readCreatorStats({...base,subscriptions:{available:true,source:"other",pro:1,ultra:2,total:3}})?.subscriptions,null);
+  assert.deepEqual(readCreatorStats({...base,subscriptions:{available:true,source:"verified_rest_entitlements",pro:1,ultra:2,total:3}})?.subscriptions,{pro:1,ultra:2,total:3});
   assert.equal(readCreatorStats({...base,subscriptions:{available:true,source:"verified_pg_entitlements",pro:1,ultra:2,total:4}})?.subscriptions,null);
 });
 test("poll shape is bounded, replay only accepts confirmed server response",()=>{

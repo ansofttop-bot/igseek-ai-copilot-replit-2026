@@ -49,7 +49,7 @@ export function readCreatorStats(value:unknown):CreatorStats|null {
   if(!v.totalUsers||!v.activeUsers||!v.subscriptions||typeof v.subscriptions!=="object")return null;
   const s=v.subscriptions as Record<string,unknown>;
   return {totalUsers:metric(v.totalUsers),activeUsers:metric(v.activeUsers),
-    subscriptions:s.available===true&&s.source==="verified_pg_entitlements"&&count(s.pro)&&count(s.ultra)&&count(s.total)
+    subscriptions:s.available===true&&(s.source==="verified_pg_entitlements"||s.source==="verified_rest_entitlements")&&count(s.pro)&&count(s.ultra)&&count(s.total)
       &&s.pro+s.ultra===s.total?{pro:s.pro,ultra:s.ultra,total:s.total}:null,
     updatedAt:typeof v.updatedAt==="string"&&Number.isFinite(Date.parse(v.updatedAt))?v.updatedAt:null};
 }

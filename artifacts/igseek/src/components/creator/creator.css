@@ -127,3 +127,13 @@
 }
 .ig-creator-legal {display:grid;gap:.45rem;}
 .ig-creator-legal a {color:var(--creator-accent);font-size:.875rem;line-height:1.55;text-decoration:underline;text-underline-offset:.18em;overflow-wrap:anywhere;}
+/* Explicit resets for portals and embedded WebViews, independent of global preflight. */
+.ig-creator-entry,.ig-creator-dialog,
+:is(.ig-creator-entry,.ig-creator-dialog) :where(button,fieldset,label,input,textarea,div,section,nav,dl,dd) {box-sizing:border-box;}
+.ig-creator-header p,.ig-creator-section-head h3,.ig-creator-telegram h3,.ig-creator-poll > p {margin:0;}
+.ig-creator-metrics {margin:0;padding:0;}
+.ig-creator-metric dt {margin:0;min-width:0;}
+.ig-creator-metric dd {margin-inline:0;margin-block-end:0;}
+.ig-creator-nav button {background:transparent;}
+.ig-creator-nav button[aria-pressed=true] {background:var(--creator-bg);}
+.ig-creator-poll-form fieldset {margin:0;padding:0;border:0;}
