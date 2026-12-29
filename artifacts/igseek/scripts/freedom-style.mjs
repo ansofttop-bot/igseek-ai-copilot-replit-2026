@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 // Owner-editable persona text; only the backend receives the text itself.
 // The frontend uses a boolean to enable the profile selector.
-export const MAX_FREEDOM_PERSONA_LENGTH = 8000;
+export const MAX_FREEDOM_PERSONA_LENGTH = 20000;
 
 export function parseFreedomStyle(source) {
   if (typeof source !== "string" || source.length > MAX_FREEDOM_PERSONA_LENGTH) return "";
