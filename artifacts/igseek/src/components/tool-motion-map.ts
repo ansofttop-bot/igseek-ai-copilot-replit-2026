@@ -33,6 +33,8 @@ export const TOOL_MOTION_GLYPHS = {
   web_search: glyph(dotring(10.5,10.6,6.8)+"M15.5 15.6l4.9 4.9M4.1 10.6h12.8", "M10.5 3.9c3.3 3.5 3.3 10 0 13.3-3.3-3.3-3.3-9.8 0-13.3Z", "roll"),
   deep_research: glyph("M4.1 18.3h6m-4.4 2.8h7.9", "M17 9.3a5.6 5.6 0 1 1-11.2 0 5.6 5.6 0 0 1 11.2 0Zm-1.3 3.8 5 5M9.6 9.4h3.7m-1.9-1.8v3.5", "search"),
   find_web_image: glyph("M3.3 8.2V4.4h4m9.4 0h4v3.8m0 7.7v3.8h-4m-9.4 0h-4v-3.8", dotring(12,12,4.2)+dotring(12,12,1.1), "search"),
+  engine_infer_json_type: glyph(panel, "M9 9l-3 3 3 3m6-6 3 3-3 3", "write"),
+  engine_check_contrast: glyph("M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 1 0 0-17Z", "M12 6v12m2-10v8m2-6v4", "slide"),
   convert_units: glyph("M4.4 8h14.9m-3.6-3.5L19.3 8l-3.6 3.5", "M19.6 16H4.7l3.6-3.5M4.7 16l3.6 3.5", "slide"),
   analyze_data: glyph("M3.4 4.3v15.3h17", "m6.5 15.4 4.2-5.2 3.7 2.6 5.1-6.4", "write"),
   optimize_schedule: glyph("M4.2 4.6v14.8h16", "M7.1 7.1h5.1m-2.6 4.5h7m-3.9 4.3h6.5", "slide"),

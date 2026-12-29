@@ -28,7 +28,8 @@ for (const mode of ["no-preference", "reduce"]) test("all real tools and statuse
   const statuses = ["idle","pending","running","success","error","cancelled","unconfirmed"];
   const fixtures = names.flatMap(tool => statuses.map(status => renderToStaticMarkup(h(Icon, {tool,status}))));
   await page.setContent("<style>"+css+"</style>"+fixtures.join(""));
-  assert.equal(names.length, 32);
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(names.includes("engine_infer_json_type") && names.includes("engine_check_contrast"));
   assert.equal(await page.locator("svg.ig-tool-motion-icon").count(), names.length * statuses.length);
   assert.equal(await page.locator(".ig-tool-motion-icon__arc").count(), names.length);
   assert.equal(await page.locator('svg:not([data-status="running"]) .ig-tool-motion-icon__arc').count(), 0);

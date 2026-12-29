@@ -1,3 +1,5 @@
+import { engineDocsQuery } from "@/lib/engine-build-tools";
+import { EngineBuildTools } from "@/components/workspace/EngineBuildTools";
 import { isValidUltraModelId } from "@/lib/deepseek-models";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
 import { localFeatureIntent, canonDialogueSources, canonEngineSources, type LocalFeature } from "@/lib/local-feature-intent";
@@ -265,7 +267,7 @@ import "katex/dist/katex.min.css";
 import { SseDecoder, readTextDelta } from "@/lib/sse-decoder";
 import { recentTurns } from "@/lib/chat-window";
 import { applyActivityFrame, settleActivities, type ToolActivity } from "@/lib/tool-activity";
-import { ToolProgress } from "@/components/workspace/ToolProgress";
+import { ToolProgress, toolActivityTitle } from "@/components/workspace/ToolProgress";
 import mermaid from "mermaid";
 
 import logoAsset from "@/assets/igseek-logo.png";
@@ -9618,7 +9620,7 @@ function EngineView({
   const chatEndRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeEngineReceiptRef = useRef<PromptReceipt | null>(null);
-  const activeEngineJobsRef = useRef<Map<string, { controller: AbortController; receipt: PromptReceipt | null }>>(new Map());
+  const activeEngineJobsRef = useRef<Map<string, { controller: AbortController; receipt: PromptReceipt | null; files: Record<string,string> }>>(new Map());
   const activeChatIdRef = useRef<string | null>(activeChatId ?? null);
   const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -9729,8 +9731,12 @@ function EngineView({
   const [publishFilesScope, setPublishFilesScope] = useState<string|null>(null);
   const filesRef = useRef<Record<string, string>>(files);
   useEffect(() => {
-    filesRef.current = files;
-  }, [files]);
+    filesRef.current=files;
+    if(activeChatId && publishFilesScope===activeChatId){
+      const job=activeEngineJobsRef.current.get(activeChatId);
+      if(job)job.files=files;
+    }
+  },[files,activeChatId,publishFilesScope]);
 
   const scheduleCloudEngineSave = (
     chatId: string,
@@ -9833,6 +9839,11 @@ function EngineView({
         }
       }
     } catch {}
+    if(existingEngineJob){
+      setFiles(existingEngineJob.files);setPublishFilesScope(activeChatId);
+    }else if(!localParsed?.files||typeof localParsed.files!=="object"){
+      setFiles(INITIAL_ENGINE_FILES);setPublishFilesScope(activeChatId);setActiveFile("src/App.tsx");setChatMessages(INITIAL_ENGINE_MESSAGES);setHasStarted(false);
+    }
 
     let cancelled = false;
     let unsubCloudEngine: (() => void) | null = null;
@@ -10059,11 +10070,13 @@ function EngineView({
     setPrompt("");
 
     const currentChatId = activeChatId || `engine-${Date.now()}`;
+    const requestFiles={...(activeChatId&&publishFilesScope!==activeChatId?INITIAL_ENGINE_FILES:files)};
+    const engineJob={controller,receipt,files:requestFiles};
     if (!activeChatId) {
       onActiveChatChange?.(currentChatId);
       activeChatIdRef.current = currentChatId;
     }
-    activeEngineJobsRef.current.set(currentChatId, { controller, receipt });
+    setFiles(requestFiles);setPublishFilesScope(currentChatId);activeEngineJobsRef.current.set(currentChatId, engineJob);
     onGeneratingChange?.(currentChatId, true);
 
     try {
@@ -10127,14 +10140,14 @@ Engine Studio automatically parses these blocks and writes files directly into t
           model,
           agent,
           workspace: "engine",
-          libraryFiles: buildChatLibraryPayload(unifiedLibItems, {
+          libraryFiles: engineDocsQuery(targetPrompt)?[]:buildChatLibraryPayload(unifiedLibItems, {
             metadataOnly: !/(library|библиотек|файл|документ|отч[её]т|импорт|используй.*файл)/i.test(
               newChatMsgs[newChatMsgs.length - 1]?.content ?? "",
             ),
           }),
         }),
         signal: controller.signal,
-      }, {workspace:"engine",engineFiles:filesRef.current, imports:githubImports});
+      }, {workspace:"engine",engineFiles:requestFiles, imports:githubImports});
 
       if (!res.ok) throw await readApiError(res);
       if (!res.body) throw new Error(t("Failed to get a response from the server. Please try again."));
@@ -10148,6 +10161,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       let fullText = "";
       let reasoningText = "";
       let activeToolStatus = "";
+      let engineActivities:ToolActivity[]=[];
       let lastLivePushAt = 0;
       const engineVectorArtifacts: Artifact[] = [];
 
@@ -10227,14 +10241,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 } catch {}
               } else if (currentEvent === "tool_activity") {
                 try {
-                  const frame = JSON.parse(raw);
-                  const label = typeof frame?.label === "string" ? frame.label.trim() : "";
-                  const detail = typeof frame?.detail === "string" ? frame.detail.trim() : "";
-                  if (frame?.status === "running") {
-                    activeToolStatus = detail ? `${label}: ${detail}` : label || "Debian Linux…";
-                  } else if (frame?.status === "done" || frame?.status === "error") {
-                    activeToolStatus = "";
-                  }
+                  engineActivities=applyActivityFrame(engineActivities,raw);
+                  const running=[...engineActivities].reverse().find(item=>item.state==="running");
+                  activeToolStatus=running?toolActivityTitle(running.tool,lang):"";
                   pushStreamingBubble(true);
                 } catch {}
               } else if (currentEvent === "artifact") {
@@ -10268,12 +10277,13 @@ Engine Studio automatically parses these blocks and writes files directly into t
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
-      const parsedEngine = res.headers.has("x-igseek-github")
+      const parsedEngine = engineDocsQuery(targetPrompt) ? parseEngineFileBlocks(fullText,collectedArtifacts,"reference") : res.headers.has("x-igseek-github")
         ? { filesMap: Object.fromEntries(githubImports), updatedList: [...githubImports.keys()], cleanChatText: fullText }
-        : parseEngineFileBlocks(fullText, collectedArtifacts);
+        : parseEngineFileBlocks(fullText,collectedArtifacts,engineActivities.some(a=>a.tool==="engine_infer_json_type"||a.tool==="engine_check_contrast"||a.tool==="convert_units")?"explicit-files":"generate");
       const updatedFilesList = parsedEngine.updatedList;
       const newFilesMap = parsedEngine.filesMap;
-      const nextFiles = { ...filesRef.current, ...newFilesMap };
+      controller.signal.throwIfAborted();
+      const nextFiles={...engineJob.files,...newFilesMap};
 
       let cleanText = parsedEngine.cleanChatText;
       if (!cleanText) {
@@ -10341,14 +10351,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       }
     } finally {
-      activeEngineJobsRef.current.delete(currentChatId);
-      onGeneratingChange?.(currentChatId, false);
-      if (activeEngineReceiptRef.current === receipt) {
-        activeEngineReceiptRef.current = null;
-      }
-      if (activeChatIdRef.current === currentChatId) {
-        abortControllerRef.current = null;
-        setIsGenerating(false);
+      if(activeEngineJobsRef.current.get(currentChatId)===engineJob){
+        activeEngineJobsRef.current.delete(currentChatId);onGeneratingChange?.(currentChatId,false);
+        if(activeEngineReceiptRef.current===receipt)activeEngineReceiptRef.current=null;
+        if(activeChatIdRef.current===currentChatId){abortControllerRef.current=null;setIsGenerating(false);}
       }
     }
   };
@@ -10453,6 +10459,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
     );
   };
 
+  const buildTools=<EngineBuildTools key={engineCanonScope} canDraft={!prompt.trim() && !isGenerating} onDraft={value=>{
+    if(prompt.trim()||isGenerating)return;setPrompt(value);if(hasStarted)setEngineTab("chat");requestAnimationFrame(()=>(hasStarted?engineActiveComposerRef:engineStartComposerRef).current?.focus());
+  }}/>;
   if(engineCanon && engineCanon.scope===engineCanonScope) {
     // Bind only the loaded project listed for the current authenticated owner.
     // Unknown, loading and guest projects may still start with an explicitly pasted excerpt.
@@ -10525,7 +10534,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
               <h1>{t("What shall we build?")}</h1>
               <p>{t("Describe a component or an app to build.")}</p>
             </div>
-            <div className="ig-page-actions">{renderProjectSelector()}</div>
+            <div className="ig-page-actions">{buildTools}{renderProjectSelector()}</div>
           </header>
 
           <div className="mx-auto w-full">
@@ -10764,6 +10773,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 <span>{t("New chat")}</span>
               </button>
               {renderProjectSelector()}
+              {buildTools}
             </div>
 
             <div className="flex items-center rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-1 text-xs font-medium">

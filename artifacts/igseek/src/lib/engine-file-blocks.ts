@@ -11,7 +11,9 @@ export interface ParsedEngineResult {
 export function parseEngineFileBlocks(
   rawText: string,
   extraArtifacts: Array<{ title?: string; language?: string; content?: string }> = [],
+  mode: "generate" | "explicit-files" | "reference" = "generate",
 ): ParsedEngineResult {
+  if(mode==="reference")return {filesMap:{},updatedList:[],cleanChatText:rawText.trim()};
   const newFilesMap: Record<string, string> = {};
   const updatedList: string[] = [];
 
@@ -43,7 +45,7 @@ export function parseEngineFileBlocks(
     newFilesMap[filePath] = content;
   }
 
-  if (updatedList.length === 0) {
+  if (mode === "generate" && updatedList.length === 0) {
     const codeFence = /```(?:tsx|jsx|typescript|javascript|html)?\s*\r?\n([\s\S]*?)```/i.exec(rawText);
     if (codeFence && codeFence[1] && codeFence[1].trim()) {
       const code = codeFence[1].trim();

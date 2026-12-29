@@ -94,6 +94,7 @@ import { isBrowserChatId } from "../../lib/space-chat-import";
 import { directBrowserCommand, browserIntent, browserReceiptText } from "../../lib/browser-intent";
 import { representativeBrowserReceipt } from "../../lib/browser-effect-receipts";
 import { DEBIAN_BROWSER_TOOL, verifiedBrowserOwner, verifiedBrowserScope, verifiedChatBrowserScope, engineBrowserScope, browserActionName, executeAssistantBrowser } from "../../lib/assistant-browser-tool";
+import { ENGINE_TYPE_TOOL, ENGINE_CONTRAST_TOOL, inferEngineType, checkEngineContrast, engineDocsQuery } from "../../lib/engine-build-tools";
 import { CONVERT_UNITS_TOOL, runConvertUnits } from "../../lib/convert-units";
 import { runScheduleScenarioTool, SCHEDULE_SCENARIO_LANGUAGE } from "../../lib/schedule-scenario";
 import { OPTIMIZE_SCHEDULE_TOOL } from "../../lib/optimize-schedule";
@@ -1185,6 +1186,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
 
         const rawUserTurn = [...cleanMessages].reverse().find(m => m.role === "user")?.content ?? "";
         const lastUserMessage = stripImageDataUrls(rawUserTurn);
+        const engineDocsOnly = isEngineRequest && !!engineDocsQuery(lastUserMessage);
         const visualPrompt = currentVisualRequest(rawUserTurn);
         const browserDownload = !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && requestsBrowserDownload(visualPrompt);
         const compoundIntent = !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode ? compoundToolIntent(visualPrompt) : null;
@@ -1195,14 +1197,14 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const precedingUser = cleanMessages.filter(m=>m.role==="user").at(-2);
         const previousVectorPrompt = precedingUser ? currentVisualRequest(precedingUser.content) : "";
         const vectorFollowup = !isolatedTurn && !parsed.enhancePrompt && isVectorSceneEdit(visualPrompt,previousVectorPrompt);
-        const vectorRequested = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
+        const vectorRequested = !engineDocsOnly && !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !isolatedTurn && !parsed.enhancePrompt && (vectorFollowup || wantsVectorAnimation(visualPrompt));
 
         const hasEditableImageContext =
           Boolean(parsed.previousGeneratedImage?.dataUrl?.startsWith("data:image/")) ||
           Boolean(parsed.userAttachments?.some(a => a.dataUrl?.startsWith("data:image/"))) ||
           cleanMessages.some(m => m.role === "user" && m.content.includes("](data:image/"));
         const visualIntent = chatVisualIntent(visualPrompt, parsed.imageMode, hasEditableImageContext);
-        const directBrowser = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
+        const directBrowser = !engineDocsOnly && !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !vectorRequested && !isolatedTurn && !parsed.enhancePrompt && !parsed.imageMode
           ? directBrowserCommand(visualPrompt, cleanMessages, isAssistantRequest) : undefined;
         const canUseVisual = !compoundIntent && castRequest!=="explicit" && !interactiveRequest && !directBrowser && !vectorRequested && !isEngineRequest && !isolatedTurn && !parsed.enhancePrompt;
         const directPhoto = canUseVisual ? visualIntent.photo : null;
@@ -1513,7 +1515,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 intentProbeText,
               );
 
-            const needsLibraryPrefetch = !compound && (isEngineRequest || wantsLibrary || hasFileTranslatorContext);
+            const needsLibraryPrefetch = !engineDocsOnly && !compound && (isEngineRequest || wantsLibrary || hasFileTranslatorContext);
 
             // Ordinary text turns do not need auth, subscription, library or memory
             // queries on the critical path before the model can start generating.
@@ -2047,8 +2049,8 @@ ${memoryRowsForPrompt
               /(субагент|подагент|делегируй|распредели.{0,16}задач|subagent|sub-agent|delegate|parallel agent)/i.test(
                 intentProbeText,
               );
-            const activeTools: HfTool[] = research ? [] : vectorRequested ? [VECTOR_ANIMATION_TOOL, ...(wantsWebSearch && !isEngineRequest ? [WEB_SEARCH_TOOL] : [])] : isEngineRequest
-              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, ...(browserScope ? [DEBIAN_BROWSER_TOOL] : []), SPAWN_SUBAGENT_TOOL]
+            const activeTools: HfTool[] = engineDocsOnly ? [WEB_SEARCH_TOOL] : research ? [] : vectorRequested ? [VECTOR_ANIMATION_TOOL, ...(wantsWebSearch && !isEngineRequest ? [WEB_SEARCH_TOOL] : [])] : isEngineRequest
+              ? [DEBIAN_TERMINAL_TOOL, DEBIAN_FILES_TOOL, ...(browserScope ? [DEBIAN_BROWSER_TOOL] : []), SPAWN_SUBAGENT_TOOL, ENGINE_TYPE_TOOL, ENGINE_CONTRAST_TOOL, CONVERT_UNITS_TOOL]
               : supportsTools
                 ? [
                     ...(hasFileTranslatorContext && (mentionsFileOrLibrary || Boolean(parsed.userAttachments?.length))
@@ -2090,7 +2092,7 @@ ${memoryRowsForPrompt
               }
             }
             const libraryCatalogBlock =
-              libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
+              !engineDocsOnly && libraryItems.length > 0 && (isEngineRequest || wantsLibrary || hasFileTranslatorContext)
                 ? sanitizeTextForApi(`\n\nUSER LIBRARY CATALOG (files, documents, reports, plan artifacts & images currently available in the shared Library — use search_and_read_library or translate_file_with_deepseek to read full content):\n${libraryItems
                     .slice(0, 25)
                     .map((item) => {
@@ -3539,8 +3541,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   } else if (tc.function.name === "web_search") {
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string };
-                      const query = String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
-                      if (!query || ++webSearchCalls>(compound?12:6)) throw new Error("Missing query or search limit reached");
+                      const query = isEngineRequest ? engineDocsQuery(lastUserMessage) : String(parsedArgs.query ?? "").trim() || lastUserMessage.slice(0, 200);
+                      if (!query || ++webSearchCalls>(isEngineRequest?1:compound?12:6)) throw new Error("Missing query or search limit reached");
                       send("web_search", JSON.stringify({ query }));
                       const { results, groundedSummary } = await webSearch(query,operationSignal);
                       followupMessages.push({
@@ -4422,6 +4424,10 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     browserReceipts.push({action,result});
                     followupMessages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
+                  } else if (isEngineRequest && (tc.function.name===ENGINE_TYPE_TOOL.function.name || tc.function.name===ENGINE_CONTRAST_TOOL.function.name)) {
+                    const args=parseObjectToolArgs(tc.function.arguments);
+                    const result=tc.function.name===ENGINE_TYPE_TOOL.function.name?inferEngineType(args):checkEngineContrast(args);
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
                   } else if (tc.function.name === "convert_units") {
                     const result = runConvertUnits(parseObjectToolArgs(tc.function.arguments));
                     if (result.ok && currentOutcome.toolCalls.length === 1) {
