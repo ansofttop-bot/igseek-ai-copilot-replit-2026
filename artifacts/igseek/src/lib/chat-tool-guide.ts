@@ -12,7 +12,7 @@ const HOW: Record<string, string> = {
   generate_image: "Only for a requested new picture. A word like generate or сгенерируй does not change a text/file deliverable into an image.",
   edit_image: "Only for an explicit edit to a supplied reference picture.",
   find_web_image: "Retrieve an existing photo/diagram of the exact requested subject. If no match, report that rather than substituting another subject.",
-  web_search: "Look up current facts with a concise query and cite returned sources.",
+  web_search: "Keep the requested entity and constraints. Only cite returned sources that support the claim. An empty or failed result does not verify an answer; label gaps, and separate background knowledge from retrieved facts.",
   deep_research: "Run the separate multi-query research operation using distinct focused source queries. Use only its returned sources, disclose empty or failed rounds, and synthesize the findings with primary-source links. Do not equate research with a single ordinary web search.",
   analyze_data: "Use only actual observed, comparable numeric data. Supply null for missing observations; compute requested growth, average, CAGR and correlation. A receipt proves arithmetic only, not the origin or validity of observations. If undefined, report why. Do not invent values to complete the analysis.",
   convert_units: "Convert a quantity between listed compatible units. Use the actual tool result, including units; this tool does not look up live exchange rates.",
