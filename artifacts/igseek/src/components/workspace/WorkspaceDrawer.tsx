@@ -3,16 +3,14 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   Bookmark,
   BookmarkMinus,
-  ListChecks,
-  ChevronRight,
-  PanelLeftClose,
+  Bot,
   ChevronDown,
   CodeXml,
   FolderClosed,
   FileText,
   Image as Picture,
   House,
-  Orbit,
+  Globe2,
   LayoutGrid,
   Loader2,
   MessageSquare,
@@ -20,23 +18,23 @@ import {
   Puzzle,
   Search,
   Settings,
-  SquarePen,
+  MessageCirclePlus,
   Trash2,
   X,
 } from "lucide-react";
-import { drawerHistory, groupDrawerChats, type DrawerChat, type HistoryFile } from "@/lib/drawer-history";
+import { drawerHistory, type DrawerChat, type HistoryFile } from "@/lib/drawer-history";
 import { useT } from "@/lib/i18n";
-import { ActionMenu, SearchField, useWorkspaceMedia, type Destination } from "./WorkspaceShell";
+import { ActionMenu, AssistantBrandIcon, Brand, SearchField, useWorkspaceMedia, type Destination } from "./WorkspaceShell";
 
 const sections = [
   ["chat", "Home", House],
-  ["assistant", "Assistant", ListChecks],
-  ["space", "Space", Orbit],
+  ["assistant", "Assistant", Bot],
+  ["space", "Space", Globe2],
   ["plugins", "Plugins", Puzzle],
   ["more", "More", LayoutGrid],
 ] as const;
 
-type DrawerProps = {
+export type DrawerProps = {
   open: boolean;
   openDrawer?: () => void;
   close: () => void;
@@ -44,12 +42,11 @@ type DrawerProps = {
   newChat: () => void;
   active: Destination;
   history?: HistoryProps;
-  railHidden?: boolean;
-  hideRail?: () => void;
+  userName?: string;
   children?: ReactNode;
 };
 
-type HistoryProps = {
+export type HistoryProps = {
   activeChatId: string | null;
   chats: readonly DrawerChat[];
   files?: ReadonlyMap<string, HistoryFile>;
@@ -71,8 +68,7 @@ export function WorkspaceDrawer({
   newChat,
   active,
   history,
-  railHidden,
-  hideRail,
+  userName,
   children,
 }: DrawerProps) {
   const t = useT();
@@ -88,170 +84,180 @@ export function WorkspaceDrawer({
     setQuery(null);
     requestAnimationFrame(() => searchButton.current?.focus());
   };
-  const openSearch = (rail: boolean) => {
-    setQuery("");
-    if (rail) openDrawer?.();
-    if (body.current) body.current.scrollTop = 0;
-  };
-  const contents = (rail: boolean) => {
-    const inSearch = !rail && searching;
-    return (
-      <>
-        <div className="ig-side-title">
-          <span className="ig-workspace-logo">IGseek AI</span>
-          {rail ? (
-            <button type="button" aria-label={t("Close sidebar")} onClick={hideRail}>
-              <PanelLeftClose />
+  return (
+    <>
+    {desktop && active === "chat" && history && openDrawer && (
+      <aside className="ig-chat-rail" aria-label={t("Workspace navigation")}>
+        <div className="ig-chat-rail-brand"><Brand /></div>
+        <div className="ig-chat-rail-body">
+          <button type="button" className="ig-chat-rail-new" onClick={newChat}>
+            <MessageCirclePlus aria-hidden="true" /><span>{t("New chat")}</span>
+          </button>
+          <button type="button" onClick={() => { setQuery(""); openDrawer(); }}>
+            <Search aria-hidden="true" /><span>{t("Search chats")}</span>
+          </button>
+          <nav aria-label={t("Your workspace")}>
+            {sections.map(([key, label, Icon]) => (
+              <button type="button" key={key} aria-current={key === active ? "page" : undefined} onClick={() => go(key)}>
+                {key === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}<span>{t(label)}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="ig-chat-rail-history">
+            <h2>{t("Chats")}</h2>
+            <button type="button" title={t("More")} aria-label={t("Chats") + " · " + t("More")} onClick={openDrawer}>
+              <ChevronDown aria-hidden="true" />
             </button>
-          ) : (
+          </div>
+          {history.chats.slice(0, 6).map(chat => (
+            <HistoryEntry key={chat.id} chat={chat} history={history} rail
+              editing={open ? null : editing} setEditing={setEditing} />
+          ))}
+          {!history.chats.length && <p>{t(history.loading ? "Loading…" : "No chats yet")}</p>}
+        </div>
+        <button type="button" className="ig-chat-rail-settings" onClick={() => go("settings")}><Settings aria-hidden="true" /><span>{t("Settings")}</span></button>
+      </aside>
+    )}
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="seek-shade seek-drawer-shade" />
+        <Dialog.Content
+          className="seek-drawer"
+          aria-describedby={undefined}
+          onOpenAutoFocus={() => {
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            setQuery(null);
+            setEditing(null);
+            if (document.activeElement === document.body) opener.current?.focus({ preventScroll: true });
+          }}
+          onEscapeKeyDown={(event) => {
+            // Radix handles Escape in the capture phase, before the input receives it.
+            if (event.isComposing) {
+              event.preventDefault();
+            } else if (editing) {
+              event.preventDefault();
+              setEditing(null);
+            } else if (searching) {
+              event.preventDefault();
+              if (query) setQuery("");
+              else endSearch();
+            }
+          }}
+        >
+          <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
+          <div className="seek-drawer-head">
+            {userName ? (
+              <span className="seek-identity">
+                <i aria-hidden="true">{Array.from(userName.trim())[0]?.toUpperCase()}</i>
+                <span dir="auto">{userName}</span>
+              </span>
+            ) : (
+              <Brand />
+            )}
+            <button
+              type="button"
+              aria-label={t("New chat")}
+              title={t("New chat")}
+              onClick={() => {
+                close();
+                newChat();
+              }}
+            >
+              <MessageCirclePlus />
+            </button>
             <Dialog.Close aria-label={t("Close")}>
               <X />
             </Dialog.Close>
-          )}
-        </div>
-        <button
-          type="button"
-          className={rail ? "ig-side-new ig-chat-rail-new" : "ig-side-new"}
-          onClick={() => {
-            close();
-            newChat();
-          }}
-        >
-          <span>{t("New chat")}</span>
-          <SquarePen aria-hidden="true" />
-        </button>
-        {history &&
-          (inSearch ? (
-            <SearchField
-              autoFocus
-              value={query ?? ""}
-              setValue={(value) => {
-                setQuery(value);
-                if (body.current) body.current.scrollTop = 0;
-              }}
-              label={t("Search chats")}
-              onClose={endSearch}
-            />
-          ) : (
+          </div>
+          <div className="seek-drawer-body" ref={body}>
+            {!searching && (
+              <nav aria-label={t("Workspace navigation")}>
+                {sections.map(([id, label, Icon]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    aria-current={active === id ? "page" : undefined}
+                    onClick={() => {
+                      close();
+                      go(id);
+                    }}
+                  >
+                    {id === "assistant" ? <AssistantBrandIcon /> : <Icon aria-hidden="true" />}
+                    {t(label)}
+                  </button>
+                ))}
+              </nav>
+            )}
+            {history ? (
+              <ChatHistory
+                {...history}
+                searching={searching}
+                query={query ?? ""}
+                selectedProject={selectedProject}
+                setSelectedProject={setSelectedProject}
+                editing={editing}
+                setEditing={setEditing}
+              />
+            ) : (
+              children
+            )}
+          </div>
+          <div className="seek-drawer-foot">
+            {searching ? (
+              <SearchField
+                autoFocus
+                value={query}
+                setValue={(value) => {
+                  setQuery(value);
+                  if (body.current) body.current.scrollTop = 0;
+                }}
+                label={t("Search chats")}
+                onClose={endSearch}
+              />
+            ) : history ? (
+              <button
+                ref={searchButton}
+                type="button"
+                className="seek-history-search"
+                aria-label={t("Search chats")}
+                onClick={() => {
+                  setQuery("");
+                  if (body.current) body.current.scrollTop = 0;
+                }}
+              >
+                <Search />
+                {t("Search")}
+              </button>
+            ) : null}
             <button
               type="button"
-              ref={rail ? undefined : searchButton}
-              className="seek-history-search"
-              onClick={() => openSearch(rail)}
+              className="seek-config"
+              aria-label={t("Settings")}
+              onClick={() => {
+                close();
+                go("settings");
+              }}
             >
-              <Search aria-hidden="true" />
-              {t("Search chats")}
+              <Settings />
+              {!history && t("Settings")}
             </button>
-          ))}
-        <div className={rail ? "ig-chat-rail-body" : "seek-drawer-body"} ref={rail ? undefined : body}>
-          {!inSearch && (
-            <nav aria-label={t(rail ? "Your workspace" : "Workspace navigation")}>
-              {sections.map(([id, label, Icon]) => (
-                <button
-                  type="button"
-                  key={id}
-                  aria-current={active === id ? "page" : undefined}
-                  onClick={() => {
-                    close();
-                    go(id);
-                  }}
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{t(label)}</span>
-                  {id === "more" && <ChevronDown aria-hidden="true" />}
-                </button>
-              ))}
-            </nav>
-          )}
-          {history ? (
-            <ChatHistory
-              {...history}
-              openDrawer={rail ? openDrawer : undefined}
-              searching={inSearch}
-              query={rail ? "" : (query ?? "")}
-              selectedProject={rail ? "" : selectedProject}
-              setSelectedProject={setSelectedProject}
-              editing={rail && open ? null : editing}
-              setEditing={setEditing}
-            />
-          ) : (
-            children
-          )}
-        </div>
-        <div className="ig-side-footer">
-          <button
-            type="button"
-            className={rail ? "ig-chat-rail-settings" : "seek-config"}
-            onClick={() => {
-              close();
-              go("settings");
-            }}
-          >
-            <Settings aria-hidden="true" />
-            <span>{t("Settings")}</span>
-            <ChevronRight aria-hidden="true" />
-          </button>
-        </div>
-      </>
-    );
-  };
-  return (
-    <>
-      {desktop && active === "chat" && history && openDrawer && !railHidden && (
-        <aside className="ig-chat-rail ig-sidebar" aria-label={t("Workspace navigation")}>
-          {contents(true)}
-        </aside>
-      )}
-      <Dialog.Root
-        open={open}
-        onOpenChange={(next) => {
-          if (!next) close();
-        }}
-      >
-        <Dialog.Portal>
-          <Dialog.Overlay className="seek-shade seek-drawer-shade" />
-          <Dialog.Content
-            className="seek-drawer ig-sidebar"
-            aria-describedby={undefined}
-            onOpenAutoFocus={() => {
-              opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              setQuery(null);
-              setEditing(null);
-              if (document.activeElement === document.body) opener.current?.focus({ preventScroll: true });
-            }}
-            onEscapeKeyDown={(event) => {
-              // Radix handles Escape in the capture phase, before the input receives it.
-              if (event.isComposing) {
-                event.preventDefault();
-              } else if (editing) {
-                event.preventDefault();
-                setEditing(null);
-              } else if (searching) {
-                event.preventDefault();
-                if (query) setQuery("");
-                else endSearch();
-              }
-            }}
-          >
-            <Dialog.Title className="sr-only">{t("Workspace navigation")}</Dialog.Title>
-            {contents(false)}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
     </>
   );
 }
 
-function HistoryEntry({
-  chat,
-  history: props,
-  rail,
-  editing,
-  setEditing,
-}: {
+export function HistoryEntry({ chat, history: props, rail, editing, setEditing }: {
   chat: DrawerChat;
   history: HistoryProps;
   rail?: boolean;
@@ -329,7 +335,6 @@ function HistoryEntry({
 
 function ChatHistory(
   props: HistoryProps & {
-    openDrawer?: () => void;
     query: string;
     searching: boolean;
     selectedProject: string;
@@ -341,7 +346,6 @@ function ChatHistory(
   const { chats, projects, loading, query, selectedProject, setSelectedProject, editing, setEditing } = props;
   const t = useT();
   const [expanded, setExpanded] = useState(false);
-  const [collapsed, setCollapsed] = useState<string[]>([]);
   const untitled = t("New chat");
   const { matches, projectId, filtered } = drawerHistory(chats, projects, selectedProject, query, untitled);
 
@@ -349,19 +353,24 @@ function ChatHistory(
   const previewLimit = 6;
   const limited = !props.searching && !filtered && matches.length > previewLimit;
   const rows = limited && !expanded ? matches.slice(0, previewLimit) : matches;
-  const groups = groupDrawerChats(rows);
-  const rail = Boolean(props.openDrawer);
+  const reveal = limited && <button type="button" className="seek-history-reveal" aria-expanded={expanded}
+    onClick={() => setExpanded(value => !value)}>
+    {t(expanded ? "Show less" : "Show more")}
+    {!expanded && <span>({matches.length - previewLimit})</span>}<ChevronDown aria-hidden="true" />
+  </button>;
+
   return (
     <>
-      {!rail && projects.length > 0 && (
-        <div className="seek-history-head">
-          <h2>{t("Chats")}</h2>
+      <div className="seek-history-head">
+        <h2>{t("Chats")}</h2>
+        {!loading && <span aria-live="polite">{matches.length}</span>}
+        {projects.length > 0 && (
           <label className="seek-project-filter">
             <FolderClosed aria-hidden="true" />
             <select
               aria-label={t("Projects")}
               value={projectId}
-              onChange={(event) => setSelectedProject(event.target.value)}
+              onChange={(e) => setSelectedProject(e.target.value)}
             >
               <option value="">{t("All projects")}</option>
               {projects.map((p) => (
@@ -372,63 +381,14 @@ function ChatHistory(
             </select>
             <ChevronDown aria-hidden="true" />
           </label>
-        </div>
-      )}
-      {groups.map(([group, entries], index) => {
-        const hidden = !filtered && !props.searching && collapsed.includes(group);
-        const openAll = rail && index === 0;
-        return (
-          <Fragment key={group}>
-            <div className={openAll ? "seek-history-head ig-chat-rail-history" : "seek-history-head"}>
-              <h2>{t(group)}</h2>
-              {openAll ? (
-                <button type="button" aria-label={t("Chats") + " · " + t("More")} onClick={props.openDrawer}>
-                  <ChevronDown aria-hidden="true" />
-                </button>
-              ) : (
-                !props.searching &&
-                !filtered && (
-                  <button
-                    type="button"
-                    aria-expanded={!hidden}
-                    aria-label={t(group)}
-                    onClick={() =>
-                      setCollapsed((previous) =>
-                        hidden ? previous.filter((key) => key !== group) : [...previous, group],
-                      )
-                    }
-                  >
-                    <ChevronDown aria-hidden="true" />
-                  </button>
-                )
-              )}
-            </div>
-            {!hidden &&
-              entries.map((chat) => (
-                <HistoryEntry
-                  key={chat.id}
-                  chat={chat}
-                  history={props}
-                  rail={rail}
-                  editing={editing}
-                  setEditing={setEditing}
-                />
-              ))}
-          </Fragment>
-        );
-      })}
-      {limited && (
-        <button
-          type="button"
-          className="seek-history-reveal"
-          aria-expanded={rail ? undefined : expanded}
-          onClick={props.openDrawer ?? (() => setExpanded((value) => !value))}
-        >
-          {t(expanded ? "Show less" : "Show more")}
-          {!expanded && <span>({matches.length - previewLimit})</span>}
-          <ChevronDown aria-hidden="true" />
-        </button>
-      )}
+        )}
+      </div>
+      {rows.map((chat, index) => (
+        <Fragment key={chat.id}>
+          <HistoryEntry chat={chat} history={props} editing={editing} setEditing={setEditing} />
+          {index === previewLimit - 1 && reveal}
+        </Fragment>
+      ))}
       {!matches.length && (
         <p className="seek-muted" role="status">
           {t(loading ? "Loading…" : filtered ? "No results" : "No chats yet")}

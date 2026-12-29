@@ -46,7 +46,7 @@
     &:dir(rtl) svg { transform: rotate(180deg); }
   }
 }
-.dark .ig-plugins-header .ig-plugin-settings { background: #212123; }
+.dark .ig-plugins-header .ig-plugin-settings { background: #000; }
 .ig-connections-heading {
   margin: 29px 4px 25px;
   & h1 { font-size: min(2.5rem, 16vw); line-height: 1.15; font-weight: 570; letter-spacing: -.07em; }
@@ -145,7 +145,10 @@
   & h2 svg { width: 30px; height: 30px; }
   & p { margin-top: 16px; color: #dddde0; width: 48%; line-height: 1.43; text-wrap: pretty; }
 }
-.dark .ig-github-heading { background-color: #1e1e20; }
+.dark :is(.ig-connections, .ig-plugins-header, .ig-github-heading, .ig-github-body) { background: #000; }
+.dark .ig-provider-detail { border: 1px solid var(--start-line); }
+.dark .ig-plugins-header .ig-plugin-settings, .dark .ig-service-row button:not([aria-pressed=true]),
+.dark .ig-github-body .ig-gh-disconnect { box-shadow: inset 0 0 0 1px var(--start-line); }
 .ig-github-body {
   padding: 22px 20px 30px;
   & .ig-token-heading, & .ig-token-input, & .ig-token-heading a, & .ig-gh-connect, & .ig-gh-disconnect {

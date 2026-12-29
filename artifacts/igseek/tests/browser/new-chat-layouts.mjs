@@ -92,9 +92,10 @@ async function sidebar(p, mobile) {
 
 for (const [width, height, theme] of [
   [390, 844, "light"],
+  [390, 844, "dark"],
   [1536, 974, "dark"],
 ]) {
-  test("new chat variants, drafts, navigation and account setting · " + width, async (t) => {
+  test("new chat variants, drafts, navigation and account setting · " + width + " " + theme, async (t) => {
     const mobile = width < 600;
     const p = await openChat(t, width, height, theme);
     const start = p.locator(".ig-start"),
@@ -109,6 +110,16 @@ for (const [width, height, theme] of [
       );
       assert.deepEqual(overflow, []);
     };
+    async function checkBlack(...selectors) {
+      if (theme !== "dark") return;
+      for (const selector of selectors) {
+        const bg = await p
+          .locator(selector)
+          .first()
+          .evaluate((e) => getComputedStyle(e).backgroundColor);
+        assert.equal(bg, "rgb(0, 0, 0)", selector);
+      }
+    }
     const composer = await p.locator("form.seek-compose").boundingBox();
     assert.ok(await p.locator(".seek-chips").isVisible());
     await p.locator(".seek-model-trigger").click();
@@ -141,6 +152,7 @@ for (const [width, height, theme] of [
         assert.equal(await img.evaluate((e) => e.naturalWidth), layout === "landscape" ? 2048 : 1254);
       }
       await checkFits();
+      await checkBlack("main.seek-shell", ".ig-start", ".seek-head");
       assert.deepEqual(await p.locator("form.seek-compose").boundingBox(), composer);
       assert.equal(await start.locator("button").count(), n);
       await field.fill("Черновик");
@@ -159,6 +171,14 @@ for (const [width, height, theme] of [
     assert.deepEqual(await panel.locator(".seek-history-head h2").allTextContents(), ["Сегодня", "Вчера", "Ранее"]);
     await panel.locator("nav button").filter({ hasText: "Плагины" }).click();
     await p.locator(".ig-connections").waitFor();
+    await checkBlack(
+      "main.seek-shell",
+      ".ig-connections",
+      ".ig-plugins-header",
+      "#ig-provider-google",
+      "#ig-provider-github",
+      ".ig-github-heading",
+    );
     await checkFits();
     assert.equal(await p.locator("#ig-provider-google .ig-service-row").count(), 4);
     assert.ok(await p.locator("#ig-provider-github .ig-gh-connect").isVisible());
@@ -176,9 +196,11 @@ for (const [width, height, theme] of [
     await start.waitFor();
     for (const mode of ["old", "new"]) {
       const side = await sidebar(p, mobile);
-      await side.locator(".ig-side-footer button").click();
+      await side.locator(mobile ? ".seek-config" : ".ig-chat-rail-settings").click();
       await p.locator(".seek-settings button").filter({ hasText: "Интерфейс" }).first().click();
       const option = p.locator("[data-chat-layout-option=" + mode + "]");
+      await option.waitFor();
+      await checkBlack(".ig-profile-panel", ".ig-profile-panel div:has(> .ig-start-setting)", ".ig-start-setting");
       await option.click();
       assert.equal(await option.getAttribute("aria-pressed"), "true");
       await p.locator(".ig-profile-panel").getByRole("button", { name: "Сохранить", exact: true }).click();
@@ -199,6 +221,17 @@ for (const [width, height, theme] of [
       await p.locator(mode === "old" ? ".seek-signal" : ".ig-start").waitFor();
       assert.equal(await p.locator(".seek-signal path").count(), mode === "old" ? 16 : 0);
       assert.equal(await p.locator("main").first().getAttribute("data-chat-layout"), mode);
+      const restored = await sidebar(p, mobile);
+      await checkBlack("main.seek-shell", mobile ? ".seek-drawer" : ".ig-chat-rail");
+      assert.equal(await restored.locator(".ig-side-title").count(), mode === "new" ? 1 : 0);
+      assert.equal(
+        await restored.locator(mobile ? ".seek-drawer-head .seek-identity" : ".ig-chat-rail-brand").count(),
+        mode === "old" ? 1 : 0,
+      );
+      if (mobile) {
+        await p.keyboard.press("Escape");
+        await restored.waitFor({ state: "hidden" });
+      }
     }
     await p.locator(".seek-head .seek-wave").click();
     await p.locator("main[data-page=wave]").waitFor();

@@ -58,6 +58,7 @@ import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
+import { NewWorkspaceDrawer } from "@/components/workspace/NewWorkspaceDrawer";
 import { ReplyRevisionLab } from "@/components/workspace/ReplyRevisionLab";
 import type { PlaybookStepInput } from "@/lib/playbook";
 import { isRevisionText, MAX_REVISION_QUESTION, MAX_REVISION_ORIGINAL, type RevisionCase } from "@/lib/revision-check";
@@ -4224,7 +4225,7 @@ function Index() {
     }
   };
   const showMenu = () => {
-    if (railHidden && tab === "chat" && window.matchMedia("(min-width: 1080px)").matches) {
+    if (chatLayout === "new" && railHidden && tab === "chat" && window.matchMedia("(min-width: 1080px)").matches) {
       setRailHidden(false);
     } else {
       setMobileNavOpen(true);
@@ -4470,6 +4471,7 @@ function Index() {
     setSettingsOpen(false);
     openProfileTab(section);
   };
+  const Drawer: typeof NewWorkspaceDrawer = chatLayout === "old" ? WorkspaceDrawer : NewWorkspaceDrawer;
   const newChatVisible = tab === "chat" && messages.length === 0 && !historySelection;
   const pickWelcomePrompt = (prompt: string) => {
     setInput(prev => prev.trim() ? prev + "\n" + prompt : prompt);
@@ -4556,7 +4558,8 @@ function Index() {
         ru={lang==="ru"} following={editChoice?.tail.length??0} busy={forkBusy} error={forkError}
         onClose={()=>{if(!forkLock.current)setEditChoice(null);}} onBranch={()=>void submitEditDestination(true)} onReplace={()=>void submitEditDestination(false)} />
       {tab==="chat" && <DeepResearchAddon key={`deep-research:${user.id}`} scope={JSON.stringify([user.id,activeChatId])} />}
-      <WorkspaceDrawer
+      <Drawer
+        userName={user.name}
         key={`workspace-drawer:${user.id}`}
         open={mobileNavOpen}
         openDrawer={showMenu}
@@ -5404,6 +5407,7 @@ function Index() {
             usageUid={usageUid}
             initialTab={profileInitialTab}
             newChatSetting={<NewChatSetting value={chatLayout} onChange={value => {
+              setRailHidden(false);
               chooseLayout(value);
               if (!isGuest) {
                 void supabase.from("profiles").update({ new_chat_layout: value }).eq("id", user.id);

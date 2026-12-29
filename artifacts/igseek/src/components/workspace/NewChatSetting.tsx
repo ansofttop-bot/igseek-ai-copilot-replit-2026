@@ -54,11 +54,11 @@ export function useNewChatLayout(owner?: string) {
 }
 
 const labels = {
-  ru: ["Экран нового чата", "Новый", "Старый"],
-  en: ["New chat screen", "New", "Old"],
-  es: ["Pantalla de nuevo chat", "Nueva", "Anterior"],
-  fr: ["Écran de discussion", "Nouveau", "Ancien"],
-  ar: ["شاشة المحادثة الجديدة", "جديدة", "قديمة"],
+  ru: ["Дизайн чата и меню", "Новый", "Старый"],
+  en: ["Chat and sidebar", "New", "Old"],
+  es: ["Diseño de chat y menú", "Nuevo", "Anterior"],
+  fr: ["Chat et menu", "Nouveau", "Ancien"],
+  ar: ["تصميم المحادثة والقائمة", "جديد", "قديم"],
 };
 
 export function NewChatSetting({

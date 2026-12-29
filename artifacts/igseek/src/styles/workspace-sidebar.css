@@ -184,3 +184,11 @@
     & > :is(.ig-chat-rail-body, .seek-drawer-body) { flex: none; overflow: visible; }
   }
 }
+
+.dark :is(.seek-drawer, .ig-chat-rail) { background: #000; }
+.dark .ig-sidebar:is(.seek-drawer, .ig-chat-rail) {
+  box-shadow: inset 0 0 0 1px var(--start-line);
+  & nav button[aria-current], & nav button:hover, & .ig-side-footer button:hover {
+    box-shadow: inset 0 0 0 1px var(--start-line);
+  }
+}

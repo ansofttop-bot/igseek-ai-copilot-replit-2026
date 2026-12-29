@@ -18,9 +18,9 @@
   --start-ink: #f6f6f7;
   --start-muted: #bcbcc2;
   --start-subtle: #aeaeb6;
-  --start-panel: #151517;
-  --start-raised: #242426;
-  --start-line: #343437;
+  --start-panel: #000;
+  --start-raised: #000;
+  --start-line: #383838;
   --start-link: #ff5968;
   --start-logo: url("/new-chat/logo-dark.png");
 }
@@ -249,3 +249,16 @@
   & button { padding: 7px 13px; font-size: .8125rem; border-radius: 999px; color: var(--ig-ui-muted); }
   & button[aria-pressed=true] { color: var(--ig-ui-text); background: var(--ig-ui-panel); box-shadow: 0 1px 4px #0001; }
 }
+
+/* Keep the canvas pure black without recoloring the shared composer or legacy controls. */
+.dark .ig-start, .dark .ig-start-setting,
+.dark .ig-profile-panel div:has(> .ig-start-setting),
+.dark .ig-settings-appearance:has(.ig-start-setting),
+.dark .ig-settings-mobile:has(.ig-start-setting) { background: #000; }
+.dark .ig-profile-panel[role=dialog]:has(.ig-start-setting) {
+  --seek-secondary: #000;
+  background: #000;
+}
+.dark .ig-start .ig-start-idea { box-shadow: inset 0 0 0 1px var(--start-line); }
+.dark .ig-start-setting > div { background: #000; box-shadow: inset 0 0 0 1px var(--start-line); }
+.dark .ig-start-setting button[aria-pressed=true] { background: var(--start-accent); color: var(--start-on-accent); }

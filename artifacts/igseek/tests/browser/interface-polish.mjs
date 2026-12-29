@@ -149,7 +149,7 @@ for (const [width, lang, theme, motion] of [
   });
 }
 
-test("dark canvas matches system chrome, with the reference sidebar and shared chat and Wave panels", async t => {
+test("dark canvas and legacy sidebar stay black, with shared chat and Wave controls", async t => {
   const page = await open(t, 390, "ru", "dark", "reduce");
   const background = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
   const black = "rgb(0, 0, 0)";
@@ -163,7 +163,7 @@ test("dark canvas matches system chrome, with the reference sidebar and shared c
 
   const panel = await background("form.seek-compose");
   await page.locator(".seek-head .seek-round").click();
-  assert.equal(await background(".seek-drawer"), "rgb(21, 21, 23)");
+  assert.equal(await background(".seek-drawer"), black);
   await page.keyboard.press("Escape");
   await page.locator(".seek-head .seek-wave").click();
   assert.equal(await background(".ig-wave-page .ig-page-card"), panel);
