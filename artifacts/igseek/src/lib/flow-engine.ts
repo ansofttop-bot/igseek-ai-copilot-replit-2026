@@ -480,18 +480,9 @@ export async function executeFlowStep(
   if (tool === "web_search") {
     const q = String(step.toolParams?.query || step.title || taskContext.goal).trim();
 
-    let hits = await searchWebLive(q, 6);
-    if (hits.length === 0) {
-      const relaxed = q
-        .replace(/[^\p{L}\p{N}\s]/gu, " ")
-        .split(/\s+/)
-        .filter((w) => w.length >= 3 && !/^\d{4}$/.test(w))
-        .slice(0, 3)
-        .join(" ");
-      if (relaxed && relaxed !== q) {
-        hits = await searchWebLive(relaxed, 6);
-      }
-    }
+    // The shared search service owns reformulation/relevance. Truncating the
+    // request here could silently drop its subject and ground a different task.
+    const hits = await searchWebLive(q, 6);
 
     if (hits.length > 0) {
       const formattedHits = hits
