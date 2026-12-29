@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
+import { getCreatorPool } from "./creator-storage";
 import {
   type Bucket,
   type CreatorPollInput,
@@ -74,8 +74,13 @@ function verifyKey(r: Row, s: string) {
     );
 }
 async function trans<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
-  if (!isPostgresConfigured()) throw unavailable();
-  const c = await getPostgresPool().connect();
+  // The explicitly selected creator database hosts only our private schema.
+  let c: PoolClient;
+  try {
+    c = await getCreatorPool().connect();
+  } catch {
+    throw unavailable();
+  }
   try {
     await c.query("BEGIN");
     await c.query("SET LOCAL statement_timeout = '8000ms'");
