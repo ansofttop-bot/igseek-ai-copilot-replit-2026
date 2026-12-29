@@ -1,6 +1,6 @@
 // Bumped whenever the Vercel catch-all handler bundle contract changes.
 export const IGSEEK_HANDLER_BUILD_ID = "igseek-global-stability-v2";
-export { handleChatPost, handlePlaybookStepPost, handleAssistantReferencePost, handleAirRevisionPost } from "./routes/api/chat";
+export { handleChatPost, handlePlaybookStepPost, handleAssistantReferencePost, handleAirRevisionPost, handleCreatorChatsRequest } from "./routes/api/chat";
 export { handleMemoryRequest } from "./routes/api/memory";
 export { handleLibraryRequest } from "./routes/api/library";
 export { handleFlowRequest } from "./routes/api/flow";

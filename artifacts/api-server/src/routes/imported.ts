@@ -97,6 +97,7 @@ router.all("/browser-control", bridge((handlers as unknown as { handleAssistantB
 router.all("/device-connector", bridge((handlers as unknown as { handleDeviceConnectorRequest: Handler }).handleDeviceConnectorRequest));
 router.all("/space", bridge((handlers as unknown as { handleSpaceRequest: Handler }).handleSpaceRequest));
 router.all("/background-chat", bridge(request => (handlers as unknown as {handleBackgroundChat:(req:Request,handler:Handler,schedule:(p:Promise<void>)=>void)=>Promise<Response>}).handleBackgroundChat(request, ((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler, p => { void p.catch(()=>{}); })));
+router.all("/creator/chats", bridge((handlers as unknown as { handleCreatorChatsRequest: Handler }).handleCreatorChatsRequest));
 router.all("/chat", bridge(((handlers as any).handleChatWithVideoOrTextPost || handlers.handleChatPost) as Handler));
 router.all("/assistant", bridge(async (request) => {
   if (request.method !== "POST") return new Response(JSON.stringify({error:"Method not allowed"}),{status:405,headers:{"content-type":"application/json"}});

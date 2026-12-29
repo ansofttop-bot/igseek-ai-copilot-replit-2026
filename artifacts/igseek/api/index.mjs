@@ -217,6 +217,7 @@ async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
 
 const routes = {
   '/api/chat': handlers.handleChatPost,
+  '/api/creator/chats': handlers.handleCreatorChatsRequest,
   '/api/playbook-step': handlers.handlePlaybookStepPost,
   '/api/air-revision': handlers.handleAirRevisionPost,
   '/api/assistant-reference': handlers.handleAssistantReferencePost,
