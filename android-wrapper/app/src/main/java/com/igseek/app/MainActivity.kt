@@ -16,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.*
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -26,6 +27,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
@@ -350,7 +354,7 @@ class MainActivity : AppCompatActivity() {
         if (::rootLayout.isInitialized) rootLayout.setBackgroundColor(bodyBg)
         if (::webView.isInitialized) webView.setBackgroundColor(bodyBg)
         splashOverlay?.setBackgroundColor(bodyBg)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window.navigationBarDividerColor = bodyBg
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window.navigationBarDividerColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
@@ -362,6 +366,40 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
+    }
+
+    /** Hide only the system chrome belonging to this Activity; an edge swipe still reveals it. */
+    private fun hideAppSystemBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+        }
+    }
+
+    private fun installAppViewport(root: View) {
+        // Fill short-edge display cutouts with the app background; keep controls
+        // out of the physical cutout via the root insets listener below.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            // The WebView should not be behind the keyboard, physical cutouts or a desktop
+            // caption. Transient bars deliberately overlay the viewport without displacing it.
+            var types = WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout() or
+                WindowInsetsCompat.Type.captionBar()
+            if (isInMultiWindowMode) types = types or WindowInsetsCompat.Type.systemBars()
+            val safe = insets.getInsets(types)
+            if (view.paddingLeft != safe.left || view.paddingTop != safe.top ||
+                view.paddingRight != safe.right || view.paddingBottom != safe.bottom) {
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            }
+            // Do not pass an inset we already handled on to newer WebViews a second time.
+            insets.inset(safe.left, safe.top, safe.right, safe.bottom)
+        }
+        hideAppSystemBars()
     }
 
     /**
@@ -834,7 +872,9 @@ class MainActivity : AppCompatActivity() {
         splashOverlay = overlay
         rootLayout.addView(overlay)
 
+        installAppViewport(rootLayout)
         setContentView(rootLayout)
+        ViewCompat.requestApplyInsets(rootLayout)
         // A home-screen widget launch ("New chat") is queued before the page
         // loads; the web build consumes it through the JS bridge once mounted.
         storeWidgetAction(intent?.getStringExtra(EXTRA_WIDGET_ACTION))
@@ -849,6 +889,12 @@ class MainActivity : AppCompatActivity() {
         }
         setIntent(intent)
         storeWidgetAction(intent.getStringExtra(EXTRA_WIDGET_ACTION))
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Re-enter on return from the picker or system dialogs, not on every inset/scroll.
+        if (hasFocus && ::rootLayout.isInitialized) hideAppSystemBars()
     }
 
     override fun onResume() {

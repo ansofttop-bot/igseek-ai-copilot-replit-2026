@@ -123,6 +123,7 @@ class ChromeTest {
                     assertEquals(color, activity.window.statusBarColor)
                     assertEquals(color, activity.window.navigationBarColor)
                 }
+                assertImmersive(scenario, "Wave $mode")
             }
         }
     }
@@ -167,6 +168,7 @@ class ChromeTest {
                         assertEquals(light, controller.isAppearanceLightStatusBars)
                         assertEquals(light, controller.isAppearanceLightNavigationBars)
                     }
+                    assertImmersive(scenario, "Theme $mode, recreation pass $pass")
                 }
             }
         }
