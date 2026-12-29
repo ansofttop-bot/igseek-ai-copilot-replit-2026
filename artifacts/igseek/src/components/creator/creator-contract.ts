@@ -55,11 +55,11 @@ export function readCreatorStats(value:unknown):CreatorStats|null {
 }
 
 export type TelegramDraft = {draftId:string;kind:"idea"|"post"};
-export type TelegramPreview = {text:string;destinationLabel:string;confirmationToken:string;expiresAt:string};
+export type TelegramPreview = {text:string;destinationLabel:string;destinationType:"private"|"channel";confirmationToken:string;expiresAt:string};
 export function readTelegramPreview(value:unknown):TelegramPreview|null {
   if(!value||typeof value!=="object")return null;
   const v=value as Record<string,unknown>;
   if(v.ok!==true||!plain(v.text,10000)||!plain(v.destinationLabel,300)||!plain(v.confirmationToken,4096)
-    ||typeof v.expiresAt!=="string"||!Number.isFinite(Date.parse(v.expiresAt)))return null;
-  return {text:v.text,destinationLabel:v.destinationLabel,confirmationToken:v.confirmationToken,expiresAt:v.expiresAt};
+    ||!(v.destinationType==="private"||v.destinationType==="channel")||typeof v.expiresAt!=="string"||!Number.isFinite(Date.parse(v.expiresAt)))return null;
+  return {text:v.text,destinationLabel:v.destinationLabel,destinationType:v.destinationType,confirmationToken:v.confirmationToken,expiresAt:v.expiresAt};
 }

@@ -86,9 +86,9 @@ test("consent is explicit and precedes poll; failed skip is not treated as handl
 test("Telegram exact preview, confirmation and ambiguous delivery block a second send",async t=>{
   let publishes=0;const actualText="<b>Plain text</b>\n\nExact.";
   const page=await setup(t,(route,url)=>{
-    if(route.request().method()==="GET")return json(route,{available:true,destinationLabel:"IGseek"});
+    if(route.request().method()==="GET"){assert.equal(url.searchParams.get("kind"),"post");return json(route,{available:true,destinationLabel:"IGseek",destinationType:"channel"});}
     const body=route.request().postDataJSON();
-    if(body.action==="preview")return json(route,{ok:true,text:actualText,destinationLabel:"IGseek",confirmationToken:"fixture-preview",expiresAt:new Date(Date.now()+60_000).toISOString()});
+    if(body.action==="preview")return json(route,{ok:true,text:actualText,destinationLabel:"IGseek",destinationType:"channel",confirmationToken:"fixture-preview",expiresAt:new Date(Date.now()+60_000).toISOString()});
     publishes++;assert.deepEqual(body,{action:"publish",kind:"post",draftId:"fixture-draft",confirmationToken:"fixture-preview",confirm:true});
     return json(route,{ok:false,code:"telegram_outcome_unconfirmed"},502);
   },"mode=telegram");
@@ -98,4 +98,20 @@ test("Telegram exact preview, confirmation and ambiguous delivery block a second
   await panel.getByRole("button",{name:"Publish to Telegram",exact:true}).click();assert.equal(publishes,0);
   await panel.getByRole("button",{name:"Confirm publication",exact:true}).click();await panel.getByRole("alert").waitFor();
   assert.equal(publishes,1);assert.equal(await panel.getByRole("button",{name:"Confirm publication"}).count(),0);assert.equal(await panel.getByRole("button",{name:"Publish to Telegram"}).count(),0);
+});
+
+test("Idea review requests its own private recipient, not the public Post channel",async t=>{
+  let sends=0;const actualText="Private reviewed idea";
+  const page=await setup(t,(route,url)=>{
+    if(route.request().method()==="GET"){assert.equal(url.searchParams.get("kind"),"idea");return json(route,{available:true,destinationLabel:"Private recipient",destinationType:"private"});}
+    const body=route.request().postDataJSON();assert.equal(body.kind,"idea");
+    if(body.action==="preview")return json(route,{ok:true,text:actualText,destinationLabel:"Private recipient",destinationType:"private",confirmationToken:"fixture-idea",expiresAt:new Date(Date.now()+60_000).toISOString()});
+    assert.deepEqual(body,{action:"publish",kind:"idea",draftId:"fixture-draft",confirmationToken:"fixture-idea",confirm:true});sends++;
+    return json(route,{ok:true,messageId:8,destinationLabel:"Private recipient",destinationType:"private"});
+  },"mode=telegram&kind=idea");
+  const panel=page.locator("[data-creator-telegram]");
+  await panel.getByText("Private recipient",{exact:true}).waitFor();assert.equal(await panel.locator("blockquote").textContent(),actualText);
+  await panel.getByRole("button",{name:"Send privately",exact:true}).click();assert.equal(sends,0);
+  await panel.getByRole("button",{name:"Confirm private delivery",exact:true}).click();
+  await panel.getByText("Sent privately",{exact:false}).waitFor();assert.equal(sends,1);
 });

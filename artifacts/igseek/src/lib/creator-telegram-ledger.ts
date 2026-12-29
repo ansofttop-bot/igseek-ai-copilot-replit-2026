@@ -34,6 +34,7 @@ async function migrate(pool:CreatorPool){
         attempt_id uuid NOT NULL,
         state text NOT NULL CHECK(state IN ('sending','sent','rejected','unconfirmed')),
         started_at bigint NOT NULL,
+        destination_hash text NOT NULL CHECK(destination_hash ~ '^[0-9a-f]{64}$'),
         message_id bigint,
         published_at text,
         PRIMARY KEY(owner_id,draft_kind,draft_id)
@@ -65,33 +66,33 @@ export function createTelegramLedger(poolFor:()=>CreatorPool):TelegramLedger{
     async read(k){
       const pool=await initialize();
       return transaction(pool,k.ownerId,async db=>{
-        const r=await db.query(`SELECT state,attempt_id,started_at,message_id,published_at FROM ${TABLE} WHERE owner_id=$1 AND draft_kind=$2 AND draft_id=$3`,params(k));
+        const r=await db.query(`SELECT state,attempt_id,started_at,destination_hash,message_id,published_at FROM ${TABLE} WHERE owner_id=$1 AND draft_kind=$2 AND draft_id=$3`,params(k));
         const row=r.rows[0];if(!row)return null;
-        return {state:row.state,attemptId:row.attempt_id,startedAt:Number(row.started_at),messageId:row.message_id?Number(row.message_id):undefined,publishedAt:row.published_at||undefined} as PublicationRecord;
+        return {state:row.state,attemptId:row.attempt_id,startedAt:Number(row.started_at),destinationHash:row.destination_hash,messageId:row.message_id?Number(row.message_id):undefined,publishedAt:row.published_at||undefined} as PublicationRecord;
       });
     },
-    async claim(k,attemptId,now,retryOf){
+    async claim(k,attemptId,now,retryOf,destinationHash){
       const pool=await initialize();
       return transaction(pool,k.ownerId,async db=>{
         const r=await db.query(`
-          INSERT INTO ${TABLE} AS prior (owner_id,draft_kind,draft_id,attempt_id,state,started_at)
-          SELECT $1::text,$2::text,$3::uuid,$4::uuid,'sending',$5::bigint
+          INSERT INTO ${TABLE} AS prior (owner_id,draft_kind,draft_id,attempt_id,state,started_at,destination_hash)
+          SELECT $1::text,$2::text,$3::uuid,$4::uuid,'sending',$5::bigint,$7::text
           WHERE $6::uuid IS NULL OR EXISTS (SELECT 1 FROM ${TABLE}
             WHERE owner_id=$1 AND draft_kind=$2 AND draft_id=$3 AND state='rejected' AND attempt_id=$6)
           ON CONFLICT(owner_id,draft_kind,draft_id) DO UPDATE
-            SET state='sending',attempt_id=EXCLUDED.attempt_id,started_at=EXCLUDED.started_at,message_id=NULL,published_at=NULL
+            SET state='sending',attempt_id=EXCLUDED.attempt_id,started_at=EXCLUDED.started_at,destination_hash=EXCLUDED.destination_hash,message_id=NULL,published_at=NULL
             WHERE prior.state='rejected' AND prior.attempt_id=$6 AND prior.attempt_id<>EXCLUDED.attempt_id
-          RETURNING attempt_id`,[...params(k),attemptId,now,retryOf]);
+          RETURNING attempt_id`,[...params(k),attemptId,now,retryOf,destinationHash]);
         return r.rowCount===1;
       });
     },
-    async finish(k,attemptId,delivery:Delivery){
+    async finish(k,attemptId,delivery:Delivery,destinationHash){
       const pool=await initialize();
       await transaction(pool,k.ownerId,async db=>{
         const r=await db.query(`
           UPDATE ${TABLE} SET state=$5,message_id=$6,published_at=$7
-          WHERE owner_id=$1 AND draft_kind=$2 AND draft_id=$3 AND attempt_id=$4 AND state='sending'
-          RETURNING attempt_id`,[...params(k),attemptId,delivery.state,delivery.state==="sent"?delivery.messageId:null,delivery.state==="sent"?delivery.publishedAt:null]);
+          WHERE owner_id=$1 AND draft_kind=$2 AND draft_id=$3 AND attempt_id=$4 AND state='sending' AND destination_hash=$8
+          RETURNING attempt_id`,[...params(k),attemptId,delivery.state,delivery.state==="sent"?delivery.messageId:null,delivery.state==="sent"?delivery.publishedAt:null,destinationHash]);
         if(r.rowCount!==1)throw Error("Creator publication update not confirmed");
       });
     },

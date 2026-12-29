@@ -12,5 +12,5 @@ document.documentElement.style.colorScheme=q.get("theme")==="dark"?"dark":"light
 localStorage.setItem("igseek:lang",q.get("lang")||"en");
 const mode=q.get("mode");
 createRoot(document.getElementById("root")!).render(mode==="login"?<CreatorLoginPrompts ownerId="fixture-user"/>:
-  mode==="telegram"?<section className="ig-creator-dialog" style={{padding:20,overflowY:"auto"}}><CreatorTelegram ownerId="fixture-user" draft={{draftId:"fixture-draft",kind:"post"}} onBack={()=>{}}/></section>:
+  mode==="telegram"?<section className="ig-creator-dialog" style={{padding:20,overflowY:"auto"}}><CreatorTelegram ownerId="fixture-user" draft={{draftId:"fixture-draft",kind:q.get("kind")==="idea"?"idea":"post"}} onBack={()=>{}}/></section>:
   <CreatorAccountEntry ownerId="fixture-user"/>);

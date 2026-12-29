@@ -3,20 +3,20 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 
 export type PublicationKind = "idea" | "post";
 export type PublicationDraft = { id:string; kind:PublicationKind; text:string; version:1; createdAt:string };
-export type TelegramConfig = { botToken:string; destinationId:string; destinationLabel:string; secret:string };
+export type TelegramConfig = { botToken:string; destinationId:string; destinationLabel:string; destinationType:"private"|"channel"; secret:string };
 export type PublicationKey = { ownerId:string; kind:PublicationKind; draftId:string };
-export type PublicationRecord = { state:"sending"|"sent"|"rejected"|"unconfirmed"; attemptId:string; startedAt:number; messageId?:number; publishedAt?:string };
+export type PublicationRecord = { state:"sending"|"sent"|"rejected"|"unconfirmed"; attemptId:string; startedAt:number; destinationHash:string; messageId?:number; publishedAt?:string };
 export type Delivery = { state:"sent"; messageId:number; publishedAt:string } | {state:"rejected"|"unconfirmed"};
 export interface TelegramLedger {
   ready():Promise<void>;
   read(key:PublicationKey):Promise<PublicationRecord|null>;
-  claim(key:PublicationKey,attemptId:string,now:number,retryOf:string|null):Promise<boolean>;
-  finish(key:PublicationKey,attemptId:string,delivery:Delivery):Promise<void>;
+  claim(key:PublicationKey,attemptId:string,now:number,retryOf:string|null,destinationHash:string):Promise<boolean>;
+  finish(key:PublicationKey,attemptId:string,delivery:Delivery,destinationHash:string):Promise<void>;
 }
 export type TelegramDependencies = {
   authorize(request:Request):Promise<{ownerId:string;canPublishIdeas:boolean}>;
   readDraft(ownerId:string,kind:PublicationKind,draftId:string):Promise<PublicationDraft|null>;
-  config():TelegramConfig|undefined;
+  config(kind:PublicationKind):TelegramConfig|undefined;
   ledger:TelegramLedger;
   deliver(config:TelegramConfig,text:string):Promise<Delivery>;
   now():number;
@@ -31,24 +31,29 @@ const response=(status:number,value:object)=>Response.json(value,{status,headers
 const error=(status:number,code:string)=>response(status,{ok:false,code});
 const asObject=(x:unknown):Record<string,unknown>|undefined=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:undefined;
 
-export function telegramConfig(env:NodeJS.ProcessEnv=process.env):TelegramConfig|undefined{
-  // Numeric ID is deliberately mandatory. No client name, @username, URL or bot override.
+export function telegramConfig(kind:PublicationKind,env:NodeJS.ProcessEnv=process.env):TelegramConfig|undefined{
+  // Strictly separate private recipient for Ideas and official channel for
+  // Posts. A missing/malformed destination never falls back to the other.
+  if(kind!=="idea"&&kind!=="post")return;
   const botToken=env.IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN||"";
-  const destinationId=env.IGSEEK_CREATOR_TELEGRAM_CHAT_ID||"";
-  const destinationLabel=(env.IGSEEK_CREATOR_TELEGRAM_LABEL||"").trim();
+  const privateIdea=kind==="idea";
+  const destinationId=(privateIdea?env.IGSEEK_CREATOR_IDEA_CHAT_ID:env.IGSEEK_CREATOR_TELEGRAM_CHAT_ID)||"";
+  const destinationLabel=((privateIdea?env.IGSEEK_CREATOR_IDEA_LABEL:env.IGSEEK_CREATOR_TELEGRAM_LABEL)||"").trim();
+  const destinationType=privateIdea?"private":"channel";
   const secret=env.IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET||"";
+  const validId=privateIdea?/^[1-9]\d{0,15}$/.test(destinationId):/^-100\d{7,15}$/.test(destinationId);
   if(!/^\d{5,16}:[A-Za-z0-9_-]{20,100}$/.test(botToken) ||
-    !/^-100\d{7,15}$/.test(destinationId) || !Number.isSafeInteger(Number(destinationId)) ||
+    !validId || !Number.isSafeInteger(Number(destinationId)) ||
     !destinationLabel||destinationLabel.length>120||blocked.test(destinationLabel)||/[\r\n]/.test(destinationLabel) ||
     secret.length<32||secret.length>512||secret===botToken)return;
-  return {botToken,destinationId,destinationLabel,secret};
+  return {botToken,destinationId,destinationLabel,destinationType,secret};
 }
 
 type Confirmation = {
   v:1, actor:string, kind:PublicationKind, draftId:string, draftVersion:1,
   textDigest:string, destinationDigest:string, attemptId:string, retryOf:string|null, issued:number, expires:number,
 };
-const destinationDigest=(c:TelegramConfig)=>digest(JSON.stringify([c.destinationId,c.destinationLabel]));
+const destinationDigest=(c:TelegramConfig)=>digest(JSON.stringify([c.destinationType,c.destinationId,c.destinationLabel]));
 const signature=(part:string,c:TelegramConfig)=>createHmac("sha256",c.secret).update("igseek-creator-telegram-v1:"+part).digest();
 function issue(c:TelegramConfig,key:PublicationKey,draft:PublicationDraft,now:number,retryOf:string|null){
   const payload:Confirmation={v:1,actor:key.ownerId,kind:key.kind,draftId:key.draftId,draftVersion:draft.version,
@@ -111,13 +116,15 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
     try{const actor=await deps.authorize(request);ownerId=actor.ownerId;canPublishIdeas=actor.canPublishIdeas===true;if(typeof ownerId!=="string"||!ownerId||ownerId.length>256)throw Error();}
     catch(e){const status=(e as {status?:unknown})?.status;return status===401?error(401,"creator_auth_required"):
       status===403?error(403,"creator_forbidden"):error(503,"creator_access_unavailable");}
-    const c=deps.config();
     if(request.method==="GET"){
-      if(!c)return response(200,{available:false,reason:"telegram_not_configured"});
+      const kind=new URL(request.url).searchParams.get("kind");
+      if(kind!=="idea"&&kind!=="post")return error(400,"telegram_invalid_request");
+      if(kind==="idea"&&!canPublishIdeas)return error(403,"creator_forbidden");
+      const c=deps.config(kind);
+      if(!c||c.destinationType!==(kind==="idea"?"private":"channel"))return response(200,{available:false,reason:"telegram_not_configured"});
       try{await deps.ledger.ready();}catch{return response(200,{available:false,reason:"telegram_storage_unavailable"});}
-      return response(200,{available:true,destinationLabel:c.destinationLabel});
+      return response(200,{available:true,destinationLabel:c.destinationLabel,destinationType:c.destinationType});
     }
-    if(!c)return error(503,"telegram_not_configured");
     const b=await boundedJSON(request);
     if(!b||(b.action!=="preview"&&b.action!=="publish")||(b.kind!=="idea"&&b.kind!=="post")||
       typeof b.draftId!=="string"||!UUID.test(b.draftId))return error(400,"telegram_invalid_request");
@@ -125,6 +132,7 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
     if(Object.keys(b).some(k=>!allowed.includes(k)))return error(400,"telegram_invalid_request");
     if(b.action==="publish"&&(b.confirm!==true||typeof b.confirmationToken!=="string"))return error(400,"telegram_confirmation_required");
     if(b.kind==="idea"&&!canPublishIdeas)return error(403,"creator_forbidden");
+    const c=deps.config(b.kind);if(!c||c.destinationType!==(b.kind==="idea"?"private":"channel"))return error(503,"telegram_not_configured");
     const key:PublicationKey={ownerId,kind:b.kind,draftId:b.draftId};
     try{
       await deps.ledger.ready();
@@ -134,7 +142,7 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
       const now=deps.now(),previous=await deps.ledger.read(key);
       if(b.action==="preview"){
         const denied=priorError(previous,now);if(denied)return denied;
-        return response(200,{ok:true,text:draft.text,destinationLabel:c.destinationLabel,...issue(c,key,draft,now,previous?.state==="rejected"?previous.attemptId:null)});
+        return response(200,{ok:true,text:draft.text,destinationLabel:c.destinationLabel,destinationType:c.destinationType,...issue(c,key,draft,now,previous?.state==="rejected"?previous.attemptId:null)});
       }
       const confirmed=verify(b.confirmationToken,c,key,draft,now);
       if(!confirmed)return error(409,"telegram_confirmation_invalid");
@@ -142,14 +150,14 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
       if(confirmed.retryOf!==(previous?.state==="rejected"?previous.attemptId:null))return error(409,"telegram_confirmation_invalid");
       // Different requests can observe the same ready draft. Only this atomic
       // storage claim decides which gets the right to transmit.
-      if(!await deps.ledger.claim(key,confirmed.attemptId,now,confirmed.retryOf)){
+      if(!await deps.ledger.claim(key,confirmed.attemptId,now,confirmed.retryOf,confirmed.destinationDigest)){
         return priorError(await deps.ledger.read(key),deps.now(),confirmed.attemptId)||error(409,"telegram_publication_busy");
       }
       let delivered:Delivery={state:"unconfirmed"};
       try{delivered=await deps.deliver(c,draft.text);}catch{/* unknown external outcome; never retry */}
-      try{await deps.ledger.finish(key,confirmed.attemptId,delivered);}
+      try{await deps.ledger.finish(key,confirmed.attemptId,delivered,confirmed.destinationDigest);}
       catch{return error(502,"telegram_outcome_unconfirmed");}
-      if(delivered.state==="sent")return response(200,{ok:true,messageId:delivered.messageId,publishedAt:delivered.publishedAt});
+      if(delivered.state==="sent")return response(200,{ok:true,messageId:delivered.messageId,publishedAt:delivered.publishedAt,destinationLabel:c.destinationLabel,destinationType:c.destinationType});
       return delivered.state==="rejected"?error(422,"telegram_rejected"):error(502,"telegram_outcome_unconfirmed");
     }catch{return error(503,"telegram_storage_unavailable");}
   };
@@ -172,7 +180,7 @@ export async function deliverTelegram(c:TelegramConfig,text:string,fetcher:typeo
     const data=asObject(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks,total))));
     const result=asObject(data?.result),chat=asObject(result?.chat);
     if(r.ok&&data?.ok===true&&result&&chat&&String(chat.id)===c.destinationId&&
-      (chat.type==="channel"||chat.type==="supergroup")&&result.text===text&&
+      chat.type===c.destinationType&&result.text===text&&
       Number.isSafeInteger(result.message_id)&&Number(result.message_id)>0&&Number.isSafeInteger(result.date)&&Number(result.date)>0&&Number(result.date)<4_102_444_800){
       return {state:"sent",messageId:Number(result.message_id),publishedAt:new Date(Number(result.date)*1000).toISOString()};
     }

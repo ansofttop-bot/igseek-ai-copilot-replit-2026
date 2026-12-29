@@ -5,13 +5,13 @@ import { createCreatorTelegramHandler, telegramConfig, deliverTelegram } from ".
 
 const env={IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN:"1234567:"+("A".repeat(36)),
  IGSEEK_CREATOR_TELEGRAM_CHAT_ID:"-1001234567890",
- IGSEEK_CREATOR_TELEGRAM_LABEL:"Test project channel",IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET:"x".repeat(48)};
-const cfg=telegramConfig(env),owner="account-A",other="account-B";
+ IGSEEK_CREATOR_TELEGRAM_LABEL:"Test project channel",IGSEEK_CREATOR_IDEA_CHAT_ID:"234567890",IGSEEK_CREATOR_IDEA_LABEL:"Private test recipient",IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET:"x".repeat(48)};
+const cfg=telegramConfig("post",env),ideaCfg=telegramConfig("idea",env),owner="account-A",other="account-B";
 const draftId=randomUUID(),text="Approved draft\nNo hidden changes <markup>.";
 const draft={id:draftId,kind:"post",version:1,text,createdAt:"2026-12-29T00:00:00Z"};
 const pub={state:"sent",messageId:23,publishedAt:"2026-12-29T12:00:00.000Z"};
 function fixture(){
- let time=Date.parse("2026-12-29T12:00:00Z"),config=cfg,storage=true,current={...draft},deliveries=[],rows=new Map(),delivery=async()=>pub,finishFails=false;
+ let time=Date.parse("2026-12-29T12:00:00Z"),config=cfg,ideaConfig=ideaCfg,storage=true,current={...draft},deliveries=[],rows=new Map(),delivery=async()=>pub,finishFails=false;
  const key=k=>JSON.stringify([k.ownerId,k.kind,k.draftId]);
  const handler=createCreatorTelegramHandler({
   async authorize(req){const actor=req.headers.get("authorization");
@@ -20,18 +20,18 @@ function fixture(){
    throw Object.assign(Error(),{status:actor==="member"?403:actor==="offline"?503:401});
   },
   async readDraft(uid,kind,id){return uid===owner&&id===draftId&&kind===current.kind?{...current}:null;},
-  config:()=>config,now:()=>time,
+  config:kind=>kind==="idea"?ideaConfig:config,now:()=>time,
   ledger:{
    async ready(){if(!storage)throw Error();},
    async read(k){return rows.get(key(k))||null;},
-   async claim(k,attemptId,now,retryOf){
+   async claim(k,attemptId,now,retryOf,destinationHash){
     const prior=rows.get(key(k));
     if((!prior&&retryOf!==null)||(prior&&(prior.state!=="rejected"||prior.attemptId!==retryOf||prior.attemptId===attemptId)))return false;
-    rows.set(key(k),{state:"sending",attemptId,startedAt:now});return true;
+    rows.set(key(k),{state:"sending",attemptId,startedAt:now,destinationHash});return true;
    },
-   async finish(k,attemptId,result){
+   async finish(k,attemptId,result,destinationHash){
     if(finishFails)throw Error("lost receipt ledger");
-    const prior=rows.get(key(k));assert.equal(prior.attemptId,attemptId);assert.equal(prior.state,"sending");
+    const prior=rows.get(key(k));assert.equal(prior.attemptId,attemptId);assert.equal(prior.state,"sending");assert.equal(prior.destinationHash,destinationHash);
     rows.set(key(k),{...prior,...result});
    }
   },
@@ -39,21 +39,21 @@ function fixture(){
  });
  const call=async(body,actor=owner,method="POST")=>{
   const headers={"content-type":"application/json",...(actor?{authorization:actor}:{})};
-  const r=await handler(new Request("https://fixture.invalid/api/creator/telegram",{method,headers,...(method==="POST"?{body:JSON.stringify(body)}:{})}));
+  const r=await handler(new Request("https://fixture.invalid/api/creator/telegram"+(method==="GET"?"?kind="+(body.kind||"post"):""),{method,headers,...(method==="POST"?{body:JSON.stringify(body)}:{})}));
   return {status:r.status,...await r.json()};
  };
  const preview=()=>call({action:"preview",kind:current.kind,draftId});
  const publish=token=>call({action:"publish",kind:current.kind,draftId,confirmationToken:token,confirm:true});
- return {call,preview,publish,deliveries,rows,setTime:x=>time=x,getTime:()=>time,setConfig:x=>config=x,setStorage:x=>storage=x,
+ return {call,preview,publish,deliveries,rows,setTime:x=>time=x,getTime:()=>time,setConfig:x=>config=x,setIdeaConfig:x=>ideaConfig=x,setStorage:x=>storage=x,
    setDraft:x=>current=x,setDelivery:x=>delivery=x,setFinishFails:x=>finishFails=x};
 }
 test("fixed config, role checks and unavailable storage fail closed before preview or delivery",async()=>{
- assert(cfg);for(const chat of ["@someone","123","-100abc","https://t.me/elsewhere"])assert.equal(telegramConfig({...env,IGSEEK_CREATOR_TELEGRAM_CHAT_ID:chat}),undefined);
+ assert(cfg);for(const chat of ["@someone","123","-100abc","https://t.me/elsewhere"])assert.equal(telegramConfig("post",{...env,IGSEEK_CREATOR_TELEGRAM_CHAT_ID:chat}),undefined);
  const f=fixture();
  for(const [actor,code] of [["",401],["member",403],["offline",503]]){
   assert.equal((await f.call({},actor,"GET")).status,code);assert.equal((await f.call({action:"preview",kind:"post",draftId},actor)).status,code);
  }
- assert.deepEqual(await f.call({},owner,"GET"),{status:200,available:true,destinationLabel:cfg.destinationLabel});
+ assert.deepEqual(await f.call({},owner,"GET"),{status:200,available:true,destinationLabel:cfg.destinationLabel,destinationType:"channel"});
  f.setConfig(undefined);assert.equal((await f.call({},owner,"GET")).available,false);assert.equal((await f.preview()).code,"telegram_not_configured");
  f.setConfig(cfg);f.setStorage(false);assert.equal((await f.preview()).code,"telegram_storage_unavailable");assert.equal(f.deliveries.length,0);
 });
@@ -61,7 +61,7 @@ test("preview exact reviewed text; confirmation required, one fixed destination 
  const f=fixture();assert.equal((await f.call({action:"preview",kind:"post",draftId},other)).status,404);
  for(const extra of [{text:"injected"},{chatId:"-1005555555555"},{botToken:"other"},{ownerId:other}])
   assert.equal((await f.call({action:"preview",kind:"post",draftId,...extra})).status,400);
- const pre=await f.preview();assert.equal(pre.text,text);assert.equal(pre.destinationLabel,cfg.destinationLabel);assert.equal(f.deliveries.length,0);
+ const pre=await f.preview();assert.equal(pre.text,text);assert.equal(pre.destinationLabel,cfg.destinationLabel);assert.equal(pre.destinationType,"channel");assert.equal(f.deliveries.length,0);
  assert(!JSON.stringify(pre).includes(cfg.botToken));assert(!JSON.stringify(pre).includes(cfg.secret));
  assert.equal((await f.call({action:"publish",kind:"post",draftId,confirmationToken:pre.confirmationToken})).code,"telegram_confirmation_required");
  assert.equal((await f.publish(pre.confirmationToken+"x")).code,"telegram_confirmation_invalid");
@@ -89,7 +89,7 @@ test("a reviewed idea can be published, two simultaneous confirmations claim exa
  f.setDelivery(async()=>{entered();await gate;return pub;});
  const sending=f.publish(first.confirmationToken);await started;
  assert.equal((await f.publish(second.confirmationToken)).code,"telegram_publication_busy");release();
- assert.equal((await sending).messageId,23);assert.equal(f.deliveries.length,1);
+ assert.equal((await sending).messageId,23);assert.deepEqual(f.deliveries,[{destination:ideaCfg.destinationId,text}]);
 });
 test("ambiguous response or lost local finalization cannot be replayed after expiry",async()=>{
  for(const mode of ["network","ledger"]){
@@ -123,4 +123,30 @@ test("Bot API transport is fixed, plain, no paid broadcast; response must prove 
   assert.equal((await deliverTelegram(cfg,text,async()=>Response.json(body,{status:http}))).state,state);
  }
  assert.equal((await deliverTelegram(cfg,text,async()=>{throw Error("unknown outcome")})).state,"unconfirmed");
+});
+
+test("private Idea and official Post destinations are independent and cannot fall back",async()=>{
+ assert.equal(telegramConfig("idea",{...env,IGSEEK_CREATOR_IDEA_CHAT_ID:""}),undefined);
+ assert.equal(telegramConfig("idea",{...env,IGSEEK_CREATOR_IDEA_CHAT_ID:cfg.destinationId}),undefined);
+ assert.equal(telegramConfig("post",{...env,IGSEEK_CREATOR_TELEGRAM_CHAT_ID:ideaCfg.destinationId}),undefined);
+ const f=fixture();f.setIdeaConfig(undefined);
+ assert.equal((await f.call({kind:"post"},owner,"GET")).available,true);
+ assert.equal((await f.call({kind:"idea"},owner,"GET")).available,false);
+ f.setDraft({...draft,kind:"idea"});assert.equal((await f.preview()).code,"telegram_not_configured");
+ f.setIdeaConfig({...cfg});assert.equal((await f.preview()).code,"telegram_not_configured");
+ f.setIdeaConfig(ideaCfg);const reviewed=await f.preview();
+ assert.equal(reviewed.destinationType,"private");assert.equal(reviewed.destinationLabel,ideaCfg.destinationLabel);
+ f.setConfig(undefined);assert.equal((await f.call({kind:"post"},owner,"GET")).available,false);
+ assert.equal((await f.call({kind:"idea"},owner,"GET")).available,true);
+ const sent=await f.publish(reviewed.confirmationToken);assert.equal(sent.destinationType,"private");assert.equal(sent.destinationLabel,ideaCfg.destinationLabel);
+ assert.deepEqual(f.deliveries,[{destination:ideaCfg.destinationId,text}]);
+ assert.match([...f.rows.values()][0].destinationHash,/^[a-f0-9]{64}$/);
+});
+test("private receipt must prove exact positive private recipient, never a channel or group",async()=>{
+ const good={ok:true,result:{message_id:4,date:1767000000,chat:{id:Number(ideaCfg.destinationId),type:"private"},text}};
+ assert.equal((await deliverTelegram(ideaCfg,text,async(_url,init)=>{
+   assert.equal(JSON.parse(init.body).chat_id,ideaCfg.destinationId);return Response.json(good);
+ })).state,"sent");
+ assert.equal((await deliverTelegram(ideaCfg,text,async()=>Response.json({...good,result:{...good.result,chat:{...good.result.chat,type:"channel"}}}))).state,"unconfirmed");
+ assert.equal((await deliverTelegram(cfg,text,async()=>Response.json({...good,result:{...good.result,chat:{id:Number(cfg.destinationId),type:"supergroup"}}}))).state,"unconfirmed");
 });

@@ -9,10 +9,10 @@ import { randomUUID } from "node:crypto";
 const {build}=await import(process.env.IGSEEK_TEST_ESBUILD||"../../api-server/node_modules/esbuild/lib/main.js");
 const root=fileURLToPath(new URL("../",import.meta.url));
 test("actual creator Telegram handler applies capability and owner filters before approved server transport",async t=>{
-  const id=randomUUID(),actor="creator-owner",channel="-1001234567890",body="Reviewed idea, not agent prose.",authCalls=[],reads=[],network=[];
-  const old=Object.fromEntries(["IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN","IGSEEK_CREATOR_TELEGRAM_CHAT_ID","IGSEEK_CREATOR_TELEGRAM_LABEL","IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET"].map(n=>[n,process.env[n]]));
+  const id=randomUUID(),actor="creator-owner",channel="-1001234567890",recipient="234567890",body="Reviewed idea, not agent prose.",authCalls=[],reads=[],network=[];
+  const old=Object.fromEntries(["IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN","IGSEEK_CREATOR_TELEGRAM_CHAT_ID","IGSEEK_CREATOR_TELEGRAM_LABEL","IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET","IGSEEK_CREATOR_IDEA_CHAT_ID","IGSEEK_CREATOR_IDEA_LABEL"].map(n=>[n,process.env[n]]));
   Object.assign(process.env,{IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN:"1234567:"+("A".repeat(36)),
-    IGSEEK_CREATOR_TELEGRAM_CHAT_ID:channel,IGSEEK_CREATOR_TELEGRAM_LABEL:"Test destination",
+    IGSEEK_CREATOR_TELEGRAM_CHAT_ID:channel,IGSEEK_CREATOR_TELEGRAM_LABEL:"Test destination",IGSEEK_CREATOR_IDEA_CHAT_ID:recipient,IGSEEK_CREATOR_IDEA_LABEL:"Test private recipient",
     IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET:"fixture-not-a-production-secret".repeat(2)});
   t.after(()=>{for(const [k,v] of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
   let row=null;
@@ -26,9 +26,9 @@ test("actual creator Telegram handler applies capability and owner filters befor
       reads.push([uid,kind,draftId]);return uid===actor&&kind==="idea"&&draftId===id?
         {id,kind,text:body,version:1,createdAt:"2026-12-29T00:00:00Z"}:null;
     },
-    ledger:{ready:async()=>{},read:async()=>row,claim:async(_key,attemptId,startedAt)=>{
-      if(row)return false;row={state:"sending",attemptId,startedAt};return true;
-    },finish:async(_key,attemptId,delivery)=>{assert.equal(row.attemptId,attemptId);row={...row,...delivery};}}
+    ledger:{ready:async()=>{},read:async()=>row,claim:async(_key,attemptId,startedAt,_retry,destinationHash)=>{
+      if(row)return false;row={state:"sending",attemptId,startedAt,destinationHash};return true;
+    },finish:async(_key,attemptId,delivery,destinationHash)=>{assert.equal(row.attemptId,attemptId);assert.equal(row.destinationHash,destinationHash);row={...row,...delivery};}}
   };
   t.after(()=>delete globalThis.__creatorTelegramRouteFixture);
   // Only the three explicitly injected dependency modules are mocked. The real
@@ -48,11 +48,11 @@ test("actual creator Telegram handler applies capability and owner filters befor
   t.mock.method(globalThis,"fetch",async(url,init)=>{
     assert.match(String(url),/^https:\/\/api\.telegram\.org\/bot\d+:[A-Za-z0-9_-]+\/sendMessage$/);
     const sent=JSON.parse(init.body);network.push(sent);
-    assert.deepEqual(sent,{chat_id:channel,text:body,link_preview_options:{is_disabled:true},allow_paid_broadcast:false});
-    return Response.json({ok:true,result:{message_id:7,date:1767000000,chat:{id:Number(channel),type:"channel"},text:body}});
+    assert.deepEqual(sent,{chat_id:recipient,text:body,link_preview_options:{is_disabled:true},allow_paid_broadcast:false});
+    return Response.json({ok:true,result:{message_id:7,date:1767000000,chat:{id:Number(recipient),type:"private"},text:body}});
   });
   const call=async(values,token="fixture-creator",method="POST")=>{
-    const r=await box.exports.handleCreatorTelegram(new Request("https://fixture.invalid/api/creator/telegram",{
+    const r=await box.exports.handleCreatorTelegram(new Request("https://fixture.invalid/api/creator/telegram"+(method==="GET"?"?kind="+(values.kind||"idea"):""),{
       method,headers:{"content-type":"application/json",authorization:"Bearer "+token},...(method==="POST"?{body:JSON.stringify(values)}:{})}));
     return {status:r.status,...await r.json()};
   };
@@ -61,7 +61,8 @@ test("actual creator Telegram handler applies capability and owner filters befor
   assert.equal((await call({action:"preview",...draftRequest},"not-authorized")).status,401);
   assert.equal((await call({action:"preview",...draftRequest},"fixture-posts-only")).status,403);
   assert.equal(reads.length,0);assert.equal(network.length,0);
-  assert.equal((await call({}, "fixture-creator","GET")).available,true);assert.equal(network.length,0);
+  assert.equal((await call({kind:"idea"}, "fixture-creator","GET")).destinationType,"private");
+  assert.equal((await call({kind:"post"}, "fixture-creator","GET")).destinationType,"channel");assert.equal(network.length,0);
   const review=await call({action:"preview",...draftRequest});
   assert.equal(review.text,body);assert.equal(network.length,0);
   assert.deepEqual(reads[0],[actor,"idea",id]);assert(authCalls.every(c=>c==="creator:posts"));

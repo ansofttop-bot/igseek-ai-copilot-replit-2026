@@ -5,10 +5,17 @@ import {creatorRequest,CreatorRequestError,isCurrentCreatorOwner} from "./creato
 import {readTelegramPreview,type TelegramDraft,type TelegramPreview} from "./creator-contract";
 import {creatorCopy} from "./creator-copy";
 
+const IDEA_COPY={
+  en:{heading:"Review private Telegram delivery",help:"Review the exact text and private recipient. Nothing is sent before you confirm.",send:"Send privately",confirm:"Confirm private delivery",ask:"Send this exact text to the indicated private recipient?",sent:"Sent privately",already:"This idea was already sent."},
+  ru:{heading:"Проверка личного сообщения в Telegram",help:"Проверьте точный текст и получателя. До подтверждения ничего не отправится в личку.",send:"Отправить в личку",confirm:"Подтвердить личную отправку",ask:"Отправить этот точный текст указанному личному получателю?",sent:"Отправлено в личку",already:"Эта идея уже отправлена."},
+  es:{heading:"Revisar envío privado a Telegram",help:"Comprueba el texto y el destinatario privado. No se envía hasta confirmar.",send:"Enviar en privado",confirm:"Confirmar envío privado",ask:"¿Enviar este texto exacto al destinatario privado indicado?",sent:"Enviado en privado",already:"Esta idea ya se envió."},
+  fr:{heading:"Vérifier l’envoi privé sur Telegram",help:"Vérifiez le texte et le destinataire privé. Rien n’est envoyé avant confirmation.",send:"Envoyer en privé",confirm:"Confirmer l’envoi privé",ask:"Envoyer ce texte exact au destinataire privé indiqué ?",sent:"Envoyé en privé",already:"Cette idée a déjà été envoyée."},
+  ar:{heading:"مراجعة إرسال خاص عبر تيليغرام",help:"راجع النص والمستلم الخاص. لن يتم الإرسال قبل التأكيد.",send:"إرسال خاص",confirm:"تأكيد الإرسال الخاص",ask:"هل ترسل هذا النص إلى المستلم الخاص المحدد؟",sent:"تم الإرسال بشكل خاص",already:"أُرسلت هذه الفكرة بالفعل."},
+} as const;
 type MessageState = "idle"|"unavailable"|"reviewError"|"expired"|"unconfirmed"|"published"|"already"|"busy"|"sendError"|"rejected";
 /** The server creates the expiring preview. No generated draft text is accepted by the publish action. */
 export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:TelegramDraft;onBack:()=>void}) {
-  const c=creatorCopy[useLang()];
+  const lang=useLang(),c=creatorCopy[lang],idea=draft.kind==="idea"?IDEA_COPY[lang]:null,destinationType=draft.kind==="idea"?"private":"channel";
   const [preview,setPreview]=useState<TelegramPreview|null>(null),[state,setState]=useState<MessageState>("idle");
   const [working,setWorking]=useState(false),[confirming,setConfirming]=useState(false),[messageId,setMessageId]=useState("");
   const eventLock=useRef(false),controller=useRef<AbortController|null>(null);
@@ -17,12 +24,12 @@ export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:Tel
     eventLock.current=true;setWorking(true);setPreview(null);setConfirming(false);setState("idle");
     const abort=new AbortController();controller.current=abort;
     try{
-      const data=await creatorRequest(ownerId,"/api/creator/telegram",{signal:abort.signal}) as Record<string,unknown>;
-      if(data.available!==true){if(!abort.signal.aborted)setState("unavailable");return;}
+      const data=await creatorRequest(ownerId,"/api/creator/telegram?kind="+draft.kind,{signal:abort.signal}) as Record<string,unknown>;
+      if(data.available!==true||data.destinationType!==destinationType){if(!abort.signal.aborted)setState("unavailable");return;}
       const next=readTelegramPreview(await creatorRequest(ownerId,"/api/creator/telegram",{method:"POST",
         body:{action:"preview",kind:draft.kind,draftId:draft.draftId},signal:abort.signal}));
       if(abort.signal.aborted)return;
-      if(!next){setState("reviewError");return;}
+      if(!next||next.destinationType!==destinationType){setState("reviewError");return;}
       if(Date.parse(next.expiresAt)<=Date.now()){setState("expired");return;}
       setPreview(next);
     }catch(error){if(!abort.signal.aborted){
@@ -46,7 +53,7 @@ export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:Tel
         body:{action:"publish",kind:draft.kind,draftId:draft.draftId,confirmationToken:preview.confirmationToken,confirm:true},
         signal:abort.signal}) as Record<string,unknown>;
       if(abort.signal.aborted)return;
-      if(result.ok!==true||!(typeof result.messageId==="string"&&result.messageId.trim()||Number.isSafeInteger(result.messageId))){
+      if(result.ok!==true||result.destinationType!==destinationType||result.destinationLabel!==preview.destinationLabel||!(typeof result.messageId==="string"&&result.messageId.trim()||Number.isSafeInteger(result.messageId))){
         setState("unconfirmed");return;
       }
       setMessageId(String(result.messageId));setState("published");
@@ -63,19 +70,19 @@ export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:Tel
     }finally{if(!abort.signal.aborted){eventLock.current=false;setWorking(false);}}
   };
   const labels:Record<MessageState,string>={idle:"",unavailable:c.notAvailable,reviewError:c.reviewFailed,expired:c.expired,
-    unconfirmed:c.unconfirmed,published:c.published,already:c.alreadyPublished,busy:c.busy,sendError:c.postFailed,rejected:c.postFailed};
+    unconfirmed:c.unconfirmed,published:idea?.sent||c.published,already:idea?.already||c.alreadyPublished,busy:c.busy,sendError:c.postFailed,rejected:c.postFailed};
   return <section className="ig-creator-telegram" data-creator-telegram>
     <button className="ig-creator-back" type="button" onClick={onBack} disabled={working}><ArrowLeft size={17} aria-hidden="true"/>{c.back}</button>
-    <h3>{c.telegram}</h3>
-    <p>{c.publishHelp}</p>
+    <h3>{idea?.heading||c.telegram}</h3>
+    <p>{idea?.help||c.publishHelp}</p>
     {preview&&<>
       <div className="ig-creator-destination"><small>{c.destination}</small><strong dir="auto">{preview.destinationLabel}</strong></div>
       <blockquote dir="auto" className="ig-creator-preview">{preview.text}</blockquote>
-      {state==="idle"&&!confirming&&<button type="button" className="ig-creator-primary" disabled={working} onClick={()=>setConfirming(true)}><Send size={17} aria-hidden="true"/>{c.publish}</button>}
-      {state==="idle"&&confirming&&<div className="ig-creator-confirm" role="group" aria-label={c.confirm}>
-        <strong>{c.confirmHelp}</strong><div className="ig-creator-actions">
+      {state==="idle"&&!confirming&&<button type="button" className="ig-creator-primary" disabled={working} onClick={()=>setConfirming(true)}><Send size={17} aria-hidden="true"/>{idea?.send||c.publish}</button>}
+      {state==="idle"&&confirming&&<div className="ig-creator-confirm" role="group" aria-label={idea?.confirm||c.confirm}>
+        <strong>{idea?.ask||c.confirmHelp}</strong><div className="ig-creator-actions">
           <button type="button" onClick={()=>setConfirming(false)} className="ig-creator-secondary">{c.cancel}</button>
-          <button type="button" onClick={()=>void publish()} className="ig-creator-primary" disabled={working}>{c.confirm}</button>
+          <button type="button" onClick={()=>void publish()} className="ig-creator-primary" disabled={working}>{idea?.confirm||c.confirm}</button>
         </div></div>}
     </>}
     {working&&<p role="status">{c.loading}</p>}
