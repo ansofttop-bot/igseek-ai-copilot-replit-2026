@@ -1,0 +1,131 @@
+/* One visual language for the same controls. The workspace preference changes
+   immediately (including in open Radix portals); no cloned menus or theme state.
+   The attach heading is the only Signature-specific piece of markup. */
+.seek-root[data-workspace-interface="classic"] .seek-compose .seek-picker > .ig-tools-attach-title { display: none; }
+
+:root:has(.seek-root[data-workspace-interface="signature"]) {
+  --tool-plate: color-mix(in srgb, var(--start-ink) 5%, var(--start-raised));
+  --tool-hot: color-mix(in srgb, var(--start-ink) 9%, var(--start-raised));
+  --tool-mark: color-mix(in srgb, var(--start-link) 10%, var(--start-raised));
+  --tool-shadow: 0 2px 6px rgb(0 0 0 / 6%), 0 14px 36px -12px rgb(0 0 0 / 27%);
+
+  /* Scope to tool surfaces, not account, subscription or settings dialogs.
+     Keep existing window placement, body scrolling and each tool's native controls. */
+  & body :is(.seek-picker, .seek-menu, [data-tool-menu], [data-tool-window],
+    .ig-summary-sheet, .ig-model-sheet, .ig-fox-menu, .ig-library-picker,
+    .ig-skills-dialog, .ig-studio-panel, .ig-assistant-panel, .ig-plan-connections,
+    .ig-assistant-thread-picker, .ig-task-run-dialog, .ig-inbox-dialog,
+    .ig-formula-dialog, .ig-living-dialog, .ig-sense-dialog, .seek-quick-dialog, .ig-a-browser-full, .ig-device-sheet) {
+    --ig-ui-text: var(--start-ink);
+    --ig-ui-secondary: var(--start-muted);
+    --ig-ui-muted: var(--start-subtle);
+    --ig-ui-panel: var(--start-raised);
+    --ig-ui-edge: var(--start-line);
+    --ig-ui-border: var(--start-line);
+    --ig-ui-selected: var(--tool-mark);
+    --ig-ui-hover: var(--tool-hot);
+    --ig-ui-sunken: var(--tool-plate);
+    --ig-menu-ink: var(--start-ink);
+    --ig-menu-highlight: var(--tool-mark);
+    --ig-float-fill: var(--start-raised);
+    --ig-float-filter: none;
+    --ig-float-shine: none;
+    --ig-ui-lift: var(--tool-shadow);
+    color: var(--start-ink);
+    font-family: var(--start-font);
+    background: var(--start-raised);
+    border-color: var(--start-line);
+    box-shadow: var(--tool-shadow);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    & :is(h2,h3) { min-inline-size: 0; overflow-wrap: break-word; }
+    & button:focus-visible { outline: 2px solid var(--start-link); outline-offset: -3px; }
+  }
+
+  & .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker,
+  & body .seek-menu, & [data-tool-menu="project"] {
+    padding: .375rem;
+    border: 1px solid var(--start-line);
+    border-radius: 1.15rem;
+    font: 520 .9rem/1.35 var(--start-font);
+  }
+  & .seek-shell .seek-compose > .seek-picker { inline-size: min(100%, 19.25rem); }
+  & .seek-shell .seek-compose > .seek-plugins { inline-size: min(100%, 21rem); }
+  & .seek-picker .ig-tools-attach-title { display: flex; }
+  & .seek-shell .seek-compose .seek-picker .seek-picker-title {
+    align-items: center;
+    gap: .3rem;
+    min-block-size: 2.85rem;
+    margin: 0 .4rem .3rem;
+    padding-inline: .35rem;
+    border-color: var(--start-line);
+    & h2::after { content: ""; display: inline-block; vertical-align: .14em; margin-inline-start: .45rem;
+      inline-size: .28rem; block-size: .28rem; border-radius: 50%; background: var(--start-link); }
+    & h2 { font: 670 1rem/1.25 var(--start-font); letter-spacing: -.025em; color: var(--start-ink); }
+    & button { min-inline-size: 2.75rem; min-block-size: 2.75rem; }
+  }
+
+  & .seek-shell .seek-compose .seek-picker .seek-option button,
+  & body .seek-menu > button, & .ig-fox-menu .ig-fox-menu-tools > button,
+  & .ig-fox-menu .ig-fox-menu-tools > :not(.ig-fox-menu-effort) > button {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    min-block-size: 2.875rem;
+    gap: .75rem;
+    border-radius: .8rem;
+    padding: .375rem .625rem;
+    line-height: 1.35;
+    overflow-wrap: break-word;
+    text-align: start;
+    & > span { min-inline-size: 0; white-space: normal; }
+    & > svg:first-child {
+      flex: none;
+      box-sizing: border-box;
+      inline-size: 2rem;
+      block-size: 2rem;
+      padding: .41rem;
+      color: var(--start-ink);
+      background: var(--tool-plate);
+      border-radius: .65rem;
+      stroke-width: 1.7;
+    }
+    &[aria-pressed=true] { color: var(--start-ink); background: var(--tool-mark); }
+    &[aria-pressed=true] > svg:first-child { color: var(--start-link); }
+    &[data-danger] { color: var(--ig-ui-danger); }
+    &[data-danger] > svg:first-child { color: var(--ig-ui-danger); }
+    @media (hover: hover) { &:enabled:hover { background-color: var(--tool-hot); } }
+  }
+
+  & .ig-fox-menu .ig-fox-section-label {
+    color: var(--start-muted); font: 600 .8rem/1.5 var(--start-font);
+    text-transform: none; letter-spacing: 0;
+  }
+  & .ig-model-sheet header small {
+    border-radius: 999px;
+    background: var(--tool-plate); color: var(--start-muted);
+  }
+  & [data-tool-menu="project"] {
+    max-inline-size: calc(100vw - 2rem);
+    inset-inline-start: 0; inset-inline-end: auto;
+    & button { min-block-size: 2.75rem; }
+  }
+  & body :is(.ig-inline-tool[data-assistant-inline-tool],[data-igseek-local-tool] > section) {
+    --ig-ui-panel: var(--start-raised);
+    border: 1px solid var(--start-line);
+    border-radius: 1rem;
+    background: var(--start-raised);
+    color: var(--start-ink);
+    font-family: var(--start-font);
+    & :is(h2,h3) { letter-spacing: -.022em; }
+    & :is(button,input,textarea,select):focus-visible {
+      outline: 2px solid var(--start-link); outline-offset: -2px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    --start-raised: Canvas; --start-ink: CanvasText; --start-muted: CanvasText;
+    --start-line: ButtonText; --start-link: Highlight; --tool-plate: Canvas;
+    --tool-hot: Canvas; --tool-mark: Canvas; --tool-shadow: none;
+  }
+}

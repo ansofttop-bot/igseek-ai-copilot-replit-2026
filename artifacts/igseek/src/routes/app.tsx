@@ -4534,6 +4534,7 @@ function Index() {
     <TContext.Provider value={t}>
     <div
       className="seek-root"
+      data-workspace-interface={chatLayout === "new" ? "signature" : "classic"}
       onPaste={(e) => {
         const files = Array.from(e.clipboardData?.files ?? []);
         if (files.length) {
@@ -10360,6 +10361,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       <div className="relative inline-block text-left ig-engine-project-select">
         <button
           type="button"
+          aria-expanded={projectMenuOpen}
           onClick={() => setProjectMenuOpen((v) => !v)}
           className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
             currentProj
@@ -10375,7 +10377,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         </button>
 
         {projectMenuOpen && (
-          <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#18181b] p-2.5 shadow-2xl z-50 text-zinc-900 dark:text-white backdrop-blur-xl">
+          <div data-tool-menu="project" className="absolute left-0 mt-2 w-64 rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#18181b] p-2.5 shadow-2xl z-50 text-zinc-900 dark:text-white backdrop-blur-xl">
             <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 border-b border-zinc-100 dark:border-white/5 flex items-center justify-between">
               <span>{t("Projects (Library)")}</span>
               {onNavigateToLibrary && (

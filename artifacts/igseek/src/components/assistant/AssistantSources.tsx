@@ -100,7 +100,7 @@ export function AssistantSources({uid, en, disabled, sources, change, onBackToMe
           // A focused composer shrinks on blur. Keep the trigger in place until click.
           if (document.activeElement instanceof HTMLTextAreaElement) event.preventDefault();
         }}><Paperclip aria-hidden="true" size={compact ? 19 : 14} />{compact ? (sources.length > 0 && <small aria-hidden="true">{sources.length}</small>) : triggerName}</button></DialogTrigger>
-      <DialogContent onCloseAutoFocus={compact ? event => {
+      <DialogContent data-tool-window="" onCloseAutoFocus={compact ? event => {
         if (returnToMessage.current && onBackToMessage) { event.preventDefault(); onBackToMessage(); }
         returnToMessage.current = false;
       } : undefined} className="max-h-[80dvh] w-[94vw] max-w-lg overflow-y-auto rounded-xl p-4 sm:p-5">

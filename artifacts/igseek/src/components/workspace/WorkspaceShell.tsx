@@ -536,6 +536,7 @@ export function Composer({
             role="group"
             aria-label={t(visibleMenu === "attach" ? "Attachments" : assistant ? "Tools" : "Plugins")}
           >
+            {visibleMenu === "attach" && <header className="seek-picker-title ig-tools-attach-title"><h2>{t("Attachments")}</h2></header>}
             {visibleMenu === "plugins" && (
               <header className="seek-picker-title">
                 {fromAttachments && <button type="button" aria-label={t("Back")} onClick={() => {
