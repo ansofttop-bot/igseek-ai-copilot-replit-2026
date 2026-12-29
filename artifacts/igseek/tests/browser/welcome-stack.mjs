@@ -57,6 +57,7 @@ for (const [width,height,lang,theme] of [[360,800,"ru","dark"],[390,844,"ru","li
   await ctx.addInitScript(({lang,theme})=>{
     const uid="local_welcome_fixture";
     localStorage.setItem("igseek:local_user",JSON.stringify({uid,email:"test@example.invalid",displayName:"Демо IGseek",token:"fixture"}));
+    localStorage.setItem("igseek:new-chat-layout:" + uid, "old");
     localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:has_logged_in","1");
     localStorage.setItem("igseek:lang",lang);localStorage.setItem("igseek:theme",theme);localStorage.setItem("igseek:accent","default");
     const rows=["Python: исправление ошибки","JavaScript: ошибка формы","React: новый компонент"].map((title,i)=>({id:"welcome"+i,user_id:uid,title,updated_at:"2026-01-01T10:00:00Z",is_saved:false,project_id:null}));

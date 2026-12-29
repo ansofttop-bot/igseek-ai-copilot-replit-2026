@@ -28,6 +28,7 @@ for(const [width,height,lang,theme,reduce] of [
   await ctx.addInitScript(({lang,theme})=>{
     const uid="local_capsules_fixture";
     localStorage.setItem("igseek:local_user",JSON.stringify({uid,email:"capsules@example.invalid",displayName:"Capsules",token:"fixture"}));
+    localStorage.setItem("igseek:new-chat-layout:" + uid, "old");
     for (const [k,v] of [["clean_slate_v6","1"],["has_logged_in","1"],["lang",lang],["theme",theme],["accent","default"]])
       localStorage.setItem("igseek:"+k,v);
     window.__chipEntries=0;

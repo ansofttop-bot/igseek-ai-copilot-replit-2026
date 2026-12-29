@@ -50,12 +50,15 @@ import { CameraCapture, openCamera } from "@/components/workspace/CameraCapture"
 import { TrailerDialog } from "@/components/Trailer";
 import { NotificationPermissionPrompt } from "@/components/NotificationPermissionPrompt";
 import { HomeAssistOverlay } from "@/components/assistant/HomeAssistOverlay";
+import { NewChatWelcome } from "@/components/workspace/NewChatWelcome";
+import { NewChatSetting, useNewChatLayout } from "@/components/workspace/NewChatSetting";
 import { PluginsView } from "@/components/plugins/PluginsView";
 import { buildCustomSkillsPromptForMessage } from "@/lib/custom-skills";
 import { getGitHubConnection, isPluginInstalled } from "@/lib/plugins-store";
 import { microphoneMessage, requestMicrophone } from "@/lib/microphone";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { WorkspaceDrawer } from "@/components/workspace/WorkspaceDrawer";
+import { NewWorkspaceDrawer } from "@/components/workspace/NewWorkspaceDrawer";
 import { ReplyRevisionLab } from "@/components/workspace/ReplyRevisionLab";
 import type { PlaybookStepInput } from "@/lib/playbook";
 import { isRevisionText, MAX_REVISION_QUESTION, MAX_REVISION_ORIGINAL, type RevisionCase } from "@/lib/revision-check";
@@ -674,6 +677,7 @@ function Index() {
   // A publication preview is ephemeral and scoped to the current account.
   useEffect(() => { setSpaceDraft(prev => prev?.owner === user?.id ? prev : null); }, [user?.id]);
   const isGuest = user?.id === GUEST_ID;
+  const { value: chatLayout, select: chooseLayout, fromProfile: readChatLayout } = useNewChatLayout(user?.id);
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -750,6 +754,7 @@ function Index() {
     if (search.tab === "flow") router.history.replace(workspaceHref(window.location.href, "flow"));
   }, [search.tab, router]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [railHidden, setRailHidden] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeCards, setWelcomeCards] = useState(() => {
     try { return localStorage.getItem("igseek:apk:welcomeCards") !== "0"; } catch { return true; }
@@ -1622,7 +1627,7 @@ function Index() {
           if (cancelled) return;
 
           const profileSelect =
-            "display_name, plan, pro_lifetime, proLifetime, subscription_status, subscriptionStatus, subscription_txn_id, subscriptionTxnId, subscription_proof, subscriptionProof, subscription_expires_at, subscriptionExpiresAt, created_at, theme, lang, model, agent, ai_style, ai_creativity, ai_length, accent, needs_accent_onboarding, defaults_v2_migrated, prompt_usage, promptUsage";
+            "display_name, plan, pro_lifetime, proLifetime, subscription_status, subscriptionStatus, subscription_txn_id, subscriptionTxnId, subscription_proof, subscriptionProof, subscription_expires_at, subscriptionExpiresAt, created_at, theme, lang, model, agent, ai_style, ai_creativity, ai_length, new_chat_layout, accent, needs_accent_onboarding, defaults_v2_migrated, prompt_usage, promptUsage";
           let profileTimedOut = false;
           const firstRes = await Promise.race([
             supabase.from("profiles").select(profileSelect).eq("id", authUser.id).maybeSingle(),
@@ -1699,6 +1704,7 @@ function Index() {
             }
             const dbModel = profile.model as ModelId;
             const dbAgent = profile.agent as AgentId;
+            readChatLayout(authUser.id, profile.new_chat_layout);
             setTheme(dbTheme);
             setLang(dbLang);
             if (dbModel) setModel(dbModel);
@@ -2074,6 +2080,7 @@ function Index() {
     if (!prefsHydrated || !user || isGuest || user.id.startsWith("local_")) return;
     const uid = user.id;
     return subscribeCloudProfile(uid, prefs => {
+      readChatLayout(uid, prefs.new_chat_layout);
       const current = latestPrefs.current;
       // Do not race a local change still waiting for the debounce below.
       const signature = (p: typeof current) => [uid, p.theme, p.accent, p.lang, p.model, p.agent].join("|");
@@ -2097,7 +2104,7 @@ function Index() {
         }
       } catch {}
     }, () => window.dispatchEvent(new Event("igseek:subscription-refresh")));
-  }, [user?.id, prefsHydrated, isGuest]);
+  }, [user?.id, prefsHydrated, isGuest, readChatLayout]);
   useEffect(() => {
     if (!user || !prefsHydrated || isGuest) {
       syncedPrefsSignatureRef.current = null;
@@ -4217,7 +4224,13 @@ function Index() {
         setTab(target);
     }
   };
-  const showMenu = () => setMobileNavOpen(true);
+  const showMenu = () => {
+    if (chatLayout === "new" && railHidden && tab === "chat" && window.matchMedia("(min-width: 1080px)").matches) {
+      setRailHidden(false);
+    } else {
+      setMobileNavOpen(true);
+    }
+  };
   const startChat = () => {
     newChat();
     go("chat");
@@ -4458,6 +4471,12 @@ function Index() {
     setSettingsOpen(false);
     openProfileTab(section);
   };
+  const Drawer: typeof NewWorkspaceDrawer = chatLayout === "old" ? WorkspaceDrawer : NewWorkspaceDrawer;
+  const newChatVisible = tab === "chat" && messages.length === 0 && !historySelection;
+  const pickWelcomePrompt = (prompt: string) => {
+    setInput(prev => prev.trim() ? prev + "\n" + prompt : prompt);
+    composerRef.current?.focus();
+  };
   const chatActions = [
     { icon: Search, label: chatFindTitle(lang), run: () => chatFindRef.current?.open() },
     { icon: SquarePen, label: t("New chat"), run: startChat },
@@ -4539,14 +4558,19 @@ function Index() {
         ru={lang==="ru"} following={editChoice?.tail.length??0} busy={forkBusy} error={forkError}
         onClose={()=>{if(!forkLock.current)setEditChoice(null);}} onBranch={()=>void submitEditDestination(true)} onReplace={()=>void submitEditDestination(false)} />
       {tab==="chat" && <DeepResearchAddon key={`deep-research:${user.id}`} scope={JSON.stringify([user.id,activeChatId])} />}
-      <WorkspaceDrawer
+      <Drawer
+        userName={user.name}
         key={`workspace-drawer:${user.id}`}
         open={mobileNavOpen}
         openDrawer={showMenu}
+        railHidden={railHidden}
+        hideRail={() => {
+          setRailHidden(true);
+          document.querySelector<HTMLElement>("[data-workspace-menu]")?.focus({ preventScroll: true });
+        }}
         close={() => setMobileNavOpen(false)}
         go={go}
         newChat={startChat}
-        userName={user.name}
         active={tab}
         history={{
           files: drawerFiles,
@@ -4672,7 +4696,8 @@ function Index() {
                 ]
           }
       />
-      <main className="seek-shell" data-page={tab} data-new-chat={tab === "chat" && messages.length === 0 && !historySelection ? "true" : undefined}>
+      <main className="seek-shell" data-page={tab} data-new-chat={newChatVisible ? "true" : undefined}
+        data-chat-layout={newChatVisible && !localChatTool ? chatLayout : undefined}>
         <WorkspaceShortcuts
           key={user.id}
           uid={user.id}
@@ -4738,7 +4763,7 @@ function Index() {
               <ChatFindBar key={JSON.stringify([user.id, activeChatId])} ref={chatFindRef} lang={lang} scope={scrollContainerRef} revision={messages} />
               </>
             ) : (
-              tab === "assistant" ? (
+              tab === "plugins" ? null : tab === "assistant" ? (
                 <Header menu={showMenu} title={t("Assistant")} holdMenu={() => setHomeAssistOpen(true)}
                   identity={
                     <div className="ig-assistant-header-identity">
@@ -4751,7 +4776,7 @@ function Index() {
               ) : (
                 <Header
                   back={() => go("more")}
-                  title={t(navPrimary.find((item) => item.id === tab)?.label || (tab === "plugins" ? "Plugins" : "IGseek"))}
+                  title={t(navPrimary.find((item) => item.id === tab)?.label || "IGseek")}
                 >
                   <button onClick={() => go("settings")} aria-label={t("Settings")}>
                     <SlidersHorizontal />
@@ -4795,17 +4820,21 @@ function Index() {
                           (lang==="ru"?"В диалоге пока нет сообщений.":"No messages in this chat yet.")}
                         {historyUnavailable&&<button type="button" className="ml-1 underline" onClick={()=>void loadChat(activeChatId,true)}>{lang==="ru"?"Повторить":"Retry"}</button>}
                       </div>
-                    ) : messages.length === 0 && localChatTool ? null : messages.length === 0 ? (
+                    ) : messages.length === 0 && localChatTool ? null : newChatVisible && chatLayout === "new" ? (
+                      <NewChatWelcome
+                        key={`start:${user.id}:${welcomeVisit}`}
+                        theme={theme}
+                        onPick={pickWelcomePrompt}
+                        show={!apkRuntime || welcomeCards}
+                      />
+                    ) : messages.length === 0 ? (
                       <Welcome
                         key={`welcome:${user.id}:${welcomeVisit}`}
                         ownerId={user.id}
                         historyTitles={welcomeTitles}
                         historyReady={chatHistoryOwner === user.id}
                         show={!apkRuntime || welcomeCards}
-                        onPick={(prompt) => {
-                          setInput((prev) => (prev.trim() ? prev + "\n" + prompt : prompt));
-                          composerRef.current?.focus();
-                        }}
+                        onPick={pickWelcomePrompt}
                       />
                     ) : (
                       <div key="chat" className="seek-feed" ref={setChatFeed}>
@@ -4848,6 +4877,9 @@ function Index() {
                   {tab === "plugins" && (
                     <TabWrap key="plugins">
                       <PluginsView
+                        onSettings={() => go("settings")}
+                        onChat={() => go("chat")}
+                        onMore={() => go("more")}
                         isGuest={isGuest}
                         onRequireAuth={() => setAuthOpen(true)}
                       />
@@ -5374,6 +5406,13 @@ function Index() {
             isGuest={isGuest}
             usageUid={usageUid}
             initialTab={profileInitialTab}
+            newChatSetting={<NewChatSetting value={chatLayout} onChange={value => {
+              setRailHidden(false);
+              chooseLayout(value);
+              if (!isGuest) {
+                void supabase.from("profiles").update({ new_chat_layout: value }).eq("id", user.id);
+              }
+            }} />}
             subscription={subscriptionState}
             getToken={getSubscriptionAuthToken}
             onSubscriptionChange={(next) => applySubscriptionState(next, user.id)}
@@ -11658,6 +11697,7 @@ function ProfileModal({
   onModelChange,
   onAgentChange,
   onSaveCloudPrefs,
+  newChatSetting,
   onRequestConfirm,
 }: {
   user: NonNullable<User>;
@@ -11678,6 +11718,7 @@ function ProfileModal({
   model?: ModelId;
   onModelChange?: (m: ModelId) => void;
   onAgentChange?: (a: AgentId) => void;
+  newChatSetting: React.ReactNode;
   onSaveCloudPrefs?: (patch: Record<string, any>) => void;
   onRequestConfirm?: (cfg: ConfirmDialogConfig) => void;
 }) {
@@ -11879,6 +11920,7 @@ function ProfileModal({
 
     return (
       <ApkSettingsScreen
+        newChatSetting={newChatSetting}
         t={t}
         lang={lang}
         onLanguageChange={(next) => onLanguageChange?.(next)}
@@ -12270,6 +12312,8 @@ function ProfileModal({
                   </button>
                 </div>
               </div>
+
+              {newChatSetting}
 
               <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
 

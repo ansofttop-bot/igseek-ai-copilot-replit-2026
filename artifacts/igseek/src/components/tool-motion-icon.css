@@ -1,0 +1,61 @@
+/* A monochrome tool with a single vermilion working arc, as in the two
+   reference boards. The ink inherits the actual label colour in every theme. */
+.ig-tool-motion-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  pointer-events: none;
+  color: inherit;
+}
+.ig-tool-motion-icon__track { opacity: .25; }
+.ig-tool-motion-icon[data-status="running"] .ig-tool-motion-icon__track { stroke: #ed4256; opacity: .34; }
+.ig-tool-motion-icon__arc, .ig-tool-motion-icon[data-status="error"] .ig-tool-motion-icon__result { stroke: #ec344a; }
+.ig-tool-motion-icon[data-status="pending"] .ig-tool-motion-icon__track { opacity: .53; }
+.ig-tool-motion-icon__result { opacity: .9; }
+
+/* Default, print and reduced-motion render a complete still without timers.
+   Entrance applies only to actual live activity, never mounting settled history.
+   Local motion happens in the inner 24-unit space, not on the silhouette. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .ig-tool-motion-icon[data-status="running"] {
+    animation: ig-tool-ink-enter 180ms cubic-bezier(.2,.8,.2,1) both;
+  }
+  .ig-tool-motion-icon[data-status="running"] .ig-tool-motion-icon__rotor {
+    transform-origin: 16px 16px;
+    animation: ig-tool-ink-orbit 1.8s linear infinite;
+  }
+  .ig-tool-motion-icon[data-status="running"] .ig-tool-motion-icon__detail {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: var(--ig-tool-ink-phrase) 1.8s cubic-bezier(.4,0,.2,1) infinite;
+  }
+  .ig-tool-motion-icon[data-detail-motion="write"] { --ig-tool-ink-phrase: ig-tool-ink-write; }
+  .ig-tool-motion-icon[data-detail-motion="search"] { --ig-tool-ink-phrase: ig-tool-ink-search; }
+  .ig-tool-motion-icon[data-detail-motion="slide"] { --ig-tool-ink-phrase: ig-tool-ink-slide; }
+  .ig-tool-motion-icon[data-detail-motion="lift"] { --ig-tool-ink-phrase: ig-tool-ink-lift; }
+  .ig-tool-motion-icon[data-detail-motion="roll"] { --ig-tool-ink-phrase: ig-tool-ink-roll; }
+  .ig-tool-motion-icon[data-detail-motion="ring"] { --ig-tool-ink-phrase: ig-tool-ink-ring; }
+  .ig-tool-motion-icon[data-detail-motion="fold"] { --ig-tool-ink-phrase: ig-tool-ink-fold; }
+  .ig-tool-motion-icon[data-detail-motion="relay"] { --ig-tool-ink-phrase: ig-tool-ink-relay; }
+  .ig-tool-motion-icon[data-detail-motion="cursor"] { --ig-tool-ink-phrase: ig-tool-ink-cursor; }
+  .ig-tool-motion-icon[data-detail-motion="press"] { --ig-tool-ink-phrase: ig-tool-ink-press; }
+  .ig-tool-motion-icon[data-detail-motion="ring"] .ig-tool-motion-icon__detail,
+  .ig-tool-motion-icon[data-detail-motion="fold"] .ig-tool-motion-icon__detail { transform-origin: center top; }
+  .ig-tool-motion-icon[data-detail-motion="write"][data-status="running"] .ig-tool-motion-icon__detail { stroke-dasharray: 1; }
+  @keyframes ig-tool-ink-enter { from { opacity: .25; } to { opacity: 1; } }
+  @keyframes ig-tool-ink-orbit { to { transform: rotate(360deg); } }
+  @keyframes ig-tool-ink-write { 0%, 100% { stroke-dashoffset: .68; opacity: .68; } 48%, 74% { stroke-dashoffset: 0; opacity: 1; } }
+  @keyframes ig-tool-ink-search { 0%, 100% { transform: translate(-.5px,.55px); } 38% { transform: translate(.9px,-.85px); } 70% { transform: translate(1px,.35px); } }
+  @keyframes ig-tool-ink-slide { 0%, 100% { transform: translateX(-.65px); } 50% { transform: translateX(1.05px); } }
+  @keyframes ig-tool-ink-lift { 0%, 100% { transform: translateY(.4px); } 36%, 53% { transform: translateY(-1.25px); } }
+  @keyframes ig-tool-ink-roll { 0%, 100% { transform: scaleX(.55); } 52% { transform: scaleX(1.12); } }
+  @keyframes ig-tool-ink-ring { 0%, 56%, 100% { transform: rotate(0); } 15% { transform: rotate(-9deg); } 32% { transform: rotate(6deg); } 46% { transform: rotate(-2deg); } }
+  @keyframes ig-tool-ink-fold { 0%, 100% { transform: scaleY(1); } 44%, 55% { transform: scaleY(.63); } }
+  @keyframes ig-tool-ink-relay { 0%, 100% { opacity: .53; } 49%, 66% { opacity: 1; } }
+  @keyframes ig-tool-ink-cursor { 0%, 18%, 100% { opacity: .24; } 37%, 77% { opacity: 1; } }
+  @keyframes ig-tool-ink-press { 0%, 100% { transform: scale(1); } 45% { transform: scale(.86); } }
+}
+@media (forced-colors: active) {
+  .ig-tool-motion-icon__track { stroke: GrayText; opacity: .6; }
+  .ig-tool-motion-icon__arc, .ig-tool-motion-icon__result { stroke: CanvasText; }
+}

@@ -1,0 +1,169 @@
+/*
+ * The receipt is a ledger, not a stack of notification cards. Keep each event
+ * and its true status together. This sheet is portalled to body; use root theme
+ * colours, never the active route background or the user's alarm/accent colour.
+ */
+[role="dialog"].ig-summary-sheet {
+  box-sizing: border-box;
+  background: var(--ig-ui-panel);
+  color: var(--ig-ui-text);
+  border-color: var(--ig-ui-border);
+  max-block-size: min(78vh, 39rem);
+  max-block-size: min(calc(100dvh - env(safe-area-inset-top, 0px) - 1rem), 78dvh, 39rem);
+  box-shadow: var(--ig-ui-lift);
+}
+.ig-summary-overlay[data-state] {
+  background: var(--ig-ui-scrim);
+  backdrop-filter: none;
+}
+.ig-summary-sheet .ig-summary-head {
+  flex: none;
+  gap: .75rem;
+  justify-content: space-between;
+  padding: .65rem clamp(1rem, 4vw, 1.5rem);
+  min-block-size: 3.75rem;
+  border-color: var(--ig-ui-edge);
+}
+.ig-summary-sheet .ig-summary-title {
+  font: 640 1.0625rem/1.3 var(--ig-ui-font);
+  letter-spacing: -.025em;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.ig-summary-sheet .ig-summary-close {
+  position: static;
+  flex: none;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  background: transparent;
+  border: 0;
+  color: var(--ig-ui-secondary);
+}
+.ig-summary-sheet .ig-summary-close:focus-visible { outline: 2px solid var(--ig-ui-focus); outline-offset: -3px; }
+.ig-summary-sheet .ig-summary-close:active { background: var(--ig-ui-selected); }
+@media (hover: hover) {
+  .ig-summary-sheet .ig-summary-close:hover { background: var(--ig-ui-hover); }
+}
+.ig-summary-sheet .ig-summary-body {
+  min-block-size: 0;
+  overscroll-behavior: contain;
+  gap: .75rem;
+  padding: 1rem clamp(1rem, 4vw, 1.5rem) calc(1.125rem + env(safe-area-inset-bottom, 0px));
+}
+.ig-summary-sheet .ig-summary-meta-row { align-items: baseline; gap: .55rem; line-height: 1.45; }
+.ig-summary-sheet .ig-summary-meta-text { min-inline-size: 0; overflow-wrap: anywhere; }
+.ig-summary-sheet .ig-summary-list { gap: 0; }
+.ig-summary-list > .ig-summary-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(38%);
+  align-items: start;
+  gap: .25rem .625rem;
+  padding: .8rem 0;
+  border: 0;
+  border-block-start: 1px solid var(--ig-ui-edge);
+  border-radius: 0;
+  background: none;
+}
+.ig-summary-item .ig-summary-item-name { line-height: 1.42; font-size: .90625rem; font-weight: 565; overflow-wrap: anywhere; }
+.ig-summary-item .ig-summary-item-code { line-height: 1.5; unicode-bidi: plaintext; }
+.ig-summary-item .ig-summary-item-status {
+  min-inline-size: 0;
+  max-inline-size: none;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.ig-summary-list .ig-summary-item[data-state="failed"] .ig-summary-item-status { color: var(--ig-ui-danger); }
+.ig-summary-sheet .ig-summary-notes { padding-block-start: .75rem; border-block-start: 1px solid var(--ig-ui-edge); }
+@media (max-width: 420px) {
+  /* A long translated status should never compress the action name into a
+     long thin column. DOM order and the full detail remain intact. */
+  .ig-summary-list > .ig-summary-item { grid-template-columns: auto minmax(0, 1fr); }
+  .ig-summary-item .ig-summary-item-ico { grid-row: span 2; }
+  .ig-summary-item .ig-summary-item-status { grid-column: 2; text-align: start; margin: 0; }
+}
+
+/* Style the shared tool chooser in new and active chats alike. The composer
+ * controls, rail, sidebar and dedicated Plugins page stay untouched. */
+.seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
+  --picker-divider: color-mix(in srgb, var(--ig-ui-text) 10%, transparent);
+  background: var(--ig-ui-panel);
+  color: var(--ig-ui-text);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--ig-ui-edge);
+  border-radius: 1.125rem;
+  box-shadow: var(--ig-ui-lift);
+  padding: .375rem;
+  & .seek-picker-title {
+    min-block-size: 2.5rem;
+    padding-inline: .75rem;
+    margin: 0 0 .25rem;
+    border-block-end: 1px solid var(--picker-divider);
+  }
+  & .seek-picker-title:has(button) { padding-inline-start: 0; }
+  & .seek-picker-title h2 {
+    font-size: .8125rem;
+    line-height: 1.4;
+    font-weight: 630;
+    color: var(--ig-ui-secondary);
+  }
+  & .seek-option button {
+    min-block-size: 2.75rem;
+    gap: .7rem;
+    padding: .5rem .75rem;
+    border-radius: .7rem;
+    overflow-wrap: break-word;
+  }
+  & .seek-option button > svg:first-child { color: var(--ig-ui-secondary); stroke-width: 1.65; }
+  & .seek-option button[aria-pressed="true"] { background: var(--ig-ui-sunken); color: var(--ig-ui-text); }
+  & .seek-option button:enabled:active { background: var(--ig-ui-selected); }
+  & .seek-menu-divider { margin: .25rem .7rem; background: var(--picker-divider); }
+}
+
+/* Animate from stable positions. Radix uses distinct CSS names to retain a
+ * dismissed sheet until its exit ends; no captured screenshot, delayed action,
+ * timeout, or simulated progress. Inline invocations deliberately never delay
+ * native file pickers, keyboard focus or subsequent tool actions. */
+@media (prefers-reduced-motion: no-preference) {
+  .ig-summary-overlay[data-state="open"]   { animation: ig-tool-shade-in 180ms ease-out; }
+  .ig-summary-overlay[data-state="closed"] { animation: ig-tool-shade-out 180ms ease-in; }
+  .ig-summary-sheet[data-state="open"]     { animation: ig-tool-window-in 220ms cubic-bezier(.16,.76,.25,1); }
+  .ig-summary-sheet[data-state="closed"]   { animation: ig-tool-window-out 180ms ease-in; }
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
+    animation: ig-tool-picker-in 180ms cubic-bezier(.2,.8,.25,1);
+  }
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker[data-exiting] {
+    pointer-events: none;
+    animation: ig-tool-picker-out 180ms ease-in forwards;
+  }
+  .ig-inline-tool[data-assistant-inline-tool] > .ig-inline-tool-header { animation: ig-tool-caption-in 180ms ease-out; }
+  .ig-fox-menu .ig-fox-menu-tools > button:enabled,
+  .ig-inline-tool .ig-inline-tool-close { transition: background-color 140ms ease-out, color 140ms ease-out; }
+}
+@keyframes ig-tool-window-in  { from { opacity: .2; translate: 0 10px; } to { opacity: 1; translate: none; } }
+@keyframes ig-tool-window-out { from { opacity: 1; translate: none; } to { opacity: 0; translate: 0 7px; } }
+@keyframes ig-tool-picker-in  { from { opacity: .65; translate: 0 4px; } to { opacity: 1; translate: none; } }
+@keyframes ig-tool-picker-out { from { opacity: 1; translate: none; } to { opacity: 0; translate: 0 3px; } }
+@keyframes ig-tool-caption-in { from { opacity: .75; translate: 0 2px; } to { opacity: 1; translate: none; } }
+@keyframes ig-tool-shade-in   { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ig-tool-shade-out  { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ig-summary-sheet[data-state], .ig-summary-overlay[data-state],
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
+    animation: none;
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  [role="dialog"].ig-summary-sheet,
+  .seek-shell:is([data-page="assistant"],[data-page="chat"]) .seek-compose > .seek-picker {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .ig-summary-sheet .ig-summary-close:focus-visible { outline-color: Highlight; }
+  .ig-summary-list > .ig-summary-item, .ig-summary-sheet .ig-summary-head,
+  .ig-summary-sheet .ig-summary-notes { border-color: GrayText; }
+}

@@ -41,6 +41,7 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea";
 import { shouldSubmitTextareaOnEnter } from "@/lib/chat-composer-motion";
 import { OfflineIndicator } from "@/components/PWAInstallButton";
 import { ToolRail } from "./ToolRail";
+import { useToolPickerExit } from "./useToolPickerExit";
 import { SkillDraftChip } from "./SkillDraftChip";
 import { Plug } from "lucide-react";
 import { bindLiquidGlassRim } from "@/lib/liquid-glass-rim";
@@ -358,6 +359,7 @@ export function Composer({
   const restoreMoreFocus = useRef(false);
   const picker = useRef<HTMLDivElement>(null);
   const pickerId = useId();
+  const {visibleMenu, clearExit} = useToolPickerExit(menu, root);
   const composing = useRef(false);
   const assistantMode = Boolean(assistant);
   useEffect(() => {
@@ -518,19 +520,23 @@ export function Composer({
           submit();
         }}
       >
-        {menu && (
+        {visibleMenu && (
           <div
             ref={picker}
-            id={pickerId}
+            id={menu ? pickerId : undefined}
+            inert={!menu}
+            aria-hidden={!menu || undefined}
+            data-exiting={!menu || undefined}
+            onAnimationEnd={event => { if (event.target === event.currentTarget && !menu) clearExit(); }}
             onBlur={event => {
               if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setMenu(null);
             }}
-            onKeyDown={navigateActions}
-            className={"seek-picker seek-" + menu}
+            onKeyDown={menu ? navigateActions : undefined}
+            className={"seek-picker seek-" + visibleMenu}
             role="group"
-            aria-label={t(menu === "attach" ? "Attachments" : assistant ? "Tools" : "Plugins")}
+            aria-label={t(visibleMenu === "attach" ? "Attachments" : assistant ? "Tools" : "Plugins")}
           >
-            {menu === "plugins" && (
+            {visibleMenu === "plugins" && (
               <header className="seek-picker-title">
                 {fromAttachments && <button type="button" aria-label={t("Back")} onClick={() => {
                   focusPickerOnOpen.current = true;
@@ -539,8 +545,8 @@ export function Composer({
                 <h2>{t(assistant ? "Tools" : "Plugins")}</h2>
               </header>
             )}
-            <div className="seek-picker-items" key={menu}>
-              {(menu === "attach" ? options : plugins).map(
+            <div className="seek-picker-items" key={visibleMenu}>
+              {(visibleMenu === "attach" ? options : plugins).map(
                 ({ icon: Icon, label, run: action, selected, disabled, divider }, i) => (
                   <div className="seek-option" key={label}>
                     {menu === "plugins" && i === 1 && research && (

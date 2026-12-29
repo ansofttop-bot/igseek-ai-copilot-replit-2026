@@ -28,6 +28,7 @@ async function open(t, width, lang, theme, reducedMotion, prompt = false) {
   t.after(() => ctx.close());
   await ctx.addInitScript(({ lang, theme, prompt }) => {
     const uid = "local_ui_test";
+    localStorage.setItem("igseek:new-chat-layout:" + uid, "old");
     const history = [{ id: "sample", user_id: uid, title: "Тема_".repeat(34),
       updated_at: "2026-07-12T10:00:00Z", is_saved: false, project_id: null }];
     const user = { uid, email: "layout@example.invalid", displayName: "UI", token: "fixture" };
@@ -148,7 +149,7 @@ for (const [width, lang, theme, motion] of [
   });
 }
 
-test("dark canvas matches system chrome, with the same panel in chat, drawer and Wave", async t => {
+test("dark canvas and legacy sidebar stay black, with shared chat and Wave controls", async t => {
   const page = await open(t, 390, "ru", "dark", "reduce");
   const background = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
   const black = "rgb(0, 0, 0)";
@@ -162,7 +163,7 @@ test("dark canvas matches system chrome, with the same panel in chat, drawer and
 
   const panel = await background("form.seek-compose");
   await page.locator(".seek-head .seek-round").click();
-  assert.equal(await background(".seek-drawer"), panel);
+  assert.equal(await background(".seek-drawer"), black);
   await page.keyboard.press("Escape");
   await page.locator(".seek-head .seek-wave").click();
   assert.equal(await background(".ig-wave-page .ig-page-card"), panel);

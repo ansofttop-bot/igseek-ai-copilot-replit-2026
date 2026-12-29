@@ -62,7 +62,7 @@ for(const [width,height,lang,theme] of [[360,800,"ru","dark"],[390,844,"en","lig
     const page=await ctx.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(15000);
     await page.goto(origin+"/app?tab=chat",{waitUntil:"domcontentloaded"});
-    await page.locator("main[data-new-chat=true] .seek-welcome").waitFor();
+    await page.locator("main[data-new-chat=true] .ig-start").waitFor();
     await page.locator("#ig-launch").waitFor({state:"detached"});
     const form=page.locator("main[data-page=chat] form.seek-compose"),field=form.locator("textarea"),plus=form.locator(".seek-plus"),mic=form.locator(".seek-mic");
     const hasSend=form.locator(".seek-send[type=submit]");

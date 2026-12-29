@@ -1,4 +1,4 @@
-/** Production Kitsun, legacy Chat badge and actual WebGL in Chromium. All network is locally fulfilled. */
+/** Production Kitsun, Chat tool icon and actual WebGL in Chromium. All network is locally fulfilled. */
 const {join,resolve,basename} = require('node:path');
 const assert = require('node:assert/strict');
 const deps=process.env.QA_DEPS||resolve(__dirname,'../../node_modules');
@@ -12,13 +12,14 @@ import React,{useState} from 'react'; import {createRoot} from 'react-dom/client
 import {AssistantFoxMascot} from './components/assistant/AssistantFoxMascot';
 import {ToolProgress} from './components/workspace/ToolProgress';
 import {applyActivityFrame} from './lib/tool-activity';
-import {foxToolFrame} from './components/assistant/assistant-avatar-state';
+import {foxToolFrame,foxOutcome} from './components/assistant/assistant-avatar-state';
 import './styles/activity.css';
 import './components/assistant/assistant-layout.css';
 const root=createRoot(document.getElementById('root')); let receipts=[];
 function Fixture() {
  const [activity,setActivity]=useState({state:'idle',detail:''}),[lang,setLang]=useState('en'),[chat,setChat]=useState(true);
  window.setState=(state,detail='')=>setActivity({state,detail});window.setLang=setLang;window.regularChat=(value=true)=>setChat(value);
+ window.delta=()=>setActivity(foxToolFrame(receipts,true));window.finish=()=>setActivity({state:foxOutcome(receipts),detail:''});
  window.frame=raw=>{const next=applyActivityFrame(receipts,raw); if(next===receipts)return; receipts=next;setActivity(foxToolFrame(receipts));};
  return <main className="seek-shell" data-page={chat?'chat':'assistant'}>
  {chat?<ToolProgress items={[{id:'one',tool:'debian_browser',state:'running'}]} streaming waiting reasoning={false} />:
@@ -51,7 +52,7 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
    unexpected.push(url.href);return route.abort();
  });
  await page.goto(origin);await page.addStyleTag({content:Buffer.from(css[1]).toString()+clampStyle});
- await page.locator('.ig-mini-fox img').first().waitFor();
+ await page.locator('.ig-tool-motion-icon[data-tool="debian_browser"][data-status="running"]').first().waitFor();
  assert.equal(resources.includes(lazyPart),false);assert.equal(resources.some(p=>p.startsWith('/kitsun/')),false);
  await page.evaluate(light=>{localStorage.setItem('igseek:assistant-appearance:v1:guest','kitsun');const el=document.documentElement;el.style.setProperty('--seek-bg',light?'#f9f9fb':'#09090b');window.regularChat(false);},light);
  const stage=page.locator('[data-ig-fox-surface]'),st=stage.getByRole('status'),button=stage.getByRole('button');
@@ -66,6 +67,15 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
    await page.evaluate(()=>window.frame('{"id":1,"tool":"debian_browser","state":"complete"}'));assert.equal(await stage.getAttribute('data-fox-state'),'thinking');
    await page.evaluate(()=>window.frame('{"id":1,"tool":"debian_browser","state":"running"}'));await page.waitForFunction(()=>document.querySelector('[data-kitsun-state]')?.dataset.kitsunState==='working');
    assert.equal(await st.textContent(),'Using browser…');
+   assert.equal(await stage.locator('[data-kitsun-cue]').getAttribute('data-kitsun-cue'),'browser');
+   await page.evaluate(()=>window.delta());assert.equal(await st.textContent(),'Using browser…');
+   await page.evaluate(()=>window.frame('{"id":1,"tool":"debian_browser","state":"failed"}'));
+   await page.evaluate(()=>window.finish());await page.waitForFunction(()=>document.querySelector('[data-kitsun-cue]')?.dataset.kitsunCue==='error');
+   assert.equal(await st.textContent(),'Needs attention');
+   for(const cue of ['terminal','files','browser','workspace','subagent']){
+     await set(cue);assert.equal(await stage.locator('[data-kitsun-cue]').getAttribute('data-kitsun-cue'),cue);
+     assert.equal(await stage.locator('[data-kitsun-state]').getAttribute('data-kitsun-state'),'working');
+   }
    for(const state of ['search','speaking','success','error','listening','idle']){
      await set(state);assert.equal(await stage.locator('.ig-kitsun-portrait').getAttribute('data-kitsun-state'),state);
    }
@@ -81,7 +91,7 @@ window.openCalls=0;window.unmount=()=>root.unmount();root.render(<Fixture/>);`;
  }
  await button.focus();await page.keyboard.press('Enter');await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>window.openCalls),2);
  await page.evaluate(()=>{document.documentElement.style.fontSize='200%';document.documentElement.dataset.igKeyboardOpen=''});const box=await button.boundingBox();assert.ok(box.width>=44&&box.height>=44);
- await page.evaluate(()=>window.regularChat());await page.locator('.ig-mini-fox img').first().waitFor();assert.equal(await page.locator('canvas,[data-ig-fox-surface]').count(),0);
+ await page.evaluate(()=>window.regularChat());await page.locator('.ig-tool-motion-icon[data-tool="debian_browser"][data-status="running"]').first().waitFor();assert.equal(await page.locator('canvas,[data-ig-fox-surface]').count(),0);
  await page.evaluate(()=>window.unmount());assert.deepEqual(unexpected,[]);await page.close();
  console.log('PASS '+mode+'; normal Chat isolated, menu trigger and nickname available');
  }

@@ -53,7 +53,7 @@ for (const [width, height, language, motion] of [
     const page=await ctx.newPage(), errors=[];
     page.on("pageerror",e=>errors.push(e.message));
     await page.goto(origin+"/app?tab=chat",{waitUntil:"domcontentloaded"});
-    await page.locator("main[data-new-chat=true] .ig-welcome-deck").waitFor();
+    await page.locator("main[data-new-chat=true] .ig-start").waitFor();
     await page.locator("#ig-launch").waitFor({state:"detached"});
     const head=page.locator("main[data-new-chat=true] > header.seek-head");
     const drawerButton=head.locator(".seek-round"), modelButton=head.locator(".seek-model-trigger");

@@ -54,7 +54,9 @@ test("natural blinks, occasional double blink, independent ear flicks, glances, 
   const a = createReferenceMotion();
   let lastClosed = false, maxEar = 0, maxStretch = 0, minLook = 0, maxLook = 0, maxWag = 0, stillFrames = 0;
   const blinks: number[] = [];
-  for (let n = 0; n < 60 * 39; n++) {
+  // Observe a full shuffled idle bag (now seventeen phrases), not an old
+  // fixed 39-second loop. Keep the existing motion-strength assertions.
+  for (let n = 0; n < 60 * 90; n++) {
     const p = a.update(1 / 60, "idle", true);
     bounds(p);
     const closed = p.leftBlink > 0.85;

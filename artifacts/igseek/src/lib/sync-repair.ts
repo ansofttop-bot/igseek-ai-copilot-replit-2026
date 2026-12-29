@@ -79,7 +79,7 @@ async function primaryRows(uid: string, name: string): Promise<Row[] | null> {
 // Never write a locally cached plan, proof, entitlement or usage counter back
 // to the profile while repairing ordinary preferences.
 export function profilePrefs(row: Row): Row {
-  const keys = ["display_name", "theme", "accent", "lang", "model", "agent", "ai_style", "ai_creativity", "ai_length"];
+  const keys = ["display_name", "theme", "accent", "lang", "model", "agent", "ai_style", "ai_creativity", "ai_length", "new_chat_layout"];
   return Object.fromEntries(keys.filter(k => typeof row[k] === "string").map(k => [k, row[k]]));
 }
 

@@ -19,7 +19,7 @@ import {VideoStudioModal} from './src/components/video/VideoStudioModal';
 import {PluginsView} from './src/components/plugins/PluginsView';
 function Fixture(){
  const [open,setOpen]=useState(false);
- return <><PluginsView isGuest/><button id="studio" onClick={()=>setOpen(true)}>Open studio</button>
+ return <><PluginsView isGuest onChat={()=>{}} onSettings={()=>{}} onMore={()=>{}} onRequireAuth={()=>document.body.dataset.signIn="requested"}/><button id="studio" onClick={()=>setOpen(true)}>Open studio</button>
  <VideoStudioModal isOpen={open} onClose={()=>setOpen(false)}/>
  <div className="ig-dr-card"><div className="mt-2"><ResearchEvidencePanel
  phase="done" isRu={false} topic="Test"
@@ -59,17 +59,18 @@ for (const [w,motion] of [[360,'no-preference'],[1024,'no-preference'],[360,'red
   await page.addStyleTag({content:css});await page.addScriptTag({content:bundle});
   const style=(selector,property)=>page.locator(selector).first().evaluate((el,p)=>getComputedStyle(el)[p],property);
   const animation=async(sel,name)=>assert.equal(await style(sel,'animationName'),moving?name:'none',sel);
-  const provider=page.locator('[aria-controls="ig-provider-github"]');
+  const provider=page.locator('#ig-provider-github button').first();
   await provider.waitFor();
   await page.evaluate(()=>{window.starts=[];document.addEventListener('animationstart',e=>{
     if(e.animationName.startsWith('ig-tool-')) window.starts.push([e.target.id||e.target.querySelector('textarea')?.id||'',e.animationName]);
   });});
+  assert.equal(await page.locator('#ig-provider-google').isVisible(),true);
+  assert.equal(await page.locator('#ig-provider-github').isVisible(),true);
   await provider.focus();await provider.press('Enter');
-  assert.equal(await provider.getAttribute('aria-pressed'),'true');
-  assert.equal(await page.locator('#ig-provider-google').isHidden(),true);
+  assert.equal(await page.locator('body').getAttribute('data-sign-in'),'requested');
   assert.equal(await provider.evaluate(e=>document.activeElement===e),true);
+  await animation('#ig-provider-google','ig-tool-surface');
   await animation('#ig-provider-github','ig-tool-surface');
-  if(moving) await page.waitForFunction(()=>window.starts.some(e=>e[0]==='ig-provider-github'&&e[1]==='ig-tool-surface'));
   const summary=page.locator('.ig-evidence details').last().locator('summary');
   await summary.focus();await summary.press('Enter');
   assert.equal(await page.locator('.ig-evidence details[open] .ie-link').getAttribute('href'),'https://example.org/a');
