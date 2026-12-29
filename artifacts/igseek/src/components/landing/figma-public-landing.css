@@ -7,11 +7,24 @@
   --fl-gutter:7%; --fl-content:1324px; --fl-radius:34px;
   background:var(--fl-bg); color:var(--fl-fg);
   overflow:auto; overflow-x:hidden; overscroll-behavior:contain;
-  height:100%; min-height:0; width:100%;
+  /* The surrounding React layers have min-height, not a definite height.
+     A percentage here grows with the content and the locked #root clips it.
+     Own the viewport so the public pages have a real touch-scroll container. */
+  height:100vh;
+  height:var(--ig-keyboard-height,100dvh);
+  min-height:0; width:100%;
   box-sizing:border-box; scrollbar-width:thin;
   font-family:"IGseek Public Inter", Inter, Arial, Helvetica, sans-serif;
   font-size:clamp(15px,1.12vw,18px); font-weight:400;
   font-synthesis:none;
+}
+/* Standalone #root itself reserves the safe-area insets. Keep the scroller
+   inside that content box so the footer remains reachable. */
+@media (display-mode:standalone) {
+  .ig-fl-root {
+    height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+    height:calc(var(--ig-keyboard-height,100dvh) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  }
 }
 .ig-fl-root[data-accent]:not([data-accent="default"]):not([data-accent="red"]) {
   --fl-accent:var(--brand); --fl-on-accent:var(--brand-on);

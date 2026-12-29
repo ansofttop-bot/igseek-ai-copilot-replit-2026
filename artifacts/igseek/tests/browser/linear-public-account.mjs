@@ -155,3 +155,37 @@ test("invalid recovery, signed-out tools and provider bridge remain real gates",
   // Do not open a real provider, register an account, change a password, or send messages here.
   assert.deepEqual(errors,[]);
 });
+
+for (const runtime of ["browser", "apk"]) test(`public Welcome scrolls to the footer on a short mobile screen: ${runtime}`, async t => {
+  const ctx = await browser.newContext({viewport:{width:360,height:640}, isMobile:true, hasTouch:true,
+    reducedMotion:"reduce", serviceWorkers:"block", locale:"en-US"});
+  t.after(() => ctx.close());
+  await ctx.route("**/*",r => {
+    const u=new URL(r.request().url());
+    return u.origin===origin && !u.pathname.startsWith("/api/") ? r.continue() : r.abort();
+  });
+  const p=await ctx.newPage();
+  await p.goto(origin+"?runtime="+runtime);
+  const root=p.locator(".ig-fl-root");
+  await root.waitFor();
+  const cdp=await ctx.newCDPSession(p);
+  for (const page of ["home","features","products","overview"]) {
+    if(page!=="home") await p.locator(`nav a[href="#${page}"]`).click();
+    await p.waitForFunction(page=>document.querySelector(".ig-fl-root")?.getAttribute("data-page")===page,page);
+    assert.ok(await root.evaluate(el=>el.clientHeight<=innerHeight+1 && el.scrollHeight>el.clientHeight),page);
+    // A real emulated touch drag must move the public scroller, not the locked outer root.
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:170,y:540}]});
+    for(const y of [500,450,400,350,300,250]) {
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:170,y}]});
+    }
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await p.waitForFunction(()=>document.querySelector(".ig-fl-root").scrollTop>0);
+    // Check that the last content is reachable and the viewport has no horizontal clipping.
+    await root.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    assert.ok(await root.evaluate(el=>{
+      const bottom=el.querySelector("footer").getBoundingClientRect().bottom;
+      return bottom<=el.getBoundingClientRect().bottom+1 && el.scrollWidth<=el.clientWidth+1;
+    }),page);
+    await root.evaluate(el=>{el.scrollTop=0;});
+  }
+});
