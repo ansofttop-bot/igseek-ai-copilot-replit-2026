@@ -7,6 +7,7 @@ import {creatorRequest,isCurrentCreatorOwner} from "./creator-request";
 import {readCreatorAccess,readCreatorStats,type CreatorAccess,type CreatorStats,type TelegramDraft} from "./creator-contract";
 import {creatorCopy} from "./creator-copy";
 import {CreatorTelegram} from "./CreatorTelegram";
+import {CreatorConsentDialog,creatorConsentLabel} from "./CreatorConsent";
 import "./creator.css";
 
 const CreatorChats=lazy(()=>import("./CreatorChats").then(m=>({default:m.CreatorChats})));
@@ -86,7 +87,8 @@ function CreatorCabinet({ownerId,access,onClose}:{ownerId:string;access:CreatorA
 
 /** Account entry only appears after an authenticated server grant, never from profile metadata. */
 export function CreatorAccountEntry({ownerId}:{ownerId:string}){
-  const c=creatorCopy[useLang()];
+  const lang=useLang(),c=creatorCopy[lang];
+  const [consent,setConsent]=useState<{uid:string;open:boolean}|null>(null);
   const [verified,setVerified]=useState<{uid:string;access:CreatorAccess}|null>(null),[open,setOpen]=useState(false),[checking,setChecking]=useState(false);
   const request=useRef<AbortController|null>(null);
   const trigger=useRef<HTMLButtonElement>(null);
@@ -97,22 +99,29 @@ export function CreatorAccountEntry({ownerId}:{ownerId:string}){
     try{
       const data=readCreatorAccess(await creatorRequest(ownerId,"/api/creator/me",{signal:abort.signal}));
       if(abort.signal.aborted)return;
-      if(data?.role!=="cofounder"){setVerified(null);setOpen(false);return;}
+      if(data?.role!=="cofounder"){setVerified(null);setOpen(false);setConsent(data?.consentRequired?{uid:ownerId,open:show}:null);return;}
+      setConsent(null);
       setVerified({uid:ownerId,access:data});
       if(!data.capabilities.includes("creator:dashboard"))setOpen(false);
       else if(show)setOpen(true);
-    }catch{if(!abort.signal.aborted){setVerified(null);setOpen(false);}}
+    }catch{if(!abort.signal.aborted){setVerified(null);setOpen(false);setConsent(null);}}
     finally{if(!abort.signal.aborted)setChecking(false);}
   };
   useEffect(()=>{
-    setVerified(null);setOpen(false);setChecking(false);
+    setVerified(null);setOpen(false);setChecking(false);setConsent(null);
     const stop=auth.onAuthStateChanged(account=>{
       if(account?.uid===ownerId&&!account.isAnonymous)void refresh(false);
-      else{request.current?.abort();setVerified(null);setOpen(false);}
+      else{request.current?.abort();setVerified(null);setOpen(false);setConsent(null);}
     });
     return()=>{request.current?.abort();stop();};
   },[ownerId]);
-  if(!access)return null;
+  if(!access){
+    if(consent?.uid!==ownerId||!isCurrentCreatorOwner(ownerId))return null;
+    return <div className="ig-creator-entry"><button type="button" className="ig-creator-entry-button" onClick={()=>void refresh(true)} disabled={checking}>{creatorConsentLabel(lang)}</button>
+      {consent.open&&<CreatorConsentDialog ownerId={ownerId} onClose={()=>setConsent({uid:ownerId,open:false})} onComplete={next=>{
+        setConsent(null);setVerified({uid:ownerId,access:next});if(next.capabilities.includes("creator:dashboard"))setOpen(true);
+      }}/>}</div>;
+  }
   const dashboard=access.capabilities.includes("creator:dashboard");
   return <div className="ig-creator-entry" data-creator-access="cofounder">
     <span className="ig-creator-badge"><BadgeCheck size={16} aria-hidden="true"/>{c.cofounder}</span>

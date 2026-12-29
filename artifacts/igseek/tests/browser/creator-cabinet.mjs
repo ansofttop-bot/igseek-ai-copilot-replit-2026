@@ -1,0 +1,101 @@
+// Real CreatorAccountEntry / consent / poll / Telegram UI with an explicit
+// dev-only auth module substitution and intercepted HTTP. No production calls.
+import assert from "node:assert/strict";
+import {before,after,test} from "node:test";
+import {fileURLToPath} from "node:url";
+import {resolve} from "node:path";
+import {createServer} from "vite";
+import react from "@vitejs/plugin-react";
+import {chromium} from "playwright-core";
+const root=fileURLToPath(new URL("../../",import.meta.url));
+let server,browser,origin;
+before(async()=>{
+  server=await createServer({root,configFile:false,logLevel:"error",plugins:[react()],
+    resolve:{alias:[{find:"@/lib/firebase",replacement:resolve(root,"tests/browser/creator-cabinet-test-auth.ts")},{find:"@",replacement:resolve(root,"src")}]},
+    server:{host:"127.0.0.1",port:0}});
+  await server.listen();origin="http://127.0.0.1:"+server.httpServer.address().port;
+  browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM,args:["--disable-gpu","--disable-dev-shm-usage"]});
+});
+after(async()=>{await browser?.close();await server?.close();});
+const ownerAccess={role:"cofounder",capabilities:["creator:dashboard","creator:stats","creator:ideas","creator:posts","creator:polls","creator:customization"]};
+const memberAccess={role:"member",capabilities:[]};
+async function setup(t,routeApi,query=""){
+  const ctx=await browser.newContext({viewport:{width:320,height:640},serviceWorkers:"block",isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  t.after(()=>ctx.close());
+  await ctx.addInitScript(()=>{localStorage.setItem("creatorRole","cofounder");localStorage.setItem("creatorCapabilities",JSON.stringify(["creator:dashboard"]));});
+  await ctx.route("**/*",route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin)return route.abort();
+    if(url.pathname.startsWith("/api/")){
+      assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+      return routeApi(route,url);
+    }
+    return route.continue();
+  });
+  const page=await ctx.newPage();page.setDefaultTimeout(15000);
+  await page.goto(origin+"/tests/browser/creator-cabinet-fixture.html?"+query,{waitUntil:"domcontentloaded"});
+  return page;
+}
+const json=(route,data,status=200)=>route.fulfill({json:data,status});
+test("ordinary account cannot reveal creator entry or badge using local storage",async t=>{
+  let roleChecked=0;
+  const page=await setup(t,route=>{roleChecked++;return json(route,memberAccess);});
+  await page.waitForFunction(()=>window.setCreatorTestOwner);
+  await page.waitForTimeout(300);
+  assert.equal(roleChecked,1);
+  assert.equal(await page.locator("[data-creator-entry], [data-creator-access], [data-creator-cabinet]").count(),0);
+});
+test("server verified account sees actual metrics, missing values and loses access on user switch",async t=>{
+  const page=await setup(t,(route,url)=>url.pathname.endsWith("/me")?json(route,ownerAccess):
+    json(route,{ok:true,stats:{totalUsers:{value:null,available:false},activeUsers:{value:null,available:false},
+      subscriptions:{available:true,source:"verified_pg_entitlements",pro:0,ultra:7,total:7},updatedAt:"2026-12-29T00:00:00Z"}}),"theme=dark");
+  await page.locator("[data-creator-entry]").click();
+  const panel=page.locator("[data-creator-cabinet]");
+  await panel.locator("[data-creator-overview]").waitFor();
+  assert.equal(await panel.locator(".ig-creator-unavailable").count(),2);
+  assert.match(await panel.locator(".ig-creator-three").innerText(),/7[\s\S]*0[\s\S]*7/);
+  const dimensions=await panel.evaluate(e=>{const r=e.getBoundingClientRect();return {background:getComputedStyle(e).backgroundColor,overflow:e.scrollWidth>e.clientWidth+1,left:r.left,right:r.right,width:innerWidth};});
+  assert.equal(dimensions.background,"rgb(0, 0, 0)");assert.equal(dimensions.overflow,false);assert.ok(dimensions.left>=-1&&dimensions.right<=dimensions.width+1);
+  await page.evaluate(()=>window.setCreatorTestOwner("another-user"));
+  await panel.waitFor({state:"detached"});
+  assert.equal(await page.locator("[data-creator-entry], [data-creator-access]").count(),0);
+});
+test("consent is explicit and precedes poll; failed skip is not treated as handled",async t=>{
+  let consent=false,skips=0,postCount=0;
+  const page=await setup(t,(route,url)=>{
+    if(url.pathname==="/api/creator/me")return json(route,consent?ownerAccess:{...memberAccess,consentRequired:true,consentVersion:"creator-terms-v1"});
+    if(url.pathname==="/api/creator/consent"){
+      assert.deepEqual(route.request().postDataJSON(),{accepted:true,version:"creator-terms-v1"});
+      postCount++;consent=true;return json(route,{ok:true});
+    }
+    if(route.request().method()==="GET")return json(route,{ok:true,poll:{id:"fixture",kind:"choice",title:"Question",options:["A","B"]}});
+    skips++;assert.deepEqual(route.request().postDataJSON(),{id:"fixture",action:"skip"});
+    return skips===1?json(route,{ok:false,code:"unavailable"},503):json(route,{ok:true,submitted:"skip",alreadyHandled:false});
+  },"mode=login");
+  const consentDialog=page.locator("[data-creator-consent]");await consentDialog.waitFor();
+  const accept=consentDialog.getByRole("button",{name:"Accept and continue"});assert.ok(await accept.isDisabled());
+  assert.equal(postCount,0);assert.equal(await page.locator("[data-creator-poll]").count(),0);
+  await consentDialog.getByRole("checkbox").check();await accept.click();
+  const poll=page.locator("[data-creator-poll]");await poll.waitFor();assert.equal(postCount,1);
+  assert.ok(await poll.getByRole("button",{name:"Send answer"}).isDisabled());
+  await poll.getByRole("button",{name:"Skip",exact:true}).click();
+  await poll.getByRole("alert").waitFor();assert.equal(skips,1);
+  await poll.getByRole("button",{name:"Skip",exact:true}).click();
+  await poll.waitFor({state:"detached"});assert.equal(skips,2);
+});
+test("Telegram exact preview, confirmation and ambiguous delivery block a second send",async t=>{
+  let publishes=0;const actualText="<b>Plain text</b>\n\nExact.";
+  const page=await setup(t,(route,url)=>{
+    if(route.request().method()==="GET")return json(route,{available:true,destinationLabel:"IGseek"});
+    const body=route.request().postDataJSON();
+    if(body.action==="preview")return json(route,{ok:true,text:actualText,destinationLabel:"IGseek",confirmationToken:"fixture-preview",expiresAt:new Date(Date.now()+60_000).toISOString()});
+    publishes++;assert.deepEqual(body,{action:"publish",kind:"post",draftId:"fixture-draft",confirmationToken:"fixture-preview",confirm:true});
+    return json(route,{ok:false,code:"telegram_outcome_unconfirmed"},502);
+  },"mode=telegram");
+  const panel=page.locator("[data-creator-telegram]");
+  const exact=panel.locator("blockquote");await exact.waitFor();assert.equal(await exact.textContent(),actualText);
+  assert.equal(await exact.locator("b").count(),0);
+  await panel.getByRole("button",{name:"Publish to Telegram",exact:true}).click();assert.equal(publishes,0);
+  await panel.getByRole("button",{name:"Confirm publication",exact:true}).click();await panel.getByRole("alert").waitFor();
+  assert.equal(publishes,1);assert.equal(await panel.getByRole("button",{name:"Confirm publication"}).count(),0);assert.equal(await panel.getByRole("button",{name:"Publish to Telegram"}).count(),0);
+});

@@ -125,3 +125,5 @@
   .ig-creator-entry,.ig-creator-dialog {--creator-bg:Canvas;--creator-ink:CanvasText;--creator-muted:CanvasText;--creator-accent:Highlight;--creator-line:ButtonText;--creator-tile:Canvas;}
   .ig-creator-primary {background:ButtonFace;color:ButtonText;border-color:ButtonText;}
 }
+.ig-creator-legal {display:grid;gap:.45rem;}
+.ig-creator-legal a {color:var(--creator-accent);font-size:.875rem;line-height:1.55;text-decoration:underline;text-underline-offset:.18em;overflow-wrap:anywhere;}

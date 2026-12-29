@@ -5,6 +5,10 @@ import {readCreatorAccess,readCreatorStats,readParticipantPoll,readPollReply,rea
 test("creator access cannot be granted by malformed role or a member capability claim",()=>{
   assert.equal(readCreatorAccess({role:"admin",capabilities:["creator:dashboard"]}),null);
   assert.equal(readCreatorAccess({role:"cofounder",capabilities:null}),null);
+  assert.equal(readCreatorAccess({role:"cofounder",capabilities:["creator:dashboard"],consentRequired:true,consentVersion:"creator-terms-v1"}),null);
+  const pending={role:"member",capabilities:[],consentRequired:true,consentVersion:"creator-terms-v1"};
+  assert.deepEqual(readCreatorAccess(pending),pending);
+  assert.equal(readCreatorAccess({...pending,consentVersion:"unknown"}),null);
   assert.deepEqual(readCreatorAccess({role:"member",capabilities:["creator:dashboard","creator:posts"]}),{role:"member",capabilities:[]});
   assert.deepEqual(readCreatorAccess({role:"cofounder",capabilities:["creator:dashboard","write:anything","creator:dashboard"]}),{role:"cofounder",capabilities:["creator:dashboard"]});
 });

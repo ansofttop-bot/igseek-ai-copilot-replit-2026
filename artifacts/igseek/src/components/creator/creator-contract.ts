@@ -4,12 +4,17 @@ export const creatorCapabilities = [
   "creator:polls", "creator:customization",
 ] as const;
 export type CreatorCapability = (typeof creatorCapabilities)[number];
-export type CreatorAccess = { role: "cofounder" | "member"; capabilities: CreatorCapability[] };
+export const CREATOR_CONSENT_VERSION = "creator-terms-v1" as const;
+export type CreatorAccess = { role: "cofounder" | "member"; capabilities: CreatorCapability[]; consentRequired?: true; consentVersion?: typeof CREATOR_CONSENT_VERSION };
 export function readCreatorAccess(value: unknown): CreatorAccess | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
   if ((v.role !== "cofounder" && v.role !== "member") || !Array.isArray(v.capabilities) ||
       !v.capabilities.every(c => typeof c === "string")) return null;
+  if (v.consentRequired === true) {
+    if(v.role!=="member"||v.consentVersion!==CREATOR_CONSENT_VERSION||v.capabilities.length!==0)return null;
+    return {role:"member",capabilities:[],consentRequired:true,consentVersion:CREATOR_CONSENT_VERSION};
+  }
   if (v.role === "member") return { role: "member", capabilities: [] };
   return {role: "cofounder", capabilities: creatorCapabilities.filter(c => v.capabilities && (v.capabilities as string[]).includes(c))};
 }

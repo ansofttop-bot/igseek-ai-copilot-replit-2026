@@ -5,7 +5,7 @@ import {creatorRequest,CreatorRequestError,isCurrentCreatorOwner} from "./creato
 import {readTelegramPreview,type TelegramDraft,type TelegramPreview} from "./creator-contract";
 import {creatorCopy} from "./creator-copy";
 
-type MessageState = "idle"|"unavailable"|"reviewError"|"expired"|"unconfirmed"|"published"|"already"|"busy"|"sendError";
+type MessageState = "idle"|"unavailable"|"reviewError"|"expired"|"unconfirmed"|"published"|"already"|"busy"|"sendError"|"rejected";
 /** The server creates the expiring preview. No generated draft text is accepted by the publish action. */
 export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:TelegramDraft;onBack:()=>void}) {
   const c=creatorCopy[useLang()];
@@ -25,7 +25,14 @@ export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:Tel
       if(!next){setState("reviewError");return;}
       if(Date.parse(next.expiresAt)<=Date.now()){setState("expired");return;}
       setPreview(next);
-    }catch{if(!abort.signal.aborted)setState("reviewError");}
+    }catch(error){if(!abort.signal.aborted){
+      const code=error instanceof CreatorRequestError?error.code:"";
+      if(code==="telegram_already_published")setState("already");
+      else if(code==="telegram_publication_busy")setState("busy");
+      else if(code==="telegram_rejected")setState("rejected");
+      else if(code==="telegram_outcome_unconfirmed")setState("unconfirmed");
+      else setState("reviewError");
+    }}
     finally{if(!abort.signal.aborted){eventLock.current=false;setWorking(false);}}
   };
   useEffect(()=>{void review();return()=>{controller.current?.abort();eventLock.current=false;};},[ownerId,draft.kind,draft.draftId]);
@@ -48,14 +55,15 @@ export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:Tel
       const code=error instanceof CreatorRequestError?error.code:"";
       if(code==="telegram_already_published")setState("already");
       else if(code==="telegram_publication_busy")setState("busy");
-      else if(code.includes("expir")||code==="telegram_preview_changed")setState("expired");
+      else if(code.includes("expir")||code==="telegram_preview_changed"||code==="telegram_confirmation_invalid")setState("expired");
       // A transport failure may happen after delivery; never enable a blind resend.
+      else if(code==="telegram_rejected")setState("rejected");
       else if(code==="telegram_outcome_unconfirmed"||!(error instanceof CreatorRequestError)||error.status>=500)setState("unconfirmed");
       else setState("sendError");
     }finally{if(!abort.signal.aborted){eventLock.current=false;setWorking(false);}}
   };
   const labels:Record<MessageState,string>={idle:"",unavailable:c.notAvailable,reviewError:c.reviewFailed,expired:c.expired,
-    unconfirmed:c.unconfirmed,published:c.published,already:c.alreadyPublished,busy:c.busy,sendError:c.postFailed};
+    unconfirmed:c.unconfirmed,published:c.published,already:c.alreadyPublished,busy:c.busy,sendError:c.postFailed,rejected:c.postFailed};
   return <section className="ig-creator-telegram" data-creator-telegram>
     <button className="ig-creator-back" type="button" onClick={onBack} disabled={working}><ArrowLeft size={17} aria-hidden="true"/>{c.back}</button>
     <h3>{c.telegram}</h3>
@@ -74,7 +82,7 @@ export function CreatorTelegram({ownerId,draft,onBack}:{ownerId:string;draft:Tel
     {state!=="idle"&&<p role={state==="published"?"status":"alert"} className="ig-creator-status">
       {state==="published"&&<CheckCircle2 size={18} aria-hidden="true"/>}{labels[state]}
       {state==="published"&&messageId&&<small>{c.delivery}: <bdi>{messageId}</bdi></small>}</p>}
-    {(state==="reviewError"||state==="expired"||state==="unavailable")&&!working&&
+    {(state==="reviewError"||state==="expired"||state==="unavailable"||state==="rejected")&&!working&&
       <button className="ig-creator-secondary" type="button" onClick={()=>void review()}>{c.refresh}</button>}
   </section>;
 }
