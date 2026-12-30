@@ -107,6 +107,17 @@ class PhoneAppTest {
         }
     }
 
+    @Test fun launcherDoesNotConfuseToolPrefixWithTheDialer() {
+        fun matches(request: String, label: String) =
+            PhoneAppSession.matchesLabel(PhoneAppSession.appQuery(request), label)
+        assertFalse(matches("На телефоне: открой Мой дневник", "Телефон"))
+        assertFalse(matches("On my phone: launch Notes", "Phone"))
+        assertFalse(matches("Open Notes on my phone", "Phone"))
+        assertFalse(matches("Launch WhatsApp", "App"))
+        assertTrue(matches("Открой «Телефон» и проверь вызовы", "Телефон"))
+        assertTrue(matches("На телефоне: запусти Telegram", "Telegram"))
+    }
+
     @Test fun noArbitraryTextOrUnreviewedCommands() {
         val screen = PhoneScreen(10, listOf(PhoneRow("Search", "EditText", listOf("type"),
             Rect(0, 0, 120, 55), "search", "0", null)))

@@ -107,26 +107,28 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     private fun choose() {
         val pm = activity.packageManager
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val queryText = appQuery(goal)
         val apps = pm.queryIntentActivities(query, 0).filter {
             it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName != activity.packageName
         }.map {
             val name = PhoneScreen.clean(it.loadLabel(pm)).take(60).ifBlank { it.activityInfo.packageName.take(60) }
             name to ComponentName(it.activityInfo.packageName, it.activityInfo.name)
-        }.distinctBy { it.second }.sortedWith(compareBy({ !goal.contains(it.first, true) }, { it.first.lowercase() }))
+        }.distinctBy { it.second }.sortedBy { it.first.lowercase() }
         if (apps.isEmpty()) return close("unavailable")
         // A unique label goes directly to native confirmation. Keep the launcher inventory local.
-        val matches = apps.filter { it.first.length >= 3 && goal.contains(it.first, ignoreCase = true) }
+        val matches = apps.filter { matchesLabel(queryText, it.first) }
         if (matches.size == 1) {
             label = matches.single().first
             confirm(matches.single().second)
             return
         }
+        val choices = matches + (apps - matches.toSet())
         val current = session
         show(AlertDialog.Builder(activity)
             .setTitle("IGseek · Выберите приложение")
-            .setItems(apps.map { it.first }.toTypedArray()) { _, index ->
+            .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
                 if (session != current) return@setItems
-                val (name, component) = apps[index]
+                val (name, component) = choices[index]
                 label = name
                 confirm(component)
             }.setNegativeButton("Отмена") { _, _ -> close() })
@@ -245,6 +247,18 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     }
 
     companion object {
+        // A tool prefix is not an app name ("Phone" / "Телефон"). Avoid substring matches.
+        internal fun appQuery(goal: String) = goal.replace(
+            Regex("""(?i)(?:^|\s)(?:/phone|на (?:мо[её]м )?телефоне|on (?:my |the )?phone)(?=$|[\s:—,.!?-])"""), " "
+        )
+        internal fun matchesLabel(query: String, label: String): Boolean {
+            if (label.length < 2) return false
+            val start = query.indexOf(label, ignoreCase = true)
+            if (start < 0) return false
+            return query.getOrNull(start - 1)?.isLetterOrDigit() != true &&
+                query.getOrNull(start + label.length)?.isLetterOrDigit() != true
+        }
+
         internal fun canInspect(pkg: String) = pkg !in setOf("android", "com.igseek.app",
             "com.android.settings", "com.android.systemui", "com.google.android.gms",
             "com.android.vending", "com.android.phone") &&
