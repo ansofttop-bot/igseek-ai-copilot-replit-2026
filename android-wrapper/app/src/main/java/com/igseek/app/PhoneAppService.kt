@@ -22,10 +22,15 @@ class PhoneAppService : AccessibilityService() {
     companion object {
         internal var connected: PhoneAppService? = null
             private set
+
+        internal fun panelFlags(privateContent: Boolean): Int =
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                (if (privateContent) LayoutParams.FLAG_SECURE else 0)
     }
 
     private val windows by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
     private var panel: LinearLayout? = null
+    private var panelPrivate = true
     private var session: PhoneAppSession? = null
     private var target = ""
     private var entered = false
@@ -72,10 +77,31 @@ class PhoneAppService : AccessibilityService() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    /** Non-focusable so that inspection still addresses the app. No full-screen touch interception. */
+    /**
+     * The ordinary status contains only fixed local copy, never screen text, app names,
+     * entered text, or account details. It can therefore appear in a user recording
+     * instead of letting Android render the entire secure window as a black rectangle.
+     */
+    internal fun showProgress(owner: PhoneAppSession, executing: Boolean = false) =
+        showPanel(owner, "IGseek Action", if (executing) "Выполняю действие…" else "Анализирую экран…",
+            privateContent = false)
+
+    /** Approval/notice panels stay secure. Screen-derived details are never recordable here. */
     internal fun show(owner: PhoneAppSession, title: String, text: String, primary: String? = null,
-                      run: (() -> Unit)? = null) {
+                      run: (() -> Unit)? = null) =
+        showPanel(owner, title, text, primary, run, privateContent = true)
+
+    /** Non-focusable so that inspection still addresses the app. No full-screen touch interception. */
+    private fun showPanel(owner: PhoneAppSession, title: String, text: String, primary: String? = null,
+                          run: (() -> Unit)? = null, privateContent: Boolean) {
         if (session !== owner) return
+        // Never unset FLAG_SECURE on a view that may still hold private text.
+        // Destroy the previous window before creating one with different flags.
+        if (panel != null && panelPrivate != privateContent) {
+            panel?.let { windows.removeViewImmediate(it) }
+            panel = null
+        }
+        panelPrivate = privateContent
         val box = panel ?: LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(8))
@@ -87,7 +113,7 @@ class PhoneAppService : AccessibilityService() {
             val params = LayoutParams(
                 minOf(resources.displayMetrics.widthPixels - dp(24), dp(480)), LayoutParams.WRAP_CONTENT,
                 LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_SECURE,
+                panelFlags(privateContent),
                 PixelFormat.TRANSLUCENT
             ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(14) }
             windows.addView(this, params)

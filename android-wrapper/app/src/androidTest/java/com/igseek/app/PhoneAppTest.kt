@@ -23,6 +23,18 @@ import org.junit.runner.RunWith
 class PhoneAppTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun routineStatusCanBeRecordedButPrivatePanelsRemainSecure() {
+        val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        val notFocusable = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val notTouchModal = android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        val routine = PhoneAppService.panelFlags(privateContent = false)
+        val approval = PhoneAppService.panelFlags(privateContent = true)
+        assertEquals(0, routine and secure)
+        assertEquals(secure, approval and secure)
+        assertEquals(notFocusable or notTouchModal, routine and (notFocusable or notTouchModal))
+        assertEquals(routine or secure, approval)
+    }
+
     @Test fun serviceIsProtectedAndDormant() {
         val pm = context.packageManager
         val match = pm.queryIntentServices(Intent(AccessibilityService.SERVICE_INTERFACE)

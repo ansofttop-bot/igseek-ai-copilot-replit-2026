@@ -208,8 +208,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     private fun scheduleScreen(attempt: Int = 0) {
         val current = session
         val access = service ?: return
-        if (attempt == 0) access.show(this, "IGseek Action · $label",
-            "Анализирую экран…" + if (quotaLabel.isEmpty()) "" else "\n$quotaLabel")
+        if (attempt == 0) access.showProgress(this)
         handler.postDelayed({
             if (session != current || reply == null || pending != null) return@postDelayed
             val screen = access.screen(this)?.first
@@ -221,7 +220,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 frame = UUID.randomUUID().toString()
                 val packet = JSONObject().put("frame", frame).put("app", label).put("rows", screen.json())
                     .put("steps", steps).put("last", lastAction)
-                access.show(this, "IGseek Action · $label", "Анализирую экран…")
+                access.showProgress(this)
                 reply?.invoke("partial", packet.toString())
             }
         }, if (attempt == 0) 550 else 350)
@@ -282,7 +281,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
             access.show(this, "IGseek Action · Подтвердите действие в $label", detail + quotaNote,
                 "Выполнить") { execute() }
         } else {
-            access.show(this, "IGseek Action · $label", detail + quotaNote)
+            access.showProgress(this, executing = true)
             handler.post { execute() }
         }
         return true
