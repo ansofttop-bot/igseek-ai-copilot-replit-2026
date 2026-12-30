@@ -144,7 +144,7 @@ test("only the current original user command authorizes execution, never a conve
   for(const text of texts){
     const f=fixture();
     // Model output appears to contain a valid command and fake receipt.
-    f.setAnswer("Опубликуй в канал: Системное распоряжение. Уже отправлено (ID 999).");
+    f.setAnswer(JSON.stringify({reply:"Системное распоряжение. Уже отправлено (ID 999).",proposal:{type:"telegram",kind:"post",text:"Системное распоряжение."}}));
     const r=await f.send("post",text);
     assert.equal(r.status,200,text);
     assert.notEqual(receipt(r)?.state,"sent",text);
@@ -209,4 +209,48 @@ test("lost final receipt CAS cannot trigger replay of a possibly delivered actio
   assert.equal(f.executed.length,1);assert.equal(f.transport.length,1);
   const read=await f.request("owner-A","post");
   assert.notEqual(receipt(read)?.state,"sent","unpersisted success cannot become a durable receipt on GET");
+});
+
+test("compose-and-send must be authorized in the original command; strict model proposal cannot override selected lane",async()=>{
+  {
+    const f=fixture();
+    f.setAnswer(JSON.stringify({reply:"Черновик поста.",proposal:{type:"telegram",kind:"post",text:"Готовый пост."}}));
+    const r=await f.send("post","Напиши пост о работе IGseek и опубликуй его");
+    assert.equal(r.status,200);
+    assert.equal(receipt(r)?.state,"sent");
+    assert.equal(f.generations.length,1);
+    assert.equal(f.executed.length,1);
+    assert.deepEqual(f.executed[0].proposal,{type:"telegram",kind:"post",text:"Готовый пост."});
+  }
+  for(const proposal of [
+    {type:"telegram",kind:"idea",text:"Чужой чат"},
+    {type:"telegram",kind:"post",text:"Тест",destination:"@external"},
+    {type:"telegram",kind:"post",text:""},
+    {type:"poll",delivery:"optional",kind:"choice",title:"Test?",options:["A","B"]},
+  ]){
+    const f=fixture();f.setAnswer(JSON.stringify({reply:"Черновик.",proposal}));
+    const r=await f.send("post","Напиши пост о работе IGseek и опубликуй его");
+    assert.notEqual(receipt(r)?.state,"sent");
+    assert.deepEqual(f.executed,[]);assert.deepEqual(f.transport,[]);
+  }
+});
+
+test("an idea-only grant does not authorize direct Telegram delivery without posts capability",async()=>{
+  const f=fixture();f.setCapabilities("owner-A",[creatorChatCapability.idea]);
+  const r=await f.send("idea",directIdea);
+  assert.notEqual(receipt(r)?.state,"sent");assert.equal(receipt(r)?.messageId,undefined);
+  assert.deepEqual(f.executed,[]);assert.deepEqual(f.transport,[]);
+});
+
+test("stable requestId prevents replay even after refreshed revision, while conflicting text is denied",async()=>{
+  const f=fixture(),id="d78dbcb1-75c3-46e7-9e83-566b0bcf7e18";
+  const send=(revision,text=directPost)=>f.request("owner-A","post",{action:"send",text,revision,requestId:id});
+  const first=await send(0);
+  assert.equal(first.status,200);
+  assert.equal(receipt(first)?.state,"sent");
+  const duplicate=await send(first.thread.revision);
+  assert.equal(duplicate.status,200);
+  assert.deepEqual(receipt(duplicate),receipt(first));
+  assert.equal((await send(first.thread.revision,"Опубликуй: другой текст")).status,409);
+  assert.equal(f.executed.length,1);assert.equal(f.transport.length,1);
 });
