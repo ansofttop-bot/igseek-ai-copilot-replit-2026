@@ -17,7 +17,7 @@ export async function ownerRequest(uid:string,section:OwnerSection,{query={},bod
  if(!token||auth.currentUser!==account||signal?.aborted)throw new OwnerRequestError(401,"not_signed_in");
  const url="/api/owner?"+new URLSearchParams({section,...query});
  const response=await fetch(url,{method:body?"POST":"GET",cache:"no-store",credentials:"same-origin",signal,
-   headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})});
+   headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(section==="access"?{...body,section}:body)}:{})});
  const data=row(await response.json().catch(()=>null));
  if(auth.currentUser!==account||!isCurrentOwnerAccount(uid)||signal?.aborted)throw new OwnerRequestError(401,"not_signed_in");
  if(!response.ok||data.ok===false||Object.keys(data).length===0)throw new OwnerRequestError(response.status,string(data.error)||string(data.code));

@@ -22,7 +22,7 @@ export function createOwnerRouter(deps:RouterDeps):Handler {
       if(!section||params.getAll("section").length!==1)return ownerJson({ok:false,code:"owner_invalid_section"},400);
       if(section==="public-origin"){
         if(request.method!=="GET")return ownerJson({ok:false,code:"owner_method_not_allowed"},405);
-        if([...params.keys()].some(k=>k!=="section"))return ownerJson({ok:false,code:"owner_invalid_section"},400);
+        if([...params.keys()].some(k=>k!=="section"&&k!=="authorId")||params.getAll("authorId").length>1)return ownerJson({ok:false,code:"owner_invalid_section"},400);
         return await deps.publicOrigin(request);
       }
       if(section==="me"||section==="audit"){

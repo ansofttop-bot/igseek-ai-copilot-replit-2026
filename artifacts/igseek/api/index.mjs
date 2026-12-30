@@ -279,6 +279,15 @@ async function dispatch(request) {
         if (key !== 'kind') url.searchParams.delete(key);
       }
     }
+    // Vercel injects routing metadata (such as path) into rewritten URLs.
+    // Pass only the owner API's declared parameters, preserving duplicates.
+    const ownerRoute = path === '/api/owner';
+    if (ownerRoute) {
+      const allowed = new Set(['section','uid','cursor','authorId']);
+      for (const key of [...url.searchParams.keys()]) {
+        if (!allowed.has(key)) url.searchParams.delete(key);
+      }
+    }
     if (spaceRoute) {
       const allowed = new Set(['id','kind','cursor','limit','mine','review','health','library','copy','similarity','cases']);
       for (const key of [...url.searchParams.keys()]) {
@@ -297,7 +306,7 @@ async function dispatch(request) {
     if (path === '/api/photo-search' && request.method === 'GET') return handlers.handlePhotoSearch(request);
 
     const buildForwarded = () =>
-      rewrittenPath || spaceRoute || creatorChatRoute
+      rewrittenPath || spaceRoute || creatorChatRoute || ownerRoute
         ? new Request(url, {
             method: request.method,
             headers: request.headers,

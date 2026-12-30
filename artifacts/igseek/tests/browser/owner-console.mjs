@@ -54,7 +54,7 @@ async function setup(t,{role=owner,creator=coowner,query="",viewport={width:320,
   assert.equal(req.headers().authorization,"Bearer fixture-token");
   if(section==="me")return reply(route,role);
   assert.equal(role.ownerId,"fixture-user","Only verified owner may access private fixture sections");
-  if(body)assert.equal(Object.hasOwn(body,"section"),false);
+  if(body)assert.equal(body.section,section==="access"?"access":undefined);
   if(section==="command"){
    if(!body)return reply(route,{ok:true,operations:[{id:"status",label:"Status",description:"Read current service data"},{id:"telegram:post: <text>",label:"Telegram",description:"Preview channel publication"}]});
    if(body.action==="run"&&body.command==="status")return reply(route,{ok:true,kind:"read",section:"operations",operation:"status",result:ops});
@@ -70,7 +70,7 @@ async function setup(t,{role=owner,creator=coowner,query="",viewport={width:320,
     assert.equal(body.uid,account.uid);assert.deepEqual(body.change,{type:"subscription",plan:"ultra",durationDays:36500});pending=body.change;
     return reply(route,{ok:true,actionId:"a-preview",confirmationToken:"access-fixture-token",expiresAt:expires(),account:actualAccount,change:pending});
    }
-   assert.deepEqual(body,{action:"confirm",confirmationToken:"access-fixture-token"});
+   assert.deepEqual(body,{action:"confirm",confirmationToken:"access-fixture-token",section:"access"});
    actualAccount={...actualAccount,revision:"a2",subscription:{plan:"ultra",status:"active",source:"owner",managed:true,durationDays:36500,expiresAt:"2126-01-01T00:00:00Z"}};
    return reply(route,{ok:true,account:actualAccount,actionId:"a-confirm"});
   }
