@@ -25,9 +25,13 @@ cp android-wrapper/scripts/sign-release.sh offline/
 cp android-wrapper/app/build/outputs/apk/release/output-metadata.json offline/
 (cd offline && sha256sum IGseek.unsigned apksigner.jar sign-release.sh > SHA256SUMS)
 # A disposable test-only key exercises the same package on the emulator. Never distribute it.
+test_dir="$(mktemp -d)"
+trap 'rm -rf "$test_dir"' EXIT
+keytool -genkeypair -keystore "$test_dir/test.p12" -storetype PKCS12 -storepass android \
+  -keyalg RSA -keysize 2048 -validity 2 -alias emulator -dname "CN=Disposable emulator test"
 for stage in before after; do
   file=upgrade-test/before.unsigned
   if [[ "$stage" == after ]]; then file=offline/IGseek.unsigned; fi
-  java -jar "$jar" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey \
+  java -jar "$jar" sign --ks "$test_dir/test.p12" --ks-key-alias emulator \
     --ks-pass pass:android --key-pass pass:android --out "upgrade-test/$stage.apk" "$file"
 done
