@@ -20,7 +20,7 @@ afterEach(()=>{
 function fixture(){
   const rows=new Map(), authorizations=[], executed=[], transport=[], generations=[], drafts=[];
   const owners=new Set(["owner-A","owner-B"]), pending=new Set(), caps=new Map();
-  let configured=true, mode="success", answer="Draft only.", afterCommit, afterGenerate;
+  let configured=true, mode="success", answer="Draft only.", afterCommit, afterGenerate, denyCommit;
   for(const uid of owners)caps.set(uid,Object.values(creatorChatCapability));
   const key=(owner,kind)=>owner+":"+kind;
   function get(owner,kind){
@@ -38,7 +38,7 @@ function fixture(){
     },
     async thread(owner,kind){return get(owner,kind);},
     async commit(owner,previous,next){
-      if(get(owner,previous.kind).revision!==previous.revision)return false;
+      if(get(owner,previous.kind).revision!==previous.revision||denyCommit?.(previous,next))return false;
       rows.set(key(owner,previous.kind),structuredClone(next));
       for(const m of next.messages)if(m.action?.state==="pending")pending.add(m.action.operationId);
       afterCommit?.(next);
@@ -83,7 +83,7 @@ function fixture(){
   const send=(kind,text,revision=0,actor="owner-A",signal)=>request(actor,kind,{action:"send",text,revision},signal);
   return {request,send,rows,get,executed,transport,generations,drafts,authorizations,
     setAnswer:x=>answer=x,setConfigured:x=>configured=x,setMode:x=>mode=x,
-    setCapabilities:(uid,values)=>caps.set(uid,values),setAfterCommit:f=>afterCommit=f,setAfterGenerate:f=>afterGenerate=f};
+    setCapabilities:(uid,values)=>caps.set(uid,values),setAfterCommit:f=>afterCommit=f,setAfterGenerate:f=>afterGenerate=f,setDenyCommit:f=>denyCommit=f};
 }
 function receipt(response){return response.thread?.messages?.at(-1)?.action;}
 const directIdea="Отправь владельцу: Тест идеи";
@@ -105,6 +105,7 @@ test("verified and consented account executes each explicit user command once, u
     if(kind==="poll")assert.equal(action.pollId,"0fc562cb-ec4e-4e31-b341-b57fe40b4a1f");
     else assert.equal(action.messageId,23);
     assert.deepEqual(f.executed,[{owner:"owner-A",kind,proposal:expected,operationId:action.operationId}]);
+    assert.deepEqual(f.generations,[],"literal payload should not be rewritten by model output");
     assert.equal(f.transport.length,1);
     assert.equal(f.transport[0].destination,{idea:"fake-private-recipient",post:"fake-dev-channel",poll:"fake-login-poll"}[kind]);
     assert.ok(f.authorizations.length>=2,"reverify the grant before execution");
@@ -194,4 +195,18 @@ test("unavailable configuration, expired authorization or uncertain transport ne
     if(mode==="missing"||mode==="expired")assert.equal(deliveryCount,0);
     else assert.equal(deliveryCount,1);
   }
+});
+
+test("lost final receipt CAS cannot trigger replay of a possibly delivered action",async()=>{
+  const f=fixture();
+  // Initial pending turn is recorded; later persistence of the receipt fails.
+  f.setDenyCommit((previous,next)=>previous.messages.some(m=>m.action?.state==="pending") &&
+    next.messages.some(m=>m.action?.state==="sent"));
+  await f.send("post",directPost);
+  assert.equal(f.executed.length,1);assert.equal(f.transport.length,1);
+  const retry=await f.send("post",directPost,0);
+  assert.ok([200,409].includes(retry.status));
+  assert.equal(f.executed.length,1);assert.equal(f.transport.length,1);
+  const read=await f.request("owner-A","post");
+  assert.notEqual(receipt(read)?.state,"sent","unpersisted success cannot become a durable receipt on GET");
 });
