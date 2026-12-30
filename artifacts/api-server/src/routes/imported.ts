@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Request as ExpressRequest, type Response as ExpressResponse } from "express";
+import { Router, type IRouter, type Request as ExpressRequest, type Response as ExpressResponse, type NextFunction } from "express";
 // @ts-ignore The imported Vercel bundle is JavaScript without a declaration file.
 import * as handlers from "../imported/_handlers.mjs";
 import { logger } from "../lib/logger";
@@ -9,6 +9,25 @@ type Handler = (request: Request) => Promise<globalThis.Response>;
 const router: IRouter = Router();
 // Build resolves this legacy module to the live TypeScript entry. No stale generated bundle is executed.
 (handlers as unknown as {startAssistantScheduler:(onError:(err:unknown)=>void)=>void}).startAssistantScheduler(() => logger.error("Assistant scheduler failed; inspect assistant delivery status"));
+
+// Apply before the API router, including native Express routes. The runtime
+// guard reads only request metadata; body parsers and handlers still own the body.
+export async function ownerRuntimeGate(req:ExpressRequest,res:ExpressResponse,next:NextFunction) {
+  try {
+    const headers=new Headers();
+    for(const [name,value] of Object.entries(req.headers))if(value)headers.set(name,Array.isArray(value)?value.join(", "):value);
+    const url=new URL(`${req.protocol}://${req.get("host")||"localhost"}${req.originalUrl}`);
+    const path=url.pathname.replace(/\\/+$/,"");
+    const guard=(handlers as unknown as {guardOwnerRuntimeRequest:(request:Request,path?:string)=>Promise<Response|null>}).guardOwnerRuntimeRequest;
+    const response=await guard(new Request(url,{method:req.method,headers}),path);
+    if(!response){next();return;}
+    res.status(response.status);
+    response.headers.forEach((value,name)=>{
+      if(name.toLowerCase()!=="transfer-encoding"&&name.toLowerCase()!=="connection")res.setHeader(name,value);
+    });
+    res.send(Buffer.from(await response.arrayBuffer()));
+  }catch{res.status(503).json({ok:false,code:"owner_runtime_unavailable"});}
+}
 
 function bridge(handler: Handler) {
   return async (req: ExpressRequest, res: ExpressResponse) => {
@@ -94,6 +113,7 @@ router.all("/playbook-step", bridge((handlers as unknown as {handlePlaybookStepP
 router.all("/air-revision", bridge((handlers as unknown as {handleAirRevisionPost: Handler}).handleAirRevisionPost));
 router.all("/assistant-reference", bridge((handlers as unknown as {handleAssistantReferencePost: Handler}).handleAssistantReferencePost));
 router.all("/browser-control", bridge((handlers as unknown as { handleAssistantBrowserControl: Handler }).handleAssistantBrowserControl));
+router.all("/owner", bridge((handlers as unknown as { handleOwnerRequest: Handler }).handleOwnerRequest));
 router.all("/creator/telegram", bridge((handlers as unknown as { handleCreatorTelegram: Handler }).handleCreatorTelegram));
 router.all("/creator/profile", bridge((handlers as unknown as { handleCreatorProfile: Handler }).handleCreatorProfile));
 router.all("/creator/public", bridge((handlers as unknown as { handlePublicCreator: Handler }).handlePublicCreator));
