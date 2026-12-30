@@ -51,8 +51,14 @@ export function CreatorCabinet({ownerId,access,onClose,initialKind}:{initialKind
     ...(caps.some(cap=>["creator:ideas","creator:posts","creator:polls"].includes(cap))?[{id:"chats" as const,label:c.chats,icon:MessageCircle}]:[]),
     ...(caps.includes("creator:customization")?[{id:"appearance" as const,label:c.appearance,icon:Palette}]:[]),
   ];
-  const [page,setPage]=useState<Page>(initialKind?"chats":tabs[0]?.id??"overview"),[review,setReview]=useState<TelegramDraft|null>(null);
+  const [page,setPage]=useState<Page>(initialKind?"chats":tabs[0]?.id??"overview"),[review,setReview]=useState<(TelegramDraft&{expectedText:string})|null>(null);
+  const [chatsOpened,setChatsOpened]=useState(!!initialKind||tabs[0]?.id==="chats");
+  const contentRef=useRef<HTMLDivElement>(null),returnScroll=useRef(0);
   const current=tabs.some(t=>t.id===page)?page:tabs[0]?.id;
+  useEffect(()=>{
+    if(current==="chats")setChatsOpened(true);
+    if(contentRef.current)contentRef.current.scrollTop=review||current!=="chats"?0:returnScroll.current;
+  },[current,review]);
   return <Dialog.Root open onOpenChange={open=>{if(!open)onClose();}}>
     <Dialog.Portal>
       <Dialog.Overlay className="ig-creator-overlay"/>
@@ -66,18 +72,21 @@ export function CreatorCabinet({ownerId,access,onClose,initialKind}:{initialKind
           <Dialog.Close asChild><button type="button" className="ig-creator-close" aria-label={c.close}><X size={20} aria-hidden="true"/></button></Dialog.Close>
         </header>
         {tabs.length>0&&<nav className="ig-creator-nav" aria-label={c.cabinet}>
-          {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} aria-pressed={current===id} onClick={()=>{setPage(id);setReview(null);}}>
+          {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} aria-pressed={current===id} onClick={()=>{setPage(id);if(id!=="chats")setReview(null);}}>
             <Icon size={18} aria-hidden="true"/><span>{label}</span>
           </button>)}
         </nav>}
-        <div className="ig-creator-content">
+        <div ref={contentRef} className="ig-creator-content">
           {!current&&<p>{c.noCapability}</p>}
           {current==="overview"&&<CreatorOverview ownerId={ownerId}/>}
           <Suspense fallback={<p role="status">{c.loading}</p>}>
-            {current==="chats"&&<div hidden={!!review}><CreatorChats initialKind={initialKind} ownerId={ownerId} verified={true} capabilities={caps}
-              onReviewTelegram={draft=>{if(caps.includes("creator:posts")&&isCurrentCreatorOwner(ownerId)&&draft.draftId&&["idea","post"].includes(draft.kind))setReview(draft);}}/></div>}
-            {current==="chats"&&review&&caps.includes("creator:posts")&&
-              <CreatorTelegram key={review.kind+":"+review.draftId} ownerId={ownerId} draft={review} onBack={()=>setReview(null)}/>}
+            {chatsOpened&&tabs.some(t=>t.id==="chats")&&<div hidden={current!=="chats"||!!review}><CreatorChats initialKind={initialKind} ownerId={ownerId} verified={true} capabilities={caps}
+              onReviewTelegram={draft=>{
+                if(caps.includes("creator:posts")&&(draft.kind==="post"||draft.kind==="idea"&&caps.includes("creator:ideas"))&&
+                  isCurrentCreatorOwner(ownerId)&&draft.draftId){returnScroll.current=contentRef.current?.scrollTop??0;setReview(draft);}
+              }}/></div>}
+            {current==="chats"&&review&&caps.includes("creator:posts")&&(review.kind==="post"||caps.includes("creator:ideas"))&&
+              <CreatorTelegram key={review.kind+":"+review.draftId} ownerId={ownerId} draft={review} expectedText={review.expectedText} onBack={()=>setReview(null)}/>}
             {current==="appearance"&&<CreatorCustomization ownerId={ownerId} capabilities={caps}/>}
           </Suspense>
         </div>

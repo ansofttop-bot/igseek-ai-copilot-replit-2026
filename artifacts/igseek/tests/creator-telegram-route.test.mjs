@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 const {build}=await import(process.env.IGSEEK_TEST_ESBUILD||"../../api-server/node_modules/esbuild/lib/main.js");
 const root=fileURLToPath(new URL("../",import.meta.url));
 test("actual creator Telegram handler applies capability and owner filters before approved server transport",async t=>{
-  const id=randomUUID(),actor="creator-owner",channel="-1001234567890",recipient="234567890",body="Reviewed idea, not agent prose.",authCalls=[],reads=[],network=[];
+  const id=randomUUID(),actor="creator-owner",channel="-1001234567890",recipient="234567890",body="Reviewed idea, not agent prose.",authCalls=[],reads=[],network=[],probes=[];
   const old=Object.fromEntries(["IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN","IGSEEK_CREATOR_TELEGRAM_CHAT_ID","IGSEEK_CREATOR_TELEGRAM_LABEL","IGSEEK_CREATOR_TELEGRAM_CONFIRM_SECRET","IGSEEK_CREATOR_IDEA_CHAT_ID","IGSEEK_CREATOR_IDEA_LABEL"].map(n=>[n,process.env[n]]));
   Object.assign(process.env,{IGSEEK_CREATOR_TELEGRAM_BOT_TOKEN:"1234567:"+("A".repeat(36)),
     IGSEEK_CREATOR_TELEGRAM_CHAT_ID:channel,IGSEEK_CREATOR_TELEGRAM_LABEL:"Test destination",IGSEEK_CREATOR_IDEA_CHAT_ID:recipient,IGSEEK_CREATOR_IDEA_LABEL:"Test private recipient",
@@ -46,8 +46,17 @@ test("actual creator Telegram handler applies capability and owner filters befor
     }]});
   const box={exports:{}};new Function("module","exports","require",bundle.outputFiles[0].text)(box,box.exports,createRequire(import.meta.url));
   t.mock.method(globalThis,"fetch",async(url,init)=>{
-    assert.match(String(url),/^https:\/\/api\.telegram\.org\/bot\d+:[A-Za-z0-9_-]+\/sendMessage$/);
-    const sent=JSON.parse(init.body);network.push(sent);
+    const method=String(url).match(/^https:\/\/api\.telegram\.org\/bot\d+:[A-Za-z0-9_-]+\/(getMe|getChat|getChatMember|sendMessage)$/)?.[1];assert(method);
+    const sent=JSON.parse(init.body);
+    if(method!=="sendMessage"){
+      probes.push(method);
+      if(method==="getMe"){assert.deepEqual(sent,{});return Response.json({ok:true,result:{id:1234567,is_bot:true}});}
+      assert([recipient,channel].includes(sent.chat_id));
+      if(method==="getChat")return Response.json({ok:true,result:{id:Number(sent.chat_id),type:sent.chat_id===channel?"channel":"private"}});
+      assert.deepEqual(sent,{chat_id:channel,user_id:1234567});
+      return Response.json({ok:true,result:{user:{id:1234567,is_bot:true},status:"administrator",can_post_messages:true}});
+    }
+    network.push(sent);
     assert.deepEqual(sent,{chat_id:recipient,text:body,link_preview_options:{is_disabled:true},allow_paid_broadcast:false});
     return Response.json({ok:true,result:{message_id:7,date:1767000000,chat:{id:Number(recipient),type:"private"},text:body}});
   });
@@ -60,9 +69,9 @@ test("actual creator Telegram handler applies capability and owner filters befor
   assert.equal((await call({action:"preview",...draftRequest},"fixture-member")).status,403);
   assert.equal((await call({action:"preview",...draftRequest},"not-authorized")).status,401);
   assert.equal((await call({action:"preview",...draftRequest},"fixture-posts-only")).status,403);
-  assert.equal(reads.length,0);assert.equal(network.length,0);
-  assert.equal((await call({kind:"idea"}, "fixture-creator","GET")).destinationType,"private");
-  assert.equal((await call({kind:"post"}, "fixture-creator","GET")).destinationType,"channel");assert.equal(network.length,0);
+  assert.equal(reads.length,0);assert.equal(probes.length,0);assert.equal(network.length,0);
+  assert.equal((await call({kind:"idea"}, "fixture-creator","GET")).verification,"private_chat_verified");
+  assert.equal((await call({kind:"post"}, "fixture-creator","GET")).verification,"channel_posting_verified");assert.equal(network.length,0);assert.deepEqual(probes,["getMe","getChat","getMe","getChat","getChatMember"]);
   const review=await call({action:"preview",...draftRequest});
   assert.equal(review.text,body);assert.equal(network.length,0);
   assert.deepEqual(reads[0],[actor,"idea",id]);assert(authCalls.every(c=>c==="creator:posts"));

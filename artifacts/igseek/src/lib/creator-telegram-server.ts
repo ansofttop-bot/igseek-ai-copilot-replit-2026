@@ -1,6 +1,6 @@
 import { requireCreatorCapability } from "./creator-access";
 import { getCreatorPublicationDraft } from "./creator-chats-server";
-import { createCreatorTelegramHandler, telegramConfig, deliverTelegram } from "./creator-telegram-core";
+import { createCreatorTelegramHandler, telegramConfig, checkTelegramConnection, deliverTelegram } from "./creator-telegram-core";
 import { creatorTelegramLedger } from "./creator-telegram-ledger";
 
 export const handleCreatorTelegram = createCreatorTelegramHandler({
@@ -13,6 +13,7 @@ export const handleCreatorTelegram = createCreatorTelegramHandler({
   readDraft:getCreatorPublicationDraft,
   config:telegramConfig,
   ledger:creatorTelegramLedger,
+  check:checkTelegramConnection,
   deliver:deliverTelegram,
   now:Date.now,
 });
