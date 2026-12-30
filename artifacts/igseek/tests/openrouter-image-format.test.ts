@@ -18,21 +18,21 @@ async function generate(first:Buffer, fallback?:Buffer) {
   let callCount=0;
   globalThis.fetch=async (input)=>{
     callCount++;
-    const url=String(input);
-    if(url.includes('image.pollinations.ai'))return new Response(new Uint8Array(first));
-    if(!fallback)return new Response('unavailable',{status:503});
-    if(url.endsWith('/call/infer'))return Response.json({event_id:'mock'});
-    if(url.endsWith('/call/infer/mock'))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n');
-    return new Response(new Uint8Array(fallback));
+    const url=new URL(String(input));
+    assert.match(url.hostname,/^black-forest-labs-flux-1-(?:schnell|dev)\.hf\.space$/);
+    if(url.pathname.endsWith('/call/infer'))return Response.json({event_id:'mock'});
+    if(url.pathname.endsWith('/call/infer/mock'))return new Response('event: complete\ndata: '+JSON.stringify([{url:url.origin+'/picture'}])+'\n\n');
+    if(url.pathname==='/picture')return new Response(new Uint8Array(fallback&&url.hostname.includes('schnell')?fallback:first));
+    throw Error('Unexpected image request');
   };
-  try {const result=await generateImageWithOpenRouter({prompt:'test image',tier:'free',signal});return {result,callCount};}
+  try {const result=await generateImageWithOpenRouter({prompt:'test image',tier:fallback?'pro':'free',signal});return {result,callCount};}
   finally { globalThis.fetch=original; }
 }
 test('real baseline/progressive JPEG, lossy/lossless/alpha/animated WebP, PNG still accepted',async()=>{
   for(const [name,data] of Object.entries(fixtures)){
     const bytes=Buffer.from(data,'base64');
     const {result,callCount}=await generate(bytes);
-    assert.equal(callCount,1,name);
+    assert.equal(callCount,3,name);
     assert.equal(result.mimeType,'image/'+name.split('-')[0]);
     assert.deepEqual(Buffer.from(result.dataUrl.split(',')[1],'base64'),bytes,name);
   }
@@ -50,7 +50,14 @@ test('header-only or truncated JPEG/WebP are not successful image outputs',async
 });
 test('malformed first response may use the existing fallback, but only return a valid image',async()=>{
   const {result,callCount}=await generate(Buffer.from([255,216,255]),Buffer.from(fixtures.png,'base64'));
-  assert.equal(callCount,4);
+  assert.equal(callCount,6);
   assert.equal(result.mimeType,'image/png');
   assert.match(result.modelUsed,/flux/);
 });
+
+test('provider free account authorization is checked before use; obsolete image host never called',async t=>{
+ const old=process.env.IGSEEK_HF_IMAGE_TOKEN;process.env.IGSEEK_HF_IMAGE_TOKEN='hf_fixture_readonly';t.after(()=>{if(old===undefined)delete process.env.IGSEEK_HF_IMAGE_TOKEN;else process.env.IGSEEK_HF_IMAGE_TOKEN=old;});
+ let free=true;const urls:string[]=[];t.mock.method(globalThis,'fetch',async(input:unknown,init:RequestInit)=>{const u=new URL(String(input));urls.push(u.hostname);assert.equal(new Headers(init.headers).get('authorization'),'Bearer hf_fixture_readonly');assert.equal(init.redirect,'error');if(u.hostname==='huggingface.co')return Response.json({type:'user',isPro:!free});assert.equal(u.hostname,'black-forest-labs-flux-1-schnell.hf.space');if(u.pathname.endsWith('/call/infer'))return Response.json({event_id:'fixture'});if(u.pathname.endsWith('/call/infer/fixture'))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');return new Response(Buffer.from(fixtures.png,'base64'));});
+ const result=await generateImageWithOpenRouter({prompt:'red ball',tier:'free'});assert.match(result.modelUsed,/flux/);assert.equal(urls.length,4);free=false;await assert.rejects(generateImageWithOpenRouter({prompt:'red ball',tier:'free'}),/Free Hugging Face account/);assert.equal(urls.length,5,'paid account cannot start generation');
+});
+test('explicit GPU quota error stops instead of switching hosts or returning placeholder',async t=>{const seen:string[]=[];t.mock.method(globalThis,'fetch',async(input:unknown)=>{const u=new URL(String(input));seen.push(u.hostname);if(u.pathname.endsWith('/call/infer'))return Response.json({event_id:'fixture'});return new Response('event: error\ndata: "You have exceeded your ZeroGPU runs limit"\n\n');});await assert.rejects(generateImageWithOpenRouter({prompt:'red ball',tier:'pro'}),/квота/i);assert.equal(seen.length,2);assert.equal(new Set(seen).size,1);});

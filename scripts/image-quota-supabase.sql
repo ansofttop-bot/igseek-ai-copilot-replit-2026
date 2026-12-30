@@ -1,4 +1,6 @@
--- Optional for a Supabase REST-only deployment. Shares the direct PG table.
+-- Run explicitly on the configured primary Supabase for REST-only deployments.
+-- Atomic quota reservations; never reset existing rows.
+BEGIN;
 CREATE TABLE IF NOT EXISTS public.igseek_image_quota_v2 (
   actor text NOT NULL, kind text NOT NULL,
   state jsonb NOT NULL DEFAULT '{"slots":[],"resetAt":0}'::jsonb,
@@ -26,3 +28,5 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.igseek_image_quota_cas(text,text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.igseek_image_quota_cas(text,text,jsonb,jsonb) TO service_role;
+NOTIFY pgrst, 'reload schema';
+COMMIT;

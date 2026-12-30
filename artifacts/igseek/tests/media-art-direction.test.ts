@@ -29,9 +29,10 @@ test("a fresh image command is not an edit of the previous picture",()=>{
 });
 test("generated direction reaches the actual free provider; an explicit request remains unchanged",async(t)=>{
   const urls:string[]=[];
-  t.mock.method(globalThis,"fetch",async(i:RequestInfo|URL)=>{
-    const url=new URL(String(i)); assert.equal(url.host,"image.pollinations.ai");assert.match(url.searchParams.get("seed") || "",/^\d+$/);
-    urls.push(decodeURIComponent(url.pathname.slice("/prompt/".length)));
+  t.mock.method(globalThis,"fetch",async(i:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(String(i)); assert.equal(url.host,"black-forest-labs-flux-1-schnell.hf.space");
+    if(url.pathname.endsWith("/call/infer")){const args=JSON.parse(String(init?.body)).data;urls.push(args[0]);assert.equal(args.length,6);return Response.json({event_id:"fixture"});}
+    if(url.pathname.endsWith("/call/infer/fixture"))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');
     return new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVR4nGNMOSHHwMDAwMDAxAADCBYAJNYBUKTiHw4AAAAASUVORK5CYII=","base64"),{headers:{"Content-Type":"image/png"}});
   });
   const a=await generateImageWithOpenRouter({prompt:"Фото лодки",tier:"free"});

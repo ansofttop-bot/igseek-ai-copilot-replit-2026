@@ -553,10 +553,10 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
       return Response.json(true);
     }
     externalRequests.push(JSON.stringify([url.href, [...new Headers(init?.headers)], init?.body]));
-    if(url.hostname==="image.pollinations.ai"){
-      providerCalls++;
-      assert.ok(url.pathname.startsWith("/prompt/"));
-      assert.equal(new Headers(init.headers).has("authorization"), false);
+    if(url.hostname==="black-forest-labs-flux-1-schnell.hf.space"){
+      assert.equal(new Headers(init.headers).has("authorization"),false);
+      if(url.pathname.endsWith("/call/infer")){providerCalls++;assert.equal(JSON.parse(String(init.body)).data.length,6);return Response.json({event_id:"fixture"});}
+      if(url.pathname.endsWith("/call/infer/fixture"))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');
       return new Response(new Uint8Array(imageBody));
     }
     queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
@@ -589,7 +589,7 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
     assert.equal((state as {slots:unknown[]}).slots.length, 1);
   }
   assert.equal(providerCalls, 4);
-  assert.doesNotMatch(externalRequests.join(" "), /unused-pollinations-test-secret|gen\.pollinations\.ai/);
+  assert.doesNotMatch(externalRequests.join(" "), /unused-pollinations-test-secret|(?:gen|image)\.pollinations\.ai/);
 });
 
 test("AIKeys routes every standard mode and Ultra council member to the current catalog", async () => {

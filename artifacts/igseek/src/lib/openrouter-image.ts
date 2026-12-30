@@ -1,5 +1,4 @@
-import { compactImagePrompt, imageArtDirection } from "./media-art-direction";
-import { sanitizeErrorForUser } from "./error-sanitizer";
+import { imageArtDirection } from "./media-art-direction";
 
 export interface OpenRouterImageResult {
   dataUrl: string;
@@ -9,18 +8,11 @@ export interface OpenRouterImageResult {
 }
 
 /**
- * 100% keyless, zero-cost image generation:
- *   - Free plan (and Pro fallback when hourly allowance is reached):
- *       Pollinations keyless endpoint (https://image.pollinations.ai/prompt/...)
- *       with keyless FLUX.1-schnell Space fallback if Pollinations is temporarily throttled.
- *   - Pro plan:
- *       Keyless FLUX via public Hugging Face Spaces (FLUX.1-dev -> FLUX.1-schnell -> FLUX.1-merged),
- *       FLUX.1-Kontext Space for reference image editing,
- *       with keyless Pollinations fallback for generation if all Spaces are busy.
- *
- * No paid image API gateways or API keys are ever used.
+ * Verified Gradio FLUX output only. The retired image.pollinations.ai host
+ * can return unrelated cached images with a 200 response; never use it.
+ * Anonymous ZeroGPU is best effort. A server-only HF token may use a verified
+ * free personal account quota; paid accounts/paid fallback are not enabled.
  */
-
 const MAX_EDIT_FILES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -232,6 +224,7 @@ async function withTimeout<T>(
   timeoutMs: number,
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  throwIfAborted(signal);
   const controller = new AbortController();
   const onAbort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -244,75 +237,87 @@ async function withTimeout<T>(
   }
 }
 
-/** Public Hugging Face FLUX Spaces (Gradio 5, keyless): queue a call, read SSE result, download image. */
-async function callFluxSpaceKeyless(
+type ImageProviderErrorKind = "quota" | "auth" | "unavailable";
+class ImageProviderError extends Error {
+  constructor(readonly kind: ImageProviderErrorKind, message: string,readonly retryable=false) { super(message); this.name="ImageProviderError"; }
+}
+const providerError=(status:number)=>new ImageProviderError(status===429||status===402?"quota":status===401||status===403?"auth":"unavailable",`Image provider HTTP ${status}`, status===502||status===503||status===504);
+export function isHfImageTokenConfigured():boolean{return /^hf_[A-Za-z0-9_-]+$/.test((process.env.IGSEEK_HF_IMAGE_TOKEN||"").trim());}
+async function verifiedFreeHfToken(signal:AbortSignal|undefined):Promise<string|undefined>{
+  const token=(process.env.IGSEEK_HF_IMAGE_TOKEN||"").trim();
+  if(!token)return undefined;
+  if(!isHfImageTokenConfigured())throw new ImageProviderError("auth","Image provider credentials are invalid.");
+  // Free-account-only path. An upgraded account could have billable prepaid GPU
+  // credits, so explicitly verify the account type before any generation.
+  const res=await withTimeout(signal,8000,s=>fetch("https://huggingface.co/api/whoami-v2",{headers:{Authorization:`Bearer ${token}`},redirect:"error",signal:s}));
+  if(!res.ok)throw providerError(res.status);
+  const identity=await res.json() as {type?:string;isPro?:boolean};
+  if(identity.type!=="user"||identity.isPro!==false)throw new ImageProviderError("auth","Free Hugging Face account could not be verified.");
+  return token;
+}
+function hfError(text:string):ImageProviderError{
+  if(/zero.?gpu|quota|rate.?limit|too many|gpu.+limit/i.test(text))return new ImageProviderError("quota","Free image provider quota is exhausted.");
+  if(/unauthorized|authentication|authenticate|sign.?in|token required|forbidden/i.test(text))return new ImageProviderError("auth","Image provider requires authorization.");
+  return new ImageProviderError("unavailable","Image provider did not return a completed image.");
+}
+function readGradioCompletion(text:string):unknown[]{
+  // Parse SSE event blocks. Only an explicit complete event with a genuine
+  // FileData payload is success; queue errors and HTML never count.
+  for(const block of text.split(/\r?\n\r?\n/)){
+    const event=block.match(/^event:\s*(\S+)\s*$/m)?.[1];
+    const payload=block.split(/\r?\n/).filter(l=>l.startsWith("data:")).map(l=>l.slice(5).trimStart()).join("\n");
+    if(event==="error")throw hfError(payload);
+    if(event==="complete"){
+      try{const value=JSON.parse(payload);if(Array.isArray(value))return value;}catch{/* invalid event */}
+      throw hfError("");
+    }
+  }
+  throw hfError("");
+}
+/** Official public Gradio queue API (HF token optional). */
+async function callFluxSpace(
   space: GradioSpace,
   prompt: string,
   ref: { buffer: Buffer; mimeType: string; ext: string } | null,
   signal: AbortSignal,
+  token?:string,
 ): Promise<Buffer> {
-  const base = `https://${space.host}/gradio_api`;
-  const headers = { "content-type": "application/json" };
+  const origin=`https://${space.host}`;
+  const base = `${origin}/gradio_api`;
+  const auth=token?{Authorization:`Bearer ${token}`}:{ };
+  const headers = { ...auth,"content-type": "application/json" };
   let data: unknown[];
   if (space.kind === "edit") {
     if (!ref) throw new Error("reference image required");
     const form = new FormData();
     form.append("files", new Blob([new Uint8Array(ref.buffer)], { type: ref.mimeType }), `ref.${ref.ext}`);
-    const up = await fetch(`${base}/upload`, { method: "POST", body: form, signal });
-    if (!up.ok) throw new Error(`flux space upload HTTP ${up.status}`);
+    const up = await fetch(`${base}/upload`, { method: "POST", body: form, headers:auth,redirect:"error",signal });
+    if (!up.ok) throw providerError(up.status);
     const paths = (await up.json()) as string[];
+    if(!Array.isArray(paths)||typeof paths[0]!=="string"||!paths[0])throw hfError("");
     data = [{ path: paths[0], meta: { _type: "gradio.FileData" } }, prompt, 0, true, 2.5, 28];
   } else if (space.host.includes("flux-1-dev") || space.host.includes("merged")) {
     data = [prompt, 0, true, 1024, 1024, 3.5, space.host.includes("merged") ? 8 : 28];
   } else {
-    data = [prompt, 0, true, 1024, 1024, 4];
+    data = [prompt, 0, true, 768, 768, 4];
   }
-  const start = await fetch(`${base}/call/infer`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ data }),
-    signal,
-  });
-  if (!start.ok) throw new Error(`flux space queue HTTP ${start.status}`);
+  const start = await fetch(`${base}/call/infer`, { method: "POST", headers, body: JSON.stringify({ data }),redirect:"error",signal });
+  if (!start.ok) throw providerError(start.status);
   const { event_id } = (await start.json()) as { event_id?: string };
-  if (!event_id) throw new Error("flux space returned no event id");
-  const res = await fetch(`${base}/call/infer/${event_id}`, { signal });
-  if (!res.ok) throw new Error(`flux space result HTTP ${res.status}`);
-  const text = await res.text();
-  const complete = text.match(/event: complete\s*\ndata: (.+)/);
-  if (!complete) throw new Error(`flux space failed: ${text.slice(0, 160).replace(/\s+/g, " ")}`);
-  const out = JSON.parse(complete[1]) as Array<{ url?: string; path?: string } | unknown>;
-  const file = out.find(
-    (x) => x && typeof x === "object" && ("url" in (x as object) || "path" in (x as object)),
-  ) as { url?: string; path?: string } | undefined;
-  const url = file?.url || (file?.path ? `${base}/file=${file.path}` : "");
-  if (!url || !url.startsWith(`https://${space.host}/`)) throw new Error("flux space returned no image url");
-  const img = await fetch(url, { signal });
-  if (!img.ok) throw new Error(`flux space image HTTP ${img.status}`);
+  if (typeof event_id!=="string"||!/^[-_a-zA-Z0-9]{1,128}$/.test(event_id)) throw hfError("");
+  const res = await fetch(`${base}/call/infer/${encodeURIComponent(event_id)}`, { headers:auth,redirect:"error",signal });
+  if (!res.ok) throw providerError(res.status);
+  const out=readGradioCompletion(await res.text());
+  const file=out.find(x=>x&&typeof x==="object"&&("url" in x||"path" in x)) as {url?:unknown;path?:unknown}|undefined;
+  const rawUrl=typeof file?.url==="string"?file.url:typeof file?.path==="string"?`${base}/file=${encodeURIComponent(file.path)}`:"";
+  let url:URL;try{url=new URL(rawUrl);}catch{throw hfError("");}
+  if(url.origin!==origin||url.username||url.password)throw hfError("");
+  // Never send the account credential to another host or follow an arbitrary redirect.
+  const img = await fetch(url.toString(), { headers:auth,redirect:"error",signal });
+  if (!img.ok) throw providerError(img.status);
+  const size=Number(img.headers.get("content-length"));
+  if(Number.isFinite(size)&&size>MAX_IMAGE_BYTES)throw new Error("Invalid generated image");
   return Buffer.from(await img.arrayBuffer());
-}
-
-/** Keyless Pollinations endpoint (no API key, no paid query params). */
-async function callPollinationsKeyless(
-  prompt: string,
-  signal: AbortSignal,
-  seed: number,
-  retry = true,
-): Promise<Buffer> {
-  const res = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(compactImagePrompt(prompt))}?seed=${seed}`, {
-    signal,
-  });
-  if (res.status === 402 && retry) {
-    // Anonymous tier allows one image per ~45 s per network: wait briefly once if the server says so.
-    const body = await res.text().catch(() => "");
-    const wait = Number(body.match(/Retry after (\d+)s/i)?.[1] ?? NaN);
-    if (Number.isFinite(wait) && wait <= 8) {
-      await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
-      return callPollinationsKeyless(prompt, signal, seed, false);
-    }
-  }
-  if (!res.ok) throw new Error(`Pollinations HTTP ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
 }
 
 async function generateImageInner(params: {
@@ -324,7 +329,7 @@ async function generateImageInner(params: {
   mode?: "generate" | "edit";
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** Skip Pro FLUX models (e.g. Pro hourly allowance exhausted): use Pollinations keyless directly. */
+  /** Legacy option name: skip studio models and select the fast FLUX model. */
   forcePollinations?: boolean;
 }): Promise<OpenRouterImageResult> {
   const originalPrompt = normalizePrompt(params.prompt);
@@ -339,102 +344,36 @@ async function generateImageInner(params: {
           .slice(0, MAX_EDIT_FILES)
       : [];
   const wantsEdit = params.mode === "edit" || decodedRefs.length > 0;
-  const generationSeed = Math.floor(Math.random() * 2147483647);
   const cleanPrompt = wantsEdit ? originalPrompt : imageArtDirection(originalPrompt, normalizePrompt(params.instruction || originalPrompt));
-  const timeoutMs = params.timeoutMs ?? 75_000;
-  let lastError: Error | null = null;
-  const attempts: string[] = [];
-  (globalThis as { __igseekImageAttempts?: string[] }).__igseekImageAttempts = attempts;
-  const remember = (where: string, e: unknown) => {
-    lastError = e instanceof Error ? e : new Error(String(e));
-    attempts.push(`${where}: ${lastError.message.slice(0, 140)}`);
-    console.warn(`[image] ${where} failed:`, lastError.message);
-  };
-
-  if (wantsEdit && decodedRefs.length === 0) {
-    throw new Error("Для редактирования нужно прикрепить изображение.");
-  }
-
-  // 1. Reference editing (Pro only): keyless FLUX.1-Kontext Space.
-  if (wantsEdit) {
-    for (const space of FLUX_EDIT_SPACES) {
-      throwIfAborted(params.signal);
-      try {
-        const bytes = await withTimeout(params.signal, Math.max(timeoutMs, 90_000), (s) =>
-          callFluxSpaceKeyless(space, cleanPrompt, decodedRefs[0], s),
-        );
-        return toResult(bytes, `flux:${space.host.replace(".hf.space", "")}`, params.tier);
-      } catch (e) {
-        if (params.signal?.aborted) throw e;
-        remember(`flux/${space.host}`, e);
-      }
-    }
-    throw new Error(
-      sanitizeErrorForUser(
-        (lastError as Error | null)?.message,
-        "Не удалось отредактировать изображение через FLUX Kontext. Попробуйте ещё раз.",
-      ),
-    );
-  }
-
-  // 2. Pro plan: keyless FLUX Spaces first, keyless Pollinations fallback.
-  if (isPro) {
-    for (const space of FLUX_PRO_SPACES) {
-      throwIfAborted(params.signal);
-      try {
-        const bytes = await withTimeout(params.signal, Math.max(timeoutMs, 90_000), (s) =>
-          callFluxSpaceKeyless(space, cleanPrompt, null, s),
-        );
-        return toResult(bytes, `flux:${space.host.replace(".hf.space", "")}`, params.tier);
-      } catch (e) {
-        if (params.signal?.aborted) throw e;
-        remember(`flux/${space.host}`, e);
-      }
-    }
-
+  const timeoutMs=Math.min(110_000,Math.max(1000,params.timeoutMs??80_000));
+  const attempts:string[]=[];
+  (globalThis as {__igseekImageAttempts?:string[]}).__igseekImageAttempts=attempts;
+  if(wantsEdit&&decodedRefs.length===0)throw new Error("Для редактирования нужно прикрепить изображение.");
+  const token=await verifiedFreeHfToken(params.signal);
+  const started=Date.now();
+  const spaces=wantsEdit?FLUX_EDIT_SPACES:isPro?FLUX_PRO_SPACES:FLUX_FREE_FALLBACK_SPACES;
+  let lastError:unknown;
+  for(const space of spaces){
     throwIfAborted(params.signal);
-    try {
-      const bytes = await withTimeout(params.signal, timeoutMs, (s) =>
-        callPollinationsKeyless(cleanPrompt, s, generationSeed),
-      );
-      return toResult(bytes, "pollinations:keyless", params.tier);
-    } catch (e) {
-      if (params.signal?.aborted) throw e;
-      remember("pollinations/keyless", e);
-    }
-  } else {
-    // 3. Free plan (and Pro overflow): keyless Pollinations first, keyless FLUX.1-schnell fallback.
-    throwIfAborted(params.signal);
-    try {
-      const bytes = await withTimeout(params.signal, timeoutMs, (s) =>
-        callPollinationsKeyless(cleanPrompt, s, generationSeed),
-      );
-      return toResult(bytes, "pollinations:keyless", params.tier);
-    } catch (e) {
-      if (params.signal?.aborted) throw e;
-      remember("pollinations/keyless", e);
-    }
-
-    for (const space of FLUX_FREE_FALLBACK_SPACES) {
-      throwIfAborted(params.signal);
-      try {
-        const bytes = await withTimeout(params.signal, Math.max(timeoutMs, 90_000), (s) =>
-          callFluxSpaceKeyless(space, cleanPrompt, null, s),
-        );
-        return toResult(bytes, `flux:${space.host.replace(".hf.space", "")}`, params.tier);
-      } catch (e) {
-        if (params.signal?.aborted) throw e;
-        remember(`flux/${space.host}`, e);
-      }
+    const remaining=timeoutMs-(Date.now()-started);
+    if(remaining<=0)break;
+    try{
+      const bytes=await withTimeout(params.signal,remaining,s=>callFluxSpace(space,cleanPrompt,wantsEdit?decodedRefs[0]:null,s,token));
+      return toResult(bytes,`flux:${space.host.replace(".hf.space","")}`,params.tier);
+    }catch(error){
+      if(params.signal?.aborted)throw error;
+      lastError=error;
+      const reason=error instanceof ImageProviderError?error.kind:"unavailable";
+      attempts.push(`${space.host}: ${reason}`);
+      console.warn(`[image] ${space.host} failed: ${reason}`);
+      // Shared ZeroGPU quota must not be bypassed by switching Spaces. A
+      // terminal error with no provider detail is not authorization to retry.
+      if(error instanceof ImageProviderError&&!error.retryable)break;
     }
   }
-
-  throw new Error(
-    sanitizeErrorForUser(
-      (lastError as Error | null)?.message,
-      "Не удалось сгенерировать изображение. Попробуйте ещё раз.",
-    ),
-  );
+  if(lastError instanceof ImageProviderError&&lastError.kind==="quota")throw new Error("Бесплатная квота генератора временно исчерпана. Попробуйте позже.");
+  if(lastError instanceof ImageProviderError&&lastError.kind==="auth")throw new Error("Генератор изображений требует авторизации. Обратитесь к администратору IGseek.");
+  throw new Error(wantsEdit?"Сервис редактирования фотографий временно недоступен. Попробуйте позже.":"Бесплатный генератор изображений временно недоступен. Попробуйте позже.");
 }
 
 export async function generateImageWithOpenRouter(

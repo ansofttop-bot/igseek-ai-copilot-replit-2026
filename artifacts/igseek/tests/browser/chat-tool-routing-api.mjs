@@ -24,10 +24,11 @@ async function turn(t, messages, {allowImage=false, previousImage=false, rogue=f
   let checkedUnavailable = false;
   const mock = t.mock.method(globalThis,"fetch", async (input,opts) => {
     const url = String(input);
-    if(url.startsWith("https://image.pollinations.ai/prompt/") && allowImage) {
-      imageCalls.push(decodeURIComponent(url.split("/prompt/")[1])); return new Response(malformedImage ? Buffer.from([255,216,255]) : png,{headers:{"content-type":malformedImage?"image/jpeg":"image/png"}});
+    if(url.startsWith("https://black-forest-labs-flux-1-schnell.hf.space/") && allowImage){
+      if(url.endsWith("/call/infer")){imageCalls.push(JSON.parse(opts.body).data[0]);return Response.json({event_id:"fixture"});}
+      if(url.endsWith("/call/infer/fixture"))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');
+      return new Response(malformedImage?Buffer.from([255,216,255]):png,{headers:{"content-type":malformedImage?"image/jpeg":"image/png"}});
     }
-    if(malformedImage && url==="https://black-forest-labs-flux-1-schnell.hf.space/gradio_api/call/infer") return new Response("Unavailable",{status:503});
     if(url !== host+"/chat/completions") {other.push(url);throw new Error("Unexpected request");}
     const body = JSON.parse(opts.body);
     const tools = (body.tools||[]).map(t=>t.function.name);
