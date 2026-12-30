@@ -27,6 +27,7 @@ export const toolNames = [
   "translate_file_with_deepseek",
   "search_and_read_memory",
   "manage_memory",
+  "get_my_profile",
   "refuse_unsupported_request",
   "suggest_tab_transition",
   "council",

@@ -98,6 +98,7 @@ const names = {
     "Traduction du document",
     "ترجمة المستند",
   ],
+  get_my_profile: ["Your profile", "Ваш профиль", "Tu perfil", "Votre profil", "ملفك الشخصي"],
   search_and_read_memory: [
     "Memory search",
     "Поиск в памяти",

@@ -121,6 +121,7 @@ const glyphs = {
       <path className="ig-language-b" d="m13 22 5-12 5 12m-8-4h6" />
     </>
   ),
+  get_my_profile: (<> <circle cx="12" cy="8" r="4"/> <path d="M4 21c0-6 4-9 8-9s8 3 8 9"/> </>),
   search_and_read_memory: (
     <>
       <circle cx="11" cy="11" r="8" />

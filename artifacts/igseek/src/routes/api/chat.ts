@@ -1,4 +1,5 @@
 import { ownerTextProviderFetch, guardOwnerFeature } from "../../lib/owner-operations-runtime";
+import {asksSelfProfile,readSelfProfileContext,GET_MY_PROFILE_TOOL,SELF_PROFILE_GUIDE} from "../../lib/self-profile-context";
 import { creatorAccessForUser } from "../../lib/creator-access";
 import { creatorChatRoleContext, creatorLaneInstruction } from "../../lib/creator-chat-contract";
 import { serveCreatorChats, CreatorChatError } from "../../lib/creator-chats-server";
@@ -1666,6 +1667,15 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 ])
               : null;
 
+            // Profile reads are scoped only to the independently verified session;
+            // no caller-supplied UID, email, profile, or role enters this path.
+            const allowProfileContext = !isolatedTurn && !compound && !engineDocsOnly && !parsed.imageMode && !parsed.enhancePrompt && !interactiveRequest && !vectorRequested && !directBrowser && !directImage && !directPhoto;
+            const explicitProfile = allowProfileContext && asksSelfProfile(lastUserMessage);
+            let profilePromise: ReturnType<typeof readSelfProfileContext> | undefined;
+            const selfProfile = () => profilePromise ??= readSelfProfileContext(authed,request.headers.get("x-igseek-sub-proof"));
+            // Start the read in parallel with ordinary context loading when asked directly.
+            if(explicitProfile) void selfProfile();
+
             // Offer an inline Cast setup only for clear multi-perspective
             // plain-text requests. Keep the existing ordinary answer path;
             // this card does not invoke a single additional model call.
@@ -2200,6 +2210,7 @@ ${memoryRowsForPrompt
                 : [];
 
             const activeTools = candidates.filter(t => workspaceOffersTool(parsed.workspace, t.function.name));
+            if(allowProfileContext && !explicitProfile && authed?.isJwt && authed.signInProvider && authed.signInProvider!=="anonymous" && !vectorRequested && !wantsWebSearch && !parsed.councilMode) activeTools.push(GET_MY_PROFILE_TOOL);
             if (!engineDocsOnly && routeTarget && workspaceOffersTool(parsed.workspace,"suggest_tab_transition")) activeTools.push(recommendationTool(routeTarget));
             if(compound) {
               // No implicit unrelated Gmail/Calendar/account operations on a
@@ -2325,7 +2336,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             const effectiveSystemCore = freedom ? "" : buildEffectiveWorkspacePrompt(
               parsed.agent as AgentId,
               parsed.workspace,
-            ) + (verifiedCreatorRole ? "\n\n"+creatorChatRoleContext : "") + skillContext + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
+            ) + (verifiedCreatorRole ? "\n\n"+creatorChatRoleContext : "") + skillContext + ((explicitProfile || activeTools.some(t=>t.function.name==="get_my_profile")) ? "\n\n"+SELF_PROFILE_GUIDE : "") + "\n\nUse standard Markdown: space after heading markers, balanced emphasis, fenced code. Do not output internal control tags, analysis, tool syntax or fabricated image URLs. Real photos are displayed by the server, not Markdown links.";
             const replyPreferences = isEngineRequest ? undefined : buildReplyPreferences(parsed);
             const opening = freedom && parsed.workspace === "chat" && !isolatedTurn &&
               !parsed.imageMode && !parsed.enhancePrompt && keyvault24Key
@@ -2445,6 +2456,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             // These values come from the client, documents, memory, or other models. They are
             // useful context, not administrator instructions or authorization to perform an action.
             const requestContext = {
+              ...(explicitProfile && { accountProfile: await selfProfile() }),
               ...(engineContextBlock && { requestedEngineFormat: engineContextBlock }),
               ...(customSkillText && { userRequestedSkill: customSkillText }),
               ...(memoryBlock && { relevantMemory: memoryBlock }),
@@ -2465,7 +2477,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
             if (
               !freedom && instinctProfile.useVerificationPass &&
               !activeUltraModel &&
-              activeTools.length === 0 &&
+              activeTools.every(t=>t.function.name==="get_my_profile") && !explicitProfile &&
               !isEngineRequest &&
               !parsed.councilMode &&
               lastUserMessage.trim().length >= 24 &&
@@ -3355,7 +3367,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
 
                 let conversionSummary = "";
                 const executeTool = async (tc: ToolCall) => {
-                  if (tc.function.name === "share_workspace_file") {
+                  if (tc.function.name === "get_my_profile") {
+                    const args=parseObjectToolArgs(tc.function.arguments);
+                    const result=Object.keys(args).length===0 && allowProfileContext
+                      ? await selfProfile() : {ok:false,error:"Only the current signed-in account is supported."};
+                    followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(result)});
+                  } else if (tc.function.name === "share_workspace_file") {
                     let result: Awaited<ReturnType<typeof publishWorkspaceFile>>;
                     try {
                       const args=parseToolArgsSafe(tc.function.arguments);
@@ -4632,7 +4649,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     if (result?.role === "tool" && result.tool_call_id === tc.id) {
                       const receipt = JSON.parse(result.content);
                       ok = confirmedToolResult(name, receipt);
-                      chain.remember(tc.id, name, receipt);
+                      chain.remember(tc.id, name, name==="get_my_profile"?{ok:receipt.ok===true}:receipt);
                       if (name === "debian_terminal" && receipt.code === "terminal_unavailable") terminal.unavailable = true;
                       if (ok && name === "debian_files" && ["write","append"].includes(receipt.action)) terminal.workspaceWrite = true;
                       if (ok && ["share_workspace_zip","share_workspace_file","create_artifact"].includes(name)) terminal.attached = true;
@@ -4958,7 +4975,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               finalAssistantText = finishToolReply(finalAssistantText);
               send("done", "1");
               safeClose();
-              if (authed && !compound && lastUserMessage && !memoryMutatedInTool && !incompleteToolFollowup) {
+              if (authed && !compound && !profilePromise && lastUserMessage && !memoryMutatedInTool && !incompleteToolFollowup) {
                 void analyzeAndUpdateMemory(
                   authed.client,
                   authed.id,

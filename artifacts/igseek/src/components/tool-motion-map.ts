@@ -45,6 +45,7 @@ export const TOOL_MOTION_GLYPHS = {
   send_push_notification: glyph("M10 19.2a2.2 2.2 0 0 0 4.1 0", "M12 3.3v1.5m-6.1 7.7c0-4.6 2.4-7.4 6.1-7.4s6.1 2.8 6.1 7.4c0 2.4.8 3.4 2 4.8H4c1.2-1.4 1.9-2.4 1.9-4.8Z", "ring"),
   search_and_read_library: glyph("M3 5.5h3.6v13.8H3Zm5.8 0h3.6v13.8H8.8ZM3.2 15.8h3m2.8 0h3", "m14.1 6.4 3.3-.9 3.7 13.2-3.3.9Z", "ring"),
   translate_file_with_deepseek: glyph("M2.4 7.2h12.1M8.6 4.1v3m2.9 1Q10.3 14.6 4 17.7m1.6-7.5q1.6 3.2 5.1 5.2", "m12.2 20.5 4.3-10.3 4.3 10.3m-6.9-3.2h5", "relay"),
+  get_my_profile: glyph("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c0-5 3.5-8 8-8s8 3 8 8", "", "search"),
   search_and_read_memory: glyph("M3.2 8.7V5.9c0-.9.7-1.6 1.6-1.6h5.7m4.1 1.8h3.5a1.5 1.5 0 0 1 1.5 1.5v3.1", lens+"M8.8 10.1h2.8", "search"),
   manage_memory: glyph("M6.4 3.8h11.2a1.1 1.1 0 0 1 1.1 1.1v15l-6.7-3.7-6.7 3.7v-15a1.1 1.1 0 0 1 1.1-1.1Z", "M9.3 10.3h5.4m-2.7-2.7v5.4", "lift"),
   // Agents and system

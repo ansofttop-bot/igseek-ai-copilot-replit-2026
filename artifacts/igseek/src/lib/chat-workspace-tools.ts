@@ -7,7 +7,7 @@ const chatTools = new Set([
   "convert_units", "optimize_schedule", "generate_image", "edit_image", "find_web_image",
   "web_search", "deep_research", "manage_calendar_event", "manage_google_task",
   "manage_gmail", "send_push_notification", "search_and_read_library",
-  "translate_file_with_deepseek", "search_and_read_memory", "manage_memory",
+  "translate_file_with_deepseek", "search_and_read_memory", "manage_memory", "get_my_profile",
   "refuse_unsupported_request", "suggest_tab_transition", "skill",
 ]);
 
