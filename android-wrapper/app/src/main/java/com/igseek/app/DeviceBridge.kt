@@ -24,6 +24,10 @@ import java.util.Locale
 
 /** Message replies go to the requesting document only. Never expose these actions to embedded pages. */
 internal class DeviceBridge(private val activity: AppCompatActivity) {
+    private val phone = PhoneAppSession(activity)
+    fun closePhone() = phone.close()
+    fun returnedToApp() = phone.returnedToApp()
+
     private val notifications = DeviceNotifications(activity)
     private val main = Handler(Looper.getMainLooper())
     private var notificationRequest: Request? = null
@@ -62,6 +66,7 @@ internal class DeviceBridge(private val activity: AppCompatActivity) {
             val request = Request(data, reply)
             try {
                 when (data.optString("action")) {
+                    "phoneStart", "phoneStep", "phoneStop" -> phone.receive(data, request::send)
                     "permission" -> request.send(notifications.permission())
                     "requestPermission" -> {
                         if (Build.VERSION.SDK_INT >= 33 && notifications.permission() != "granted" && notificationRequest == null) {
@@ -219,6 +224,7 @@ internal class DeviceBridge(private val activity: AppCompatActivity) {
     }
 
     fun shutdown() {
+        closePhone()
         stop()
         tts?.shutdown()
         tts = null

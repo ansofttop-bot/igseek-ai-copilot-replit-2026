@@ -29,7 +29,7 @@ function extractBearerToken(request: Request): string {
 }
 
 export async function handleChatWithVideoOrTextPost(request: Request): Promise<Response> {
-  if(["guided","canon"].includes(new URL(request.url).searchParams.get("purpose")??"")) return handleChatPost(request);
+  if(["guided","canon","phone-apps"].includes(new URL(request.url).searchParams.get("purpose")??"")) return handleChatPost(request);
   const rawBody = await request.text();
   let parsedBody: any = null;
   try {

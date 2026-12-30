@@ -3,7 +3,7 @@
 type Reply = { id: string; status: string; text?: string };
 type DevicePort = Pick<MessagePort, "postMessage" | "addEventListener" | "removeEventListener">;
 type Action = "permission" | "requestPermission" | "notify" | "pauseNotifications"
-  | "listen" | "stopListening" | "speak" | "stopSpeaking";
+  | "listen" | "stopListening" | "speak" | "stopSpeaking" | "phoneStart" | "phoneStep" | "phoneStop";
 
 function port(): DevicePort | undefined {
   return typeof window === "undefined" ? undefined : (window as Window & { IGseekDevice?: DevicePort }).IGseekDevice;
@@ -39,7 +39,7 @@ export function deviceRequest(
       finish({ id, status: "timeout" });
       if (action === "listen") deviceRequest("stopListening", { target: id, abort: true });
       if (action === "speak") deviceRequest("stopSpeaking", { target: id });
-    }, action === "speak" || action === "listen" || action === "requestPermission" ? 120_000 : 5000);
+    }, action === "phoneStart" ? 245_000 : action === "speak" || action === "listen" || action === "requestPermission" ? 120_000 : 5000);
     try {
       bridge.addEventListener("message", receive);
       bridge.postMessage(JSON.stringify({ ...data, action, id }));

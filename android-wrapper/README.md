@@ -100,3 +100,38 @@ as the installed app for an in-place update. The existing CI artifact is a
 debug build; an APK signed with a different key cannot update the installed
 copy. Do not uninstall the existing app unless the user understands that local
 WebView data may be removed; a web deployment alone cannot install this feature.
+
+## Phone apps in the Assistant (2.3.0, code 9)
+
+In the signed-in Assistant open **Приложения телефона / Phone apps** or ask
+“Открой приложение Заметки и найди яблоки”. For uncommon app names use the
+menu or start with “На телефоне:”. Browsers and installed PWAs show an
+Android-only notice. A shell preview flag does not enable device control.
+
+* Android matches launcher labels locally and asks you to confirm the app and
+  package. **Открыть** launches it without sharing its screen. **С ассистентом**
+  requires enabling **IGseek · Приложения телефона** in Android Accessibility.
+  After first-time setup return to the Assistant and repeat the request.
+* Tap **Проверить экран** on the floating panel. Inspect the preview. Only
+  **Отправить модели** shares the app label, request, last accepted step and
+  up to 64 visible accessibility rows with IGseek and the selected AI provider.
+  No screenshots, coordinates, editable values or installed-app inventory go
+  to the planner. Some apps expose few labels. Do not share confidential data.
+* Check each proposed button, field replacement or scroll and press **Выполнить**
+  to apply that one step. Review again for the next step or answer. Input must
+  be literal text from the request. **Стоп** ends the session at any time.
+  An accepted Android action does not guarantee that the app completed a task.
+  Use **В IGseek** to bring an answer back to the conversation. Phone turns
+  are excluded from normal history, memory and background replay.
+* Sessions end after four minutes, at six accepted steps, on screen lock,
+  or on closure of the requesting document. Disable the service in Accessibility
+  to revoke access. This tool is separate from the system voice assistant.
+  Verify applicable store declarations and accessibility policies before distribution.
+
+For a manual check, use a test account and a notes app containing synthetic
+data. Test an open-only request first with Accessibility off. Then enable the
+service, inspect a list, ask to search for a word, check the exact field and
+confirm. Change screens before confirming a second proposal and verify it is
+rejected. Cancel during analysis and confirm that no delayed action occurs.
+Run the matching site/API revision with this APK. The production shell still
+loads the configured HTTPS host.

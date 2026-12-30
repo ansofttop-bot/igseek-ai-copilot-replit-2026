@@ -797,6 +797,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    deviceBridge.closePhone()
                     deviceBridge.stop()
                 }
 
@@ -897,8 +898,11 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus && ::rootLayout.isInitialized) hideAppSystemBars()
     }
 
+    internal fun canStartPhoneTask() = biometricUnlocked && biometricLockOverlay == null && hasWindowFocus()
+
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) deviceBridge.returnedToApp()
         if (!::rootLayout.isInitialized) return
         applyWindowChrome()
         if (!initialResumeHandled) {
