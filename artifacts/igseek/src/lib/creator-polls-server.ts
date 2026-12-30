@@ -4,6 +4,7 @@ import { postgresPollStore } from "./creator-poll-store";
 import { collectCreatorStats } from "./creator-stats";
 import { createCreatorPollHandlers } from "./creator-poll-handlers";
 import { PollError } from "./creator-poll-contract";
+import { ownerNoticeParticipant } from "./owner-community-notices";
 
 const handlers = createCreatorPollHandlers({
   authorize: async (request, capability) =>
@@ -23,6 +24,7 @@ const handlers = createCreatorPollHandlers({
     return user;
   },
   store: postgresPollStore,
+  notices: ownerNoticeParticipant,
   stats: collectCreatorStats,
 });
 export const handlePollParticipantRequest = handlers.participant;
