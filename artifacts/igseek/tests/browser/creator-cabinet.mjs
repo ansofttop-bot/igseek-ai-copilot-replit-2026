@@ -157,6 +157,7 @@ test("three pinned shortcuts, delivery types and public profile are scoped to th
   await page.locator('[data-creator-pin="poll"]').click();
   const panel=page.locator("[data-creator-cabinet]");
   await panel.locator("#creator-panel-poll").waitFor();
+  await panel.getByRole("button",{name:"Создать или изменить вручную"}).click();
   await panel.getByRole("checkbox").check();
   await panel.locator("select").selectOption("notice");
   assert.equal(await panel.getByRole("checkbox").count(),0);
@@ -207,9 +208,10 @@ for(const kind of ["post","idea"]){
   await page.locator("[data-creator-entry]").click();
   const cabinet=page.locator("[data-creator-cabinet]");
   await cabinet.getByRole("button",{name:"Chats",exact:true}).click();
-  if(kind==="idea")await cabinet.getByRole("tab",{name:"Private"}).click();
+  await cabinet.getByRole("tab",{name:kind==="idea"?"Private":"Channel",exact:true}).click();
   const lane=cabinet.locator("#creator-panel-"+kind);
   await lane.locator("[data-creator-telegram-connection]").getByText(destinationLabel,{exact:true}).waitFor();
+  await lane.getByRole("button",{name:"Edit manually",exact:true}).click();
   await lane.getByRole("textbox",{name:"Draft",exact:true}).fill(text);
   await lane.getByRole("button",{name:"Save and review",exact:true}).click();
   const review=cabinet.locator("[data-creator-telegram]");
@@ -271,4 +273,41 @@ test("an expired preview cannot publish even when it was valid when opened",asyn
  await panel.getByRole("button",{name:"Publish to Telegram",exact:true}).click();
  await panel.getByRole("alert").getByText("The preview expired.",{exact:false}).waitFor();
  assert.equal(await panel.getByRole("button",{name:"Confirm publication",exact:true}).count(),0);assert.equal(publications,0);
+});
+
+test("mobile account entry sends an explicit private command once and displays a verified receipt inline",async t=>{
+ let commands=0,telegramWrites=0,thread={kind:"idea",revision:0,messages:[]};
+ const page=await setup(t,(route,url)=>{
+   if(url.pathname==="/api/creator/me")return json(route,ownerAccess);
+   if(url.pathname==="/api/creator/stats")return json(route,{ok:false},503);
+   if(url.pathname==="/api/creator/telegram"){
+     if(route.request().method()==="POST"){telegramWrites++;return json(route,{ok:false},500);}
+     return json(route,{available:true,destinationLabel:"Owner",destinationType:"private",verification:"private_chat_verified"});
+   }
+   if(url.pathname==="/api/creator/chats"){
+     if(route.request().method()==="GET")return json(route,{ok:true,thread});
+     const body=route.request().postDataJSON();commands++;
+     assert.equal(body.action,"send");assert.equal(body.kind,"idea");assert.equal(body.revision,0);assert.equal(body.text,"Отправь привет");
+     assert.match(body.requestId,/^[0-9a-f-]{36}$/);
+     thread={kind:"idea",revision:2,messages:[{id:"user",role:"user",content:body.text},{id:"assistant",role:"assistant",content:"Отправлено в личку.",action:{kind:"idea",state:"sent",operationId:"operation-1",messageId:123}}]};
+     return json(route,{ok:true,thread});
+   }
+   return json(route,{ok:false},404);
+ },"lang=ru&theme=dark");
+ await page.locator("[data-creator-entry]").click();
+ const cabinet=page.locator("[data-creator-cabinet]");
+ await cabinet.getByRole("button",{name:"Чаты",exact:true}).click();
+ await cabinet.getByRole("tab",{name:"Личное",exact:true}).click();
+ const lane=cabinet.locator("#creator-panel-idea");
+ const input=lane.getByRole("textbox",{name:"Напишите сообщение…"});
+ await lane.locator("[data-creator-command-examples]").getByText("Отправь: Привет!",{exact:true}).waitFor();
+ await input.fill("Отправь привет");
+ await lane.getByRole("button",{name:"Выполнить команду",exact:true}).click();
+ const receipt=lane.locator('[data-creator-action="sent"]');
+ await receipt.getByText("123",{exact:true}).waitFor();
+ assert.equal(commands,1);assert.equal(telegramWrites,0);
+ assert.ok(await receipt.isVisible());
+ assert.equal(await lane.locator("[data-creator-telegram]").count(),0);
+ assert.equal(await input.inputValue(),"");
+ assert.ok(await cabinet.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
 });

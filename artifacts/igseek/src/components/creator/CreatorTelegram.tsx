@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeft,CheckCircle2,Send} from "lucide-react";
+import {ArrowLeft,CheckCircle2,Send,RefreshCw} from "lucide-react";
 import {useLang} from "@/lib/i18n";
 import {creatorRequest,CreatorRequestError,isCurrentCreatorOwner} from "./creator-request";
 import {readTelegramPreview,type TelegramDraft,type TelegramPreview} from "./creator-contract";
@@ -26,10 +26,11 @@ export function TelegramConnectionStatus({ownerId,kind,canPublish}:{ownerId:stri
       .catch(error=>{if(!abort.signal.aborted)setConnection({available:false,reason:error instanceof CreatorRequestError?(telegramReason(error.code)??"telegram_check_unavailable"):"telegram_check_unavailable"});});
     return()=>abort.abort();
   },[ownerId,kind,canPublish,generation]);
-  return <section className="ig-creator-confirm" data-creator-telegram-connection>
-    <p role="status" className="ig-creator-status" style={{overflowWrap:"anywhere"}}>{connection?connectionText(lang,kind,connection):c.checking}
-      {connection?.available&&<small dir="auto">{connection.destinationLabel}</small>}</p>
-    {canPublish&&<button type="button" className="ig-creator-secondary" disabled={!connection} onClick={()=>setGeneration(n=>n+1)}>{c.recheck}</button>}
+  return <section className="flex items-center gap-2 min-w-0 rounded-xl border border-border px-3 py-1.5" data-creator-telegram-connection>
+    <span aria-hidden="true" className={"size-2 shrink-0 rounded-full "+(connection?.available?"bg-emerald-500":connection?"bg-amber-500":"bg-muted-foreground")}/>
+    <div role="status" className="flex-1 min-w-0 text-xs leading-snug break-words text-muted-foreground">{connection?connectionText(lang,kind,connection):c.checking}
+      {connection?.available&&<p className="font-medium text-foreground break-words" dir="auto">{connection.destinationLabel}</p>}</div>
+    {canPublish&&<button type="button" className="ig-creator-secondary shrink-0 !p-2" aria-label={c.recheck} title={c.recheck} disabled={!connection} onClick={()=>setGeneration(n=>n+1)}><RefreshCw size={16} aria-hidden="true"/></button>}
   </section>;
 }
 type MessageState = "idle"|"unavailable"|"reviewError"|"expired"|"unconfirmed"|"published"|"already"|"busy"|"sendError"|"rejected";
