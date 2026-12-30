@@ -29,6 +29,7 @@ export const makeCreatorChatActions=(deps:{telegram:Handler;polls:Handler;draft:
   request.signal.throwIfAborted();
   if(proposal.type==="telegram"&&kind!=="poll"&&kind===proposal.kind){
    const draft=await deps.draft(owner,kind,proposal.text,operationId);
+   if(draft.id!==operationId||draft.kind!==kind||draft.text!==proposal.text)return {state:"rejected"};
    const preview=await call(deps.telegram,request,"/api/creator/telegram",{action:"preview",kind,draftId:draft.id});
    if(preview.body.ok!==true||preview.body.text!==proposal.text||preview.body.destinationType!==(kind==="idea"?"private":"channel")||typeof preview.body.confirmationToken!=="string")return {state:"rejected"};
    request.signal.throwIfAborted();
@@ -41,10 +42,11 @@ export const makeCreatorChatActions=(deps:{telegram:Handler;polls:Handler;draft:
   if(proposal.type==="poll"&&kind==="poll"){
    const expected={title:proposal.title,options:proposal.options,kind:proposal.kind,delivery:proposal.delivery};
    const result=await call(deps.polls,request,"/api/creator/polls",{action:"draft",requestId:operationId,...expected});
-   if(result.body.ok!==true||result.body.poll?.id!==operationId||result.body.poll?.status!=="draft")return {state:"rejected"};
+   const matches=(p:any)=>p?.id===operationId&&p.title===expected.title&&p.kind===expected.kind&&(p.delivery??"optional")===expected.delivery&&JSON.stringify(p.options)===JSON.stringify(expected.options);
+   if(result.body.ok!==true||!matches(result.body.poll)||result.body.poll?.status!=="draft")return {state:"rejected"};
    request.signal.throwIfAborted();
    const publish=await call(deps.polls,request,"/api/creator/polls",{action:"publish",id:operationId,confirmed:true,expected});
-   if(publish.body.ok===true&&publish.body.poll?.id===operationId&&publish.body.poll?.status==="published")return {state:"published",pollId:operationId};
+   if(publish.body.ok===true&&matches(publish.body.poll)&&publish.body.poll?.status==="published")return {state:"published",pollId:operationId};
    return publish.status>=500?{state:"unconfirmed",pollId:operationId}:{state:"drafted",pollId:operationId};
   }
   return {state:"rejected"};
