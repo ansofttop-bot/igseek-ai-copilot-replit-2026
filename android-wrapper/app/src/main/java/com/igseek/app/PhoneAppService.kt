@@ -2,11 +2,15 @@ package com.igseek.app
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.PowerManager
+import android.provider.Settings
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityWindowInfo as Win
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -28,12 +32,13 @@ class PhoneAppService : AccessibilityService() {
                 (if (privateContent) LayoutParams.FLAG_SECURE else 0)
     }
 
-    private val windows by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    private val overlayManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
     private var panel: LinearLayout? = null
     private var panelPrivate = true
     private var session: PhoneAppSession? = null
     private var target = ""
     private var entered = false
+    private var imePackage: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -45,16 +50,22 @@ class PhoneAppService : AccessibilityService() {
         session = owner
         target = pkg
         entered = false
-        serviceInfo = serviceInfo.apply { eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED }
+        imePackage = runCatching { Settings.Secure.getString(contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD)?.let { ComponentName.unflattenFromString(it)?.packageName } }.getOrNull()
+        serviceInfo = serviceInfo.apply {
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
     }
 
     internal fun end(owner: PhoneAppSession) {
         if (session !== owner) return
         session = null
         target = ""
-        panel?.let { runCatching { windows.removeViewImmediate(it) } }
+        imePackage = null
+        panel?.let { runCatching { overlayManager.removeViewImmediate(it) } }
         panel = null
-        runCatching { serviceInfo = serviceInfo.apply { eventTypes = 0 } }
+        runCatching { serviceInfo = serviceInfo.apply { eventTypes = 0; flags = flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS.inv() } }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -63,14 +74,33 @@ class PhoneAppService : AccessibilityService() {
         if (pkg == target) entered = true
         // Ignore the panel itself. A foreground switch invalidates all pending approvals.
         else if (entered && pkg != packageName && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() != target) owner.close()
+            runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() != target) {
+            // A real keyboard may transiently own focus. Never inspect it, and do not treat
+            // another active application/permission dialog as a keyboard transition.
+            val active = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            if (pkg != imePackage || (active != null && active != imePackage)) owner.close()
+        }
     }
 
     internal fun screen(owner: PhoneAppSession, id: Int = -1) = runCatching {
         if (owner !== session || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
             getSystemService(PowerManager::class.java)?.isInteractive != true) return@runCatching null
-        val root = rootInActiveWindow ?: return@runCatching null
-        if (root.packageName?.toString() != target) return@runCatching null
+        val active = rootInActiveWindow ?: return@runCatching null
+        val root = when (active.packageName?.toString()) {
+            target -> active
+            imePackage -> {
+                if (imePackage.isNullOrEmpty()) return@runCatching null
+                val layers = getWindows().sortedByDescending { it.layer }
+                val top = layers.firstOrNull { it.type != Win.TYPE_ACCESSIBILITY_OVERLAY }
+                    ?: return@runCatching null
+                if (top.type != Win.TYPE_INPUT_METHOD) return@runCatching null
+                val editor = layers.firstOrNull { it.type != Win.TYPE_ACCESSIBILITY_OVERLAY &&
+                    it.type != Win.TYPE_INPUT_METHOD } ?: return@runCatching null
+                if (editor.type != Win.TYPE_APPLICATION || !editor.isFocused) return@runCatching null
+                editor.root?.takeIf { it.packageName?.toString() == target } ?: return@runCatching null
+            }
+            else -> return@runCatching null
+        }
         entered = true
         PhoneScreen.read(root, target, id)
     }.getOrNull()
@@ -98,7 +128,7 @@ class PhoneAppService : AccessibilityService() {
         // Never unset FLAG_SECURE on a view that may still hold private text.
         // Destroy the previous window before creating one with different flags.
         if (panel != null && panelPrivate != privateContent) {
-            panel?.let { windows.removeViewImmediate(it) }
+            panel?.let { overlayManager.removeViewImmediate(it) }
             panel = null
         }
         panelPrivate = privateContent
@@ -116,7 +146,7 @@ class PhoneAppService : AccessibilityService() {
                 panelFlags(privateContent),
                 PixelFormat.TRANSLUCENT
             ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(14) }
-            windows.addView(this, params)
+            overlayManager.addView(this, params)
             panel = this
         }
         box.removeAllViews()

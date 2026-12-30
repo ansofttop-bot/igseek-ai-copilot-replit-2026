@@ -1,6 +1,6 @@
 import {admitTool,displayToolPlan} from "@/lib/tool-tier-ui";
 import { hasDeviceBridge } from "@/lib/device";
-import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneIntent, phoneOnly, phonePrefix, routePhoneIntent } from "@/lib/phone-apps";
+import { explicitDialogueApp, makePhoneTaskContext, phoneContinuation, type PhoneTaskContext, phoneCapabilityAnswer, phoneCapabilityIntent, phoneIntent, phoneOnly, phonePrefix, routePhoneIntent } from "@/lib/phone-apps";
 import { resolvePhoneAppIntent, runPhoneTurn } from "@/lib/phone-app-client";
 import { actionBudgetText, type ActionBudget } from "@/lib/phone-action-budget";
 import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
@@ -336,6 +336,9 @@ function AssistantThreadView({
   const [foxDetail, setFoxDetail] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const resolvingPhone = useRef(false);
+  // Only for the immediately preceding Android task in this mounted conversation.
+  // Never write this reference to history, draft storage, Firebase or ordinary chat.
+  const phoneMemo = useRef<{scope:string; replyId:string; task:PhoneTaskContext}|null>(null);
   const active = useRef<{ id: string; controller: AbortController; background?: boolean; actionScope?:string } | null>(null);
   useLayoutEffect(() => () => {
     const request = active.current;
@@ -433,6 +436,7 @@ function AssistantThreadView({
     }
     if(uid&&request.background)void cancelBackgroundChat(uid,request.id);
     active.current = null;
+    phoneMemo.current=null;
     request.controller.abort();
     setMessages(prev => prev.map(m => m.id === request.id
       ? { ...m, pending: false, stopped: true, backgroundStatus:request.background?"cancelled":m.backgroundStatus, activities: settleActivities(m.activities, true) } : m));
@@ -447,13 +451,14 @@ function AssistantThreadView({
     if(focus)requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
   },[isEn]);
   useLayoutEffect(()=>{
+    if(routeRef.current!==routeScope || isGuest || !uid)phoneMemo.current=null;
     routeRef.current=routeScope;
     if(actionRef.current&&(actionRef.current.scope!==routeScope||actionRef.current.owner!==uid||isGuest))clearConversationAction();
     const r=active.current;
     if(r?.actionScope&&(r.actionScope!==routeScope||isGuest||!uid))stopStreaming();
   },[routeScope,uid,isGuest,clearConversationAction,stopStreaming]);
   useEffect(()=>{
-    const hide=()=>{if(actionRef.current)clearConversationAction();if(active.current?.actionScope)stopStreaming();};
+    const hide=()=>{phoneMemo.current=null;if(actionRef.current)clearConversationAction();if(active.current?.actionScope)stopStreaming();};
     window.addEventListener("pagehide",hide);return()=>window.removeEventListener("pagehide",hide);
   },[clearConversationAction,stopStreaming]);
 
@@ -499,7 +504,28 @@ function AssistantThreadView({
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
       if (resolvingPhone.current) return;
-      const route=retryId ? {kind:"none",goal:text} : routePhoneIntent(text);
+      const tail=messages.at(-1), memo=phoneMemo.current;
+      const scope=JSON.stringify([uid,threadId,routeScope]);
+      const prior= !retryId && !sources.length && !reference && hasDeviceBridge() && !isGuest && !!uid &&
+        auth.currentUser?.uid===uid && tail?.role==="assistant" && tail.phoneTurn && !tail.stopped &&
+        memo?.scope===scope && memo.replyId===tail.id ? memo.task : null;
+      const followup=phoneContinuation(text,prior);
+      const route=followup?.kind==="resume" ? {kind:"direct",goal:followup.goal} :
+        retryId ? {kind:"none",goal:text} : routePhoneIntent(text);
+      if(followup?.kind==="clarify" && prior){
+        const reason=followup.reason;
+        const content=reason==="status" ? (isEn?"App: "+prior.app+". Confirmed messages sent: "+prior.sent+"; replies observed: "+prior.replies+".":"Приложение: "+prior.app+". Подтверждённых отправок: "+prior.sent+", полученных ответов: "+prior.replies+".") :
+          reason==="destination" ? (isEn?"Who should receive the message in "+prior.app+"? Use @username: message, or “chat name”: message.":"Кому написать в "+prior.app+"? Напиши, например: @имя: Привет или «Название чата»: Привет.") :
+          reason==="quantity" ? (isEn?"Please state how many messages are still needed in "+prior.app+" as a number.":"Укажи новым запросом, сколько ещё реплик нужно в "+prior.app+", числом.") :
+          reason==="length" ? (isEn?"The combined task is too long. Restate it for "+prior.app+" in up to 1,500 characters.":"Задача слишком длинная. Напиши одним сообщением, что сделать в "+prior.app+", до 1500 символов.") :
+          reason==="finished" ? (isEn?"The requested exchange has already been completed. What new message should I send?":"Все запрошенные реплики уже отправлены, ответы получены. Какое новое сообщение написать?") :
+          reason==="unverified" ? (isEn?"The prior send or its reply isn't confirmed. Check the last message before retrying so it isn't sent twice.":"Не удалось подтвердить предыдущую отправку или ответ. Проверь последнее сообщение, чтобы не отправить его дважды.") :
+          (isEn?"What should I write in "+prior.app+"? Put the text in double quotes.":"Что именно написать в "+prior.app+"? Пришли текст в кавычках.");
+        const replyId=crypto.randomUUID(), time=Date.now();
+        setMessages(rows=>[...rows,{id:crypto.randomUUID(),role:"user",content:text,createdAt:new Date(time).toISOString(),sourceTurn:true,actionTurn:true,phoneTurn:true},{id:replyId,role:"assistant",content,createdAt:new Date(time+1).toISOString(),sourceTurn:true,actionTurn:true,phoneTurn:true}]);
+        phoneMemo.current={scope,replyId,task:reason==="destination"||reason==="task"?{...prior,awaitingDetail:reason}:prior};
+        dismissChatKeyboard(inputRef.current);setInput("");jumpToLatest();return;
+      }
       let phone = route.kind==="direct";
       let phoneGoal = route.goal;
       if (!phone && route.kind==="lookup" && !retryId && !reference && !sources.length && hasDeviceBridge() && !phoneCapabilityIntent(text)) {
@@ -520,7 +546,7 @@ function AssistantThreadView({
         return;
       }
       const localIntent=phone || phoneInfo ? null : localFeatureIntent(text);
-      if(localIntent){if(!retryId)openLocalTool(localIntent,text);return;}
+      if(localIntent){phoneMemo.current=null;if(!retryId)openLocalTool(localIntent,text);return;}
       if(localTool)return;
       if(reference && (!referenceAvailable || retryId || sources.length || invalidReferencePrompt)) return;
       if(retryId&&retryId===referenceReplyId)return;
@@ -576,6 +602,7 @@ function AssistantThreadView({
       const ephemeralTurn=phone||sourceTurn||Boolean(referencePin)||Boolean(requestedAction)||featureIntent==="editor"||featureIntent==="audit"||Boolean(featureEvidence&&(featureEvidence.sources.length||featureEvidence.videoLinks.length||featureEvidence.captionLinks.length));
       const visibleUserMsg=ephemeralTurn?{...userMsg,sourceTurn:true,...(requestedAction||phone?{actionTurn:true as const}:{}), ...(phone?{phoneTurn:true}:{})}:userMsg;
       const assistantId = previousReply?.id ?? crypto.randomUUID();
+      phoneMemo.current=null;
       if (retryId) {
         if(uid)forgetBackgroundJob(uid,{id:retryId});
         setBrowserPreviews(prev => prev.filter(row => row.id !== retryId));
@@ -620,8 +647,21 @@ function AssistantThreadView({
           const owner = auth.currentUser;
           const current = () => active.current?.controller === controller && routeRef.current === routeScope &&
             !!owner && owner.uid === uid && auth.currentUser === owner && !owner.isAnonymous;
+          const task=followup?.kind==="resume"?followup.task:phoneGoal.replace(/^IGseek Action:\s*/iu,"");
+          const carry=followup?.kind==="resume" && followup.inherited ? prior : null;
+          const remember=(label:string)=>{
+            if(!current())return;
+            const candidate=makePhoneTaskContext(label,task);
+            if(!candidate){phoneMemo.current=null;return;}
+            const saved=phoneMemo.current;
+            if(saved?.scope===scope && saved.replyId===assistantId && saved.task.app===candidate.app)return;
+            phoneMemo.current={scope,replyId:assistantId,task:{...candidate,sent:carry?.sent??0,replies:carry?.replies??0}};
+          };
+          const expected=followup?.kind==="resume"?prior?.app:explicitDialogueApp(phoneGoal);
+          if(expected)remember(expected);
           const content = await runPhoneTurn({
-            goal: phoneGoal, en: isEn, signal: controller.signal, current,
+            goal: phoneGoal, en: isEn, signal: controller.signal, current, targetApp:remember,
+            onNativeEnd:status=>{if(status==="cancelled"&&current())phoneMemo.current=null;},
             status: detail => {
               if (!current()) return;
               setFoxDetail(detail);
@@ -631,6 +671,17 @@ function AssistantThreadView({
               if (current()) setMessages(prev => prev.map(m => m.id === assistantId ? {...m, phoneBudget} : m));
             },
             plan: async (screen, signal) => {
+              const receipt=screen.progress, remembered=phoneMemo.current;
+              if(current() && receipt?.v===1 && remembered?.scope===scope && remembered.replyId===assistantId &&
+                remembered.task.app===screen.app && Number.isInteger(receipt.sent) && Number.isInteger(receipt.replies)){
+                remembered.task.sent=(carry?.sent??0)+receipt.sent;
+                remembered.task.replies=(carry?.replies??0)+receipt.replies;
+                // Before a send receipt returns, even an interrupted final frame
+                // with an actionable send button may have reached Android.
+                remembered.task.uncertain=receipt.awaiting==="echo"||receipt.awaiting==="reply"||
+                  (receipt.awaiting==="draft"&&receipt.sendId!==undefined)||receipt.sent>receipt.replies;
+                remembered.task.touched=Date.now();
+              }
               const token = await owner!.getIdToken();
               signal.throwIfAborted();
               if (!current()) throw Error("Session changed");

@@ -1,3 +1,4 @@
+import { dialogueRequest as authorizedDialogue, rewriteDialogueCount } from "./phone-dialogue.ts";
 // The browser and PWA have no native port. A user agent or ?apk=1 cannot unlock this tool.
 export function phoneOnly(en: boolean) {
   return en ? "This option is available only in the IGseek AI Android app."
@@ -42,7 +43,7 @@ export function phoneProductContext(workspace: unknown, device: unknown): string
   return "IGseek product capability: IGseek Action exists in the Assistant on the Android APK. It opens installed apps, inspects visible accessibility interface and performs supported taps, text entry and scrolling for the user's task. On the updated APK routine navigation runs automatically; consequential actions still require confirmation; it does not automatically have phone-wide data or system control. Do not say it lacks all Android app interaction. Free: 10 active agent minutes/day; Pro: 3 active hours/day; Ultra: no daily time limit. " + platform + " A normal text reply is not an execution receipt.";
 }
 
-const namedApp = /^(?:телеграм[а-яё]*|telegram|tg|тг|whats\s?app|ва[тц]с?ап[а-яё]*|ютуб[а-яё]*|youtube|тикток[а-яё]*|tik\s?tok|инстаграм[а-яё]*|instagram|вконтакте|вк|vk|spotify|спотифай|discord|дискорд[а-яё]*|signal|звонк[аиов]*|телефон[ае]?|контакт[ыахов]*|галере[яюе]|камер[уае]|калькулятор[ае]?|заметк[иах]*|часы|будильник|dialer|phone|contacts|gallery|camera|calculator|notes|clock|яндекс[ .](?:музык[ауе]|карт[ыах]|такси)|google maps|play market|play store|chrome|хром|вайбер|viber|snapchat|zoom|d[еe][еe]ps[еe][еe]k|чатгпт|chatgpt)(?=$|[\s,.!?»"'])/iu;
+const namedApp = /^(?:телеграм[а-яё]*|telegram|tg|тг|whats\s?app|ва[тц]с?ап[а-яё]*|ютуб[а-яё]*|youtube|тикток[а-яё]*|tik\s?tok|инстаграм[а-яё]*|instagram|вконтакте|вк|vk|spotify|спотифай|discord|дискорд[а-яё]*|signal|звонк[аиов]*|телефон[ае]?|контакт[ыахов]*|галере[яюе]|камер[уае]|калькулятор[ае]?|заметк[иах]*|часы|будильник|dialer|phone|contacts|gallery|camera|calculator|notes|clock|яндекс[ .](?:музык[ауе]|карт[ыах]|такси)|google maps|play market|play store|chrome|хром|вайбер|viber|snapchat|zoom|d[еe][еe]ps[еe][еe]k|дипсик[ае]?|чатгпт|chatgpt)(?=$|[\s,.!?»"'])/iu;
 
 // Product routing is shared by the client and the phone-app API. The actual
 // goal and quoted text stay intact; only conversational prefaces are removed.
@@ -168,9 +169,107 @@ export function routePhoneIntent(input:string):PhoneRoute {
 export function phoneAppCandidate(input:string):boolean{return routePhoneIntent(input).kind!=="none";}
 export function phoneIntent(input:string):boolean{return routePhoneIntent(input).kind==="direct";}
 
+// Device work is deliberately absent from normal chat history. Carry only the
+// user's task and a verified launcher label, in the mounted conversation, not
+// screen text, app responses, sensitive UI state, or historical model output.
+export type PhoneTaskContext = {app:string; task:string; touched:number; sent:number; replies:number; uncertain:boolean; awaitingDetail?:"destination"|"task"};
+export const PHONE_CONTEXT_MS = 15 * 60_000;
+export type PhoneContinuation = {kind:"resume";goal:string;task:string;inherited:boolean} |
+  {kind:"clarify";reason:"destination"|"task"|"length"|"finished"|"unverified"|"status"|"quantity"};
+const aiChatApp = /^(?:deepseek|дипсик|chatgpt|чатгпт|claude|gemini|perplexity|grok)(?:\s*[-–·:]\s*(?:ai|chat|assistant|chatbot|ассистент).*)?$/iu;
+const delegation = /^(?:(?:ты\s+)?(?:сам(?:а)?|лично\s+ты)(?:\s+(?:это\s+)?(?:сделай|заведи|начни|продолжи))?|(?:заведи|начни|продолжи|веди|поговори|пообщайся)(?:\s+(?:этот\s+)?(?:диалог|разговор|переписку))?\s+(?:с\s+(?:ним|ней)|сам(?:а)?)(?:\s+(?:сам(?:а)?|лично\s+ты))?|(?:сделай|выполни|продолжи|попробуй)(?:\s+это)?\s+сам(?:а)?|(?:продолжай|продолжи|попробуй ещё раз|попробуй еще раз|повтори|ещ[ёе] раз|доделай|закончи|continue|try again|do it yourself|you do it|keep going))\s*[.!?]*$/iu;
+const messageAction = /^(?:напиши|набери|введи|отправь|пошли|ответь|задай|спроси|скажи|напечатай|type|send|reply|ask|write)(?=$|\s|:)/iu;
+const messageBody = /^(?:(?:ему|ей|туда|там|в (?:этом |этот )?чат[е]?)\s+)?(?:сообщени[ея]|ответ|вопрос|фразу|реплику|текст\s*[:«"]|a message|a reply|a question|message|him|her|it)(?=$|[\s:«"!?])/iu;
+const namedDestination = /(?:^|\s)(?:@[\p{L}\p{N}_]{3,}|(?:контакту|пользователю|в чат(?:е)?|получатель|recipient|contact|to)\s+[^\s:«"]+)(?:\s|$|:)/iu;
+const namedRecipientAndText = /(?:сообщение|message)\s+(?:для\s+)?(?:[А-ЯЁA-Z][\p{L}.-]+(?:\s+[А-ЯЁA-Z][\p{L}.-]+){0,2})\s*:\s*\S/u;
+const openPanel = /^(?:(?:открой(?:те)?|покажи|перейди (?:в|на)|зайди (?:в|на)|open|show|go to)\s+(?:(?:мо[йиёю]|моего|сво[йиюё]|его|там|теперь|мне|my|the)\s+)*(?:профиль|профиля|настройки|меню|мой аккаунт|историю|новый чат|profile|settings|menu|new chat)(?:\s*[.!?])?$|(?:прокрути|пролистай|листай|scroll)\s+(?:вниз|вверх|ниже|выше|дальше|up|down)|(?:нажми|выбери|тапни|tap|select)\s+(?:(?:там|кнопку|пункт|button)\s+|[«"])[^\n]{1,120}$|(?:вернись|перейди|выйди)\s+(?:назад|из чата)|go back)/iu;
+
+export function makePhoneTaskContext(app:string,task:string,now=Date.now()):PhoneTaskContext|null {
+  const clean=app.trim();
+  // Never interpolate arbitrary frame content or delimiter/control characters.
+  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&+_()'’:-]{0,59}$/u.test(clean) &&
+    task.trim().length>0 && task.trim().length<=1600 ? {app:clean,task:task.trim(),touched:now,sent:0,replies:0,uncertain:false} : null;
+}
+
+// If a native failure precedes the very first frame, retain an app only when
+// the user's own direct launcher command unambiguously specified a known AI app.
+export function explicitDialogueApp(goal:string):string|null {
+  const cmd=stripConversationLead(goal.replace(directPrefix,"").trim());
+  const m=cmd.match(/^(?:открой(?:те)?|запусти(?:те)?|зайди в|open|launch)\s+(?:(?:приложение|app|the app)\s+)?[«"]?(дипсик|deepseek|chatgpt|чатгпт|claude|gemini|perplexity|grok)(?=$|[\s.,!?»"])/iu);
+  return m?(/^(deepseek|дипсик)$/iu.test(m[1])?"DeepSeek":m[1]):null;
+}
+// Null = no inherited Action. In particular a fresh chat, ordinary writing,
+// explanations, websites and explicit app switches never inherit an old task.
+export function phoneContinuation(input:string,ctx:PhoneTaskContext|null,now=Date.now()):PhoneContinuation|null {
+  if(!ctx || !Number.isFinite(ctx.touched) || now<ctx.touched || now-ctx.touched>PHONE_CONTEXT_MS)return null;
+  const raw=input.trim(), command=stripConversationLead(raw);
+  if(/^(?:что (?:ты )?(?:уже )?(?:сделал[аи]?|успел[аи]?|удалось сделать)|что (?:уже )?(?:готово|получилось)|на чём остановил(?:ся|ась|ись)|сколько (?:реплик|сообщений) (?:ты )?отправил[аи]?|what (?:did you (?:do|finish)|got done)|how far did you get)[?! .]*$/iu.test(command))
+    return {kind:"clarify",reason:"status"};
+  // If our *immediately preceding* local question asked for an addressee or
+  // literal text, consume only an explicit, unambiguous answer to that question.
+  const addressed=ctx.awaitingDetail==="destination" ? raw.match(/^(?:в чат\s+)?(@[\p{L}\p{N}_]{3,48}|«[^«»\n]{1,60}»|"[^"\n]{1,60}")\s*:\s*(\S[\s\S]*)$/iu):null;
+  const literal=ctx.awaitingDetail==="task" ? raw.match(/^(?:текст(?: сообщения)?\s*:\s*(\S[\s\S]*)|«([^«»]+)»|"([^"]+)")$/iu) : null;
+  if(addressed||literal){
+    const task=addressed?"Напиши сообщение в чат "+addressed[1]+": "+addressed[2]:
+      "Введи в поле сообщения: "+(literal![1]||literal![2]||literal![3]);
+    const goal=phonePrefix()+"В приложении "+ctx.app+": "+task;
+    return goal.length<=1600?{kind:"resume",goal,task,inherited:false}:{kind:"clarify",reason:"length"};
+  }
+  if(!command || directPrefix.test(raw) || metaIntent.test(command) || webDestination.test(command) ||
+    /(?:^|\s)(?:через браузер|в браузере|на сайте|in (?:the )?browser|on the website|здесь|в этом диалоге|в этом чате со мной)(?=$|[\s,.!?])/iu.test(command))return null;
+  if(routePhoneIntent(raw).kind==="direct")return null;
+  const head=command.match(messageAction)?.[0]??"";
+  const rest=command.slice(head.length).trim();
+  const delegate=delegation.test(command);
+  const compose=!!head && (messageBody.test(rest) ||
+    /^(?:ему|ей|там|туда)(?=$|[\s:,])/iu.test(rest) || /^(?:[«"]|:)/u.test(rest));
+  // An explicit new destination, even an unfamiliar installed app, belongs
+  // to the normal direct/launcher-lookup route, not to the previous app.
+  if(compose && /\s(?:в приложении|через приложение|using the app|in the app)\s/iu.test(" "+rest+" "))return null;
+  if(!delegate&&!compose&&!openPanel.test(command))return null;
+  const ai=aiChatApp.test(ctx.app), authorized=ai?authorizedDialogue(ctx.task,ctx.app):null;
+  const bareMessage=compose && /^(?:(?:ему|ей|там|туда)\s+)?(?:сообщение|ответ|вопрос|фразу|реплику|a message|message)(?:\s+(?:сам(?:а)?|лично ты))?[.!?]*$/iu.test(rest);
+  // Never turn "send a message" after browsing a messenger into "send to
+  // whoever is on screen". Let the person explicitly name a destination.
+  if(compose && !ai && !namedDestination.test(command) && !namedRecipientAndText.test(command))return {kind:"clarify",reason:"destination"};
+  if(bareMessage && !authorized)return {kind:"clarify",reason:"task"};
+  const inherit=delegate || bareMessage;
+  if(delegate && !ai && /(?:заведи|пообщайся|поговори|веди).*(?:с ним|с ней)/iu.test(command) &&
+    !namedDestination.test(ctx.task))return {kind:"clarify",reason:"destination"};
+  if(inherit && !authorized && /(?:^|[\s,:;])(?:отправь|пошли|опубликуй|перешли|позвони|send|publish|forward)(?=$|[\s,:;])/iu.test(ctx.task))
+    return {kind:"clarify",reason:"unverified"};
+  const task=inherit?ctx.task:raw;
+  // Keep old *goals* only on a real continuation, never reattach previous
+  // screen observations, and never concatenate nested/generated goal strings.
+  if(inherit && authorized) {
+    if(ctx.uncertain || ctx.sent>ctx.replies)return {kind:"clarify",reason:"unverified"};
+    const total=authorized.turns;
+    if(!Number.isSafeInteger(total)||total<1)return {kind:"clarify",reason:"quantity"};
+    if(ctx.replies>=total)return {kind:"clarify",reason:"finished"};
+  }
+  // The planner counts verified receipts per native run. Replace only the
+  // requested count (not quoted draft text) so an explicit retry can finish
+  // three remaining turns instead of sending all five again.
+  const remainingTask=inherit && authorized && ctx.replies>0
+    ? rewriteDialogueCount(task,ctx.app,authorized.turns-ctx.replies) : task;
+  if(remainingTask===null)return {kind:"clarify",reason:"quantity"};
+  const goal=phonePrefix()+(inherit && routePhoneIntent(remainingTask).kind==="direct"
+    ? remainingTask+"\nПриложение: "+ctx.app+". Продолжай с текущего состояния."
+    : "В приложении "+ctx.app+": "+remainingTask);
+  return goal.length<=1600?{kind:"resume",goal,task,inherited:inherit}:{kind:"clarify",reason:"length"};
+}
+
+import { dialogueRequest, safeComposedText } from "./phone-dialogue.ts";
+
+export type PhoneProgress = {
+  v:1; canCompose:boolean; typed:number; sent:number; replies:number;
+  awaiting:"idle"|"draft"|"echo"|"reply"; waits:number;
+  trail:{op:"tap"|"type"|"compose"|"forward"|"backward"|"wait";id:number;outcome:"accepted"|"stale"|"failed"}[];
+  composerId?:number; sendId?:number; replyRow?:number;
+};
 type Row = { id: number; label: string; role: string; actions: string[]; checked?: boolean };
-export type PhoneFrame = { frame: string; app: string; rows: Row[]; steps: number; last: string };
-export type PhoneProposal = { op: "answer"; text: string } | { op: "type"; id: number; text: string }
+export type PhoneFrame = { frame: string; app: string; rows: Row[]; steps: number; last: string; progress?:PhoneProgress };
+export type PhoneProposal = { op: "answer"|"incomplete"; text: string } | { op:"wait" } | { op: "type"|"compose"; id: number; text: string }
   | { op: "tap" | "forward" | "backward"; id: number };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -179,8 +278,27 @@ const plain = (s: unknown, max: number): s is string => typeof s === "string" &&
   !!s.trim() && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(s);
 const allowed = ["tap", "type", "forward", "backward"];
 
+const natural=(x:unknown,max=1000):x is number=>typeof x==="number"&&Number.isInteger(x)&&x>=0&&x<=max;
+
+function validProgress(x:unknown,rows:Row[]):boolean {
+  if(!record(x)||x.v!==1||typeof x.canCompose!=="boolean"||
+      !natural(x.typed)||!natural(x.sent)||!natural(x.replies)||!natural(x.waits)||
+      x.sent>x.typed||x.replies>x.sent||
+      (typeof x.awaiting!=="string"||!["idle","draft","echo","reply"].includes(x.awaiting))||
+      !Array.isArray(x.trail)||x.trail.length>24||
+      Object.keys(x).some(k=>!["v","canCompose","typed","sent","replies","waits","awaiting","trail","composerId","sendId","replyRow"].includes(k)))return false;
+  if(!x.trail.every(t=>record(t)&&Object.keys(t).length===3&&
+    typeof t.op==="string"&&["tap","type","compose","forward","backward","wait"].includes(t.op)&&
+    (t.op==="wait"?t.id===-1:natural(t.id,63))&&typeof t.outcome==="string"&&["accepted","stale","failed"].includes(t.outcome)))return false;
+  for(const [key,op] of [["composerId","type"],["sendId","tap"],["replyRow",""]] as const){
+    const id=x[key];if(id===undefined)continue;
+    if(!x.canCompose||!natural(id,rows.length-1)||(op&&!rows[id].actions.includes(op)))return false;
+  }
+  return (x.composerId===undefined||x.awaiting==="idle") && (x.sendId===undefined||x.awaiting==="draft");
+}
+
 export function phoneFrame(value: unknown): PhoneFrame | null {
-  if (!record(value) || Object.keys(value).length !== 5 ||
+  if (!record(value) || (Object.keys(value).length !== (value.progress===undefined?5:6)) ||
     typeof value.frame !== "string" || !/^[a-f0-9-]{36}$/i.test(value.frame) ||
     !plain(value.app, 60) || typeof value.steps !== "number" || !Number.isInteger(value.steps) ||
     value.steps < 0 || value.steps >= 1000 || (value.last !== "" && !plain(value.last, 360)) ||
@@ -191,6 +309,7 @@ export function phoneFrame(value: unknown): PhoneFrame | null {
       (row.checked !== undefined && typeof row.checked !== "boolean") ||
       !Array.isArray(row.actions) || row.actions.length > 4 || row.actions.some(op => !allowed.includes(op))) return null;
   }
+  if(value.progress!==undefined && !validProgress(value.progress,value.rows as Row[]))return null;
   return value as PhoneFrame;
 }
 
@@ -198,18 +317,36 @@ export function phoneProposal(value: unknown, frame: PhoneFrame, goal: string): 
   if (!record(value)) return null;
   const { op, id, text } = value;
   const count = Object.keys(value).length;
-  if (op === "answer") {
+  if (op === "wait") return count===1 && frame.progress ? {op} : null;
+  if (op === "incomplete" && !frame.progress) return null;
+  if (op === "answer" || op === "incomplete") {
+    const p=frame.progress, task=p && dialogueRequest(goal,frame.app);
+    if(op==="answer" && p && task && (!task.turns || p.awaiting!=="idle" || p.sent<task.turns || p.replies<task.turns))return null;
     return count === 2 && typeof text === "string" && text.length <= 2000 && text.trim() &&
       !/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(text)
       ? { op, text } : null;
   }
   if (typeof id !== "number" || !Number.isInteger(id) || typeof op !== "string" ||
-    !frame.rows[id]?.actions.includes(op)) return null;
+    !frame.rows[id]?.actions.includes(op==="compose"?"type":op)) return null;
+  const scope=frame.progress;
+  if(scope?.canCompose&&dialogueRequest(goal,frame.app)){
+    // Even a malformed or replayed planner response cannot repeat an external
+    // action during receipt verification or select a different Send control.
+    if(scope.awaiting==="echo"||scope.awaiting==="reply"||scope.sent>scope.replies)return null;
+    if(scope.awaiting==="draft" && !(op==="tap"&&id===scope.sendId))return null;
+    if(op==="type")return null;
+  }
+  if (op === "compose") {
+    const p=frame.progress, task=dialogueRequest(goal,frame.app);
+    return count===3 && p?.canCompose && task && task.turns>0 && task.turns<=100 &&
+      p.awaiting==="idle" && p.composerId===id && p.sent===p.replies && p.sent<task.turns &&
+      safeComposedText(text) ? {op,id,text} : null;
+  }
   if (op === "type") return count === 3 && plain(text, 140) && goal.includes(text) ? { op, id, text } : null;
   return count === 2 && (op === "tap" || op === "forward" || op === "backward") ? { op, id } : null;
 }
 
-export function phoneCompletion(result: unknown, screen: PhoneFrame, goal: string): PhoneProposal | null {
+export function readPhoneModelOutput(result:unknown):unknown {
   if (!record(result) || !Array.isArray(result.choices) || result.choices.length !== 1) return null;
   const choice = result.choices[0];
   if (choice?.finish_reason !== "stop" || choice.message?.refusal || choice.message?.tool_calls ||
@@ -223,6 +360,10 @@ export function phoneCompletion(result: unknown, screen: PhoneFrame, goal: strin
     // only canonical integer strings; the same row/action validator still applies.
     const normalized=record(parsed)&&typeof parsed.id==="string"&&/^(?:0|[1-9]\d?)$/.test(parsed.id)
       ? {...parsed,id:Number(parsed.id)} : parsed;
-    return phoneProposal(normalized, screen, goal);
+    return normalized;
   } catch { return null; }
+}
+
+export function phoneCompletion(result:unknown,screen:PhoneFrame,goal:string):PhoneProposal|null {
+  return phoneProposal(readPhoneModelOutput(result),screen,goal);
 }

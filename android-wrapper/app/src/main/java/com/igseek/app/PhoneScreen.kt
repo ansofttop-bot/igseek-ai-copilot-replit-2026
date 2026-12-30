@@ -52,97 +52,227 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                 privateText.containsMatchIn(label)
         }
 
-        // Only called on a local review, on sharing, and immediately before a confirmed step.
+        // Treat Android's advertised accessibility actions as capabilities. Compose/WebView can
+        // expose ACTION_SET_TEXT without isEditable, or ACTION_CLICK only on a wrapper.
+        internal val promptHint = Regex(
+            """(?iu)^(?:message(?: (?:deepseek|chatgpt|claude))?|(?:ask|message) (?:anything|deepseek|chatgpt|claude)|(?:type|write|enter|send) (?:a |your )?(?:message|prompt)|type (?:or hold(?: to (?:talk|speak))?|to chat)|(?:напишите|написать|введите|отправьте) (?:или удерживайте(?:,? чтобы говорить)?|сообщение|запрос)|спроси(?:те|ть)? (?:что угодно|deepseek|chatgpt|claude)|сообщение|reply|ответить)[\s.!?…:]*$"""
+        )
+        internal val composerId = Regex(
+            """(?i)(?:^|[/._-])(?:chat[_-]?(?:input|composer|edit(?:or|text)?)|message[_-]?(?:input|composer|edit(?:or|text)?)|(?:input|edit)[_-]?message|prompt[_-]?(?:text(?:area)?|input|editor)|composer)(?=$|[/._-])"""
+        )
+        private val otherField = Regex(
+            """(?iu)search|поиск|найти|получател|адресат|recipient|e-?mail|почт|телефон|username|имя пользовател|заголов|переимен|rename|title|feedback|отзыв|названи|account|аккаунт|профил|profile|настройк|settings|login|sign.?in|log.?in"""
+        )
+        internal fun otherFieldMetadata(text: String) = otherField.containsMatchIn(text)
+        internal fun composerLabel(label: String, id: String?) =
+            !otherField.containsMatchIn(label + " " + id.orEmpty()) &&
+                (label.split(" · ").any { promptHint.matches(it.trim()) } || composerId.containsMatchIn(id.orEmpty()))
+
+        // Only called locally on review, on sharing, and immediately before each step. Work on
+        // node references and safe labels only. Never copy a field's value to a row or ancestor.
         fun read(root: Node, pkg: String, target: Int = -1): Pair<PhoneScreen, Node?>? {
             if (root.packageName?.toString() != pkg) return null
             val rows = mutableListOf<PhoneRow>()
+            val nodes = mutableListOf<Node>()
+            val focusOnly = mutableSetOf<Int>()
             var visited = 0
-            var selected: Node? = null
             var blocked = false
-            fun visit(node: Node, path: String, depth: Int, parentButton: Int?) {
-                if (blocked || depth > 24 || ++visited > 220 || rows.size >= 64 ||
+            fun visit(node: Node, path: String, depth: Int, parentButton: Int?, insideEditor: Boolean,
+                      composerParent: Int) {
+                if (blocked || depth > 32 || ++visited > 480 ||
                     node.packageName?.toString() != pkg || node.windowId != root.windowId) return
                 var button = parentButton
+                var protectDescendants = insideEditor
+                var composerContext = composerParent
                 if (node.isVisibleToUser) {
                     if (node.isPassword || node.isAccessibilitySensitive()) {
                         blocked = true
                         return
                     }
-                    val hint = if (Build.VERSION.SDK_INT >= 26) node.hintText else null
-                    // Never include field contents, even if a login field was marked as ordinary text.
-                    val label = listOfNotNull(node.contentDescription, if (node.isEditable) hint else node.text)
-                        .map(::clean).filter { it.isNotBlank() }.distinct().joinToString(" · ").take(140)
-                    if (sensitive(node.inputType, label + " " + node.viewIdResourceName.orEmpty())) {
+                    val role = clean(node.className).substringAfterLast('.').take(40).ifEmpty { "View" }
+                    val supported = node.actionList.map { it.id }
+                    val editor = node.isEditable || Node.ACTION_SET_TEXT in supported ||
+                        role.endsWith("EditText", true) || role.endsWith("TextField", true)
+                    val hint = if (Build.VERSION.SDK_INT >= 26) clean(node.hintText) else ""
+                    val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
+                    val desc = clean(node.contentDescription)
+                    val rawId = node.viewIdResourceName
+                    if (sensitive(node.inputType, "$desc $hint ${rawId.orEmpty()}")) {
                         blocked = true
                         return
                     }
-                    val role = clean(node.className).substringAfterLast('.').take(40).ifEmpty { "View" }
+                    val label = when {
+                        insideEditor && !editor -> "" // Nested text can mirror a draft or typed value.
+                        editor -> {
+                            // A custom virtual editor can repeat the *value* in its description.
+                            // Use an OS-marked hint or stable semantic name; never blindly export it.
+                            val safeDesc = when {
+                                promptHint.matches(desc) -> "Message"
+                                desc.equals("Search", true) || desc.equals("Поиск", true) -> "Search"
+                                else -> ""
+                            }
+                            listOf(safeDesc, hint.ifBlank { if (showingHint) clean(node.text) else "" })
+                                .filter { it.isNotBlank() }.distinct().joinToString(" · ").take(140)
+                                .ifBlank { if (composerContext > 0 || composerLabel("", rawId)) "Message" else "" }
+                        }
+                        else -> listOf(desc, clean(node.text)).filter { it.isNotBlank() }.distinct()
+                            .joinToString(" · ").take(140)
+                    }
+                    if (sensitive(node.inputType, label + " " + rawId.orEmpty())) {
+                        blocked = true
+                        return
+                    }
                     val actions = mutableListOf<String>()
-                    val supported = node.actionList.map { it.id }
-                    if (node.isEnabled) {
-                        if (node.isClickable && Node.ACTION_CLICK in supported) actions.add("tap")
-                        if (node.isEditable && Node.ACTION_SET_TEXT in supported) actions.add("type")
+                    val focus = node.isFocusable && !node.isFocused && Node.ACTION_FOCUS in supported
+                    if (node.isEnabled && (!insideEditor || editor)) {
+                        if (Node.ACTION_CLICK in supported || focus) actions.add("tap")
+                        if (Node.ACTION_SET_TEXT in supported) actions.add("type")
                         if (Node.ACTION_SCROLL_FORWARD in supported) actions.add("forward")
                         if (Node.ACTION_SCROLL_BACKWARD in supported) actions.add("backward")
                     }
                     if (label.isNotBlank() || actions.isNotEmpty()) {
                         val index = rows.size
-                        if (index == target) selected = node
                         val rect = Rect().also { node.getBoundsInScreen(it) }
-                        rows.add(PhoneRow(label, role, actions, rect, node.viewIdResourceName, path,
+                        rows.add(PhoneRow(label, role, actions, rect, rawId, path,
                             if (node.isCheckable) node.isChecked else null))
-                        // Many list items put their text in children of the clickable parent.
-                        if (button != null && label.isNotEmpty()) {
+                        nodes.add(node)
+                        if (focus && Node.ACTION_CLICK !in supported) focusOnly.add(index)
+                        if (button != null && label.isNotEmpty() && !insideEditor) {
                             val row = rows[button]
                             if (row.label != label) rows[button] = row.copy(label = (row.label + " " + label).trim().take(140))
                         }
-                        if ("tap" in actions) button = index
+                        // A focusable but otherwise ordinary list container is not a button.
+                        if (Node.ACTION_CLICK in supported || (focus && (editor ||
+                            composerLabel(label, rawId) || node.childCount <= 2))) button = index
                     }
+                    // If the wrapper carries a composer's accessibility name, pass precisely that
+                    // meaning (not arbitrary wrapper prose) to an unnamed child exposing SET_TEXT.
+                    composerContext = if (node.childCount <= 4 && composerLabel(label, rawId)) 2 else maxOf(0, composerContext - 1)
+                    protectDescendants = insideEditor || editor
                 }
-                for (i in 0 until minOf(80, node.childCount)) {
-                    if (blocked || visited >= 220 || rows.size >= 64) break
-                    node.getChild(i)?.let { visit(it, "$path/$i", depth + 1, button) }
+                for (i in 0 until minOf(100, node.childCount)) {
+                    if (blocked || visited >= 480) break
+                    node.getChild(i)?.let { visit(it, "$path/$i", depth + 1, button, protectDescendants, composerContext) }
                 }
             }
-            visit(root, "", 0, null)
+            visit(root, "", 0, null, false, 0)
             if (blocked || rows.isEmpty()) return null
-            val safeRows = rows.map { row ->
+            val safeRows = rows.mapIndexed { i, row ->
                 val actions = when {
                     manual.containsMatchIn(row.label) -> emptyList()
-                    row.label.isEmpty() -> row.actions - "tap"
+                    row.label.isEmpty() || (i in focusOnly && !composerLabel(row.label, row.viewId)) -> row.actions - "tap"
                     else -> row.actions
                 }
                 row.copy(label = row.label.ifBlank { row.role }, actions = actions)
             }
-            return PhoneScreen(root.windowId, safeRows) to selected
+            // Long transcripts must not crowd the composer out of the 64-row planning packet.
+            // Retain editors and nearby end-of-screen actions, then the latest observed rows.
+            val keep = if (safeRows.size <= 64) safeRows.indices.toList() else {
+                val reversed = safeRows.indices.reversed()
+                (reversed.filter { "type" in safeRows[it].actions } +
+                    reversed.filter { safeRows[it].actions.isNotEmpty() }.take(24) +
+                    safeRows.indices.take(6) + reversed).distinct().take(64).sorted()
+            }
+            return PhoneScreen(root.windowId, keep.map(safeRows::get)) to keep.getOrNull(target)?.let(nodes::get)
         }
     }
 }
 
 internal data class PhoneAction(val op: String, val id: Int, val text: String) {
-    fun execute(node: Node): Boolean = when (op) {
-        "tap" -> node.performAction(Node.ACTION_CLICK)
-        "forward" -> node.performAction(Node.ACTION_SCROLL_FORWARD)
-        "backward" -> node.performAction(Node.ACTION_SCROLL_BACKWARD)
-        "type" -> node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        })
-        else -> false
+    fun execute(node: Node): Boolean {
+        if (!node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isAccessibilitySensitive()) return false
+        val supported = node.actionList.map { it.id }
+        return when (op) {
+            "tap" -> when {
+                Node.ACTION_CLICK in supported -> node.performAction(Node.ACTION_CLICK)
+                node.isFocusable && !node.isFocused && Node.ACTION_FOCUS in supported -> node.performAction(Node.ACTION_FOCUS)
+                else -> false
+            }
+            "forward" -> Node.ACTION_SCROLL_FORWARD in supported && node.performAction(Node.ACTION_SCROLL_FORWARD)
+            "backward" -> Node.ACTION_SCROLL_BACKWARD in supported && node.performAction(Node.ACTION_SCROLL_BACKWARD)
+            "type", "compose" -> Node.ACTION_SET_TEXT in supported && node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            })
+            else -> false
+        }
     }
 
     companion object {
-        fun parse(json: JSONObject, screen: PhoneScreen, goal: String): PhoneAction? {
+        private val aiPackages = mapOf(
+            "com.deepseek.chat" to """(?:deep\s?seek|дипсик(?:е|ом|а|у)?)""",
+            "com.openai.chatgpt" to """(?:chat\s?gpt|чат\s?гпт)""",
+            "com.anthropic.claude" to """(?:claude|клод(?:е|ом|а|у)?)"""
+        )
+        private val veto = Regex("""(?iu)(?:^|[^\p{L}])(?:не|нет|никак(?:их|ого)|not|never|don't|don’t|do not|cannot|without|пример|цитата|example|quote)(?=$|[^\p{L}])""")
+        private val sensitiveContent = Regex(
+            """(?iu)(?:https?|ftp|mailto|tel):|www\.|\b[\p{L}\d-]+\.(?:[\p{L}]{2,24})(?:/|\b)|[\w.%+-]+@[\w.-]+|(?:^|\s)@[\w.-]+|(?:\d[\s()+-]*){7}|(?:api.?key|access.?token|secret|токен|ключ доступа|bearer)\b"""
+        )
+
+        // This is the user's ORIGINAL request, not the label, model proposal, page content or a
+        // follow-up generated by the planner. Native package identity is mandatory (never app label).
+        fun canCompose(goal: String, packageName: String?): Boolean {
+            val app = aiPackages[packageName] ?: return false
+            val raw = goal.lineSequence().first().trim().lowercase(java.util.Locale.ROOT)
+            val constraints = raw.replace(Regex("""(?iu)(?<![\p{L}])(?:но\s+)?не повторяй (?:вопросы|фразы)(?=$|[,.;!?])"""), "")
+                .replace(Regex("""(?iu)\b(?:but )?(?:don't|do not) repeat (?:questions|phrases)(?=$|[,.;!?])"""), "")
+            if (raw.isEmpty() || veto.containsMatchIn(constraints)) return false
+            // Do not ignore a later user veto. The client appends a fixed, non-authorizing resume
+            // marker; discard just that instruction before checking the rest for vetoes.
+            val remaining = goal.substringAfter('\n', "").replace("не повторяй выполненные шаги", "", ignoreCase = true)
+            if (veto.containsMatchIn(remaining)) return false
+            val name = Regex("""(?iu)(?<![\p{L}\p{N}])$app(?![\p{L}\p{N}])""")
+            if (!name.containsMatchIn(raw)) return false
+            val command = raw.replace(Regex("""(?iu)[«"“]($app)[»"”]"""), "$1")
+                .replace(Regex("""(?iu)^(?:igseek\s+action\s*[:—-]?\s*|/phone\s+)"""), "")
+                .replace(Regex("""(?iu)^(?:(?:привет|пожалуйста|please|hi|на (?:мо[её]м )?телефоне|on my phone|can you|можешь)[\s!,.?:]+)+"""), "")
+            // A quoted *topic* is ordinary input; a quoted imperative is never authority.
+            // Keep a barrier, rather than concatenating an unquoted prefix and suffix.
+            val g = command.replace(Regex("""«[^«»]*»|"[^"]*"|“[^“”]*”"""), " [topic] ")
+            if (g.any { it in "«»\"“”" }) return false
+            val prep = """(?:в\s+|с\s+|with\s+|in\s+)(?:(?:приложении|приложением|the app)\s+)?$app"""
+            val actor = """(?:с\s+(?:ним|ней|$app)|там|сам[аи]?|лично\s+ты)"""
+            val dialogue = """(?:(?:заведи|начни|веди|проведи|поддержи|продолжи)\s+(?:$actor\s+){0,4}(?:(?:коротк(?:ий|ую)|небольш(?:ой|ую)|кратк(?:ий|ую)|нов(?:ый|ую)|непринужд[её]нн(?:ый|ую))\s+)?(?:диалог|разговор|беседу|чат)|(?:поговори|пообщайся)\s+с\s+(?:ним|ней|$app)|(?:start|have|continue|hold|carry on)\s+(?:(?:a|the|our)\s+)?(?:(?:short|brief|new|casual|simple|(?:[1-9]|two|three|four|five|six|seven|eight|nine|ten)[- ](?:turn|message))\s+)?(?:conversation|dialogue|chat))(?=$|[^\p{L}])"""
+            val launch = """(?:открой|запусти|open|launch)\s+(?:(?:приложение|the|app)\s+)*$app(?:\s+(?:и|затем|and|then)\s+|\s*[,.;]\s*(?:(?:и|затем|and|then)\s+)?)"""
+            return Regex("""(?iu)^(?:$launch|$prep\s*[:,]?\s+)$dialogue""").containsMatchIn(g) ||
+                (Regex("""(?iu)^$dialogue""").containsMatchIn(g) && Regex("""(?iu)$prep(?![\p{L}\p{N}])""").containsMatchIn(g))
+        }
+
+        fun isComposer(row: PhoneRow) = "type" in row.actions && PhoneScreen.composerLabel(row.label, row.viewId)
+
+        // A virtual WebView/Compose editor need not set isEditable. Only use its explicit,
+        // revalidated SET_TEXT capability. Caller has already matched package/window/snapshot.
+        // Return null for an opaque value (not evidence that a draft is empty). Readback is
+        // local-only, bounded and exact: a hint is empty, whitespace/private drafts are not.
+        fun composerValue(node: Node, row: PhoneRow): String? {
+            if (!isComposer(row) || !node.isEnabled || !node.isVisibleToUser || node.isPassword ||
+                node.isAccessibilitySensitive() || node.viewIdResourceName != row.viewId ||
+                node.actionList.none { it.id == Node.ACTION_SET_TEXT }) return null
+            val hint = if (Build.VERSION.SDK_INT >= 26) PhoneScreen.clean(node.hintText) else ""
+            val metadata = "${PhoneScreen.clean(node.contentDescription)} $hint"
+            if (PhoneScreen.sensitive(node.inputType, metadata) ||
+                PhoneScreen.otherFieldMetadata(metadata)) return null
+            if (Build.VERSION.SDK_INT >= 26 && node.isShowingHintText) return ""
+            val value = node.text ?: return null
+            return if (value.length > 200) null else value.toString()
+        }
+
+        fun parse(json: JSONObject, screen: PhoneScreen, goal: String, packageName: String? = null): PhoneAction? {
             val op = json.opt("op") as? String ?: return null
             val id = json.opt("id") as? Int ?: return null
             val row = screen.rows.getOrNull(id) ?: return null
-            if (op !in row.actions || op !in listOf("tap", "type", "forward", "backward")) return null
-            val value = if (op == "type") {
+            val field = op == "type" || op == "compose"
+            if (op == "compose") {
+                if (!canCompose(goal, packageName) || !isComposer(row)) return null
+            } else if (op !in row.actions || op !in listOf("tap", "type", "forward", "backward")) return null
+            val value = if (field) {
                 val input = json.opt("text") as? String ?: return null
-                if (input.isBlank() || input != PhoneScreen.clean(input) || !goal.contains(input) ||
+                if (input.isBlank() || input != PhoneScreen.clean(input) ||
                     PhoneScreen.sensitive(0, input)) return null
+                if (op == "type" && !goal.contains(input)) return null
+                if (op == "compose" && sensitiveContent.containsMatchIn(input)) return null
                 input
             } else ""
-            if (json.length() != if (op == "type") 3 else 2) return null
+            if (json.length() != if (field) 3 else 2) return null
             return PhoneAction(op, id, value)
         }
     }

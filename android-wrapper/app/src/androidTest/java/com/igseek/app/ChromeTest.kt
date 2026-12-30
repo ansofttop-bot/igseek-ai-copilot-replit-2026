@@ -45,10 +45,12 @@ class ChromeTest {
                 window.addEventListener('error', e => window.testError = e.message);
                 for (const [k,v] of Object.entries({
                     clean_slate_v6:'1', lang:'en', theme:'dark', accent:'default', has_logged_in:'1',
-                    local_user:JSON.stringify({uid:'local_test',displayName:'Test',email:'test@example.invalid',token:'local_token_test'})
+                    local_user:JSON.stringify({uid:'fixture_remote_android',displayName:'Test',email:'test@example.invalid',token:'fixture_android_token'})
                 })) localStorage.setItem('igseek:'+k, v);
-                // Wave has moved to Pro; this is a fixture-only entitlement for the UI test.
-                localStorage.setItem('igseek:sub_cache_v1:local_test', JSON.stringify({
+                // The subscription hook correctly forces any local_* fallback UID to Free.
+                // Use a fake remote-style ID for the intercepted, offline Pro UI fixture.
+                // This is not a real signed-in account; all network requests below are intercepted.
+                localStorage.setItem('igseek:sub_cache_v1:fixture_remote_android', JSON.stringify({
                     subscription:{plan:'pro',isPro:true,isUltra:false,status:'active',startedAt:new Date().toISOString(),
                         expiresAt:new Date(Date.now()+86400000).toISOString(),durationDays:30,daysLeft:1,lastKeyId:'fixture'},
                     cachedAt:Date.now()
@@ -72,6 +74,15 @@ class ChromeTest {
                         }
                         if (r.url.host == "igseekai.vercel.app" && !path.contains("..")) {
                             if (path == "app") return android.webkit.WebResourceResponse("text/html", "utf-8", html.byteInputStream())
+                            if (path == "api/subscription") {
+                                val subscription = org.json.JSONObject()
+                                    .put("plan", "pro").put("isPro", true).put("isUltra", false)
+                                    .put("status", "active").put("startedAt", java.time.Instant.now().toString())
+                                    .put("expiresAt", java.time.Instant.now().plusSeconds(86400).toString())
+                                    .put("daysLeft", 1).put("durationDays", 30).put("lastKeyId", "fixture")
+                                return android.webkit.WebResourceResponse("application/json", "utf-8", 200, "OK",
+                                    mapOf("Cache-Control" to "no-store"), subscription.toString().byteInputStream())
+                            }
                             try {
                                 return android.webkit.WebResourceResponse(mime, "utf-8", assets.open("site/$path"))
                             } catch (_: java.io.IOException) { }

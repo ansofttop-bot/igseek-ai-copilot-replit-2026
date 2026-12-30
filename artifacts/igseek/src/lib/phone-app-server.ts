@@ -47,11 +47,15 @@ export async function servePhoneApp(req: Request, dispatch: Dispatch): Promise<R
     const tier = await bounded(resolveEffectiveUserTier(user, req.headers.get("x-igseek-sub-proof"), {readOnly:true}), signal);
     if (body.ultraModel && !tier.isUltra) return invalid(403);
     const plan = tier.isUltra ? "ultra" : tier.isPro ? "pro" : "free";
+    // Progress is attached to one native frame, not stored in a server cache or
+    // mixed into generic chat history. Even verified local transitions use the
+    // same authenticated metering path as a provider-planned step.
     const metered = await meterAction(user.id, plan, signal, actionMeterRpc, active =>
       planPhoneStep(screen,body.goal,active,(messages,effort,attempt)=>
         dispatch(key,messages,body.model,body.ultraModel,plan,effort,attempt),
         step=>!blocked(JSON.stringify(step))));
     for (const [k,v] of Object.entries(metered.headers)) metered.value.headers.set(k,v);
+    metered.value.headers.set("x-igseek-action-protocol",screen.progress ? "verified-1" : "legacy");
     return metered.value;
   } catch (err) { return actionMeterErrorResponse(err) ?? invalid(signal.aborted ? 504 : 502); }
 }

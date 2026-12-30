@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { routePhoneIntent, phoneAppCandidate, phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
+import { explicitDialogueApp, makePhoneTaskContext, phoneContinuation, PHONE_CONTEXT_MS, routePhoneIntent, phoneAppCandidate, phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
 import { readActionBudget, actionBudgetText, phonePlanError } from "../src/lib/phone-action-budget.ts";
 import { runPhoneTurn } from "../src/lib/phone-app-client.ts";
 import { assistantContext } from "../src/lib/assistant-stream.ts";
@@ -290,4 +290,70 @@ test("a quick transport failure retries the same frame but sends exactly one nat
     return Response.json({op:"answer",text:"Готово"});
   }});
   assert.equal(result,"Готово");assert.equal(attempts,2);assert.equal(nativeSteps,1);
+});
+
+test("user's DeepSeek follow-up uses the actual app and original goal, no nested replay",()=>{
+ const initial="Открой приложение дипсик и заведи с ним диалог в 5 фраз";
+ const ref=makePhoneTaskContext("DeepSeek",initial,50)!;
+ for(const text of ["Заведи с ним сам","Напиши сообщение","Продолжай","Сделай это сама","попробуй ещё раз","Ты сам"]){
+   const route=phoneContinuation(text,ref,52);
+   assert.equal(route?.kind,"resume",text);
+   if(route?.kind==="resume"){
+     assert.equal(route.task,initial);
+     assert.ok(route.goal.includes("диалог в 5 фраз"));
+     assert.ok(phoneIntent(route.goal));
+     assert.ok(route.goal.includes("DeepSeek"));
+     assert.ok(route.goal.indexOf(initial)<route.goal.indexOf("\n"));
+   }
+ }
+ assert.equal(explicitDialogueApp(initial),"DeepSeek");
+ assert.equal(explicitDialogueApp("Объясни, как работает дипсик"),null);
+ assert.equal(makePhoneTaskContext("DeepSeek\nОткрой Telegram",initial),null);
+ for(const text of ["Открой Telegram","Открой приложение Obsidian","Как открыть мой профиль?","Открой Telegram в браузере","Сколько будет 2+2?","Напиши рассказ о космосе","Напиши промпт: «заведи с ним сам»","Напиши сообщение через приложение Slack"]){
+   assert.equal(phoneContinuation(text,ref,55),null,text);
+ }
+ assert.equal(phoneContinuation("Заведи с ним сам",null),null);
+ assert.equal(phoneContinuation("Заведи с ним сам",ref,51+PHONE_CONTEXT_MS),null);
+});
+test("receipts keep completed exchanges out of repeated runs; no duplicate send after ambiguous failure",()=>{
+ const m=makePhoneTaskContext("DeepSeek","Открой приложение DeepSeek и заведи с ним диалог в 5 фраз",0)!;
+ const partial=phoneContinuation("продолжай",{...m,sent:2,replies:2},5);
+ assert.equal(partial?.kind,"resume");
+ if(partial?.kind==="resume")assert.match(partial.goal,/в 3 фраз/u);
+ for(const state of [{sent:3,replies:2,uncertain:false},{sent:2,replies:2,uncertain:true}]){
+   assert.deepEqual(phoneContinuation("продолжи",{...m,...state},8),{kind:"clarify",reason:"unverified"});
+ }
+ assert.deepEqual(phoneContinuation("напиши сообщение",{...m,sent:5,replies:5},5),{kind:"clarify",reason:"finished"});
+});
+test("continuing a navigation request must not guess who to message",()=>{
+ const m=makePhoneTaskContext("Telegram","Открой Telegram и мой профиль",100)!;
+ assert.deepEqual(phoneContinuation("напиши сообщение",m,101),{kind:"clarify",reason:"destination"});
+ assert.deepEqual(phoneContinuation("Напиши ему: Привет",m,101),{kind:"clarify",reason:"destination"});
+ const r=phoneContinuation("Открой настройки",m,106);
+ assert.equal(r?.kind,"resume");
+ if(r?.kind==="resume"){assert.match(r.goal,/Telegram/u);assert.doesNotMatch(r.goal,/профиль/u);}
+});
+test("context status is local; word-form and interrupted exchanges never restart the full task",()=>{
+ const c=makePhoneTaskContext("DeepSeek","Открой приложение дипсик и заведи с ним диалог в пять фраз",0)!;
+ assert.deepEqual(phoneContinuation("Что удалось сделать?",c,1),{kind:"clarify",reason:"status"});
+ const p=phoneContinuation("продолжай",{...c,sent:3,replies:3},1);
+ assert.equal(p?.kind,"resume");if(p?.kind==="resume")assert.match(p.goal,/в 2 фраз/);
+ const tg=makePhoneTaskContext("Telegram","Отправь сообщение Саше: привет в Telegram",0)!;
+ assert.deepEqual(phoneContinuation("продолжай",tg,1),{kind:"clarify",reason:"unverified"});
+ const specified=phoneContinuation("Напиши сообщение Маше: привет",tg,1);assert.equal(specified?.kind,"resume");
+});
+test("an explicit answer to the addressee/content clarification resumes only the intended app",()=>{
+ const c=makePhoneTaskContext("Telegram","Открой Telegram и мой профиль",0)!;
+ const a=phoneContinuation("@test_chat: Привет!",{...c,awaitingDetail:"destination"},1);
+ assert.equal(a?.kind,"resume");if(a?.kind==="resume"){assert.match(a.goal,/Telegram: .*@test_chat: Привет!/u);assert.equal(a.inherited,false);}
+ assert.equal(phoneContinuation("@test_chat: Привет!",c,1),null);
+ assert.equal(phoneContinuation("Привет!",{...c,awaitingDetail:"task"},1),null);
+ const b=phoneContinuation("«Привет!»",{...c,app:"DeepSeek",awaitingDetail:"task"},1);
+ assert.equal(b?.kind,"resume");if(b?.kind==="resume"){assert.match(b.goal,/DeepSeek: Введи в поле сообщения: Привет!/u);assert.doesNotMatch(b.goal,/отправь/iu);}
+});
+test("resuming compound counts preserves quoted text and never replays verified turns",()=>{
+ const task='Открой приложение DeepSeek и заведи с ним диалог в двадцать пять фраз на тему «пять фраз»';
+ const c=makePhoneTaskContext("DeepSeek",task,1)!;
+ const r=phoneContinuation("Заведи с ним сам",{...c,sent:4,replies:4},2);
+ assert.equal(r?.kind,"resume");if(r?.kind==="resume"){assert.match(r.goal,/диалог в 21 фраз/);assert.match(r.goal,/«пять фраз»/);}
 });
