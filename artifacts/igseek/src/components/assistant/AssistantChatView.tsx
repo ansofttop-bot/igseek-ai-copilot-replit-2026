@@ -1218,7 +1218,7 @@ function AssistantThreadView({
                   </div>
                 )}
                 {m.phoneTurn && m.role === "assistant" && <div role="status" className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Smartphone aria-hidden="true" size={14} />{isEn ? "Phone apps · not saved" : "Приложения телефона · без сохранения"}
+                  <Smartphone aria-hidden="true" size={14} />{isEn ? "IGseek Action · not saved" : "IGseek Action · без сохранения"}
                 </div>}
                 {m.role==="assistant"&&currentAction?.assistantId===m.id&&!m.pending&&!m.stopped&&!m.error&&
                   <div key={currentAction.action.id} className="mt-2 w-full min-w-0">{inlineTool(currentAction)}</div>}
@@ -1349,12 +1349,12 @@ function AssistantThreadView({
           choose={() => onOpenModel?.()}
           plugins={[
             {
-              icon: Smartphone, label: isEn ? "Phone apps" : "Приложения телефона",
+              icon: Smartphone, label: "IGseek Action",
               disabled: streaming || Boolean(backgroundPending || currentAction || reference || sources.length) || manualActive,
               run: () => {
                 if (!hasDeviceBridge()) { toast.info(phoneOnly(isEn)); return; }
                 if (isGuest || !uid) { onRequireAuth(); return; }
-                setInput(prev => phoneIntent(prev) ? prev : phonePrefix(isEn) + prev);
+                setInput(prev => phoneIntent(prev) ? prev : phonePrefix() + prev);
                 requestAnimationFrame(() => inputRef.current?.focus({preventScroll:true}));
               },
             },

@@ -90,7 +90,7 @@
         <activity android:name=".AssistOverlayActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:taskAffinity="com.igseek.app.assist"
+            android:taskAffinity="${applicationId}.assist"
             android:launchMode="singleTask"
             android:theme="@style/Theme.IGseek.AssistOverlay"
             android:windowSoftInputMode="adjustResize"

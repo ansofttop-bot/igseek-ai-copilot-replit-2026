@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Build the release and its upgrade-test predecessor without bringing a private key into Gradle.
+set -euo pipefail
+version="$1"
+[[ "$version" =~ ^[0-9]+$ && "$version" -gt 10 ]]
+sdk="$ANDROID_HOME/build-tools/34.0.0"
+mkdir -p offline upgrade-test
+jar="$sdk/lib/apksigner.jar"
+java -jar "$jar" version
+apk=android-wrapper/app/build/outputs/apk/release/app-release-unsigned.apk
+build() {
+  gradle -p android-wrapper -PigseekVersionCode="$1" assembleRelease
+  "$sdk/aapt" dump badging "$apk" > upgrade-test/badging.txt
+  grep -F "package: name='com.igseek.app.stable' versionCode='$1'" upgrade-test/badging.txt
+  if grep -q '^application-debuggable' upgrade-test/badging.txt; then exit 1; fi
+  "$sdk/zipalign" -c 4 "$apk"
+  cp "$apk" "$2"
+}
+build "$((version - 1))" upgrade-test/before.unsigned
+build "$version" offline/IGseek.unsigned
+# Bundle the command-line signer and its notices for offline signing without Android Studio.
+cp "$jar" offline/apksigner.jar
+cp "$sdk/NOTICE.txt" offline/NOTICE.txt
+cp android-wrapper/scripts/sign-release.sh offline/
+cp android-wrapper/app/build/outputs/apk/release/output-metadata.json offline/
+(cd offline && sha256sum IGseek.unsigned apksigner.jar sign-release.sh > SHA256SUMS)
+# A disposable test-only key exercises the same package on the emulator. Never distribute it.
+for stage in before after; do
+  file=upgrade-test/before.unsigned
+  if [[ "$stage" == after ]]; then file=offline/IGseek.unsigned; fi
+  java -jar "$jar" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey \
+    --ks-pass pass:android --key-pass pass:android --out "upgrade-test/$stage.apk" "$file"
+done

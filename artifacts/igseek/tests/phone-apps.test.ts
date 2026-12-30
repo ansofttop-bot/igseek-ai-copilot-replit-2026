@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phoneProposal } from "../src/lib/phone-apps.ts";
+import { phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
 import { runPhoneTurn } from "../src/lib/phone-app-client.ts";
 import { assistantContext } from "../src/lib/assistant-stream.ts";
 
@@ -15,7 +15,8 @@ const screen = {
 };
 
 test("phone intent handles natural commands without taking over browser, files or ordinary questions", () => {
-  for (const prompt of [goal, "Открой мне там приложение звонки, посмотри номер", "Покажи журнал звонков",
+  assert.equal(phonePrefix(), "IGseek Action: ");
+  for (const prompt of [phonePrefix() + "открой Мой дневник", goal, "Открой мне там приложение звонки, посмотри номер", "Покажи журнал звонков",
     "Посмотри последние звонки", "Зайди в WhatsApp", "Открой Telegram и найди в нём Сашу", "Открой Яндекс Музыку",
     "Проверь сообщения в Telegram", "Проанализируй экран телефона", "На телефоне: открой Мой дневник",
     "Open Telegram and look in my chats", "Open my calculator", "Inspect the app on my phone", "/phone Open Foo"])

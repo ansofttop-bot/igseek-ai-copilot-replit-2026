@@ -2,3 +2,11 @@
 build/
 local.properties
 *.apk
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pk8
+*.pem
+keystore.properties
+key-pass

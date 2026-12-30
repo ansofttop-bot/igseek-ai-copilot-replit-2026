@@ -59,7 +59,7 @@ export async function runPhoneTurn({goal, en, signal, current, status, plan}: Ph
     if (failure || !current()) throw Error(failed);
     switch (reply.status) {
       case "unsupported": return say("Обновите Android-приложение IGseek AI.", "Update the IGseek AI Android app.");
-      case "setup": return say("Включите «IGseek · Приложения телефона» в специальных возможностях Android и повторите запрос.", "Enable IGseek phone apps in Android Accessibility and ask again.");
+      case "setup": return say("Включите «IGseek Action» в специальных возможностях Android и повторите запрос.", "Enable IGseek Action in Android Accessibility and ask again.");
       case "opened": return say("Команда на открытие отправлена", "Launch requested") + " · " + (reply.text ?? "");
       case "cancelled": return say("Управление телефоном остановлено.", "Phone session stopped.");
       case "completed": return say("Сеанс завершён. Android принял действий", "Session ended. Actions accepted by Android") + " · " + reply.text;
