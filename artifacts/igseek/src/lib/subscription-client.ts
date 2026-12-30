@@ -67,6 +67,10 @@ export function saveCachedSubscription(
   if (!uid || !state || typeof window === "undefined") return;
   try {
     const normalized = normalizeClientSub(state);
+    if(normalized.lastKeyId?.startsWith("owner-managed:")){
+      window.localStorage.removeItem(`${SUB_CACHE_PREFIX}${uid}`);
+      return;
+    }
     if (normalized.isPro) {
       if (validTerm(normalized)) {
         const existingRaw = window.localStorage.getItem(`${SUB_CACHE_PREFIX}${uid}`);
@@ -106,6 +110,10 @@ export function readCachedSubscription(
       needsProfileHeal?: boolean;
     };
     const sub = parsed?.subscription;
+    if(sub?.lastKeyId?.startsWith("owner-managed:")){
+      window.localStorage.removeItem(`${SUB_CACHE_PREFIX}${uid}`);
+      return null;
+    }
     if (!sub || (!sub.isPro && sub.plan !== "pro" && sub.plan !== "ultra")) return null;
     const expMs = sub.expiresAt ? Date.parse(sub.expiresAt) : 0;
     const isLifetime = isLifetimeTerm(sub);

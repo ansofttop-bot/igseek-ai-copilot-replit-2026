@@ -1,4 +1,5 @@
 import { creatorOnPage } from "./creator-profile-server";
+import { originOnPage } from "./owner-origin";
 import { verifyFirebaseIdToken } from "./auth-server";
 import { bounded, readJson } from "./isolated-text-http";
 import {
@@ -11,7 +12,7 @@ import { findSpaceSimilarities } from "./space-similarity";
 import { prepareSpacePublication, SpaceInputError } from "./space-validation";
 
 type Actor={uid:string;signInProvider?:string;email?:string;emailVerified?:boolean};
-type Dependencies={store:SpaceStore; verify:(token:string)=>Promise<Actor|null>; moderators:()=>Set<string>; moderatorEmails?:()=>Set<string>};
+type Dependencies={store:SpaceStore; verify:(token:string)=>Promise<Actor|null>; moderators:()=>Set<string>; moderatorEmails?:()=>Set<string>;originForAuthors?:(ids:string[])=>Promise<string|null>};
 const HEADERS={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:HEADERS});
 function failure(status:number,code:string,error:string){return json({ok:false,code,error},status);}
@@ -115,8 +116,9 @@ export function createSpaceHandler(deps:Dependencies){
           const item=await deps.store.get(parsed.data,actor?.uid,moderator);
           if(!item||item.status!=="public"&&item.ownerId!==actor?.uid&&!moderator) return notFound();
           const post=publicPost(item,actor,moderator);
-          const creator=await creatorOnPage([item.ownerId]).catch(()=>null);
+          const [creator,origin]=await Promise.all([creatorOnPage([item.ownerId]).catch(()=>null),deps.originForAuthors?.([item.ownerId]).catch(()=>null)??Promise.resolve(null)]);
           if(creator && item.ownerId===creator)post.creator=true;
+          if(origin && item.ownerId===origin)post.origin=true;
           if(params.has("similarity")){
             if(!actor)return signIn();
             const personal=await matchOwn(deps.store,actor.uid,item,item.id);
@@ -136,10 +138,12 @@ export function createSpaceHandler(deps:Dependencies){
         const records=await deps.store.list({kind:rawKind as SpaceKind||undefined,cursor,limit:limit+1,...(mine?{owner:actor!.uid}:{}),...(review?{review:true as const}:{})});
         const eligible=records.filter(r=>mine?r.ownerId===actor!.uid:review?r.status!=="public"||r.openCase===true:r.status==="public"&&!r.offer?.soldOut);
         const page=eligible.slice(0,limit);
-        const creator=await creatorOnPage(page.map(item=>item.ownerId)).catch(()=>null);
+        const authorIds=page.map(item=>item.ownerId);
+        const [creator,origin]=await Promise.all([creatorOnPage(authorIds).catch(()=>null),deps.originForAuthors?.(authorIds).catch(()=>null)??Promise.resolve(null)]);
         const items=page.map(p=>{
           const item=summary(p,actor);
           if(creator && p.ownerId===creator)item.creator=true;
+          if(origin && p.ownerId===origin)item.origin=true;
           return item;
         });
         return json({ok:true,items,nextCursor:eligible.length>limit?encodeCursor(page[page.length-1]):null,canModerate:moderator});
@@ -209,5 +213,5 @@ export function createSpaceHandler(deps:Dependencies){
     }
   };
 }
-const handle=createSpaceHandler({store:new PostgresSpaceStore(),verify:verifyFirebaseIdToken,moderators:moderatorUids,moderatorEmails});
+const handle=createSpaceHandler({store:new PostgresSpaceStore(),verify:verifyFirebaseIdToken,moderators:moderatorUids,moderatorEmails,originForAuthors:originOnPage});
 export const handleSpaceRequest=(request:Request)=>handle(request);

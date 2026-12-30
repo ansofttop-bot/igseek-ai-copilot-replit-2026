@@ -1,3 +1,4 @@
+import { OWNER_MANAGED_TXN_PREFIX, isManagedSubscriptionTxn, readManagedSubscription } from "./owner-management-store";
 import crypto from "node:crypto";
 import { TEN_YEAR_TERM, LIFETIME_TERM, addSubscriptionTerm, isLifetimeTerm } from "./subscription-term";
 import fs from "node:fs";
@@ -225,9 +226,23 @@ export function signSubscriptionProof(payload: SignedProofPayload): string {
   return `${encoded}.${sig}`;
 }
 
-export function verifySubscriptionProof(
+export function verifySubscriptionProof(token:string|null|undefined,expectedUid:string):SignedProofPayload|null {
+  return verifyProof(token,expectedUid,false);
+}
+// Owner grants are valid only when the online private store confirms the
+// current version. Never accept these proofs as bearer/profile/cache proof.
+export function verifyManagedSubscriptionProof(token:string|null|undefined,expectedUid:string):SignedProofPayload|null {
+  const p=verifyProof(token,expectedUid,true);
+  if(!p||!/^owner-managed:[a-f0-9-]{36}$/.test(p.txnId)||
+    !Number.isSafeInteger(p.startedAt)||!Number.isSafeInteger(p.expiresAt)||
+    !Number.isSafeInteger(p.durationDays)||p.durationDays!<1||p.durationDays!>36500||
+    p.expiresAt!==addSubscriptionTerm(p.startedAt,p.durationDays!))return null;
+  return p;
+}
+function verifyProof(
   token: string | null | undefined,
   expectedUid: string,
+  managed:boolean,
 ): SignedProofPayload | null {
   if (!token || typeof token !== "string") return null;
   const parts = token.split(".");
@@ -237,7 +252,9 @@ export function verifySubscriptionProof(
 
   const sigBuf = Buffer.from(sig);
   let signatureMatched = false;
-  for (const secret of getVerificationSecrets()) {
+  const explicit=(process.env.SUBSCRIPTION_SIGNING_SECRET||"").trim();
+  const verificationSecrets=managed?(Buffer.byteLength(explicit)>=32?[explicit]:[]):getVerificationSecrets();
+  for (const secret of verificationSecrets) {
     const expectedSig = crypto
       .createHmac("sha256", secret)
       .update(encoded)
@@ -258,7 +275,8 @@ export function verifySubscriptionProof(
       parsed.uid !== expectedUid ||
       typeof parsed.expiresAt !== "number" ||
       typeof parsed.startedAt !== "number" ||
-      !parsed.txnId ||
+      typeof parsed.txnId !== "string" || !parsed.txnId ||
+      isManagedSubscriptionTxn(parsed.txnId)!==managed ||
       (isOwnerBoundLifetimeUltraTxn(parsed.txnId) && !matchesOwnerBoundLifetimeUltraUid(expectedUid, parsed.txnId))
     ) {
       return null;
@@ -315,6 +333,7 @@ export function extractProfileFallbackSubscription(
     profile.subscription_txn_id ?? profile.subscriptionTxnId ?? "",
   ).trim();
 
+  if(isManagedSubscriptionTxn(rawTxnId))return {active:null,expired:null,isLifetime:false};
   const parsedStarted = rawStarted ? Date.parse(String(rawStarted)) : NaN;
   const startedAt = Number.isFinite(parsedStarted) && parsedStarted > 0 ? parsedStarted : now;
   const parsedExpires = rawExpires ? Date.parse(String(rawExpires)) : NaN;
@@ -1404,7 +1423,30 @@ export function invalidateUserTierCache(uid: string): void {
  * Authoritatively checks whether an authenticated user currently has an active Pro subscription.
  * Fast-paths verified HMAC `X-IGseek-Sub-Proof` and Postgres without burning Firestore quota on every chat turn.
  */
+async function onlineManagedProof(authed:AuthedUser|null):Promise<SignedProofPayload|null>{
+  if(!authed?.isJwt||!authed.signInProvider||authed.signInProvider==="anonymous")return null;
+  try{
+    const row=await readManagedSubscription(authed.id);
+    if(!row?.enabled||!row.proof)return null;
+    const proof=verifyManagedSubscriptionProof(row.proof,authed.id);
+    if(!proof||proof.txnId!==OWNER_MANAGED_TXN_PREFIX+row.version||proof.expiresAt<=Date.now())return null;
+    return proof;
+  }catch{return null;} // Missing/unavailable online authority never grants an owner-managed tier.
+}
 export async function resolveEffectiveUserTier(
+  authed:AuthedUser|null,
+  fallbackProofHeader?:string|null,
+  options?:{readOnly?:boolean},
+):ReturnType<typeof resolveLegacyEffectiveUserTier>{
+  const managed=await onlineManagedProof(authed);
+  const legacy=await resolveLegacyEffectiveUserTier(authed,fallbackProofHeader,options);
+  if(!managed)return legacy;
+  const rank=planRank(managed.plan),legacyRank=planRank(legacy.tier);
+  if(rank<legacyRank||(rank===legacyRank&&Date.parse(legacy.expiresAt||"")>=managed.expiresAt))return legacy;
+  return {tier:managed.plan,isPro:true,isUltra:managed.plan==="ultra",expiresAt:new Date(managed.expiresAt).toISOString()};
+}
+
+async function resolveLegacyEffectiveUserTier(
   authed: AuthedUser | null,
   fallbackProofHeader?: string | null,
   options?: {readOnly?: boolean},
@@ -1931,6 +1973,21 @@ export async function redeemLicenseKey(
  * cross-device Firestore profile state, and survives Firestore 429 outages.
  */
 export async function getUserSubscriptionStatus(
+  authed:AuthedUser,fallbackProofHeader?:string|null,
+):Promise<SubscriptionState>{
+  const managed=await onlineManagedProof(authed);
+  const legacy=await getLegacyUserSubscriptionStatus(authed,fallbackProofHeader);
+  if(!managed)return legacy;
+  const rank=planRank(managed.plan),legacyRank=planRank(legacy.plan);
+  if(rank<legacyRank||(rank===legacyRank&&Date.parse(legacy.expiresAt||"")>=managed.expiresAt))return legacy;
+  // Do not place an owner-managed proof in the client or ordinary Firestore/Auth
+  // fallback. Every protected operation separately checks current SQL authority.
+  return buildSubscriptionState({isPro:true,plan:managed.plan,
+    startedAt:new Date(managed.startedAt).toISOString(),expiresAt:new Date(managed.expiresAt).toISOString(),
+    lastKeyId:managed.txnId,durationDays:managed.durationDays});
+}
+
+async function getLegacyUserSubscriptionStatus(
   authed: AuthedUser,
   fallbackProofHeader?: string | null,
 ): Promise<SubscriptionState> {

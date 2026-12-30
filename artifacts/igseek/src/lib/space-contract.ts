@@ -87,6 +87,7 @@ export const spaceMutationSchema = z.discriminatedUnion("action", [spacePublishS
 
 export type SpaceSummary = {
   creator?: true;
+  origin?: true;
   id: string;
   kind: SpaceKind;
   title: string;

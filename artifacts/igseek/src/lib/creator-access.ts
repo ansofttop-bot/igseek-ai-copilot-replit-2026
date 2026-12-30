@@ -3,6 +3,7 @@
 import { getUserFromToken, type AuthedUser } from "./memory-server";
 import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
 import { isSupabaseRestConfigured, supabaseRestSelect, supabaseRestInsertAtomic } from "./supabase-rest";
+import { readManagedRole, readManagedConsent, recordManagedConsent } from "./owner-management-store";
 
 export const CREATOR_CAPABILITIES = [
   "creator:dashboard",
@@ -50,6 +51,14 @@ function authenticated(user: AuthedUser | null): user is AuthedUser {
     typeof user.signInProvider === "string" && !!user.signInProvider && user.signInProvider !== "anonymous");
 }
 async function readGrant(uid: string): Promise<GrantRow | null> {
+  // Disabled/unprovisioned manager leaves the established authorization intact.
+  // Once active, any stored override (including revocation) takes precedence.
+  // Read errors propagate instead of resurrecting a formerly revoked grant.
+  const ownerOverride=await readManagedRole(uid);
+  if(ownerOverride)return ownerOverride.enabled?{
+    user_id:uid,role:"cofounder",capabilities:ownerOverride.capabilities,revoked_at:null,
+  }:null;
+
   // Read only rows explicitly provisioned by the authorized database operator.
   // The documented schema revokes public/anonymous/client access and grants
   // only SELECT to the existing server service-role credential.
@@ -73,6 +82,9 @@ async function readGrant(uid: string): Promise<GrantRow | null> {
 }
 type ConsentRow = { user_id: unknown; version: unknown; accepted_at: unknown };
 async function readConsent(uid: string): Promise<boolean> {
+  const ownerOverride=await readManagedRole(uid);
+  if(ownerOverride)return ownerOverride.enabled&&await readManagedConsent(uid,CREATOR_CONSENT_VERSION);
+
   let rows: ConsentRow[];
   if (isSupabaseRestConfigured()) {
     const found = await supabaseRestSelect<ConsentRow>("igseek_creator_consents", {
@@ -94,6 +106,13 @@ async function readConsent(uid: string): Promise<boolean> {
     Number.isFinite(new Date(accepted).getTime()) && new Date(accepted).getTime() <= Date.now();
 }
 async function recordConsent(uid: string): Promise<void> {
+  const ownerOverride=await readManagedRole(uid);
+  if(ownerOverride){
+    if(!ownerOverride.enabled)throw new CreatorAccessError(403);
+    await recordManagedConsent(uid,CREATOR_CONSENT_VERSION);
+    return;
+  }
+
   // Append-only record of the current identified user's explicit consent.
   // Never create a grant or modify role/capability/subscription data.
   if (isSupabaseRestConfigured()) {

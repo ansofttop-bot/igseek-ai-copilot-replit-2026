@@ -1,3 +1,4 @@
+import { ownerTextProviderFetch } from "./owner-operations-runtime";
 import { bindSystemPrompt } from "../config/global-system-prompt";
 import { ToolChain, confirmedToolResult, terminalInputField, terminalTextField } from "./tool-chain";
 import { buildChatToolGuide } from "./chat-tool-guide";
@@ -330,7 +331,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
       };
 
       const includeReasoning = model.toLowerCase().startsWith("deepseek-");
-      let resp = await fetch(`${baseUrl}/chat/completions`, {
+      let resp = await ownerTextProviderFetch(model,`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -342,7 +343,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
 
       if ((resp.status === 400 || resp.status === 422) && includeReasoning) {
         await resp.body?.cancel().catch(()=>{});
-        resp = await fetch(`${baseUrl}/chat/completions`, {
+        resp = await ownerTextProviderFetch(model,`${baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
             "content-type": "application/json",

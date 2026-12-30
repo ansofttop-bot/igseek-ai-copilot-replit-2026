@@ -1,4 +1,5 @@
 import {PublicCreatorProfile} from "@/components/creator/CreatorProfile";
+import {OriginBadge,PublicOriginProfile} from "@/components/owner/OriginProfile";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, ArrowUpRight, Check, Code2, Flag, Globe2, Image as ImageIcon, Loader2, MessageSquare, Plus, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -130,7 +131,7 @@ function SpaceCard({post, t, ru, onOpen, getReadToken}: {
       </div>
       <h3>{post.title}</h3>
       {(post.description || (!post.offer && post.excerpt)) && <p className="ig-space-card-excerpt">{post.description || (!post.offer && post.excerpt)}</p>}
-      <div className="ig-space-card-byline"><span>{post.authorName}{post.creator&&<ShieldCheck className="inline-block ms-1" size={15} aria-label={t("Создатель IGseek","IGseek creator")}/>}</span><span>{formatDate(post.createdAt, ru)}</span></div>
+      <div className="ig-space-card-byline"><span>{post.authorName}{(post as SpaceSummary&{origin?:true}).origin===true?<OriginBadge/>:post.creator&&<ShieldCheck className="inline-block ms-1" size={15} aria-label={t("Создатель IGseek","IGseek creator")}/>}</span><span>{formatDate(post.createdAt, ru)}</span></div>
     </div>
   </button>;
 }
@@ -221,7 +222,7 @@ function PostDetails({post, isGuest, canModerate, busy, error, t, ru, onRequestA
   },[action,post.id,isGuest,getReadToken]);
   return <div className="ig-space-detail-content">
     <div className="ig-space-detail-meta"><span className="ig-space-kind"><KindIcon kind={post.kind} size={16}/>{itemLabel(post.kind, t)}</span><span className="ig-space-status">{statusLabel(post.status, t)}</span></div>
-    <p className="ig-space-detail-byline">{post.authorName}{post.creator&&<ShieldCheck className="inline-block ms-1" size={15} aria-label={t("Создатель IGseek","IGseek creator")}/>} · {formatDate(post.createdAt, ru)}</p>
+    <p className="ig-space-detail-byline">{post.authorName}{(post as SpaceSummary&{origin?:true}).origin===true?<OriginBadge/>:post.creator&&<ShieldCheck className="inline-block ms-1" size={15} aria-label={t("Создатель IGseek","IGseek creator")}/>} · {formatDate(post.createdAt, ru)}</p>
     {post.description && <p className="ig-space-detail-description">{post.description}</p>}
     {post.status !== "public" && <p className="ig-space-notice">{t("Этот снимок пока не виден в публичной ленте.", "This snapshot is not visible in the public feed.")}</p>}
     {post.offer&&<OfferInfo offer={post.offer} t={t}/>}
@@ -441,6 +442,7 @@ function SpaceAccountView({getToken, isGuest, accountId, draft:sourceDraft, onCl
       <div className="ig-space-header-heading"><span className="ig-space-header-symbol"><Globe2 size={24} aria-hidden="true"/></span><div><h1>Space</h1><p>{t("Работы сообщества IGseek", "Creations from the IGseek community")}</p></div></div>
       <button type="button" className="ig-space-button ig-space-button--primary" data-space-help aria-expanded={help} onClick={() => setHelp(previous => !previous)}><Plus size={18} aria-hidden="true"/>{t("Поделиться", "Share")}</button>
     </header>
+    <PublicOriginProfile refresh={refresh}/>
     <PublicCreatorProfile refresh={refresh}/>
     {help && <aside className="ig-space-help">
       <strong>{t("Поделитесь тем, что создали", "Share something you've created")}</strong>

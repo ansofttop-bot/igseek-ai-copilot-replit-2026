@@ -57,6 +57,7 @@ function readSummary(value: unknown): SpaceSummary {
   return {
     id: value.id, kind: value.kind, title: value.title, description: value.description,
     ...(value.creator===true?{creator:true as const}:{}),
+    ...(value.origin===true?{origin:true as const}:{}),
     authorName: value.authorName, createdAt: value.createdAt, excerpt: value.excerpt,
     mine: value.mine, status: value.status, ...(value.offer==null?{}:{offer:validateRead(()=>readOffer(value.offer))}),
   } as SpaceSummary;

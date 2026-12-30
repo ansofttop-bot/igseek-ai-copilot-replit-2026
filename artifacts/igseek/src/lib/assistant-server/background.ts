@@ -1,3 +1,4 @@
+import { ownerBackgroundMayRun } from "../owner-operations-runtime";
 import { tickDurableWatches } from "./dialog-watch";
 import * as webpush from "web-push";
 import { z } from "zod";
@@ -90,6 +91,7 @@ async function sendPush(owner: string) {
   }));
 }
 export async function backgroundTick() {
+  if(!await ownerBackgroundMayRun())return;
   if(backgroundEnabled())await tickDurableWatches().catch(()=>{}); // never block independent briefings
   if(!backgroundEnabled() || !oauthConfigured() || !pushConfigured() || !getAiKeysApiKey()) return;
   await initStore();

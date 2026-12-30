@@ -1,3 +1,4 @@
+import { ownerTextProviderFetch } from "./owner-operations-runtime";
 import { bindSystemPrompt } from "../config/global-system-prompt";
 import { getKeyVault24FallbackChain, isValidUltraModelId, applyModelContextBudget, getAiKeysApiKey, getAiKeysBaseUrl, getModelExecutionProfile, type UiModel } from "./deepseek-models";
 import { sanitizeErrorForUser } from "./error-sanitizer";
@@ -216,6 +217,7 @@ function clearOpenRouterModelCooldown(modelId: string): void {
 }
 
 async function fetchWithHeaderTimeout(
+  modelId: string,
   url: string,
   init: RequestInit,
   headerTimeoutMs?: number,
@@ -227,7 +229,7 @@ async function fetchWithHeaderTimeout(
       ? headerTimeoutMs
       : 0;
   if (!timeoutMs) {
-    return await fetch(url, { ...init, signal: externalSignal });
+    return await ownerTextProviderFetch(modelId,url, { ...init, signal: externalSignal });
   }
   const timeoutController = new AbortController();
   const timer = setTimeout(() => {
@@ -237,7 +239,7 @@ async function fetchWithHeaderTimeout(
     ? AbortSignal.any([externalSignal, timeoutController.signal])
     : timeoutController.signal;
   try {
-    return await fetch(url, { ...init, signal });
+    return await ownerTextProviderFetch(modelId,url, { ...init, signal });
   } finally {
     clearTimeout(timer);
   }
@@ -321,6 +323,7 @@ export async function callOpenRouterDeepSeekStream(params: {
       let res: Response;
       try {
         res = await fetchWithHeaderTimeout(
+          modelId,
           `${baseUrl}/chat/completions`,
           {
             method: "POST",
@@ -646,6 +649,7 @@ export async function callOpenRouterDeepSeekText(params: {
         });
 
         const res = await fetchWithHeaderTimeout(
+          modelId,
           `${baseUrl}/chat/completions`,
           {
             method: "POST",

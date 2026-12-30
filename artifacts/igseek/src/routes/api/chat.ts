@@ -1,3 +1,4 @@
+import { ownerTextProviderFetch, guardOwnerFeature } from "../../lib/owner-operations-runtime";
 import { creatorAccessForUser } from "../../lib/creator-access";
 import { creatorChatRoleContext, creatorLaneInstruction } from "../../lib/creator-chat-contract";
 import { serveCreatorChats, CreatorChatError } from "../../lib/creator-chats-server";
@@ -957,7 +958,7 @@ async function callKeyVault24DeepSeek(
   );
   const headerController=new AbortController();
   const headerTimer=setTimeout(()=>headerController.abort(new Error("keyvault24_header_timeout")),options?.headerTimeoutMs??30000);
-  const response = await fetch(`${baseUrl}/chat/completions`, {
+  const response = await ownerTextProviderFetch(targetModel,`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -1038,18 +1039,21 @@ async function readReferenceRequest(request:Request, signal:AbortSignal) {
 
 // A Playbook step is an isolated text transformation, never a tool-capable Chat turn.
 export async function handlePlaybookStepPost(request:Request):Promise<Response> {
+  const ownerBlock=await guardOwnerFeature("playbook");if(ownerBlock)return ownerBlock;
   return servePlaybookStep(request,(key,messages,model,override,tier,effort,signal)=>
     callKeyVault24DeepSeek(key,getAiKeysBaseUrl(),messages,null,model,false,0,override,false,false,
       {signal,headerTimeoutMs:30_000,tier,effort,nonStreaming:true,plainText:true}));
 }
 // Isolated ordinary Chat revision; this route never enters chat/action dispatch.
 export async function handleAirRevisionPost(request:Request):Promise<Response> {
+  const ownerBlock=await guardOwnerFeature("air-revision");if(ownerBlock)return ownerBlock;
   return serveAirRevision(request,(key,messages,model,override,tier,effort,signal)=>
     callKeyVault24DeepSeek(key,getAiKeysBaseUrl(),messages,null,model,false,0,override,false,false,
       {signal,headerTimeoutMs:30_000,tier,effort,nonStreaming:true,plainText:true}));
 }
 
 export async function handleAssistantReferencePost(request: Request): Promise<Response> {
+  const ownerBlock=await guardOwnerFeature("assistant-reference");if(ownerBlock)return ownerBlock;
   const invalid=(status=400)=>Response.json({error:"Reference reply unavailable for this request."},{status});
   if(request.method!=="POST")return invalid(405);
   if(!request.headers.get("content-type")?.toLowerCase().startsWith("application/json") ||
@@ -1174,6 +1178,7 @@ async function initializeFreedom(key: string, baseUrl: string) {
 }
 
 export async function handleChatPost(request: Request): Promise<Response> {
+  const ownerBlock=await guardOwnerFeature("chat");if(ownerBlock)return ownerBlock;
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
   if (new URL(request.url).searchParams.get("purpose") === "freedom-init") {
@@ -2471,7 +2476,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 const verifyAc = new AbortController();
                 const verifyTimer = setTimeout(() => verifyAc.abort(), instinctProfile.verificationTimeoutMs);
                 try {
-                  const verifyResp = await fetch(`${keyvault24BaseUrl}/chat/completions`, {
+                  const verifyResp = await ownerTextProviderFetch(resolveKeyVault24DeepSeekModel(parsed.model, false),`${keyvault24BaseUrl}/chat/completions`, {
                     method: "POST",
                     headers: {
                       "content-type": "application/json",
