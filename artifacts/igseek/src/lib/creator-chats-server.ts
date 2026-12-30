@@ -80,9 +80,10 @@ async function commit(owner:string,previous:CreatorThread,next:CreatorThread){
   return result.rowCount===1;
  });
 }
-async function saveDraft(owner:string,kind:"idea"|"post",text:string):Promise<CreatorPublicationDraft>{
+export async function saveDraft(owner:string,kind:"idea"|"post",text:string,operationId?:string):Promise<CreatorPublicationDraft>{
  await init();return withCreatorTransaction(owner,async db=>{
-  const id=randomUUID();const row=(await db.query("INSERT INTO igseek_creator_chats_v1.drafts(owner_id,id,kind,text) VALUES($1,$2,$3,$4) RETURNING created_at",[owner,id,kind,text])).rows[0];
+  const id=operationId??randomUUID();if(!isCreatorDraftId(id))throw new CreatorChatError(400,"Invalid draft");
+  const row=(await db.query("INSERT INTO igseek_creator_chats_v1.drafts(owner_id,id,kind,text) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,id) DO NOTHING RETURNING created_at",[owner,id,kind,text])).rows[0]??(await db.query("SELECT created_at FROM igseek_creator_chats_v1.drafts WHERE owner_id=$1 AND id=$2 AND kind=$3 AND text=$4",[owner,id,kind,text])).rows[0];if(!row)throw new CreatorChatError(409,"Draft changed");
   return {id,kind,text,version:1,createdAt:new Date(row.created_at).toISOString()};
  });
 }
@@ -95,6 +96,6 @@ export async function getCreatorPublicationDraft(ownerId:string,kind:"idea"|"pos
   return row?{id:draftId,kind,text:row.text,version:1,createdAt:new Date(row.created_at).toISOString()}:null;
  });
 }
-export function serveCreatorChats(request:Request,generate:CreatorChatDependencies["generate"]){
- return createCreatorChatHandler({authorize:async(req,capability)=>{try{const {user,access}=await requireCreatorCapability(req,capability);return {owner:user.id,user,capabilities:access.capabilities};}catch(e){if(e instanceof CreatorAccessError)throw new CreatorChatError(e.status,"Unavailable");throw e;}},thread,commit,saveDraft,generate})(request);
+export function serveCreatorChats(request:Request,generate:CreatorChatDependencies["generate"],actions?:Pick<CreatorChatDependencies,"execute"|"status"|"validate">){
+ return createCreatorChatHandler({authorize:async(req,capability)=>{try{const {user,access}=await requireCreatorCapability(req,capability);return {owner:user.id,user,capabilities:access.capabilities};}catch(e){if(e instanceof CreatorAccessError)throw new CreatorChatError(e.status,"Unavailable");throw e;}},thread,commit,saveDraft,generate,...actions})(request);
 }

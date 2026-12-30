@@ -1,0 +1,53 @@
+// Reuse existing authenticated server endpoints. The only caller is the
+// creator chat handler after a verified user command wins its durable CAS.
+import type {CreatorChatKind,CreatorProposal,CreatorActionResult} from "./creator-chat-contract";
+import {saveDraft} from "./creator-chats-server";
+import {handleCreatorTelegram} from "./creator-telegram-server";
+import {handleCreatorPollRequest} from "./creator-polls-server";
+import {checkContent} from "./content-filters";
+import {isChinaSensitive} from "./sensitive-topics";
+type Handler=(request:Request)=>Promise<Response>;
+const call=async(handler:Handler,request:Request,path:string,body?:object)=>{
+ const headers=new Headers({authorization:request.headers.get("authorization")??""});if(body)headers.set("content-type","application/json");
+ const response=await handler(new Request(new URL(path,request.url),{method:body?"POST":"GET",headers,signal:request.signal,...(body?{body:JSON.stringify(body)}:{})}));
+ return {status:response.status,body:await response.json() as Record<string,any>};
+};
+export const makeCreatorChatActions=(deps:{telegram:Handler;polls:Handler;draft:typeof saveDraft})=>({
+ validate(_kind:CreatorChatKind,proposal:CreatorProposal){return !(proposal.type==="telegram"?[proposal.text]:[proposal.title,...proposal.options]).some(x=>checkContent(x).blocked||isChinaSensitive(x));},
+ async status(kind:CreatorChatKind,request:Request,source=""){
+  const ru=/[а-яё]/iu.test(source);
+  if(kind==="poll"){
+   const result=await call(deps.polls,request,"/api/creator/polls");const ok=result.body.ok===true;
+   return ru?ok?"Работает. Могу создать опрос или уведомление для пользователей при следующем входе. Укажите вопрос и варианты (через |), или точный текст уведомления.":"Чат доступен, но сохранение и публикация опросов сейчас недоступны.":ok?"Working. I can publish a login survey (question and choices separated by |) or an exact announcement.":"The chat is available, but polling storage is currently unavailable.";
+  }
+  const result=await call(deps.telegram,request,"/api/creator/telegram?kind="+kind);
+  const verified=result.body.available===true&&result.body.verification===(kind==="post"?"channel_posting_verified":"private_chat_verified");
+  if(kind==="post")return ru?verified?"Работает. Бот может публиковать в IGseek Developer Channel. Напишите «Опубликуй: текст» или явно попросите написать и опубликовать пост.":"Чат работает, но подключение или право публикации в канале сейчас не подтверждено.":verified?"Working. The bot has verified posting permission in the Developer Channel.":"The chat works, but channel publishing has not been verified.";
+  return ru?verified?"Работает. Доступ к личному чату владельца подтверждён; фактическая доставка подтверждается после отправки. Напишите «Отправь: текст».":"Чат работает, но отправка владельцу сейчас недоступна.":verified?"Working. The owner's private chat is verified; delivery is confirmed only after sending.":"The chat works, but private delivery is currently unavailable.";
+ },
+ async execute(owner:string,kind:CreatorChatKind,proposal:CreatorProposal,request:Request,operationId:string):Promise<CreatorActionResult>{
+  request.signal.throwIfAborted();
+  if(proposal.type==="telegram"&&kind!=="poll"&&kind===proposal.kind){
+   const draft=await deps.draft(owner,kind,proposal.text,operationId);
+   const preview=await call(deps.telegram,request,"/api/creator/telegram",{action:"preview",kind,draftId:draft.id});
+   if(preview.body.ok!==true||preview.body.text!==proposal.text||preview.body.destinationType!==(kind==="idea"?"private":"channel")||typeof preview.body.confirmationToken!=="string")return {state:"rejected"};
+   request.signal.throwIfAborted();
+   const sent=await call(deps.telegram,request,"/api/creator/telegram",{action:"publish",kind,draftId:draft.id,confirm:true,confirmationToken:preview.body.confirmationToken});
+   if(sent.body.ok===true&&sent.body.destinationType===preview.body.destinationType&&sent.body.destinationLabel===preview.body.destinationLabel&&Number.isSafeInteger(sent.body.messageId)&&sent.body.messageId>0&&typeof sent.body.publishedAt==="string"&&Number.isFinite(Date.parse(sent.body.publishedAt)))return {state:"sent",messageId:sent.body.messageId};
+   const code=sent.body.code;
+   if(["telegram_rejected","telegram_auth_invalid","telegram_destination_unavailable","telegram_permission_missing","telegram_check_unavailable","telegram_confirmation_invalid","creator_forbidden","creator_auth_required","telegram_not_configured"].includes(code))return {state:"rejected"};
+   return {state:"unconfirmed"};
+  }
+  if(proposal.type==="poll"&&kind==="poll"){
+   const expected={title:proposal.title,options:proposal.options,kind:proposal.kind,delivery:proposal.delivery};
+   const result=await call(deps.polls,request,"/api/creator/polls",{action:"draft",requestId:operationId,...expected});
+   if(result.body.ok!==true||result.body.poll?.id!==operationId||result.body.poll?.status!=="draft")return {state:"rejected"};
+   request.signal.throwIfAborted();
+   const publish=await call(deps.polls,request,"/api/creator/polls",{action:"publish",id:operationId,confirmed:true,expected});
+   if(publish.body.ok===true&&publish.body.poll?.id===operationId&&publish.body.poll?.status==="published")return {state:"published",pollId:operationId};
+   return publish.status>=500?{state:"unconfirmed",pollId:operationId}:{state:"drafted",pollId:operationId};
+  }
+  return {state:"rejected"};
+ }
+});
+export const creatorChatActions=makeCreatorChatActions({telegram:handleCreatorTelegram,polls:handleCreatorPollRequest,draft:saveDraft});
