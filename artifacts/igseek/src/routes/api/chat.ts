@@ -1,6 +1,7 @@
 import { creatorAccessForUser } from "../../lib/creator-access";
 import { creatorChatRoleContext, creatorLaneInstruction } from "../../lib/creator-chat-contract";
 import { serveCreatorChats, CreatorChatError } from "../../lib/creator-chats-server";
+import { creatorChatActions } from "../../lib/creator-chat-actions";
 import { acceptRecommendation, declinesTabRecommendations, explicitlyRequestsTab, recommendationTool, recommendedTabFor } from "@/lib/tab-recommendation";
 import { serveCanon } from "../../lib/canon-server";
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
@@ -1122,7 +1123,7 @@ export async function handleCreatorChatsRequest(request:Request):Promise<Respons
   return serveCreatorChats(request,async(kind,user,history,req)=>{
     const last=history.at(-1)?.content||"";
     const blocked=history.map(m=>checkContent(m.content)).find(m=>m.blocked);
-    if(blocked?.blocked)return refusalMessage(blocked.category,/[а-яё]/i.test(last)?"ru":"en");
+    if(blocked?.blocked)return JSON.stringify({reply:refusalMessage(blocked.category,/[а-яё]/i.test(last)?"ru":"en"),proposal:null});
     if(history.some(m=>isChinaSensitive(m.content)))throw new CreatorChatError(400,"Invalid message");
     const apiKey=getAiKeysApiKey();
     if(!apiKey)throw new CreatorChatError(503,"Model unavailable");
@@ -1131,14 +1132,14 @@ export async function handleCreatorChatsRequest(request:Request):Promise<Respons
     signal.throwIfAborted();
     try{
       const upstream=await callKeyVault24DeepSeek(apiKey,getAiKeysBaseUrl(),[
-        {role:"system",content:buildEffectiveWorkspacePrompt("universal","chat")+"\n\n"+creatorLaneInstruction(kind)},
-        ...history.map(m=>({role:m.role,content:m.content})),
+        {role:"system",content:creatorLaneInstruction(kind)},
+        ...history.map(m=>({role:m.role,content:m.role==="assistant"&&m.proposal?JSON.stringify({reply:m.content,proposal:m.proposal}):m.content})),
       ],null,"instinct",false,0,undefined,false,false,{signal,headerTimeoutMs:24_000,tier:tier.isUltra?"ultra":tier.isPro?"pro":"free",effort:"low",nonStreaming:true,plainText:true});
       const answer=await readSourceAnswer(upstream);
       signal.throwIfAborted();
       return answer;
     }catch{throw new CreatorChatError(502,"Draft response unavailable");}
-  });
+  },creatorChatActions);
 }
 
 // The only input to this shared exchange is the bundled file. No account,
