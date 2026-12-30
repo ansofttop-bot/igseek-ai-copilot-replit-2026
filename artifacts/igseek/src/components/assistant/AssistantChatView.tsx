@@ -1,7 +1,7 @@
 import {admitTool,displayToolPlan} from "@/lib/tool-tier-ui";
 import { hasDeviceBridge } from "@/lib/device";
 import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneIntent, phoneOnly, phonePrefix } from "@/lib/phone-apps";
-import { runPhoneTurn } from "@/lib/phone-app-client";
+import { resolvePhoneAppIntent, runPhoneTurn } from "@/lib/phone-app-client";
 import { actionBudgetText, type ActionBudget } from "@/lib/phone-action-budget";
 import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
@@ -335,6 +335,7 @@ function AssistantThreadView({
   }, [foxState]);
   const [foxDetail, setFoxDetail] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const resolvingPhone = useRef(false);
   const active = useRef<{ id: string; controller: AbortController; background?: boolean; actionScope?:string } | null>(null);
   useLayoutEffect(() => () => {
     const request = active.current;
@@ -497,7 +498,17 @@ function AssistantThreadView({
     async (overridePrompt?: string, retryId?: string) => {
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
-      const phone = !retryId && phoneIntent(text);
+      if (resolvingPhone.current) return;
+      let phone = !retryId && phoneIntent(text);
+      let phoneGoal = text;
+      if (!phone && !retryId && !reference && !sources.length && hasDeviceBridge() && !phoneCapabilityIntent(text)) {
+        const ownerAtResolution=auth.currentUser;
+        resolvingPhone.current=true;
+        try {
+          if (await resolvePhoneAppIntent(text)) { phone=true; phoneGoal=phonePrefix()+text; }
+        } finally { resolvingPhone.current=false; }
+        if (routeRef.current!==routeScope || active.current || auth.currentUser!==ownerAtResolution) return;
+      }
       const phoneInfo = !phone && !reference && !sources.length && phoneCapabilityIntent(text);
       if (phone && (reference || sources.length)) {
         toast.info(isEn ? "Send a phone request without files or a reference." : "Отправьте запрос к телефону без файлов и опоры.");
@@ -609,7 +620,7 @@ function AssistantThreadView({
           const current = () => active.current?.controller === controller && routeRef.current === routeScope &&
             !!owner && owner.uid === uid && auth.currentUser === owner && !owner.isAnonymous;
           const content = await runPhoneTurn({
-            goal: text, en: isEn, signal: controller.signal, current,
+            goal: phoneGoal, en: isEn, signal: controller.signal, current,
             status: detail => {
               if (!current()) return;
               setFoxDetail(detail);
@@ -627,7 +638,7 @@ function AssistantThreadView({
                 method:"POST", cache:"no-store", credentials:"same-origin", redirect:"error", signal,
                 headers:{"content-type":"application/json", authorization:"Bearer " + token,
                   ...(proof ? {"x-igseek-sub-proof":proof} : {})},
-                body:JSON.stringify({workspace:"assistant", threadId, goal:text, screen,
+                body:JSON.stringify({workspace:"assistant", threadId, goal:phoneGoal, screen,
                   model:model === "chat" || model === "f1" ? model : "instinct", effort:isPro ? effort : "low",
                   ...(isUltra && ultraModel ? {ultraModel} : {})}),
               });

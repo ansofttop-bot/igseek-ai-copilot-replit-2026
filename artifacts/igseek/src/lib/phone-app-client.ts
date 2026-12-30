@@ -1,5 +1,5 @@
 import { deviceRequest, hasDeviceBridge } from "./device.ts";
-import { phoneFrame, phoneOnly, phoneProposal, type PhoneFrame } from "./phone-apps.ts";
+import { phoneAppCandidate, phoneFrame, phoneOnly, phoneProposal, type PhoneFrame } from "./phone-apps.ts";
 import { PhonePlanError, phonePlanError, readActionBudget, type ActionBudget } from "./phone-action-budget.ts";
 
 type PhoneTurn = {
@@ -9,6 +9,13 @@ type PhoneTurn = {
   budget?: (value: ActionBudget | undefined) => void;
   plan: (screen: PhoneFrame, signal: AbortSignal) => Promise<Response>;
 };
+
+// Only query the native launcher for a concrete task. No list is returned to the model.
+export async function resolvePhoneAppIntent(goal: string): Promise<boolean> {
+  if (!hasDeviceBridge() || !phoneAppCandidate(goal)) return false;
+  const reply = await deviceRequest("phoneResolve", {goal}).result;
+  return reply.status === "matched";
+}
 
 // The long-lived request belongs to one WebView document. Native UI is the only source of
 // approved screen frames. A model proposal never counts as an execution receipt.
@@ -51,13 +58,13 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, p
     check();
     if (ack.status !== "ok") throw Error("Step rejected");
     waiting = false;
-    status(say("Проверьте ответ на панели IGseek.", "Review the result in the IGseek panel."));
+    status(say("Android принял шаг. Проверяю результат…", "Android received the step. Checking the result…"));
   }
 
   check();
   signal.addEventListener("abort", stop, {once:true});
   try {
-    status(say("Выберите приложение на телефоне.", "Choose an app on your phone."));
+    status(say("Определяю приложение на телефоне…", "Locating the app on your phone…"));
     const reply = await deviceRequest("phoneStart", {session, goal}, packet => {
       void onScreen(packet).catch(err => {
         if (requests.signal.aborted) return;
@@ -85,6 +92,7 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, p
         throw Error(failed);
       case "timeout": stop(); return say("Время сеанса истекло.", "The phone session expired.");
       case "busy": return say("Разблокируйте IGseek и завершите предыдущий сеанс.", "Unlock IGseek and finish the previous session.");
+      case "protected": return say("Приложение или экран недоступны для автоматического анализа Android.", "Android does not expose this app or screen for automatic inspection.");
       case "unavailable": return say("Нет доступных приложений для запуска.", "No apps are available to launch.");
       default: throw Error(failed);
     }

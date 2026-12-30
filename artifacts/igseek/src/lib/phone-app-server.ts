@@ -25,7 +25,7 @@ const instructions = [
   "Answer from visible evidence in the user's language. If unclear, unavailable, already complete, unsafe or purely asking about content, use {\"op\":\"answer\",\"text\":\"...\"} (plain text up to 2000 characters).",
   "Only when needed for the explicit goal suggest ONE action listed in a row's actions. Use the exact integer id from that row.",
   "Allowed forms: {\"op\":\"tap\",\"id\":0}, {\"op\":\"forward\",\"id\":0}, {\"op\":\"backward\",\"id\":0}, {\"op\":\"type\",\"id\":0,\"text\":\"literal substring of goal\"}.",
-  "Type replaces field contents. Never copy text from the screen into a field. Do not repeat an accepted step or claim execution. The user must confirm each proposal on the phone.",
+  "Type replaces field contents. Never copy text from the screen into a field. Do not repeat an accepted step or claim execution. Routine navigation is executed locally when the user requested it; the device may require confirmation for consequential actions. After opening or navigating, inspect the next frame and return an answer only once the visible result satisfies the goal. Do not stop at installing or launching the app if the goal asks to navigate inside it.",
 ].join("\n");
 
 type Dispatch = (key: string, messages: {role:"system"|"user"; content:string}[], model:UiModel,

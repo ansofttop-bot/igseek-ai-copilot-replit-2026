@@ -66,6 +66,7 @@ internal class DeviceBridge(private val activity: AppCompatActivity) {
             val request = Request(data, reply)
             try {
                 when (data.optString("action")) {
+                    "phoneResolve" -> request.send(if (phone.resolve(data.optString("goal"))) "matched" else "unmatched")
                     "phoneStart", "phoneStep", "phoneStop" -> phone.receive(data, request::send)
                     "permission" -> request.send(notifications.permission())
                     "requestPermission" -> {

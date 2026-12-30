@@ -2,6 +2,7 @@ package com.igseek.app
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
@@ -117,6 +118,31 @@ class PhoneAppTest {
         assertFalse(matches("Launch WhatsApp", "App"))
         assertTrue(matches("Открой «Телефон» и проверь вызовы", "Телефон"))
         assertTrue(matches("На телефоне: запусти Telegram", "Telegram"))
+    }
+
+    @Test fun resolvesAliasesAndAnyInstalledAppWithoutPicker() {
+        val telegram = "Telegram" to ComponentName("org.telegram.messenger", "Launch")
+        val whatsapp = "WhatsApp" to ComponentName("com.whatsapp", "Launch")
+        val arbitrary = "MyTracker" to ComponentName("com.example.tracker", "Start")
+        val telegramX = "Telegram X" to ComponentName("org.thunderdog.challegram", "Main")
+        val apps = listOf(telegram, whatsapp, arbitrary, telegramX)
+        assertEquals(listOf(telegram), PhoneAppSession.bestMatches("В тг открой любой чат", apps))
+        assertEquals(listOf(telegram), PhoneAppSession.bestMatches("Открой телеграмм и найди WhatsApp", apps))
+        assertEquals(listOf(arbitrary), PhoneAppSession.bestMatches("В MyTracker открой задачу", apps))
+        assertEquals(listOf(telegramX), PhoneAppSession.bestMatches("Открой Telegram X", apps))
+        assertTrue(PhoneAppSession.openOnly("Открой телеграмм", telegram.first, telegram.second.packageName))
+        assertTrue(PhoneAppSession.openOnly("IGseek Action: Открой MyTracker", arbitrary.first, arbitrary.second.packageName))
+        assertFalse(PhoneAppSession.openOnly("В тг открой любой чат", telegram.first, telegram.second.packageName))
+        assertFalse(PhoneAppSession.openOnly("Открой Telegram и зайди в чат", telegram.first, telegram.second.packageName))
+    }
+
+    @Test fun ordinaryNavigationRunsWithoutConfirmation() {
+        val row = PhoneRow("Чат Анна", "View", listOf("tap"), Rect(), "chat_cell", "0", null)
+        assertFalse(PhoneAppSession.requiresConfirmation(PhoneAction("tap",0,""), row))
+        assertFalse(PhoneAppSession.requiresConfirmation(PhoneAction("forward",0,""), row))
+        assertFalse(PhoneAppSession.requiresConfirmation(PhoneAction("type",0,"поиск"), row))
+        assertTrue(PhoneAppSession.requiresConfirmation(PhoneAction("tap",0,""), row.copy(label="Отправить")))
+        assertTrue(PhoneAppSession.requiresConfirmation(PhoneAction("tap",0,""), row.copy(label="Send",viewId="app:id/send_button")))
     }
 
     @Test fun noArbitraryTextOrUnreviewedCommands() {

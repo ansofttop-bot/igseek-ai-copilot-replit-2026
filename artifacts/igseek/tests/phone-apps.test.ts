@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
+import { phoneAppCandidate, phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
 import { readActionBudget, actionBudgetText, phonePlanError } from "../src/lib/phone-action-budget.ts";
 import { runPhoneTurn } from "../src/lib/phone-app-client.ts";
 import { assistantContext } from "../src/lib/assistant-stream.ts";
@@ -19,13 +19,22 @@ test("phone intent handles natural commands without taking over browser, files o
   assert.equal(phonePrefix(), "IGseek Action: ");
   for (const prompt of [phonePrefix() + "открой Мой дневник", goal, "Открой мне там приложение звонки, посмотри номер", "Покажи журнал звонков",
     "Посмотри последние звонки", "Зайди в WhatsApp", "Открой Telegram и найди в нём Сашу", "Открой Яндекс Музыку",
-    "Проверь сообщения в Telegram", "Проанализируй экран телефона", "На телефоне: открой Мой дневник",
+    "В тг открой любой чат", "В Telegram открой любой чат", "Проверь сообщения в Telegram", "Проанализируй экран телефона", "На телефоне: открой Мой дневник",
     "Open Telegram and look in my chats", "Open my calculator", "Inspect the app on my phone", "/phone Open Foo"])
     assert.equal(phoneIntent(prompt), true, prompt);
   for (const prompt of ["Как открыть Telegram?", "Открой в браузере Telegram", "Открой https://example.org",
     "Открой Разбор намерения", "Найди информацию о телефоне", "Open the terminal", "Не открывай приложение",
     "Напиши приложение для Android", "Объясни, как работает камера", "Проверь сообщения в Gmail", "Открой задачу по файлам"])
     assert.equal(phoneIntent(prompt), false, prompt);
+});
+
+test("installed app lookup supports arbitrary labels without auto-routing unrelated requests",()=>{
+  for(const text of ["В тг открой любой чат","В Slack открой канал","Открой МойТрекер","В Tasker нажми на задачу","Найди заметку в Obsidian"])
+    assert.equal(phoneAppCandidate(text),true,text);
+  for(const text of ["Что ты умеешь?","Найди информацию о Telegram","Открой сайт в браузере","Открой https://example.com"])
+    assert.equal(phoneAppCandidate(text),false,text);
+  assert.equal(phoneIntent("В тг открой любой чат"),true);
+  assert.equal(phoneIntent("В Slack открой канал"),false); // resolved locally by Android
 });
 
 test("Assistant knows Action in Android, web and unknown platform without starting a session", () => {
@@ -57,7 +66,8 @@ test("Assistant knows Action in Android, web and unknown platform without starti
 
 test("only reviewed, bounded screen rows and supported actions can be proposed", () => {
   assert.deepEqual(phoneFrame(screen), screen);
-  for (const invalid of [{...screen, raw:"secret"}, {...screen, rows:[]}, {...screen, steps:6},
+  assert.deepEqual(phoneFrame({...screen,steps:12}), {...screen,steps:12});
+  for (const invalid of [{...screen, raw:"secret"}, {...screen, rows:[]}, {...screen, steps:1000},
     {...screen, rows:[{...screen.rows[0], screenshot:"data:"}]}, {...screen, rows:[screen.rows[2]]},
     {...screen, rows:[{...screen.rows[0], actions:["launch"]}]}]) assert.equal(phoneFrame(invalid), null);
   const good = [{op:"type",id:0,text:"яблоки"},{op:"tap",id:2},{op:"forward",id:1},{op:"backward",id:1},{op:"answer", text:"Показаны заметки."}];

@@ -47,6 +47,12 @@ class ChromeTest {
                     clean_slate_v6:'1', lang:'en', theme:'dark', accent:'default', has_logged_in:'1',
                     local_user:JSON.stringify({uid:'local_test',displayName:'Test',email:'test@example.invalid',token:'local_token_test'})
                 })) localStorage.setItem('igseek:'+k, v);
+                // Wave has moved to Pro; this is a fixture-only entitlement for the UI test.
+                localStorage.setItem('igseek:sub_cache_v1:local_test', JSON.stringify({
+                    subscription:{plan:'pro',isPro:true,isUltra:false,status:'active',startedAt:new Date().toISOString(),
+                        expiresAt:new Date(Date.now()+86400000).toISOString(),durationDays:30,daysLeft:1,lastKeyId:'fixture'},
+                    cachedAt:Date.now()
+                }));
                 </script>
             """.trimIndent()
             val html = index.replace("<head>", "<head>$bootstrap")

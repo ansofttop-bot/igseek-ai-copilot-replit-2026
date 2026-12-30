@@ -16,8 +16,8 @@ export function phoneCapabilityAnswer(en: boolean, android: boolean): string {
     : "Да. IGseek Action умеет открывать установленные Android-приложения, анализировать их видимый интерфейс и по вашему запросу нажимать кнопки, вводить текст и прокручивать экран.";
   if (!android) return overview + "\n\n" + phoneOnly(en);
   return overview + (en
-    ? "\n\nTry «Open Telegram» or choose IGseek Action in the Assistant tools. Select an app and, if requested, enable IGseek Action in Android Accessibility. The app will show you the proposed steps for confirmation."
-    : "\n\nПопробуйте «Открой Telegram» или выберите IGseek Action в инструментах Ассистента. Выберите приложение и, если понадобится, включите IGseek Action в специальных возможностях Android. Предложенные действия подтверждаются на телефоне.");
+    ? "\n\nTry «Open Telegram» or choose IGseek Action in the Assistant tools. Enable IGseek Action in Android Accessibility once if requested. In the updated APK, routine navigation is performed automatically; protected or consequential actions may require confirmation."
+    : "\n\nПопробуйте «Открой Telegram» или выберите IGseek Action в инструментах Ассистента. При необходимости один раз включите IGseek Action в специальных возможностях Android. В обновлённом APK обычные переходы выполняются автоматически; защищённые и значимые действия могут требовать подтверждения.");
 }
 
 // A capability question isn't a request to start a session. Concrete commands
@@ -38,17 +38,32 @@ export function phoneProductContext(workspace: unknown, device: unknown): string
       : device === "web"
         ? "The current client is web/PWA, with no Android device bridge. Say the function is available only in the IGseek AI Android app."
         : "The current platform is unknown. Explain how to use IGseek Action in the Android app; do not assume the native bridge or permissions are active.";
-  return "IGseek product capability: IGseek Action exists in the Assistant on the Android APK. It opens installed apps, inspects visible accessibility interface and proposes supported taps, text entry and scrolling for the user's task. Steps are confirmed in Android; it does not automatically have phone-wide data or system control. Do not say it lacks all Android app interaction. Free: 10 active agent minutes/day; Pro: 3 active hours/day; Ultra: no daily time limit. " + platform + " A normal text reply is not an execution receipt.";
+  return "IGseek product capability: IGseek Action exists in the Assistant on the Android APK. It opens installed apps, inspects visible accessibility interface and performs supported taps, text entry and scrolling for the user's task. On the updated APK routine navigation runs automatically; consequential actions still require confirmation; it does not automatically have phone-wide data or system control. Do not say it lacks all Android app interaction. Free: 10 active agent minutes/day; Pro: 3 active hours/day; Ultra: no daily time limit. " + platform + " A normal text reply is not an execution receipt.";
 }
 
-const namedApp = /^(?:телеграм[а-яё]*|telegram|tg|whats\s?app|ва[тц]с?ап[а-яё]*|ютуб[а-яё]*|youtube|тикток[а-яё]*|tik\s?tok|инстаграм[а-яё]*|instagram|вконтакте|вк|vk|spotify|спотифай|discord|дискорд[а-яё]*|signal|звонк[аиов]*|телефон[ае]?|контакт[ыахов]*|галере[яюе]|камер[уае]|калькулятор[ае]?|заметк[иах]*|часы|будильник|dialer|phone|contacts|gallery|camera|calculator|notes|clock|яндекс[ .](?:музык[ауе]|карт[ыах]|такси)|google maps|play market|play store|chrome|хром|вайбер|viber|snapchat|zoom|d[еe][еe]ps[еe][еe]k|чатгпт|chatgpt)(?=$|[\s,.!?»"'])/iu;
+const namedApp = /^(?:телеграм[а-яё]*|telegram|tg|тг|whats\s?app|ва[тц]с?ап[а-яё]*|ютуб[а-яё]*|youtube|тикток[а-яё]*|tik\s?tok|инстаграм[а-яё]*|instagram|вконтакте|вк|vk|spotify|спотифай|discord|дискорд[а-яё]*|signal|звонк[аиов]*|телефон[ае]?|контакт[ыахов]*|галере[яюе]|камер[уае]|калькулятор[ае]?|заметк[иах]*|часы|будильник|dialer|phone|contacts|gallery|camera|calculator|notes|clock|яндекс[ .](?:музык[ауе]|карт[ыах]|такси)|google maps|play market|play store|chrome|хром|вайбер|viber|snapchat|zoom|d[еe][еe]ps[еe][еe]k|чатгпт|chatgpt)(?=$|[\s,.!?»"'])/iu;
+
+const leadingAppAction = /^(?:в|in|inside)\s+(.{2,85}?)\s+(?:открой(?:те)?|открыть|зайди|зайти|перейди|посмотри|проверь|прочитай|покажи|найди|нажми|введи|прокрути|напиши|open|check|read|find|tap|type|scroll|show)\s+/iu;
+const explicitAppVerb = /^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|посмотри|проверь|проанализируй|прочитай|покажи|найди|нажми|введи|прокрути|напиши|open|launch|check|inspect|read|find|tap|type|scroll|show|go to)\s+/iu;
+const stripPolite = (text: string) => text.replace(/^(?:(?:пожалуйста|(?:ты\s+)?можешь(?:\s+ли)?(?:\s+ты)?|ассистент|кицун|please|can you)[, ]+)+/iu, "");
+const browserIntent = /(?:https?:\/\/|www\.|в браузере|на сайте|in (?:the )?browser|on the website)/iu;
+
+// Unknown app names are resolved against the actual installed launcher list, on
+// the Android device, without transmitting the inventory or starting an app.
+export function phoneAppCandidate(input: string): boolean {
+  const text = stripPolite(input.trim());
+  return !browserIntent.test(text) && (leadingAppAction.test(text) || /^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|перейти|open|launch|go to)\s+/iu.test(text) || (explicitAppVerb.test(text) && /\s(?:в|на|in|inside|on)\s+/iu.test(text)));
+}
 
 // Match explicit device tasks only. Never infer permission from a website, attachment or past turn.
 export function phoneIntent(input: string): boolean {
   const text = input.trim();
   if (/^(?:igseek\s+action\s*[:—-]|\/phone(?:\s|$)|на (?:мо[её]м )?телефоне\s*[:—-]|on (?:my |the )?phone\s*[:—-])/iu.test(text)) return true;
-  if (/(?:https?:\/\/|www\.|в браузере|на сайте|in (?:the )?browser|on the website)/iu.test(text)) return false;
-  const command = text.replace(/^(?:(?:пожалуйста|(?:ты\s+)?можешь(?:\s+ли)?(?:\s+ты)?|ассистент|кицун|please|can you)[, ]+)+/iu, "");
+  if (browserIntent.test(text)) return false;
+  const command = stripPolite(text);
+  const contextual = command.match(leadingAppAction);
+  if (contextual && (namedApp.test(contextual[1].replace(/^[«"]/u,"")) ||
+    /^(?:установленном )?приложении\s+/iu.test(contextual[1]))) return true;
   const verb = /^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|перейти|посмотри|посмотреть|проверь|проверить|проанализируй|проанализировать|прочитай|прочитать|покажи|показать|найди|найти|нажми|нажать|введи|ввести|прокрути|прокрутить|напиши|написать|open|launch|check|inspect|read|find|tap|type|scroll|show|go to)\s+/iu;
   if (!verb.test(command)) return false;
   const rest = command.replace(verb, "").replace(/^(?:мне |там |пожалуйста,? |для меня |my |the )+/iu, "");
@@ -74,7 +89,7 @@ export function phoneFrame(value: unknown): PhoneFrame | null {
   if (!record(value) || Object.keys(value).length !== 5 ||
     typeof value.frame !== "string" || !/^[a-f0-9-]{36}$/i.test(value.frame) ||
     !plain(value.app, 60) || typeof value.steps !== "number" || !Number.isInteger(value.steps) ||
-    value.steps < 0 || value.steps >= 6 || (value.last !== "" && !plain(value.last, 360)) ||
+    value.steps < 0 || value.steps >= 1000 || (value.last !== "" && !plain(value.last, 360)) ||
     !Array.isArray(value.rows) || !value.rows.length || value.rows.length > 64) return null;
   for (const [i, row] of value.rows.entries()) {
     if (!record(row) || row.id !== i || !plain(row.label, 140) || !plain(row.role, 40) ||
