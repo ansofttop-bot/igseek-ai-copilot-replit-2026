@@ -7,6 +7,9 @@ export type TelegramConfig = { botToken:string; destinationId:string; destinatio
 export type PublicationKey = { ownerId:string; kind:PublicationKind; draftId:string };
 export type PublicationRecord = { state:"sending"|"sent"|"rejected"|"unconfirmed"; attemptId:string; startedAt:number; destinationHash:string; messageId?:number; publishedAt?:string };
 export type Delivery = { state:"sent"; messageId:number; publishedAt:string } | {state:"rejected"|"unconfirmed"};
+export type TelegramCheckFailure = "telegram_auth_invalid"|"telegram_destination_unavailable"|"telegram_permission_missing"|"telegram_check_unavailable";
+export type TelegramVerification = "channel_posting_verified"|"private_chat_verified";
+export type TelegramCheck = {ok:true;verification:TelegramVerification} | {ok:false;reason:TelegramCheckFailure};
 export interface TelegramLedger {
   ready():Promise<void>;
   read(key:PublicationKey):Promise<PublicationRecord|null>;
@@ -18,6 +21,7 @@ export type TelegramDependencies = {
   readDraft(ownerId:string,kind:PublicationKind,draftId:string):Promise<PublicationDraft|null>;
   config(kind:PublicationKind):TelegramConfig|undefined;
   ledger:TelegramLedger;
+  check(config:TelegramConfig):Promise<TelegramCheck>;
   deliver(config:TelegramConfig,text:string):Promise<Delivery>;
   now():number;
 };
@@ -53,7 +57,7 @@ type Confirmation = {
   v:1, actor:string, kind:PublicationKind, draftId:string, draftVersion:1,
   textDigest:string, destinationDigest:string, attemptId:string, retryOf:string|null, issued:number, expires:number,
 };
-const destinationDigest=(c:TelegramConfig)=>digest(JSON.stringify([c.destinationType,c.destinationId,c.destinationLabel]));
+const destinationDigest=(c:TelegramConfig)=>digest(JSON.stringify([c.destinationType,c.destinationId,c.destinationLabel,c.botToken.split(":",1)[0]]));
 const signature=(part:string,c:TelegramConfig)=>createHmac("sha256",c.secret).update("igseek-creator-telegram-v1:"+part).digest();
 function issue(c:TelegramConfig,key:PublicationKey,draft:PublicationDraft,now:number,retryOf:string|null){
   const payload:Confirmation={v:1,actor:key.ownerId,kind:key.kind,draftId:key.draftId,draftVersion:draft.version,
@@ -105,8 +109,28 @@ function priorError(record:PublicationRecord|null,now:number,attempt?:string){
   if(record.state==="rejected"&&record.attemptId===attempt)return error(409,"telegram_confirmation_invalid");
   return undefined;
 }
+function publicPublication(record:PublicationRecord|null,now:number){
+  if(!record)return {};
+  if(record.state==="sent"){
+    const {messageId,publishedAt}=record;
+    if(Number.isSafeInteger(messageId)&&Number(messageId)>0&&typeof publishedAt==="string"&&Number.isFinite(Date.parse(publishedAt)))
+      return {publication:{state:"sent",messageId,publishedAt}};
+    // A corrupted/non-receipted sent row must never allow retransmission.
+    return {publication:{state:"unconfirmed"}};
+  }
+  return {publication:{state:record.state==="sending"&&now-record.startedAt>30_000?"unconfirmed":record.state}};
+}
+async function safelyCheck(deps:TelegramDependencies,c:TelegramConfig):Promise<TelegramCheck>{
+  try{
+    const result=await deps.check(c);
+    if(result.ok&&result.verification!==(c.destinationType==="channel"?"channel_posting_verified":"private_chat_verified"))
+      return {ok:false,reason:"telegram_check_unavailable"};
+    return result;
+  }catch{return {ok:false,reason:"telegram_check_unavailable"};}
+}
+function failedCheck(reason:TelegramCheckFailure){return error(reason==="telegram_check_unavailable"?503:422,reason);}
 
-// No external delivery from GET or preview. Before any delivery, claim the
+// No external delivery from GET or preview; connectivity probes are read-only. Before any delivery, claim the
 // immutable draft in durable storage. A provider/network ambiguity never
 // clears the claim, even after process crash or expired confirmation.
 export function createCreatorTelegramHandler(deps:TelegramDependencies){
@@ -117,13 +141,23 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
     catch(e){const status=(e as {status?:unknown})?.status;return status===401?error(401,"creator_auth_required"):
       status===403?error(403,"creator_forbidden"):error(503,"creator_access_unavailable");}
     if(request.method==="GET"){
-      const kind=new URL(request.url).searchParams.get("kind");
-      if(kind!=="idea"&&kind!=="post")return error(400,"telegram_invalid_request");
+      const params=new URL(request.url).searchParams,kind=params.get("kind"),draftId=params.get("draftId");
+      if((kind!=="idea"&&kind!=="post")||(draftId!==null&&!UUID.test(draftId)))return error(400,"telegram_invalid_request");
       if(kind==="idea"&&!canPublishIdeas)return error(403,"creator_forbidden");
       const c=deps.config(kind);
-      if(!c||c.destinationType!==(kind==="idea"?"private":"channel"))return response(200,{available:false,reason:"telegram_not_configured"});
-      try{await deps.ledger.ready();}catch{return response(200,{available:false,reason:"telegram_storage_unavailable"});}
-      return response(200,{available:true,destinationLabel:c.destinationLabel,destinationType:c.destinationType});
+      const configured=!!c&&c.destinationType===(kind==="idea"?"private":"channel");
+      // A receipt remains readable even when the current Bot API configuration
+      // or Telegram itself is unavailable. The durable ledger is owner-bound.
+      if(!configured&&!draftId)return response(200,{available:false,reason:"telegram_not_configured"});
+      let publication={};
+      try{
+        await deps.ledger.ready();
+        if(draftId)publication=publicPublication(await deps.ledger.read({ownerId,kind,draftId}),deps.now());
+      }catch{return response(200,{available:false,reason:"telegram_storage_unavailable"});}
+      if(!configured||!c)return response(200,{available:false,reason:"telegram_not_configured",...publication});
+      const checked=await safelyCheck(deps,c);
+      if(!checked.ok)return response(200,{available:false,reason:checked.reason,...publication});
+      return response(200,{available:true,destinationLabel:c.destinationLabel,destinationType:c.destinationType,verification:checked.verification,...publication});
     }
     const b=await boundedJSON(request);
     if(!b||(b.action!=="preview"&&b.action!=="publish")||(b.kind!=="idea"&&b.kind!=="post")||
@@ -142,15 +176,19 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
       const now=deps.now(),previous=await deps.ledger.read(key);
       if(b.action==="preview"){
         const denied=priorError(previous,now);if(denied)return denied;
-        return response(200,{ok:true,text:draft.text,destinationLabel:c.destinationLabel,destinationType:c.destinationType,...issue(c,key,draft,now,previous?.state==="rejected"?previous.attemptId:null)});
+        const checked=await safelyCheck(deps,c);if(!checked.ok)return failedCheck(checked.reason);
+        return response(200,{ok:true,text:draft.text,destinationLabel:c.destinationLabel,destinationType:c.destinationType,...issue(c,key,draft,deps.now(),previous?.state==="rejected"?previous.attemptId:null)});
       }
       const confirmed=verify(b.confirmationToken,c,key,draft,now);
       if(!confirmed)return error(409,"telegram_confirmation_invalid");
       const denied=priorError(previous,now,confirmed.attemptId);if(denied)return denied;
       if(confirmed.retryOf!==(previous?.state==="rejected"?previous.attemptId:null))return error(409,"telegram_confirmation_invalid");
+      const checked=await safelyCheck(deps,c);if(!checked.ok)return failedCheck(checked.reason);
+      // The confirmation may have expired while Telegram was being checked.
+      if(!verify(b.confirmationToken,c,key,draft,deps.now()))return error(409,"telegram_confirmation_invalid");
       // Different requests can observe the same ready draft. Only this atomic
       // storage claim decides which gets the right to transmit.
-      if(!await deps.ledger.claim(key,confirmed.attemptId,now,confirmed.retryOf,confirmed.destinationDigest)){
+      if(!await deps.ledger.claim(key,confirmed.attemptId,deps.now(),confirmed.retryOf,confirmed.destinationDigest)){
         return priorError(await deps.ledger.read(key),deps.now(),confirmed.attemptId)||error(409,"telegram_publication_busy");
       }
       let delivered:Delivery={state:"unconfirmed"};
@@ -163,6 +201,50 @@ export function createCreatorTelegramHandler(deps:TelegramDependencies){
   };
 }
 
+// `getMe`, `getChat` and `getChatMember` have no send/publish side effects.
+// IDs and provider descriptions never leave this server-only function.
+export async function checkTelegramConnection(c:TelegramConfig,fetcher:typeof fetch=fetch):Promise<TelegramCheck>{
+  const failure=(reason:TelegramCheckFailure):TelegramCheck=>({ok:false,reason});
+  async function query(method:"getMe"|"getChat"|"getChatMember",body:object,denied:TelegramCheckFailure){
+    try{
+      const r=await fetcher("https://api.telegram.org/bot"+c.botToken+"/"+method,{
+        method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5_000),
+        headers:{"content-type":"application/json"},body:JSON.stringify(body),
+      });
+      const data=await readBotResponse(r);
+      if(r.ok&&data?.ok===true){const result=asObject(data.result);if(result)return {result};}
+      if([400,401,403,404].includes(r.status)&&data?.ok===false&&data.error_code===r.status)
+        return {reason:(r.status===401?"telegram_auth_invalid":denied) as TelegramCheckFailure};
+    }catch{/* No error text or token-bearing URLs are returned or logged. */}
+    return {reason:"telegram_check_unavailable" as TelegramCheckFailure};
+  }
+  const bot=await query("getMe",{},"telegram_auth_invalid");
+  if(!bot.result)return failure(bot.reason??"telegram_check_unavailable");
+  if(bot.result.is_bot!==true||!Number.isSafeInteger(bot.result.id)||String(bot.result.id)!==c.botToken.split(":",1)[0])return failure("telegram_auth_invalid");
+  const chat=await query("getChat",{chat_id:c.destinationId},"telegram_destination_unavailable");
+  if(!chat.result)return failure(chat.reason??"telegram_check_unavailable");
+  // The numeric -100… ranges overlap channels and supergroups. Never send
+  // to a chat whose type/membership only gets checked after delivery.
+  if(!Number.isSafeInteger(chat.result.id)||String(chat.result.id)!==c.destinationId||chat.result.type!==c.destinationType)return failure("telegram_destination_unavailable");
+  if(c.destinationType==="private")return {ok:true,verification:"private_chat_verified"};
+  const membership=await query("getChatMember",{chat_id:c.destinationId,user_id:bot.result.id},"telegram_permission_missing");
+  if(!membership.result)return failure(membership.reason??"telegram_check_unavailable");
+  const user=asObject(membership.result.user);
+  if(!user||user.is_bot!==true||user.id!==bot.result.id)return failure("telegram_check_unavailable");
+  if(membership.result.status!=="creator"&&!(membership.result.status==="administrator"&&membership.result.can_post_messages===true))
+    return failure("telegram_permission_missing");
+  return {ok:true,verification:"channel_posting_verified"};
+}
+async function readBotResponse(r:Response):Promise<Record<string,unknown>|undefined>{
+  if(Number(r.headers.get("content-length"))>64_000||!r.body)return;
+  const reader=r.body.getReader(), chunks:Uint8Array[]=[];let total=0;
+  try{
+    while(true){const next=await reader.read();if(next.done)break;total+=next.value.length;
+      if(total>64_000){await reader.cancel().catch(()=>{});return;}chunks.push(next.value);}
+    return asObject(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks,total))));
+  }catch{return;}finally{reader.releaseLock();}
+}
+
 export async function deliverTelegram(c:TelegramConfig,text:string,fetcher:typeof fetch=fetch):Promise<Delivery>{
   // No redirect, parse mode, media, dynamic recipients, auto retries, or paid broadcast.
   try{
@@ -171,13 +253,7 @@ export async function deliverTelegram(c:TelegramConfig,text:string,fetcher:typeo
       headers:{"content-type":"application/json"},
       body:JSON.stringify({chat_id:c.destinationId,text,link_preview_options:{is_disabled:true},allow_paid_broadcast:false}),
     });
-    if(Number(r.headers.get("content-length"))>64_000)return {state:"unconfirmed"};
-    if(!r.body)return {state:"unconfirmed"};
-    const reader=r.body.getReader(), chunks:Uint8Array[]=[];let total=0;
-    try{while(true){const next=await reader.read();if(next.done)break;total+=next.value.length;
-      if(total>64_000){await reader.cancel().catch(()=>{});return {state:"unconfirmed"};}chunks.push(next.value);}}
-    finally{reader.releaseLock();}
-    const data=asObject(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks,total))));
+    const data=await readBotResponse(r);
     const result=asObject(data?.result),chat=asObject(result?.chat);
     if(r.ok&&data?.ok===true&&result&&chat&&String(chat.id)===c.destinationId&&
       chat.type===c.destinationType&&result.text===text&&

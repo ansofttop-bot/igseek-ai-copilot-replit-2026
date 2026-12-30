@@ -35,6 +35,7 @@ function fixture(){
     rows.set(key(k),{...prior,...result});
    }
   },
+  async check(c){return {ok:true,verification:c.destinationType==="channel"?"channel_posting_verified":"private_chat_verified"};},
   async deliver(c,body){deliveries.push({destination:c.destinationId,text:body});return delivery();},
  });
  const call=async(body,actor=owner,method="POST")=>{
@@ -53,7 +54,7 @@ test("fixed config, role checks and unavailable storage fail closed before previ
  for(const [actor,code] of [["",401],["member",403],["offline",503]]){
   assert.equal((await f.call({},actor,"GET")).status,code);assert.equal((await f.call({action:"preview",kind:"post",draftId},actor)).status,code);
  }
- assert.deepEqual(await f.call({},owner,"GET"),{status:200,available:true,destinationLabel:cfg.destinationLabel,destinationType:"channel"});
+ assert.deepEqual(await f.call({},owner,"GET"),{status:200,available:true,destinationLabel:cfg.destinationLabel,destinationType:"channel",verification:"channel_posting_verified"});
  f.setConfig(undefined);assert.equal((await f.call({},owner,"GET")).available,false);assert.equal((await f.preview()).code,"telegram_not_configured");
  f.setConfig(cfg);f.setStorage(false);assert.equal((await f.preview()).code,"telegram_storage_unavailable");assert.equal(f.deliveries.length,0);
 });
@@ -74,6 +75,7 @@ test("changed draft, destination, actor, expired approval and invalid text canno
  const f=fixture(),pre=await f.preview();
  f.setDraft({...draft,text:"different"});assert.equal((await f.publish(pre.confirmationToken)).code,"telegram_confirmation_invalid");
  f.setDraft({...draft});f.setConfig({...cfg,destinationId:"-1007777777777"});assert.equal((await f.publish(pre.confirmationToken)).code,"telegram_confirmation_invalid");
+ f.setConfig({...cfg,botToken:"7654321:"+"C".repeat(36)});assert.equal((await f.publish(pre.confirmationToken)).code,"telegram_confirmation_invalid");
  f.setConfig(cfg);
  assert.equal((await f.call({action:"publish",kind:"post",draftId,confirmationToken:pre.confirmationToken,confirm:true},other)).status,404);
  f.setTime(f.getTime()+300001);assert.equal((await f.publish(pre.confirmationToken)).code,"telegram_confirmation_invalid");
