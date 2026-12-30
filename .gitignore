@@ -65,3 +65,4 @@ Thumbs.db
 *.pfx
 *.pk8
 /IGseek-Android-Signing*
+IGseek-Android-Password.txt
