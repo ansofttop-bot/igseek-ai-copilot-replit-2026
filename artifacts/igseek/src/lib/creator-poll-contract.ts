@@ -11,7 +11,8 @@ export class PollError extends Error {
 }
 export type PollKind = "choice" | "text";
 export type PollStatus = "draft" | "published" | "closed";
-export type Draft = { title: string; kind: PollKind; options: string[] };
+export type Delivery = "optional" | "required" | "notice";
+export type Draft = { delivery?: Delivery; title: string; kind: PollKind; options: string[] };
 export type Poll = Draft & {
   id: string;
   status: PollStatus;
@@ -34,6 +35,7 @@ export type Aggregate = {
 };
 export type PollDetail = Poll & { result: Aggregate | null };
 export type PollInput =
+  | { id: string; action: "ack" }
   | { id: string; action: "skip" }
   | { id: string; action: "vote"; choice: number }
   | { id: string; action: "vote"; text: string };
@@ -81,6 +83,10 @@ function draft(o: Record<string, unknown>): Draft {
       "sensitive_poll_prompt",
       "Не запрашивайте личные данные, пароли и секреты.",
     );
+  const delivery = o.delivery;
+  if (delivery !== undefined && delivery !== "optional" && delivery !== "required" && delivery !== "notice") throw malformed();
+  if (delivery === "notice" && o.kind !== "text") throw malformed();
+  const mode: Pick<Draft, "delivery"> = delivery ? { delivery } : {};
   if (o.kind !== "choice" && o.kind !== "text") throw malformed();
   if (o.kind === "text") {
     if (
@@ -88,7 +94,7 @@ function draft(o: Record<string, unknown>): Draft {
       (!Array.isArray(o.options) || o.options.length)
     )
       throw malformed();
-    return { title, kind: "text", options: [] };
+    return { ...mode, title, kind: "text", options: [] };
   }
   if (!Array.isArray(o.options) || o.options.length < 2 || o.options.length > 8)
     throw malformed();
@@ -99,12 +105,12 @@ function draft(o: Record<string, unknown>): Draft {
     options.some((v) => sensitivePrompt.test(v))
   )
     throw malformed();
-  return { title, kind: "choice", options };
+  return { ...mode, title, kind: "choice", options };
 }
 export function parseCreatorPoll(v: unknown): CreatorPollInput {
   const o = object(v);
   if (o.action === "draft") {
-    keys(o, ["action", "requestId", "title", "kind", "options"]);
+    keys(o, ["action", "requestId", "title", "kind", "options", "delivery"]);
     if (o.requestId !== undefined && !isPollId(o.requestId)) throw malformed();
     return {
       action: "draft",
@@ -115,13 +121,13 @@ export function parseCreatorPoll(v: unknown): CreatorPollInput {
   if (!isPollId(o.id)) throw malformed();
   const id = o.id.toLowerCase();
   if (o.action === "edit") {
-    keys(o, ["action", "id", "title", "kind", "options"]);
+    keys(o, ["action", "id", "title", "kind", "options", "delivery"]);
     return { action: "edit", id, ...draft(o) };
   }
   if (o.action === "publish" && o.confirmed === true) {
     keys(o, ["action", "id", "confirmed", "expected"]);
     const expected = object(o.expected);
-    keys(expected, ["title", "kind", "options"]);
+    keys(expected, ["title", "kind", "options", "delivery"]);
     return {
       action: "publish",
       id,
@@ -144,9 +150,9 @@ export function parsePollInput(v: unknown): PollInput {
   const o = object(v);
   if (!isPollId(o.id)) throw malformed();
   const id = o.id.toLowerCase();
-  if (o.action === "skip") {
+  if (o.action === "skip" || o.action === "ack") {
     keys(o, ["id", "action"]);
-    return { id, action: "skip" };
+    return { id, action: o.action };
   }
   if (o.action !== "vote") throw malformed();
   if ("choice" in o) {
@@ -202,7 +208,15 @@ export function responseBucket(
   kind: PollKind,
   options: string[],
   input: PollInput,
+  delivery: Delivery = "optional",
 ): Omit<Bucket, "count"> {
+  if (delivery === "notice") {
+    if (input.action !== "ack") throw malformed();
+    return { disposition: "vote", bucket: 0 };
+  }
+  if (input.action === "ack") throw malformed();
+  if (delivery === "required" && input.action === "skip")
+    throw new PollError(409, "answer_required", "Для этого опроса нужен ответ.");
   if (input.action === "skip") return { disposition: "skip", bucket: null };
   if (kind === "choice" && "choice" in input && input.choice < options.length)
     return { disposition: "vote", bucket: input.choice };
@@ -230,7 +244,7 @@ export function aggregateClosed(
   poll: Poll,
   buckets: readonly Bucket[],
 ): Aggregate | null {
-  if (poll.status !== "closed") return null;
+  if (poll.status !== "closed" || poll.delivery === "notice") return null;
   let voted = 0,
     skipped = 0;
   const labels =

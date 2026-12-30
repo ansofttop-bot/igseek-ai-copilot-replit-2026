@@ -74,6 +74,10 @@ test("actual creator authorization: own signed Firebase UID, explicit append-onl
  const signed=jwt(uid);
  const forged=jwt(stranger).replace(/^[^.]+\.[^.]+/,signed.split(".").slice(0,2).join("."));
  assert.equal((await get(forged)).status,401,"changing the UID invalidates the signed token");
+ assert.equal((await GET(request("profile","GET"))).status,401);
+ assert.equal((await GET(request("profile","GET",jwt(stranger)))).status,403);
+ assert.equal((await POST(request("profile","POST",jwt(stranger),{profile:{name:"Creator"}}))).status,403);
+ assert.equal((await POST(request("public","POST",signed,{profile:{name:"Creator"}}))).status,405);
  const empty={role:"member",capabilities:[]};
  for(const id of [stranger,revoked,corrupt])assert.deepEqual(await (await get(jwt(id),{"x-igseek-role":"cofounder","x-igseek-sub-proof":"fake","x-igseek-uid":uid})).json(),empty);
  wrongUid=true;assert.deepEqual(await (await get(jwt(stranger))).json(),empty);wrongUid=false;
@@ -107,4 +111,13 @@ test("actual creator authorization: own signed Firebase UID, explicit append-onl
  await assert.rejects(requireCreatorCapability(request("me","GET",signed),"creator:posts"),e=>e.status===403);
  assert.equal((await POST(request("me","POST",signed,{}))).status,405);
  assert.equal((await GET(request("consent","GET",signed))).status,405);
+});
+
+
+test("Vercel creator chat routing forwards one kind without deployment metadata", async () => {
+  for(const kind of ["post","idea","poll"]){
+    const url="https://fixture.invalid/api/index?__path=creator/chats&kind="+kind+"&hosting=preview";
+    assert.equal((await GET(new Request(url))).status,401);
+    assert.equal((await GET(new Request(url+"&kind=idea"))).status,400);
+  }
 });

@@ -19,7 +19,7 @@ export function readCreatorAccess(value: unknown): CreatorAccess | null {
   return {role: "cofounder", capabilities: creatorCapabilities.filter(c => v.capabilities && (v.capabilities as string[]).includes(c))};
 }
 
-export type ParticipantPoll = {id: string; title: string; kind: "choice" | "text"; options: string[]};
+export type ParticipantPoll = {delivery?:"optional"|"required"|"notice";id: string; title: string; kind: "choice" | "text"; options: string[]};
 const plain = (s: unknown, limit: number): s is string => typeof s === "string" && s.trim().length > 0 && s.length <= limit;
 export function readParticipantPoll(value: unknown): ParticipantPoll | null {
   if (!value || typeof value !== "object") return null;
@@ -27,9 +27,11 @@ export function readParticipantPoll(value: unknown): ParticipantPoll | null {
   if (!plain(v.id, 100) || !plain(v.title, 280) || (v.kind !== "choice" && v.kind !== "text") ||
       !Array.isArray(v.options) || !v.options.every(option => plain(option, 120)) || v.options.length > 8 ||
       (v.kind === "choice" && v.options.length < 2) || (v.kind === "text" && v.options.length !== 0)) return null;
-  return {id:v.id,title:v.title,kind:v.kind,options: v.options as string[]};
+  if(v.delivery!==undefined && v.delivery!=="notice" && v.delivery!=="required" && v.delivery!=="optional")return null;
+  if(v.delivery==="notice" && v.kind!=="text")return null;
+  return {id:v.id,title:v.title,kind:v.kind,options: v.options as string[],...(v.delivery?{delivery:v.delivery}:{})};
 }
-export function readPollReply(value: unknown, action: "skip" | "vote"): boolean {
+export function readPollReply(value: unknown, action: "skip" | "vote" | "ack"): boolean {
   if (!value || typeof value !== "object") return false;
   const v=value as Record<string, unknown>;
   return v.ok===true && (v.submitted===action || v.alreadyHandled===true && ["skip","vote"].includes(String(v.submitted))) &&

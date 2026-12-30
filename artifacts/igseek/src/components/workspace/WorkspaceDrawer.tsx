@@ -1,3 +1,4 @@
+import { useCreatorPins } from "@/components/creator/CreatorPins";
 import { useCreatorPersonalization, CREATOR_SHORTCUT_LABELS } from "@/components/creator/CreatorCustomization";
 import { orderedCreatorSections } from "@/lib/creator-personalization";
 import { Fragment, useRef, useState, type ReactNode } from "react";
@@ -74,6 +75,7 @@ export function WorkspaceDrawer({
   children,
 }: DrawerProps) {
   const t = useT();
+  const pins = useCreatorPins(close);
   const personal = useCreatorPersonalization()?.appearance ?? null;
   const personalSections=orderedCreatorSections(sections,personal);
   const [selectedProject, setSelectedProject] = useState("");
@@ -90,6 +92,7 @@ export function WorkspaceDrawer({
   };
   return (
     <>
+    {pins.dialog}
     {desktop && active === "chat" && history && openDrawer && (
       <aside className="ig-chat-rail" aria-label={t("Workspace navigation")}>
         <div className="ig-chat-rail-brand"><Brand /></div>
@@ -108,6 +111,7 @@ export function WorkspaceDrawer({
             ))}
           </nav>
           {personal?.shortcuts.length ? <div className="ig-creator-shortcuts" role="group" aria-label={t("Quick shortcuts")}>{personal.shortcuts.map(id=><button type="button" className="rounded-lg border border-border px-2 text-xs" key={id} onClick={()=>{go(id);}}>{t(CREATOR_SHORTCUT_LABELS[id])}</button>)}</div> : null}
+          {pins.buttons}
           <div className="ig-chat-rail-history">
             <h2>{t("Chats")}</h2>
             <button type="button" title={t("More")} aria-label={t("Chats") + " · " + t("More")} onClick={openDrawer}>
@@ -202,6 +206,7 @@ export function WorkspaceDrawer({
               </nav>
             )}
             {!searching && personal?.shortcuts.length ? <div className="ig-creator-shortcuts" role="group" aria-label={t("Quick shortcuts")}>{personal.shortcuts.map(id=><button type="button" className="rounded-lg border border-border px-2 text-xs" aria-current={active===id?"page":undefined} key={id} onClick={()=>{close();go(id);}}>{t(CREATOR_SHORTCUT_LABELS[id])}</button>)}</div> : null}
+            {!searching && pins.buttons}
             {history ? (
               <ChatHistory
                 {...history}

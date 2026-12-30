@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import {Vote} from "lucide-react";
+import {Bell,Vote} from "lucide-react";
 import {auth} from "@/lib/firebase";
 import {useLang} from "@/lib/i18n";
 import {creatorRequest,CreatorRequestError,isCurrentCreatorOwner} from "./creator-request";
@@ -9,7 +9,7 @@ import {creatorCopy} from "./creator-copy";
 import "./creator.css";
 
 export function PollPrompt({ownerId}:{ownerId:string|null}) {
-  const c=creatorCopy[useLang()];
+  const lang=useLang(),c=creatorCopy[lang],ru=lang==="ru";
   const [snapshot,setSnapshot]=useState<{owner:string;poll:ParticipantPoll}|null>(null);
   const [choice,setChoice]=useState<number|null>(null),[answer,setAnswer]=useState("");
   const [working,setWorking]=useState(false),[error,setError]=useState(false);
@@ -37,7 +37,9 @@ export function PollPrompt({ownerId}:{ownerId:string|null}) {
     });
     return()=>{initial?.abort();request.current?.abort();stop();};
   },[ownerId]);
-  const submit=async(action:"skip"|"vote")=>{
+  const required=poll?.delivery==="required",notice=poll?.delivery==="notice";
+  const submit=async(action:"skip"|"vote"|"ack")=>{
+    if((action==="skip"&&required)||notice!==(action==="ack"))return;
     if(!poll||!ownerId||lock.current||!isCurrentCreatorOwner(ownerId))return;
     if(action==="vote"&&(poll.kind==="choice"?choice===null:!answer.trim()))return;
     lock.current=true;setWorking(true);setError(false);
@@ -46,10 +48,13 @@ export function PollPrompt({ownerId}:{ownerId:string|null}) {
       const result=await creatorRequest(ownerId,"/api/polls",{method:"POST",signal:abort.signal,body:{
         id:poll.id,action,...(action==="vote"?(poll.kind==="choice"?{choice}:{text:answer.trim()}):{})}});
       if(!readPollReply(result,action))throw new Error("Invalid response");
-      if(!abort.signal.aborted)setSnapshot(null);
+      if(!abort.signal.aborted){
+        setSnapshot(null);
+        await refresh(ownerId,abort.signal);
+      }
     }catch(e){
       if(!abort.signal.aborted){
-        if(e instanceof CreatorRequestError&&e.status===409){
+        if(e instanceof CreatorRequestError&&[404,409].includes(e.status)){
           try{await refresh(ownerId,abort.signal);}catch{if(!abort.signal.aborted)setError(true);}
         }else setError(true);
       }
@@ -60,12 +65,12 @@ export function PollPrompt({ownerId}:{ownerId:string|null}) {
     <Dialog.Portal>
       <Dialog.Overlay className="ig-creator-overlay"/>
       <Dialog.Content className="ig-creator-dialog ig-creator-poll" data-creator-poll
-        onPointerDownOutside={e=>e.preventDefault()} onEscapeKeyDown={e=>{e.preventDefault();if(!working)void submit("skip");}}>
-        <div className="ig-creator-symbol"><Vote size={22} aria-hidden="true"/></div>
-        <Dialog.Title className="ig-creator-section-title">{c.poll}</Dialog.Title>
+        onPointerDownOutside={e=>e.preventDefault()} onEscapeKeyDown={e=>{e.preventDefault();if(!working&&!required&&!notice)void submit("skip");}}>
+        <div className="ig-creator-symbol">{notice?<Bell size={22} aria-hidden/>:<Vote size={22} aria-hidden/>}</div>
+        <Dialog.Title className="ig-creator-section-title">{notice?(ru?"Уведомление":"Announcement"):required?(ru?"Обязательный опрос":"Required survey"):c.poll}</Dialog.Title>
         <Dialog.Description dir="auto">{poll.title}</Dialog.Description>
-        <form className="ig-creator-poll-form" onSubmit={e=>{e.preventDefault();void submit("vote");}}>
-          {poll.kind==="choice"?<fieldset>
+        <form className="ig-creator-poll-form" onSubmit={e=>{e.preventDefault();void submit(notice?"ack":"vote");}}>
+          {notice?null:poll.kind==="choice"?<fieldset>
             <legend className="sr-only">{c.answer}</legend>
             {poll.options.map((option,i)=><label key={i} className="ig-creator-option">
               <input type="radio" name={"creator-poll-"+poll.id} checked={choice===i} disabled={working} onChange={()=>setChoice(i)}/><span dir="auto">{option}</span>
@@ -74,8 +79,8 @@ export function PollPrompt({ownerId}:{ownerId:string|null}) {
             <p className="ig-creator-note">{c.pollNote}</p></>}
           {error&&<p role="alert" className="ig-creator-status">{c.pollError}</p>}
           <div className="ig-creator-actions">
-            <button type="button" onClick={()=>void submit("skip")} className="ig-creator-secondary" disabled={working}>{c.skip}</button>
-            <button type="submit" className="ig-creator-primary" disabled={working||(poll.kind==="choice"?choice===null:!answer.trim())}>{working?c.loading:c.sendVote}</button>
+            {!required&&!notice&&<button type="button" onClick={()=>void submit("skip")} className="ig-creator-secondary" disabled={working}>{c.skip}</button>}
+            <button type="submit" className="ig-creator-primary" disabled={working||!notice&&(poll.kind==="choice"?choice===null:!answer.trim())}>{working?c.loading:notice?(ru?"Понятно":"Got it"):c.sendVote}</button>
           </div>
         </form>
       </Dialog.Content>

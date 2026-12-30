@@ -34,3 +34,15 @@ test('upload checks MIME, size and raster magic before any browser decoder',asyn
  await assert.rejects(encodeCreatorImage(new File(['<svg>abc</svg>'],'renamed.png',{type:'image/png'}),'avatar'));
  await assert.rejects(encodeCreatorImage(new File([new Uint8Array(5*1024*1024+1)],'big.png',{type:'image/png'}),'wallpaper'));
 });
+
+test("public profile has no private appearance or identity/medal overrides",async ()=>{
+ const {initialProfile,readCreatorProfile}=await import("../src/lib/creator-profile.ts");
+ const profile={...initialProfile,name:"Команда",color:"#205bfe",bio:"Тест"};
+ assert.deepEqual(readCreatorProfile(profile),profile);
+ for(const patch of [{uid:"someone"},{medal:true},{wallpaper:"x"},{color:"red"},{emoji:"https://example.com/o.png"},{status:"data:image/svg+xml;base64,abc"},{name:"  "}]){
+   assert.equal(readCreatorProfile({...profile,...patch}),null);
+ }
+ const privateStyle=normalize({...defaults(),foxColor:"#AA00FF",accent:"#123456"});
+ assert.equal(privateStyle.foxColor,"#aa00ff");assert.equal(privateStyle.accent,"#123456");
+ assert.equal(normalize({foxColor:"url(x)"}).foxColor,null);
+});

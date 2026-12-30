@@ -1,0 +1,28 @@
+.ig-author-public,.ig-author-edit,.ig-author-card{min-width:0;box-sizing:border-box;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.ig-author-public{margin:8px 0 16px}
+.ig-author-public summary,.ig-author-head,.ig-author-name,.ig-author-card footer,.ig-author-colors,.ig-author-asset,.ig-author-asset label{display:flex;align-items:center;gap:10px}
+.ig-author-public summary{width:fit-content;max-width:100%;padding:8px 0;cursor:pointer;list-style:none;min-height:44px}
+.ig-author-public summary::-webkit-details-marker{display:none}
+.ig-author-public summary span{font-size:12px;opacity:.76}
+.ig-author-public svg,.ig-author-card svg{flex:none}
+.ig-author-public[open] summary svg:last-child{transform:rotate(180deg)}
+.ig-author-card{display:grid;gap:14px;padding:20px;max-width:480px;border:1px solid #80808044;border-radius:20px}
+.ig-author-head>div,.ig-author-name strong{min-width:0}
+.ig-author-card .ig-author-avatar{display:grid;place-items:center;flex:none;width:58px;height:58px;object-fit:cover;background:#ffffff40;font-size:24px;font-weight:600;border-radius:50%}
+.ig-author-name{font-size:18px;line-height:1.2}
+.ig-author-name img,.ig-author-public summary img{width:22px;height:22px;border-radius:6px;object-fit:contain}
+.ig-author-status{max-height:34px;max-width:100%;width:auto;margin-top:5px;border-radius:5px}
+.ig-author-card footer{font-size:12px;font-weight:600;border-top:1px solid color-mix(in srgb,currentColor 22%,transparent);padding-top:12px}
+.ig-author-edit{display:grid;gap:12px;border-top:1px solid var(--creator-line);margin-top:24px;padding-top:20px}
+.ig-author-edit h3{font-size:18px;font-weight:650}
+.ig-author-edit p{color:var(--creator-muted)}
+.ig-author-edit>label,.ig-author-colors label{display:grid;gap:5px;min-width:0}
+.ig-author-edit input[type=text]{min-width:0;width:100%;color:inherit;background:var(--creator-tile);border:1px solid var(--creator-line);border-radius:12px;padding:10px;font-size:16px}
+.ig-author-colors{gap:20px;flex-wrap:wrap}
+.ig-author-wheel{height:124px;width:124px;cursor:crosshair;touch-action:none;border-radius:50%;background:radial-gradient(closest-side,white,transparent),conic-gradient(red,#ff0,lime,cyan,blue,magenta,red)}
+.ig-author-colors input{width:65px;height:44px;cursor:pointer}
+.ig-author-asset{justify-content:space-between;border-bottom:1px solid var(--creator-line)}
+.ig-author-asset label{min-height:44px;position:relative;cursor:pointer;flex:1}
+.ig-author-asset input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.ig-author-asset label:focus-within{outline:2px solid currentColor}
+.ig-author-asset button{display:grid;place-items:center;width:44px;height:44px}

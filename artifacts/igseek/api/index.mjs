@@ -237,6 +237,8 @@ const routes = {
   '/api/creator/stats': handlers.handleCreatorStatsRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
   '/api/creator/telegram': handlers.handleCreatorTelegram,
+  '/api/creator/profile': handlers.handleCreatorProfile,
+  '/api/creator/public': handlers.handlePublicCreator,
   '/api/creator/me': handlers.handleCreatorMe,
   '/api/creator/consent': handlers.handleCreatorConsent,
   ...(typeof handlers.handleAssistantRequest === 'function'
@@ -261,6 +263,14 @@ async function dispatch(request) {
     // infrastructure/access query metadata; none of those fields authorize
     // Space operations. Retain duplicates for the handler to reject.
     const spaceRoute = path === '/api/space';
+    // Hosting rewrites can append routing and preview parameters. Only
+    // forward the requested lane, retaining duplicates for strict validation.
+    const creatorChatRoute = path === '/api/creator/chats' && request.method === 'GET';
+    if (creatorChatRoute) {
+      for (const key of [...url.searchParams.keys()]) {
+        if (key !== 'kind') url.searchParams.delete(key);
+      }
+    }
     if (spaceRoute) {
       const allowed = new Set(['id','kind','cursor','limit','mine','review','health','library','copy','similarity','cases']);
       for (const key of [...url.searchParams.keys()]) {
@@ -279,7 +289,7 @@ async function dispatch(request) {
     if (path === '/api/photo-search' && request.method === 'GET') return handlers.handlePhotoSearch(request);
 
     const buildForwarded = () =>
-      rewrittenPath || spaceRoute
+      rewrittenPath || spaceRoute || creatorChatRoute
         ? new Request(url, {
             method: request.method,
             headers: request.headers,

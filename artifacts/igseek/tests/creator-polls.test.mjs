@@ -222,3 +222,16 @@ test("aggregate stats count only verified, active unique PG entitlements, never 
   assert.equal(stats.subscriptions.total, null);
   assert.equal(stats.subscriptions.available, false);
 });
+
+test("required answers and acknowledgement have disjoint contracts",()=>{
+  assert.throws(()=>parseCreatorPoll({action:"draft",...draft,delivery:"notice"}));
+  assert.throws(()=>parseCreatorPoll({action:"draft",...draft,delivery:true}));
+  assert.throws(()=>parsePollInput({id,action:"ack",text:"injected"}));
+  for (const kind of ["choice","text"]) {
+    assert.throws(()=>responseBucket(kind,[],{id,action:"skip"},"required"),e=>e.code==="answer_required");
+    assert.throws(()=>responseBucket(kind,[],{id,action:"ack"},"required"));
+  }
+  assert.equal(responseBucket("text",[],{id,action:"vote",text:"дизайн"},"required").bucket,0);
+  assert.throws(()=>responseBucket("text",[],{id,action:"vote",text:"no"},"notice"));
+  assert.equal(responseBucket("text",[],{id,action:"ack"},"notice").disposition,"vote");
+});

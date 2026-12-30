@@ -28,6 +28,9 @@ test(
         "utf8",
       ),
     );
+    const upgrade=await readFile(new URL("../../../docs/migrations/creator-login-v2.sql",import.meta.url),"utf8");
+    await pg.exec(upgrade);
+    await pg.exec(upgrade);
     let secret = "synthetic poll secret used only for testing";
     const store = createPostgresPollStore(
       (fn) => pg.transaction(fn),
@@ -152,5 +155,29 @@ test(
     assert.doesNotMatch(JSON.stringify(rows), /participant|left|right|newuser/);
     assert.equal((await store.list(other)).length, 1);
     assert.equal((await store.list(creator)).length, 1);
+    const question={...draft,delivery:"required"};
+    const a=await store.mutate(creator,parseCreatorPoll({action:"draft",...question}));
+    const goLive=(id,expected)=>store.mutate(creator,parseCreatorPoll({action:"publish",id,expected,confirmed:true}));
+    await assert.rejects(goLive(a.id,draft),e=>e.code==="poll_review_changed");
+    await goLive(a.id,question);
+    const notice={kind:"text",options:[],title:"Новый интерфейс доступен",delivery:"notice"};
+    const b=await store.mutate(creator,parseCreatorPoll({action:"draft",...notice}));
+    await goLive(b.id,notice);
+    assert.equal((await store.unseen("reader")).delivery,"required");
+    const act=(id,action,patch={})=>store.submit("reader",parsePollInput({id,action,...patch}));
+    await assert.rejects(act(a.id,"skip"),e=>e.code==="answer_required");
+    await assert.rejects(act(a.id,"ack"),e=>e.code==="invalid_poll_arguments");
+    await act(a.id,"vote",{choice:1});
+    assert.equal((await store.unseen("reader")).delivery,"notice");
+    await assert.rejects(act(b.id,"vote",{text:"test"}),e=>e.code==="invalid_poll_arguments");
+    await assert.rejects(act(b.id,"skip"),e=>e.code==="invalid_poll_arguments");
+    assert.equal((await act(b.id,"ack")).submitted,"ack");
+    assert.equal((await act(b.id,"ack")).alreadyHandled,true);
+    assert.equal(await store.unseen("reader"),null);
+    assert.equal((await store.unseen("someone-else")).id,a.id);
+    assert.equal((await store.mutate(creator,{action:"close",id:b.id,confirmed:true})).result,null);
+    await pg.query("INSERT INTO igseek_creator.profiles(owner_id) VALUES($1)",[creator]);
+    await assert.rejects(pg.query("INSERT INTO igseek_creator.profiles(owner_id) VALUES($1)",[other]));
+    assert.equal((await pg.query("UPDATE igseek_creator.profiles SET public_profile='{}' WHERE owner_id=$1 RETURNING owner_id",[other])).rows.length,0);
   },
 );

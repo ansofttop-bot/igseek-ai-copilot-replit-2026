@@ -56,6 +56,7 @@ function readSummary(value: unknown): SpaceSummary {
   // Reconstruct rather than preserve arbitrary extra fields from the response.
   return {
     id: value.id, kind: value.kind, title: value.title, description: value.description,
+    ...(value.creator===true?{creator:true as const}:{}),
     authorName: value.authorName, createdAt: value.createdAt, excerpt: value.excerpt,
     mine: value.mine, status: value.status, ...(value.offer==null?{}:{offer:validateRead(()=>readOffer(value.offer))}),
   } as SpaceSummary;

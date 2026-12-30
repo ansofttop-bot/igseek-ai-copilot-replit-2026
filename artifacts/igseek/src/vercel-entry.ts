@@ -36,3 +36,4 @@ export { isGuidedChatBody } from "./lib/guided-choices";
 
 export { handleCreatorTelegram } from "./lib/creator-telegram-server";
 export { handlePollParticipantRequest, handleCreatorPollRequest, handleCreatorStatsRequest } from "./lib/creator-polls-server";
+export {handlePublicCreator,handleCreatorProfile} from "./lib/creator-profile-server";

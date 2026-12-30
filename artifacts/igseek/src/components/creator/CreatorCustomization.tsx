@@ -1,3 +1,7 @@
+import {CreatorProfileEditor} from "./CreatorProfile";
+import {readCreatorAccess,type CreatorAccess} from "./creator-contract";
+import {creatorRequest} from "./creator-request";
+import {creatorChatCapability,creatorChatKinds} from "@/lib/creator-chat-contract";
 import {createContext,useContext,useEffect,useLayoutEffect,useRef,useState,type ChangeEvent} from "react";
 import {auth,onAuthStateChanged,type User} from "@/lib/firebase";
 import {useLang,useT,type LangCode} from "@/lib/i18n";
@@ -10,12 +14,12 @@ import {
 import "./creator-personalization.css";
 
 type Session={
-  ownerId:string;appearance:CreatorAppearance;save:(appearance:CreatorAppearance)=>boolean;
+  access:CreatorAccess;ownerId:string;appearance:CreatorAppearance;save:(appearance:CreatorAppearance)=>boolean;
 };
 export const CreatorPersonalizationContext=createContext<Session|null>(null);
 export const useCreatorPersonalization=()=>useContext(CreatorPersonalizationContext);
 export function useVerifiedCreatorPersonalization(ownerId:string|null|undefined):Session|null {
-  const [verified,setVerified]=useState<{account:User;appearance:CreatorAppearance}|null>(null);
+  const [verified,setVerified]=useState<{account:User;access:CreatorAccess;appearance:CreatorAppearance}|null>(null);
   const scope=useRef<string|null>(null);
   useEffect(()=>{
     scope.current=ownerId??null;let stopped=false,request:AbortController|undefined;
@@ -27,18 +31,43 @@ export function useVerifiedCreatorPersonalization(ownerId:string|null|undefined)
         const token=await account.getIdToken();
         if(stopped||controller.signal.aborted||auth.currentUser!==account)return;
         const response=await fetch("/api/creator/me",{headers:{authorization:"Bearer "+token},cache:"no-store",signal:controller.signal});
-        const data=response.ok?await response.json():null;
+        const data=response.ok?readCreatorAccess(await response.json()):null;
         if(stopped||controller.signal.aborted||auth.currentUser!==account||scope.current!==ownerId)return;
-        if(allowCreatorCustomization(ownerId,account.uid,data?.role,data?.capabilities))setVerified(prev=>prev?.account===account?prev:{account,appearance:loadCreatorAppearance(localStorage,ownerId)});
+        if(data&&allowCreatorCustomization(ownerId,account.uid,data.role,data.capabilities))setVerified(prev=>({
+          account,access:data,appearance:prev?.account===account?prev.appearance:loadCreatorAppearance(localStorage,ownerId)
+        }));
         else setVerified(null);
       }catch{if(!stopped&&!controller.signal.aborted&&scope.current===ownerId)setVerified(null);}
     };
     const unsub=onAuthStateChanged(auth,account=>void verify(account,true));
     const refresh=()=>void verify(auth.currentUser,false);
-    const interval=window.setInterval(refresh,45_000);window.addEventListener("focus",refresh);
-    return()=>{stopped=true;request?.abort();unsub();window.clearInterval(interval);window.removeEventListener("focus",refresh);};
+    const interval=window.setInterval(refresh,45_000);window.addEventListener("focus",refresh);window.addEventListener("igseek:creator-consent",refresh);
+    return()=>{stopped=true;request?.abort();unsub();window.clearInterval(interval);window.removeEventListener("focus",refresh);window.removeEventListener("igseek:creator-consent",refresh);};
   },[ownerId]);
   const active=verified&&verified.account.uid===ownerId&&verified.account===auth.currentUser&&!verified.account.isAnonymous?verified:null;
+  const account=active?.account;
+  const firstChat=creatorChatKinds.find(kind=>active?.access.capabilities.includes(creatorChatCapability[kind]));
+  useEffect(()=>{
+    if(!account||!firstChat)return;
+    const controller=new AbortController();
+    // Opening one fixed thread provisions all permitted threads atomically.
+    void creatorRequest(account.uid,"/api/creator/chats?kind="+firstChat,{signal:controller.signal}).catch(()=>{});
+    return ()=>controller.abort();
+  },[account,firstChat]);
+  const syncEnabled=active?.access.capabilities.includes("creator:dashboard");
+  const saveVersion=useRef(0);
+  useEffect(()=>{
+    if(!account||!syncEnabled)return;
+    const controller=new AbortController(),version=saveVersion.current;
+    void creatorRequest(account.uid,"/api/creator/profile",{signal:controller.signal}).then(data=>{
+      if(!data||typeof data!=="object"||!("appearance" in data)||!data.appearance||
+         auth.currentUser!==account||version!==saveVersion.current||controller.signal.aborted)return;
+      const appearance=normalizeCreatorAppearance(data.appearance);
+      saveCreatorAppearance(localStorage,account.uid,appearance);
+      setVerified(prev=>prev?.account===account?{...prev,appearance}:prev);
+    }).catch(()=>{ /* Local preferences remain available when offline. */ });
+    return ()=>controller.abort();
+  },[account,syncEnabled]);
   // Only additive private style properties are applied; preserve the normal theme,
   // accent, stored layouts, settings, and every other user's preferences.
   useLayoutEffect(()=>{
@@ -54,8 +83,9 @@ export function useVerifiedCreatorPersonalization(ownerId:string|null|undefined)
     };
   },[active]);
   if(!active || !ownerId)return null;
-  return {ownerId,appearance:active.appearance,save:value=>{
+  return {ownerId,access:active.access,appearance:active.appearance,save:value=>{
     if(scope.current!==ownerId||auth.currentUser!==active.account||active.account.isAnonymous)return false;
+    saveVersion.current++;
     const appearance=normalizeCreatorAppearance(value);
     if(!saveCreatorAppearance(localStorage,ownerId,appearance))return false;
     setVerified(prev=>prev?.account===active.account?{...prev,appearance}:prev);return true;
@@ -67,6 +97,7 @@ const langs:Record<LangCode,number>={en:0,ru:1,es:2,fr:3,ar:4};
 const words={
   title:["My appearance","Моё оформление","Mi apariencia","Mon apparence","مظهري"],
   local:["Only on this device and this verified account. Nothing is published or transferred to another user.","Только на этом устройстве и в этом подтверждённом аккаунте. Другие пользователи ничего не увидят.","Solo en este dispositivo y esta cuenta verificada. Nada se publica ni se comparte.","Uniquement sur cet appareil et ce compte vérifié. Rien n'est publié ni partagé.","على هذا الجهاز ولهذا الحساب الموثق فقط. لا نشر أو مشاركة."],
+  foxColor:["Fox color","Цвет лисы","Color del zorro","Couleur du renard","لون الثعلب"],
   tint:["Surface tint","Оттенок интерфейса","Tono de fondo","Teinte de surface","لون الواجهة"],
   accent:["Accent color","Акцентный цвет","Color de acento","Couleur d'accentuation","اللون المميز"],
   font:["Font","Шрифт","Fuente","Police","الخط"],
@@ -96,13 +127,27 @@ const navNames={chat:"Home",assistant:"Assistant",space:"Space",plugins:"Plugins
 export function CreatorCustomization({ownerId,capabilities}:{ownerId:string;capabilities:readonly string[]}){
   const session=useCreatorPersonalization();
   if(!session||session.ownerId!==ownerId||!capabilities.includes("creator:customization"))return null;
-  return <CreatorCustomizationEditor key={ownerId} session={session}/>;
+  return <><CreatorCustomizationEditor key={ownerId} session={session}/>
+    {capabilities.includes("creator:dashboard")&&<CreatorProfileEditor key={"profile-"+ownerId} ownerId={ownerId}/>}</>;
 }
 function CreatorCustomizationEditor({session}:{session:Session}){
   const lang=useLang(),t=useT(),word=(id:keyof typeof words)=>words[id][langs[lang]];
+  const sync=session.access.capabilities.includes("creator:dashboard"),ru=lang==="ru";
   const [draft,setDraft]=useState(session.appearance),[notice,setNotice]=useState<"done"|"error"|"saveError"|null>(null),[busy,setBusy]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const dirty=useRef(false);
+  useEffect(()=>{if(!dirty.current)setDraft(session.appearance);},[session.appearance]);
+  async function apply(){
+    if(!session.save(draft)){setNotice("saveError");return;}
+    if(!sync){setNotice("done");return;}
+    setSaving(true);setNotice(null);
+    try{
+      await creatorRequest(session.ownerId,"/api/creator/profile",{method:"POST",body:{appearance:draft}});
+      setNotice("done");
+    }catch{setNotice("saveError");}finally{setSaving(false);}
+  }
   const sequence=useRef(0);useEffect(()=>()=>{sequence.current++;},[]);
-  const change=<K extends keyof CreatorAppearance>(name:K,value:CreatorAppearance[K])=>{setDraft(prev=>({...prev,[name]:value}));setNotice(null);};
+  const change=<K extends keyof CreatorAppearance>(name:K,value:CreatorAppearance[K])=>{dirty.current=true;setDraft(prev=>({...prev,[name]:value}));setNotice(null);};
   async function pick(event:ChangeEvent<HTMLInputElement>,kind:"avatar"|"wallpaper"){
     const file=event.target.files?.[0];event.target.value="";if(!file)return;
     const id=++sequence.current;setBusy(true);setNotice(null);
@@ -114,13 +159,13 @@ function CreatorCustomizationEditor({session}:{session:Session}){
     [order[index],order[n]]=[order[n],order[index]];change("order",order);
   };
   return <section className="space-y-3 min-w-0" aria-label={word("title")} data-testid="creator-personalization">
-    <div><h3 className="font-semibold text-lg">{word("title")}</h3><p className="text-sm text-muted-foreground mt-1">{word("local")}</p></div>
+    <div><h3 className="font-semibold text-lg">{word("title")}</h3><p className="text-sm text-muted-foreground mt-1">{sync?(ru?"Личные настройки синхронизируются между устройствами.":"Private settings sync across your devices."):word("local")}</p></div>
     <div className="ig-creator-personal-card space-y-3">
-      {(["tint","accent"] as const).map(field=><div key={field} className="flex flex-wrap gap-2 items-center justify-between"><label htmlFor={"creator-"+field}>{word(field)}</label><div className="flex items-center gap-2"><input id={"creator-"+field} type="color" value={draft[field]||"#7f7f7f"} onChange={e=>change(field,e.target.value)}/><button type="button" className="px-2 text-sm" disabled={!draft[field]} onClick={()=>change(field,null)}>{word("noColor")}</button></div></div>)}
+      {(["tint","accent","foxColor"] as const).map(field=><div key={field} className="flex flex-wrap gap-2 items-center justify-between"><label htmlFor={"creator-"+field}>{word(field)}</label><div className="flex items-center gap-2"><input id={"creator-"+field} type="color" value={draft[field]||"#7f7f7f"} onChange={e=>change(field,e.target.value)}/><button type="button" className="px-2 text-sm" disabled={!draft[field]} onClick={()=>change(field,null)}>{word("noColor")}</button></div></div>)}
       <label className="flex items-center justify-between gap-2 flex-wrap">{word("font")}<select className="bg-surface border border-border rounded-lg px-2 min-w-0 max-w-full" value={draft.font} onChange={e=>change("font",e.target.value as CreatorAppearance["font"])}>{(Object.keys(FONTS) as (keyof typeof FONTS)[]).map(font=><option key={font} value={font}>{word(font)}</option>)}</select></label>
     </div>
     <div className="ig-creator-personal-card space-y-3">
-      <p className="text-xs text-muted-foreground">{word("imageNote")}</p>
+      <p className="text-xs text-muted-foreground">{sync?(ru?"JPG, PNG или WebP до 5 МБ":"JPG, PNG or WebP up to 5 MB"):word("imageNote")}</p>
       {(["wallpaper","avatar"] as const).map(kind=><div key={kind} className="space-y-1">
         <label htmlFor={"creator-"+kind} className="flex items-center gap-2"><ImagePlus size={16} aria-hidden="true"/>{word(kind)}</label>
         <input id={"creator-"+kind} className="text-xs max-w-full block" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>void pick(e,kind)}/>
@@ -141,10 +186,10 @@ function CreatorCustomizationEditor({session}:{session:Session}){
         <span className="inline-block px-3 py-2 rounded-lg text-sm" style={{background:draft.accent||"var(--ig-ui-accent)",color:draft.accent?contrastText(draft.accent):"var(--ig-ui-on-accent)"}}>{t("New chat")}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded-xl px-3 bg-foreground text-background font-medium text-sm" disabled={busy} onClick={()=>setNotice(session.save(draft)?"done":"saveError")}>{word("save")}</button>
-        <button type="button" className="rounded-xl px-3 border border-border inline-flex items-center gap-1 text-sm" disabled={busy} onClick={()=>{setDraft(defaultCreatorAppearance());setNotice(null);}}><RotateCcw size={14}/>{word("reset")}</button>
+        <button type="button" className="rounded-xl px-3 bg-foreground text-background font-medium text-sm" disabled={busy||saving} onClick={()=>void apply()}>{saving?"…":sync?(ru?"Сохранить оформление":"Save appearance"):word("save")}</button>
+        <button type="button" className="rounded-xl px-3 border border-border inline-flex items-center gap-1 text-sm" disabled={busy} onClick={()=>{dirty.current=true;setDraft(defaultCreatorAppearance());setNotice(null);}}><RotateCcw size={14}/>{word("reset")}</button>
       </div>
-      {(busy||notice)&&<p role="status" className="text-sm break-words" aria-live="polite">{word(busy?"busy":notice!)}</p>}
+      {(busy||notice)&&<p role="status" className="text-sm break-words" aria-live="polite">{sync&&notice==="saveError"?(ru?"Не удалось синхронизировать настройки. Повторите сохранение.":"Sync failed. Save again."):word(busy?"busy":notice!)}</p>}
     </div>
   </section>;
 }
