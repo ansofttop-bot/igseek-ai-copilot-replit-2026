@@ -1,8 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {Activity,BarChart3,BookOpen,ChevronRight,ClipboardCheck,Command,KeyRound,OctagonAlert,Radio,Tally5,UsersRound,X} from "lucide-react";
-import {auth} from "@/lib/firebase";
-import {isCurrentOwnerAccount,verifiedOwner} from "./owner-client";
+import type {OwnerIdentity} from "./owner-identity";
 import {OriginMark,OwnerProvider,useOwnerCopy} from "./OwnerShared";
 import {OwnerAccess} from "./OwnerAccess";
 import {OwnerAudit,OwnerOperations} from "./OwnerOperations";
@@ -38,31 +37,21 @@ function OwnerConsole({uid,onClose,onRevoked}:{uid:string;onClose:()=>void;onRev
   </Dialog.Content></Dialog.Portal>
  </Dialog.Root></OwnerProvider>;
 }
-/** A local role, co-owner grant, profile metadata, display name, or email never unlocks the owner account. */
-export function OwnerAccountEntry({ownerId,fallback}:{ownerId:string;fallback?:ReactNode}){
- const c=useOwnerCopy(),[checked,setChecked]=useState<string|null>(null),[granted,setGranted]=useState<string|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false);
- const request=useRef<AbortController|null>(null),trigger=useRef<HTMLButtonElement>(null);
- const revoke=()=>{request.current?.abort();setGranted(null);setOpen(false);setChecked(ownerId);setBusy(false);};
- const valid=granted===ownerId&&isCurrentOwnerAccount(ownerId);
- async function refresh(show:boolean){
-   request.current?.abort();const abort=request.current=new AbortController();
-   if(show)setBusy(true);
-   try{const allowed=await verifiedOwner(ownerId,abort.signal);if(abort.signal.aborted)return;
-     setChecked(ownerId);setGranted(allowed?ownerId:null);if(show&&allowed)setOpen(true);else if(!allowed)setOpen(false);
-   }catch{if(!abort.signal.aborted){setChecked(ownerId);setGranted(null);setOpen(false);}}
-   finally{if(!abort.signal.aborted)setBusy(false);}
+/** Entry uses the same server-authoritative owner identity as the main settings hero. */
+export function OwnerAccountEntry({ownerId,identity,fallback,integrated=false}:{ownerId:string;identity:OwnerIdentity;fallback?:ReactNode;integrated?:boolean}){
+ const c=useOwnerCopy(),[open,setOpen]=useState(false),[busy,setBusy]=useState(false);
+ const trigger=useRef<HTMLButtonElement>(null),opening=useRef(false);
+ useEffect(()=>{if(!identity.valid)setOpen(false);},[identity.valid]);
+ async function openVerified(){
+   if(opening.current)return;opening.current=true;setBusy(true);
+   try{if(await identity.refresh())setOpen(true);}finally{opening.current=false;setBusy(false);}
  }
- useEffect(()=>{
-   setChecked(null);setGranted(null);setOpen(false);setBusy(false);
-   const stop=auth.onAuthStateChanged(account=>{if(account?.uid===ownerId&&!account.isAnonymous)void refresh(false);else revoke();});
-   return ()=>{request.current?.abort();stop();};
- },[ownerId]);
- if(!valid)return checked===ownerId?fallback??null:null;
- return <div className="ig-owner-entry" data-owner-verified>
-   <span className="ig-owner-badge"><OriginMark/>{c.origin} · {c.founder}</span>
-   <button ref={trigger} type="button" className="ig-owner-entry-button" data-owner-entry aria-haspopup="dialog" aria-expanded={open} aria-label={c.open} disabled={busy} onClick={()=>void refresh(true)}>
-    <OriginMark/><span><strong>{c.owner}</strong><small>{c.description}</small></span><ChevronRight size={18} aria-hidden="true"/>
+ if(!identity.valid)return identity.checked?fallback??null:null;
+ return <div className={"ig-owner-entry"+(integrated?" ig-owner-entry-inline":"")} data-owner-verified>
+   {!integrated&&<span className="ig-owner-badge"><OriginMark/>{c.origin} · {c.founder}</span>}
+   <button ref={trigger} type="button" className="ig-owner-entry-button" data-owner-entry aria-haspopup="dialog" aria-expanded={open} aria-label={c.open} disabled={busy} onClick={()=>void openVerified()}>
+    <Command size={19} aria-hidden="true"/><span><strong>{c.owner}</strong>{!integrated&&<small>{c.description}</small>}</span><ChevronRight size={18} aria-hidden="true"/>
    </button>
-   {open&&<OwnerConsole key={ownerId} uid={ownerId} onRevoked={revoke} onClose={()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
+   {open&&<OwnerConsole key={ownerId} uid={ownerId} onRevoked={identity.revoke} onClose={()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
  </div>;
 }

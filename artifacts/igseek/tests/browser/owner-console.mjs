@@ -21,6 +21,7 @@ after(async()=>{await browser?.close();await server?.close();if(cacheDir)await r
 const owner={ok:true,role:"owner",ownerId:"fixture-user"},coowner={role:"cofounder",capabilities:["creator:dashboard"]};
 const expires=()=>new Date(Date.now()+60_000).toISOString();
 const profile={displayName:"Verified Founder",bio:"Founder profile",theme:"system",color:"#a74c50",font:"system",avatar:null,background:null,emoji:"🦊",status:"Working",signature:"IGseek",title:"Founder & Owner of IGseek",badge:"Origin"};
+const fixtureAvatar="data:image/jpeg;base64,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";
 const timeline=[{id:"fixture-release",title:"Real release fixture",summary:"Published update fixture",publishedAt:"2026-12-29T00:00:00Z",signature:"IGseek Origin"}];
 const account={uid:"exact-target",role:"member",capabilities:[],consentRequired:false,subscription:{plan:"free",status:"free",source:"none",expiresAt:null,durationDays:null,managed:false},revision:"a1",canManage:true};
 const locked={...account,uid:"fixture-user",role:"owner",canManage:false,revision:"owner1"};
@@ -30,11 +31,11 @@ const operations={ok:true,available:true,revision:"rev1",settings,previousSettin
  controls:{providerSwitch:{available:false},deploymentRollback:{available:false}},recentEvents:[]};
 const community={ok:true,metrics:{registered:5,active:null,free:2,pro:1,ultra:1,modelUsage:null,errorRate:null,apiSpend:null,subscriptionSource:"verified",updatedAt:"2026-12-30T00:00:00Z"},
  broadcasts:[],decisions:[{id:"decision-1",text:"A verified delivered idea",submittedAt:"2026-12-30T00:00:00Z",state:"pending",assignee:null,revision:0}],polls:[],availability:{broadcasts:true,decisions:true,polls:true}};
-async function setup(t,{role=owner,creator=coowner,query="",viewport={width:320,height:640},reducedMotion="reduce",publicOrigin=true}={}){
+async function setup(t,{role=owner,creator=coowner,query="",viewport={width:320,height:640},reducedMotion="reduce",publicOrigin=true,privateOriginPublished=true,mainProfile=false}={}){
  const ctx=await browser.newContext({viewport,serviceWorkers:"block",reducedMotion});t.after(()=>ctx.close());
  await ctx.addInitScript(()=>{localStorage.setItem("ownerRole","owner");localStorage.setItem("igseek:role","owner");localStorage.setItem("creatorRole","owner");});
  const calls=[];
- let actualAccount={...account},ops=structuredClone(operations),com=structuredClone(community),originProfile=structuredClone(profile),releases=structuredClone(timeline),revision="origin1",pending;
+ let actualAccount={...account},ops=structuredClone(operations),com=structuredClone(community),originProfile=structuredClone(mainProfile?{...profile,displayName:"Ansofter",avatar:fixtureAvatar,emoji:null,bio:"",status:null,signature:""}:profile),releases=structuredClone(timeline),revision="origin1",pending;
  const reply=(route,data,status=200)=>route.fulfill({status,json:data});
  await ctx.route("**/*",route=>{
   const req=route.request(),u=new URL(req.url());
@@ -89,7 +90,7 @@ async function setup(t,{role=owner,creator=coowner,query="",viewport={width:320,
    assert.deepEqual(body,{action:"reviewDecision",id:"decision-1",revision:0,state:"assigned",assignee:"owner",confirm:true});com.decisions=[{...com.decisions[0],state:"assigned",assignee:"owner",revision:1}];return reply(route,{ok:true,decision:com.decisions[0]});
   }
   if(section==="origin"){
-   if(!body)return reply(route,{ok:true,profile:originProfile,published:true,revision,timeline:releases});
+   if(!body)return reply(route,{ok:true,profile:originProfile,published:privateOriginPublished,revision,timeline:releases});
    if(body.action==="prepare"){assert.equal(body.expectedRevision,revision);pending=body.profile;assert.equal(pending.displayName,"Founder edited");assert.equal(pending.title,undefined);return reply(route,{ok:true,actionId:"origin-preview",expiresAt:expires(),state:"pending",preview:{expectedRevision:revision,profile:pending}});}
    if(body.action==="confirm"){assert.deepEqual(body,{action:"confirm",expectedRevision:revision,profile:pending,actionId:"origin-preview",confirm:true});originProfile={...pending,title:profile.title,badge:profile.badge};revision="origin2";return reply(route,{ok:true,state:"succeeded",profile:originProfile,published:true,revision,timeline:releases});}
    if(body.action==="prepareTimeline"){pending=body.entry;return reply(route,{ok:true,actionId:"release-preview",expiresAt:expires(),state:"pending",preview:{expectedRevision:revision,entry:pending}});}
@@ -107,12 +108,12 @@ async function open(page){
 test("coowner and local owner role never expose owner controls in real account settings",async t=>{
  const {page,calls}=await setup(t,{role:{ok:true,role:"member"}});
  await page.locator("[data-creator-entry]").waitFor();
- assert.equal(await page.locator("[data-owner-entry],[data-owner-console]").count(),0);
+ assert.equal(await page.locator("[data-owner-entry],[data-owner-console],[data-owner-main-profile]").count(),0);
  assert.equal(calls.filter(x=>x.section&&x.section!=="me").length,0);
 });
 test("wrong UID in owner response fails closed",async t=>{
  const {page}=await setup(t,{role:{ok:true,role:"owner",ownerId:"different"}});
- await page.locator("[data-creator-entry]").waitFor();assert.equal(await page.locator("[data-owner-entry]").count(),0);
+ await page.locator("[data-creator-entry]").waitFor();assert.equal(await page.locator("[data-owner-entry],[data-owner-main-profile]").count(),0);
 });
 for(const mobile of [true,false])test("real account settings: owner dashboard all sections and explicit confirmations "+(mobile?"mobile":"desktop"),async t=>{
  const {page,calls}=await setup(t,{query:mobile?"theme=dark":"",viewport:mobile?{width:320,height:640}:{width:1280,height:800}});
@@ -150,10 +151,55 @@ for(const reducedMotion of ["reduce","no-preference"])test("public Space display
  assert.equal(await card.evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(36, 38, 43)");
  const animation=await card.locator(".ig-origin-orbit path").first().evaluate(e=>getComputedStyle(e).animationName);
  assert.equal(animation,reducedMotion==="reduce"?"none":"ig-origin-trace");await page.locator("[data-space-feed]").waitFor();
- assert.equal(await page.locator("[data-origin-badge]").count(),1);
+ assert.equal(await page.locator("[data-origin-badge]").count(),1);assert.equal(await page.locator("[data-origin-badge] [data-origin-mark=verified-check]").count(),1);
  assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
 });
 test("unpublished Origin does not produce a public card",async t=>{
  const {page}=await setup(t,{query:"mode=space",publicOrigin:false});
  await page.locator("[data-space-feed]").waitFor();assert.equal(await page.locator("[data-public-origin]").count(),0);
+});
+
+for(const [width,height,reducedMotion] of [[320,640,"reduce"],[360,780,"no-preference"],[1440,900,"no-preference"]]){
+ test("actual main account screen uses authenticated Owner Origin identity at "+width+"px",async t=>{
+  const {page,calls}=await setup(t,{mainProfile:true,query:"lang=ru&theme=light",viewport:{width,height},reducedMotion});
+  const screen=page.locator("[data-testid=account-redesign]"),hero=screen.locator("[data-owner-main-profile]"),dialog=page.locator(".ig-account-ref");
+  await hero.waitFor();await hero.getByText("Ansofter",{exact:true}).waitFor();await hero.getByText("Founder & Owner of IGseek",{exact:true}).waitFor();
+  assert.equal(await dialog.getAttribute("data-owner-profile"),"true");
+  assert.equal(await screen.locator(".ig-account-ref-identity,.ig-account-ref-avatar").count(),0);
+  const avatar=hero.locator(".ig-account-owner-avatar img");await avatar.waitFor();
+  assert.equal(await avatar.getAttribute("src"),fixtureAvatar);
+  await page.waitForFunction(()=>document.querySelector(".ig-account-owner-avatar img")?.naturalWidth>0);
+  assert.equal(await hero.locator(".ig-account-owner-check [data-origin-mark=verified-check]").count(),1);
+  assert.equal(await hero.locator("[data-owner-entry]").count(),1);
+  assert.equal(await dialog.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(26, 27, 30)");
+  const motion=await hero.locator(".ig-account-owner-orbit path").first().evaluate(el=>getComputedStyle(el).animationName);
+  assert.equal(motion,reducedMotion==="reduce"?"none":"ig-account-owner-trace");
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.ok(await hero.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.ok(await screen.locator(".ig-account-ref-grid").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.ok(calls.findIndex(x=>x.section==="origin")>calls.findIndex(x=>x.section==="me"));
+  assert.equal(calls.filter(x=>x.section==="public-origin").length,0);
+  if(width===360||width===320||width===1440)await page.screenshot({path:"/tmp/igseek-owner-main-"+width+".png",animations:"disabled"});
+  if(width<720){await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);assert.ok(await dialog.evaluate(el=>el.scrollTop>0));assert.ok(await screen.locator(".ig-account-ref-footer").isVisible());await dialog.evaluate(el=>el.scrollTop=0);}
+  await hero.locator("[data-owner-entry]").click();const console=page.locator("[data-owner-console]");await console.waitFor();
+  assert.equal(await console.locator(".ig-owner-header [data-origin-mark=verified-check]").count(),1);
+  await page.evaluate(()=>window.setCreatorTestOwner("different-user"));await console.waitFor({state:"detached"});
+  await hero.waitFor({state:"detached"});assert.equal(await dialog.getAttribute("data-owner-profile"),null);
+ });
+}
+test("ordinary member never requests private Origin or applies the owner style",async t=>{
+ const {page,calls}=await setup(t,{role:{ok:true,role:"member"},creator:{role:"member",capabilities:[]},mainProfile:true});
+ await page.locator(".ig-account-ref-identity").waitFor();
+ await page.waitForFunction(()=>document.querySelector("[data-testid=account-redesign]"));
+ await page.waitForTimeout(200);
+ assert.equal(await page.locator("[data-owner-main-profile],[data-owner-entry]").count(),0);
+ assert.equal(calls.filter(x=>x.section==="origin").length,0);
+ assert.equal(await page.locator(".ig-account-ref").getAttribute("data-owner-profile"),null);
+ assert.equal(await page.locator(".ig-account-ref-name").textContent(),"Fixture");
+});
+test("owner with an unpublished Origin can open console but cannot paint a claimed main identity",async t=>{
+ const {page}=await setup(t,{mainProfile:true,privateOriginPublished:false});
+ await page.locator("[data-owner-entry]").waitFor();
+ assert.equal(await page.locator("[data-owner-main-profile]").count(),0);
+ assert.equal(await page.locator(".ig-account-ref").getAttribute("data-owner-profile"),null);
 });

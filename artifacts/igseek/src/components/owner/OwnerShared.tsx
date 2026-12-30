@@ -4,11 +4,11 @@ import {RefreshCw} from "lucide-react";
 import {ownerCopy} from "./owner-copy";
 import {ownerRequest,OwnerRequestError,dateText,validDate,type OwnerSection,type Row} from "./owner-client";
 
-export function OriginMark(){return <svg className="ig-origin-mark" viewBox="0 0 40 40" fill="none" aria-hidden="true">
- <path d="M4.6 5.2 15.8 12.5 20 9.8 24.2 12.5 35.4 5.2 32.7 24.4 20 35 7.3 24.4Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
- <path d="m8.2 13.2 11.8 8 11.8-8M11.5 25l8.5 4 8.5-4M20 21.2v7.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
- <path d="m14.1 19.7 2.4 1.5M25.9 19.7l-2.4 1.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
+export function OriginMark(){return <svg className="ig-origin-mark" data-origin-mark="verified-check" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+ <path d="M16 1.8C18.1 1.8 19 4.2 21 5C23 5.8 25.3 4.8 26.8 6.3C28.3 7.8 27.3 10.1 28.1 12.1C28.9 14.1 31.2 15 31.2 17.1C31.2 19.2 28.9 20.1 28.1 22.1C27.3 24.1 28.3 26.4 26.8 27.9C25.3 29.4 23 28.4 21 29.2C19 30 18.1 32 16 32C13.9 32 13 30 11 29.2C9 28.4 6.7 29.4 5.2 27.9C3.7 26.4 4.7 24.1 3.9 22.1C3.1 20.1 .8 19.2 .8 17.1C.8 15 3.1 14.1 3.9 12.1C4.7 10.1 3.7 7.8 5.2 6.3C6.7 4.8 9 5.8 11 5C13 4.2 13.9 1.8 16 1.8Z" fill="#a74c50" transform="translate(0 -1) scale(1 .97)"/>
+ <path d="m9.7 16 4.1 4.1 8.3-8.8" stroke="#fff" strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round"/>
  </svg>;}
+
 export const useOwnerCopy=()=>ownerCopy[useLang()];
 const Context=createContext<{uid:string;onRevoked:()=>void}|null>(null);
 export function OwnerProvider({uid,onRevoked,children}:{uid:string;onRevoked:()=>void;children:ReactNode}){return <Context.Provider value={{uid,onRevoked}}>{children}</Context.Provider>;}

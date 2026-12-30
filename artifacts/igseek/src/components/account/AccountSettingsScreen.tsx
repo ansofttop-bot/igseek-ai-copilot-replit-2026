@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowUpRight, Check, ChevronRight, Cloud, Globe, Headphones, Image as ImageIcon,
@@ -13,6 +13,8 @@ import type { CloudSyncState } from "@/lib/cloud-sync";
 import "./account-screen.css";
 import {CreatorAccountEntry} from "@/components/creator/CreatorAccountEntry";
 import {OwnerAccountEntry} from "@/components/owner/OwnerAccountEntry";
+import {useOwnerIdentity} from "@/components/owner/owner-identity";
+import {OwnerMainProfile} from "./OwnerMainProfile";
 
 interface AccountSettingsScreenProps {
   user: { id: string; name: string; email: string; since: string };
@@ -126,6 +128,9 @@ export function AccountSettingsScreen({
   onChangeName, onSync, onOpenPlan, onOpenAppearance, onReset, onSignIn,
 }: AccountSettingsScreenProps) {
   const [copiedId,setCopiedId]=useState("");
+  const ownerIdentity=useOwnerIdentity(user.id,!isGuest&&isCloudAccount);
+  const ownerProfile=ownerIdentity.profile;
+  const ownerStyle=ownerProfile?{"--owner-profile-accent":ownerProfile.color,"--ar-accent":"#d58b8e","--ar-button":"#a74c50","--ar-on-accent":"#fff"} as CSSProperties:undefined;
   const c = copy[lang] || copy.en;
   const [expanded, setExpanded] = useState<"name" | "sync" | "capabilities" | null>(null);
   const [name, setName] = useState(user.name);
@@ -167,7 +172,7 @@ export function AccountSettingsScreen({
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Content className="ig-account-ref" aria-describedby={undefined}
+        <Dialog.Content className="ig-account-ref" data-owner-profile={ownerProfile?"true":undefined} style={ownerStyle} aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             document.querySelector<HTMLElement>(".seek-shell [data-workspace-menu]")?.focus({ preventScroll: true });
@@ -190,16 +195,18 @@ export function AccountSettingsScreen({
                 </button>
               </div>
             </header>
+            {ownerProfile&&<OwnerMainProfile key={user.id} profile={ownerProfile} email={user.email}
+              entry={<OwnerAccountEntry ownerId={user.id} identity={ownerIdentity} integrated/>}/>}
             <div className="ig-account-ref-grid">
               <section className="ig-account-ref-details" aria-labelledby={id + "-title"}>
-                <div className="ig-account-ref-identity">
+                {!ownerProfile&&<div className="ig-account-ref-identity">
                   <AccountAvatar key={photoUrl || user.id} name={user.name} photoUrl={photoUrl} />
                   <div className="ig-account-ref-identity-text">
                     <div className="ig-account-ref-name" data-long={Array.from(user.name).length > 12} dir="auto">{user.name || t("Guest")}</div>
                     <p dir="auto">{user.email || t("Guest")}</p>
                   </div>
-                </div>
-                {!isGuest && isCloudAccount && <OwnerAccountEntry key={user.id} ownerId={user.id} fallback={<CreatorAccountEntry ownerId={user.id}/>}/>}
+                </div>}
+                {!ownerProfile&&!isGuest&&isCloudAccount&&<OwnerAccountEntry key={user.id} ownerId={user.id} identity={ownerIdentity} fallback={<CreatorAccountEntry ownerId={user.id}/>}/>}
                 <Dialog.Title id={id + "-title"}>{c.title}</Dialog.Title>
                 <div className="ig-account-ref-rows">
                   {canEditName && onChangeName && <>

@@ -96,3 +96,9 @@
 @media(prefers-reduced-motion:no-preference){.ig-origin-orbit path{animation:ig-origin-trace 22s linear infinite}.ig-origin-orbit-ellipse{animation:ig-origin-trace 36s linear infinite reverse}}
 @keyframes ig-origin-trace{to{stroke-dashoffset:-660}}
 @media(prefers-reduced-motion:reduce){.ig-origin-orbit *{animation:none!important}}
+/* A compact scalloped verification mark replaces the old large fox emblem. */
+.ig-owner-badge .ig-origin-mark{width:1.2rem;height:1.2rem}
+.ig-owner-header>.ig-origin-mark{width:1.7rem;height:1.7rem}
+.ig-origin-card .ig-owner-badge .ig-origin-mark{width:1.2rem;height:1.2rem}
+.ig-origin-feed-badge .ig-origin-mark{width:1rem;height:1rem}
+.ig-owner-entry .ig-owner-entry-button>svg:first-child{color:inherit;flex:none}

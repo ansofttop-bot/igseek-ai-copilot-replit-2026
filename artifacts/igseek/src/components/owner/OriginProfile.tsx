@@ -7,7 +7,7 @@ import "./owner.css";
 type Theme="system"|"light"|"dark";
 type Font=keyof typeof FONTS;
 type Editable={displayName:string;bio:string;color:string;theme:Theme;font:Font;avatar:string|null;background:string|null;emoji:string|null;status:string|null;signature:string};
-type Profile=Editable&{badge:"Origin";title:"Founder & Owner of IGseek"};
+export type OriginProfile=Editable&{badge:"Origin";title:"Founder & Owner of IGseek"};
 const themes=["system","light","dark"] as const,fonts=Object.keys(FONTS) as Font[];
 const initial=():Editable=>({displayName:"IGseek",bio:"",color:"#a74c50",theme:"dark",font:"system",avatar:null,background:null,emoji:null,status:null,signature:""});
 const unsafe=/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u;
@@ -24,7 +24,7 @@ function editable(value:unknown):Editable|null{
    emoji:p.emoji===null?null:string(p.emoji).trim(),status:p.status===null?null:string(p.status).trim(),signature:p.signature.trim()};
 }
 
-function readProfile(value:unknown):Profile|null{
+export function readOriginProfile(value:unknown):OriginProfile|null{
  const p=row(value),e=editable(value);
  return p.badge==="Origin"&&p.title==="Founder & Owner of IGseek"&&e?{...e,badge:"Origin",title:"Founder & Owner of IGseek"}:null;
 }
@@ -38,15 +38,19 @@ function Timeline({items}:{items:Release[]}){
    <strong dir="auto">{item.title}</strong><small style={{display:"block"}}>{DateValue(item.publishedAt,lang)} · {item.signature}</small>{item.summary&&<p dir="auto">{item.summary}</p>}
  </article>):<p className="ig-owner-muted">{c.empty}</p>}</section>;
 }
+export function OriginOrbit({className="ig-origin-orbit"}:{className?:string}){
+ return <svg className={className} viewBox="0 0 640 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+   <path d="M-90 220C95 62 258 26 405 85S658 267 765 36" />
+   <path d="M-70 252C108 104 252 54 421 116S655 298 755 68" className="ig-origin-orbit-secondary"/>
+   <ellipse cx="474" cy="142" rx="188" ry="76" transform="rotate(-18 474 142)" className="ig-origin-orbit-ellipse"/>
+  </svg>;
+}
 export function OriginCard({profile,items,preview=false}:{profile:Editable;items:Release[];preview?:boolean}){
  const c=useOwnerCopy();
  const styles={fontFamily:FONTS[profile.font]||undefined,"--owner-accent":profile.color,...(profile.background?{backgroundImage:"url("+profile.background+")"}:{})} as CSSProperties;
  return <article className="ig-origin-card" data-origin-card={preview?"preview":"public"} data-image={!!profile.background} data-theme={profile.theme} style={styles}>
-  <svg className="ig-origin-orbit" viewBox="0 0 640 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-   <path d="M-90 220C95 62 258 26 405 85S658 267 765 36" />
-   <path d="M-70 252C108 104 252 54 421 116S655 298 755 68" className="ig-origin-orbit-secondary"/>
-   <ellipse cx="474" cy="142" rx="188" ry="76" transform="rotate(-18 474 142)" className="ig-origin-orbit-ellipse"/>
-  </svg>
+  <OriginOrbit/>
+
   <div className="ig-origin-head">
    {profile.avatar?<img className="ig-origin-avatar" src={profile.avatar} alt="" referrerPolicy="no-referrer"/>:<div className="ig-origin-avatar"><OriginMark/></div>}
    <div className="ig-origin-identity"><strong dir="auto">{profile.displayName||c.origin}{profile.emoji&&" "+profile.emoji}</strong>
@@ -59,12 +63,12 @@ export function OriginCard({profile,items,preview=false}:{profile:Editable;items
  </article>;
 }
 export function PublicOriginProfile({refresh=0}:{refresh?:number}){
- const [value,setValue]=useState<{profile:Profile;timeline:Release[]}|null>(null);
+ const [value,setValue]=useState<{profile:OriginProfile;timeline:Release[]}|null>(null);
  useEffect(()=>{
    let controller:AbortController;
    const load=()=>{controller?.abort();const req=controller=new AbortController();
      void fetch("/api/owner?section=public-origin",{credentials:"omit",cache:"no-store",signal:req.signal}).then(response=>response.ok?response.json():null).then(data=>{
-       if(req.signal.aborted)return;const d=row(data),profile=d.ok===true?readProfile(d.profile):null;setValue(profile?{profile,timeline:releaseHistory(d.timeline)}:null);
+       if(req.signal.aborted)return;const d=row(data),profile=d.ok===true?readOriginProfile(d.profile):null;setValue(profile?{profile,timeline:releaseHistory(d.timeline)}:null);
      }).catch(()=>{if(!req.signal.aborted)setValue(null);});
    };
    load();window.addEventListener("igseek:origin-updated",load);
@@ -79,7 +83,7 @@ export function OriginSection({mode}:{mode:"profile"|"releases"}){
  useEffect(()=>{const p=editable(data?.profile);if(resource.status==="ready")setProfile(p??initial());},[data,resource.status]);
  const mutation=useOwnerMutation(resource.call,r=>{setReceipt(string(r.revision));setRelease({title:"",summary:"",publishedAt:""});window.dispatchEvent(new Event("igseek:origin-updated"));void resource.refresh();});
  const busy=mutation.busy||!!mutation.review||mutation.blocked||fileBusy;
- const complete=(r:Row)=>r.ok===true&&r.state==="succeeded"&&!!string(r.revision)&&!!readProfile(r.profile);
+ const complete=(r:Row)=>r.ok===true&&r.state==="succeeded"&&!!string(r.revision)&&!!readOriginProfile(r.profile);
  const patch=(p:Partial<Editable>)=>setProfile(old=>({...old,...p}));
  async function pick(event:ChangeEvent<HTMLInputElement>,key:"avatar"|"background"){
    const file=event.target.files?.[0];event.target.value="";if(!file)return;setFileBusy(true);setError("");
