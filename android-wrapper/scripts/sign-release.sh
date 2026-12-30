@@ -14,7 +14,7 @@ keytool -exportcert -alias igseek -keystore "$store" -storetype PKCS12 \
 actual="$(openssl dgst -sha256 -r "$scratch/cert.der" | cut -d' ' -f1)"
 [[ "$actual" == "$expected" ]] || { echo "Wrong IGseek signing certificate." >&2; exit 1; }
 java -jar "$jar" sign --ks "$store" --ks-type PKCS12 --ks-key-alias igseek \
-  --ks-pass "file:$pass" --key-pass "file:$pass" --v4-signing-enabled false \
+  --ks-pass "file:$pass" --v4-signing-enabled false \
   --out "$scratch/release.apk" "$input"
 java -jar "$jar" verify --verbose --print-certs "$scratch/release.apk" | tee "$scratch/verification"
 grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$scratch/verification"
