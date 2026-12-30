@@ -38,11 +38,11 @@ afterEach(()=>{globalThis.fetch=previousFetch;assert.equal(unintended,0);});
 
 function fixture(){
   const calls=[],drafts=[],deliveries=[];
-  let previewOverride,publishOverride,pollOverride,healthOverride,pollHealthOverride;
+  let previewOverride,publishOverride,pollOverride,healthOverride,pollHealthOverride,existingDraft=false;
   const actions=makeCreatorChatActions({
     async draft(owner,kind,text,id){
       drafts.push({owner,kind,text,id});
-      return {id,kind,text,version:1,createdAt:timestamp};
+      return {id,kind,text,version:1,createdAt:timestamp,...(existingDraft?{existing:true}:{})};
     },
     async telegram(r){
       assert.equal(r.headers.get("authorization"),credential);
@@ -86,7 +86,7 @@ function fixture(){
       return Response.json({ok:true,poll:{...expectedPoll,id:operationId,status:"published"}});
     },
   });
-  return {actions,calls,drafts,deliveries,overridePreview:x=>previewOverride=x,overridePublish:x=>publishOverride=x,overridePoll:x=>pollOverride=x,overrideHealth:x=>healthOverride=x,overridePollHealth:x=>pollHealthOverride=x};
+  return {actions,calls,drafts,deliveries,overridePreview:x=>previewOverride=x,overridePublish:x=>publishOverride=x,overridePoll:x=>pollOverride=x,overrideHealth:x=>healthOverride=x,overridePollHealth:x=>pollHealthOverride=x,setExistingDraft:x=>existingDraft=x};
 }
 
 test("actual executor preserves auth, operation id and fixed Telegram lane through internal preview and confirmed publish",async()=>{
@@ -183,4 +183,12 @@ test("recovered durable Telegram/poll receipts prevent replay even after the con
   b.overridePollHealth(()=>Response.json({ok:true,poll:{...expectedPoll,id:operationId,status:"draft"}}));
   assert.deepEqual(await b.actions.execute(actor,"poll",poll,req(),operationId),{state:"drafted",pollId:operationId});
   assert.equal(b.calls.length,1);assert.equal(b.deliveries.length,0);
+});
+
+test("an existing immutable Telegram draft without a corresponding durable receipt fails closed",async()=>{
+  const f=fixture();
+  f.setExistingDraft(true);
+  assert.deepEqual(await f.actions.execute(actor,"post",exact("post"),req(),operationId),{state:"unconfirmed"});
+  assert.deepEqual(f.calls,[{kind:"post",action:"status",draftId:operationId}]);
+  assert.deepEqual(f.deliveries,[]);
 });
