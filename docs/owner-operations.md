@@ -53,3 +53,10 @@ Scope:
   no secret, user prompt, response body, external health test or paid call.
   A fresh instance can have no observations. The owner UI can refresh this
   endpoint, but it does not represent global telemetry.
+
+The API reports unsupported real provider switching and deployment rollback in
+`controls.providerSwitch` and `controls.deploymentRollback`, each with
+`available:false` and a machine-readable reason. Current text providers resolve
+to the one AIKeys adapter; no second independently configured provider is
+available. No scoped infrastructure integration is provisioned. Neither
+operation accepts client input or supplies a decorative success response.

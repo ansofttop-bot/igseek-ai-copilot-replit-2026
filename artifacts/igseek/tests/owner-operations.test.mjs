@@ -102,7 +102,9 @@ test("owner operations: real API, confirmation, CAS, restore, emergency runtime 
   assert.equal(reads,0);
   process.env.IGSEEK_OWNER_ENABLED="true";
   const first=await call(null);assert.equal(first.ok,true);assert.equal(first.available,true);assert.equal(first.revision,"1");
-  assert.equal(first.health.deployment.commit,"a".repeat(40));assert.deepEqual(first.health.provider.observations,[]);
+  assert.equal(first.health.deployment.commit,"a".repeat(40));
+  assert.deepEqual(first.controls,{providerSwitch:{available:false,reason:"single_text_provider"},
+    deploymentRollback:{available:false,reason:"infrastructure_action_not_configured"}});assert.deepEqual(first.health.provider.observations,[]);
   assert.equal((await preview("1",{...clean,disabledModels:["invalid"]})).status,400);
   assert.equal((await preview("1",{...clean,disabledFeatures:["chat","chat"]})).status,400);
   assert.equal((await preview("1",{...clean,unknown:true})).status,400);

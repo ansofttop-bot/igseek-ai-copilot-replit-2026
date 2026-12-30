@@ -53,6 +53,12 @@ function shape(row:ConfiguredSnapshot|null,storage:"available"|"unconfigured"|"u
   return {
     available:row!==null,revision:row?.revision??null,settings:row?.settings??null,previousSettings:row?.previousSettings??null,
     supportedModels:[...OWNER_OPERATION_MODELS],supportedFeatures:[...OWNER_OPERATION_FEATURES],
+    // Current architecture has one text provider. Never imply alternative
+    // credentials/adapters or a privileged infrastructure rollback exist.
+    controls:{
+      providerSwitch:{available:false,reason:"single_text_provider"},
+      deploymentRollback:{available:false,reason:"infrastructure_action_not_configured"},
+    },
     health:operationalHealth(row?.settings??null,storage),recentEvents:row?.recentEvents??[],
   };
 }
