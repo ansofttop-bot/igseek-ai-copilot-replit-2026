@@ -112,3 +112,12 @@ test("actual creator authorization: own signed Firebase UID, explicit append-onl
  assert.equal((await POST(request("me","POST",signed,{}))).status,405);
  assert.equal((await GET(request("consent","GET",signed))).status,405);
 });
+
+
+test("Vercel creator chat routing forwards one kind without deployment metadata", async () => {
+  for(const kind of ["post","idea","poll"]){
+    const url="https://fixture.invalid/api/index?__path=creator/chats&kind="+kind+"&hosting=preview";
+    assert.equal((await GET(new Request(url))).status,401);
+    assert.equal((await GET(new Request(url+"&kind=idea"))).status,400);
+  }
+});
