@@ -7,6 +7,10 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
@@ -52,6 +56,55 @@ class PhoneAppTest {
         assertFalse(PhoneAppSession.canInspect("com.android.settings"))
         assertFalse(PhoneAppSession.canInspect("com.example.bank"))
         assertTrue(PhoneAppSession.canInspect("org.telegram.messenger"))
+    }
+
+    // Use real accessibility nodes from our own disposable test window. No settings changes,
+    // third-party apps, private user data, account or model calls.
+    @Test fun reviewAndExecuteOnAndroidWidgets() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        val clicked = java.util.concurrent.CountDownLatch(1)
+        ActivityScenario.launch<AssistOverlayActivity>(AssistOverlayActivity.intent(context)).use { scenario ->
+            lateinit var editor: EditText
+            scenario.onActivity { activity ->
+                editor = EditText(activity).apply { hint = "Search"; setText("private draft") }
+                val button = Button(activity).apply {
+                    text = "Find"
+                    setOnClickListener { clicked.countDown() }
+                }
+                activity.setContentView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(editor)
+                    addView(button)
+                })
+            }
+            fun act(op: String) {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+                while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                    instrumentation.waitForIdleSync()
+                    val root = automation.rootInActiveWindow
+                    val screen = root?.let { PhoneScreen.read(it, context.packageName)?.first }
+                    val id = screen?.rows?.indexOfFirst { op in it.actions &&
+                        (op == "type" || it.label.equals("Find", true)) } ?: -1
+                    if (screen != null && id >= 0) {
+                        assertFalse(screen.json().toString().contains("private draft"))
+                        val json = JSONObject().put("op", op).put("id", id)
+                        if (op == "type") json.put("text", "oranges")
+                        val action = requireNotNull(PhoneAction.parse(json, screen, "Find oranges"))
+                        val next = requireNotNull(PhoneScreen.read(requireNotNull(root), context.packageName, id))
+                        assertEquals(screen, next.first)
+                        assertTrue(action.execute(requireNotNull(next.second)))
+                        return
+                    }
+                    Thread.sleep(100)
+                }
+                fail("No matching widget for $op")
+            }
+            act("type")
+            scenario.onActivity { assertEquals("oranges", editor.text.toString()) }
+            act("tap")
+            assertTrue(clicked.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        }
     }
 
     @Test fun noArbitraryTextOrUnreviewedCommands() {

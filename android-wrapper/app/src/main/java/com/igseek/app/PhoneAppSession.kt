@@ -1,7 +1,11 @@
 package com.igseek.app
 
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -24,11 +28,17 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     private var frame = ""
     private var steps = 0
     private var lastAction = ""
+    private val onLock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) close()
+        }
+    }
     private val expire = Runnable { close("timeout") }
 
     fun close(status: String = "cancelled", text: String = "") {
         val notify = reply
         reply = null
+        if (notify != null) runCatching { activity.unregisterReceiver(onLock) }
         dialog?.dismiss()
         dialog = null
         handler.removeCallbacksAndMessages(null)
@@ -61,7 +71,11 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 session = key
                 reply = respond
                 handler.postDelayed(expire, 240_000)
-                runCatching { choose() }.onFailure { close("error") }
+                runCatching {
+                    ContextCompat.registerReceiver(activity, onLock, IntentFilter(Intent.ACTION_SCREEN_OFF),
+                        ContextCompat.RECEIVER_NOT_EXPORTED)
+                    choose()
+                }.onFailure { close("error") }
             }
             "phoneStop" -> {
                 if (session == key) close()
@@ -100,6 +114,13 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
             name to ComponentName(it.activityInfo.packageName, it.activityInfo.name)
         }.distinctBy { it.second }.sortedWith(compareBy({ !goal.contains(it.first, true) }, { it.first.lowercase() }))
         if (apps.isEmpty()) return close("unavailable")
+        // A unique label goes directly to native confirmation. Keep the launcher inventory local.
+        val matches = apps.filter { it.first.length >= 3 && goal.contains(it.first, ignoreCase = true) }
+        if (matches.size == 1) {
+            label = matches.single().first
+            confirm(matches.single().second)
+            return
+        }
         val current = session
         show(AlertDialog.Builder(activity)
             .setTitle("IGseek · Выберите приложение")
@@ -169,8 +190,9 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
 
     private fun review(screen: PhoneScreen) {
         service?.show(this, "Передать модели · $label",
-            "Запрос, прошедший шаг и эти элементы будут отправлены в IGseek. Проверьте личные данные.\n\n" +
-                screen.preview(), "Отправить модели") {
+            "Проверьте личные данные. IGseek отправит модели запрос и эти элементы.\n\n" +
+                goal + "\n" + (if (lastAction.isEmpty()) "" else "Последний шаг · $lastAction\n") +
+                "\n" + screen.preview(), "Отправить модели") {
             if (service?.screen(this)?.first != screen) ready("Экран изменился. Проверьте его заново.")
             else {
                 pending = screen
@@ -203,7 +225,9 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
             val fresh = access.screen(this, step.id)
             val node = fresh?.second
             if (fresh?.first != screen || node == null || !node.refresh() ||
-                node.windowId != screen.window || !node.isEnabled || !node.isVisibleToUser || node.isPassword) {
+                node.windowId != screen.window || !node.isEnabled || !node.isVisibleToUser || node.isPassword ||
+                node.viewIdResourceName != row.viewId || node.isAccessibilitySensitive() ||
+                android.graphics.Rect().also { node.getBoundsInScreen(it) } != row.bounds) {
                 ready("Экран изменился. Действие отменено.")
             } else if (step.execute(node)) {
                 steps++

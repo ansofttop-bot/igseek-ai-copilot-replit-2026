@@ -1,3 +1,4 @@
+import { servePhoneApp } from "../../lib/phone-app-server";
 import { ownerTextProviderFetch, guardOwnerFeature } from "../../lib/owner-operations-runtime";
 import {asksSelfProfile,readSelfProfileContext,GET_MY_PROFILE_TOOL,SELF_PROFILE_GUIDE} from "../../lib/self-profile-context";
 import { creatorAccessForUser } from "../../lib/creator-access";
@@ -1184,6 +1185,11 @@ export async function handleChatPost(request: Request): Promise<Response> {
       return new Response(null, { status: 400 });
     const ready = await initializeFreedom(keyvault24Key, keyvault24BaseUrl);
     return new Response(null, { status: ready ? 204 : 503 });
+  }
+  if (new URL(request.url).searchParams.get("purpose") === "phone-apps") {
+    return servePhoneApp(request, (key, messages, model, override, tier, effort, signal) =>
+      callKeyVault24DeepSeek(key, keyvault24BaseUrl, messages, null, model, false, 0, override, false, false,
+        {signal, headerTimeoutMs:25_000, tier, effort, plainText:true, nonStreaming:true, guidedGeneration:true}));
   }
   if(new URL(request.url).searchParams.get("purpose")==="canon") return serveCanon(request,(key,messages,signal)=>
     callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,"chat",false,0,undefined,false,false,

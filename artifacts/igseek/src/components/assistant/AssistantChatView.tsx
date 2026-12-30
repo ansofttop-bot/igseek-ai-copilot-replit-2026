@@ -1,3 +1,6 @@
+import { hasDeviceBridge } from "@/lib/device";
+import { phoneIntent, phoneOnly, phonePrefix } from "@/lib/phone-apps";
+import { runPhoneTurn } from "@/lib/phone-app-client";
 import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
@@ -76,6 +79,7 @@ import {
   ArrowUpRight,
   RotateCcw,
   Settings,
+  Smartphone,
   SquarePen,
   Terminal,
   Users,
@@ -125,6 +129,7 @@ type AssistantChatMessage = {
   webImages?: WebImagePayload[];
   artifacts?: Artifact[];
   sourceTurn?: boolean;
+  phoneTurn?: boolean;
   actionTurn?: true; // An isolated conversational handoff; neither payload nor turn is persisted.
   sourceNames?: string[];
   stopped?: boolean;
@@ -483,31 +488,40 @@ function AssistantThreadView({
     async (overridePrompt?: string, retryId?: string) => {
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
-      const localIntent=localFeatureIntent(text);
+      const phone = !retryId && phoneIntent(text);
+      if (phone && (reference || sources.length)) {
+        toast.info(isEn ? "Send a phone request without files or a reference." : "Отправьте запрос к телефону без файлов и опоры.");
+        return;
+      }
+      if (phone && hasDeviceBridge() && (isGuest || !uid || auth.currentUser?.uid !== uid || auth.currentUser.isAnonymous)) {
+        onRequireAuth();
+        return;
+      }
+      const localIntent=phone ? null : localFeatureIntent(text);
       if(localIntent){if(!retryId)openLocalTool(localIntent,text);return;}
       if(localTool)return;
       if(reference && (!referenceAvailable || retryId || sources.length || invalidReferencePrompt)) return;
       if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
-      const guided=isGuidedRequest(text);
+      const guided=!phone && isGuidedRequest(text);
       if(guided&&(reference||sources.length)){
         toast.info(isEn?"Start a decision rewind without sources or a reference.":"Для развилки отправьте цель без источников и опоры.");return;
       }
       if(guided&&guidedGoal(text)&&!castContext.ownerId){onRequireAuth();return;}
-      const compoundTurn = !guided && !reference&&!sources.length&&Boolean(compoundToolIntent(text));
-      const explicitCast = !guided && !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
-      const featureIntent = guided||compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
+      const compoundTurn = !phone && !guided && !reference&&!sources.length&&Boolean(compoundToolIntent(text));
+      const explicitCast = !phone && !guided && !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
+      const featureIntent = phone||guided||compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
       const photos = retryId ? [] : sources.flatMap(({name,dataUrl}) => dataUrl ? [{name,dataUrl,type:"image/jpeg"}] : []);
       if(photos.length&&featureIntent!=="quiz")return;
       const sourceTurn = evidence.length > 0;
       // Only a fresh, explicit natural-language action, with no reference or files,
       // opts into the isolated selected-model native tool route. No background replay.
-      const requestedAction=!guided&&!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
+      const requestedAction=!phone&&!guided&&!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
       const actionOwner=requestedAction?auth.currentUser:null;
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
-      if (!guided && !explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
+      if (!phone && !guided && !explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         if (!overridePrompt) dismissChatKeyboard(inputRef.current);
         setGithubRequest(text);
@@ -534,20 +548,20 @@ function AssistantThreadView({
       // ephemeral flag. Neither half of a reference turn becomes ordinary
       // persisted history, a pin candidate, or an implicit connector retry.
       const featureEvidence=featureIntent==="quiz"?buildFeatureSource(text):null;
-      const ephemeralTurn=sourceTurn||Boolean(referencePin)||Boolean(requestedAction)||featureIntent==="editor"||featureIntent==="audit"||Boolean(featureEvidence&&(featureEvidence.sources.length||featureEvidence.videoLinks.length||featureEvidence.captionLinks.length));
-      const visibleUserMsg=ephemeralTurn?{...userMsg,sourceTurn:true,...(requestedAction?{actionTurn:true as const}:{})}:userMsg;
+      const ephemeralTurn=phone||sourceTurn||Boolean(referencePin)||Boolean(requestedAction)||featureIntent==="editor"||featureIntent==="audit"||Boolean(featureEvidence&&(featureEvidence.sources.length||featureEvidence.videoLinks.length||featureEvidence.captionLinks.length));
+      const visibleUserMsg=ephemeralTurn?{...userMsg,sourceTurn:true,...(requestedAction||phone?{actionTurn:true as const}:{}), ...(phone?{phoneTurn:true}:{})}:userMsg;
       const assistantId = previousReply?.id ?? crypto.randomUUID();
       if (retryId) {
         if(uid)forgetBackgroundJob(uid,{id:retryId});
         setBrowserPreviews(prev => prev.filter(row => row.id !== retryId));
       }
       const placeholder: AssistantChatMessage = {
-        id: assistantId, role: "assistant", content: "", ...(ephemeralTurn ? {sourceTurn:true} : {}), ...(requestedAction?{actionTurn:true as const}:{}), activities: [], pending: true,
+        id: assistantId, role: "assistant", content: "", ...(ephemeralTurn ? {sourceTurn:true} : {}), ...(requestedAction||phone?{actionTurn:true as const}:{}), ...(phone?{phoneTurn:true}:{}), activities: [], pending: true,
         createdAt: previousReply?.createdAt ?? new Date(started + 1).toISOString(),
       };
       const historyPayload = anchored?.messages ?? assistantContext(turns);
       const controller = new AbortController();
-      active.current = { id: assistantId, controller, ...(requestedAction?{actionScope:routeScope}:{}) };
+      active.current = { id: assistantId, controller, ...(requestedAction||(phone && hasDeviceBridge())?{actionScope:routeScope}:{}) };
       // Dismiss exactly once, synchronously, after all submission guards.
       // Later stream/background frames must never steal a newly focused draft.
       if (!overridePrompt) {
@@ -569,6 +583,40 @@ function AssistantThreadView({
       let latestPreview:BrowserPreview|undefined;
 
       try {
+        if (phone) {
+          const owner = auth.currentUser;
+          const current = () => active.current?.controller === controller && routeRef.current === routeScope &&
+            !!owner && owner.uid === uid && auth.currentUser === owner && !owner.isAnonymous;
+          const content = await runPhoneTurn({
+            goal: text, en: isEn, signal: controller.signal, current,
+            status: detail => {
+              if (!current()) return;
+              setFoxDetail(detail);
+              setMessages(prev => prev.map(m => m.id === assistantId ? {...m, content:detail} : m));
+            },
+            plan: async (screen, signal) => {
+              const token = await owner!.getIdToken();
+              signal.throwIfAborted();
+              if (!current()) throw Error("Session changed");
+              const proof = getStoredSubscriptionProof(uid!);
+              const response = await fetch("/api/chat?purpose=phone-apps", {
+                method:"POST", cache:"no-store", credentials:"same-origin", redirect:"error", signal,
+                headers:{"content-type":"application/json", authorization:"Bearer " + token,
+                  ...(proof ? {"x-igseek-sub-proof":proof} : {})},
+                body:JSON.stringify({workspace:"assistant", threadId, goal:text, screen,
+                  model:model === "chat" || model === "f1" ? model : "instinct", effort:isPro ? effort : "low",
+                  ...(isUltra && ultraModel ? {ultraModel} : {})}),
+              });
+              if (!response.ok) throw Error("Phone analysis unavailable");
+              return response.json();
+            },
+          });
+          if (controller.signal.aborted || active.current?.controller !== controller) return;
+          setMessages(prev => prev.map(m => m.id === assistantId ? {...m, content, pending:false} : m));
+          setFoxState("idle");
+          setFoxDetail("");
+          return;
+        }
         if(guided) {
           const {step,artifact,text:reply}=await requestGuidedRoot(castContext,text,controller.signal,isEn);
           if(active.current?.controller!==controller || controller.signal.aborted)return;
@@ -1159,16 +1207,19 @@ function AssistantThreadView({
                   <div
                     data-guided-fallback={m.role==="assistant" && isGuidedHistoryText(m.content) ? "" : undefined}
                     data-assistant-bubble={m.role}
-                    data-deck-source={m.role === "assistant" ? "" : undefined}
+                    data-deck-source={m.role === "assistant" && !m.phoneTurn ? "" : undefined}
                     className={`max-w-[88%] min-w-0 rounded-xl px-4 py-3 text-[14px] leading-relaxed break-words [overflow-wrap:anywhere] ${
                       m.role === "user"
                         ? "bg-[var(--brand)] text-white whitespace-pre-wrap"
                         : "border border-border bg-surface text-foreground"
                     }`}
                   >
-                    {m.role === "assistant" && isGuidedHistoryText(m.content) ? <span className="whitespace-pre-wrap">{m.content}</span> : m.role === "assistant" ? <AssistantMarkdown content={m.content} streaming={isMsgStreaming} /> : m.content}
+                    {m.role === "assistant" && (m.phoneTurn || isGuidedHistoryText(m.content)) ? <span className="whitespace-pre-wrap">{m.content}</span> : m.role === "assistant" ? <AssistantMarkdown content={m.content} streaming={isMsgStreaming} /> : m.content}
                   </div>
                 )}
+                {m.phoneTurn && m.role === "assistant" && <div role="status" className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Smartphone aria-hidden="true" size={14} />{isEn ? "Phone apps · not saved" : "Приложения телефона · без сохранения"}
+                </div>}
                 {m.role==="assistant"&&currentAction?.assistantId===m.id&&!m.pending&&!m.stopped&&!m.error&&
                   <div key={currentAction.action.id} className="mt-2 w-full min-w-0">{inlineTool(currentAction)}</div>}
                 {canAnchorAssistantTurn(m)&&<AssistantReferenceAction en={isEn} selected={reference?.id===m.id&&reference.content===m.content}
@@ -1246,7 +1297,7 @@ function AssistantThreadView({
             );
           })
         )}
-        {uid && !isGuest && messages.length>0 && !messages.some(m=>m.browserPreview||browserPreviews.some(p=>p.id===m.id)) && <DialogBrowserResume key={JSON.stringify([uid,threadId])} owner={uid} dialog={threadId} en={isEn} control={browserControl} onManualChange={manualChanged}/>}
+        {uid && !isGuest && messages.some(m=>!m.phoneTurn) && !messages.some(m=>m.browserPreview||browserPreviews.some(p=>p.id===m.id)) && <DialogBrowserResume key={JSON.stringify([uid,threadId])} owner={uid} dialog={threadId} en={isEn} control={browserControl} onManualChange={manualChanged}/>}
         {localTool && <LocalFeaturePanel key={localToolScope+localTool.tool} tool={localTool.tool}
           en={isEn} owner={castContext.ownerId} scopeId={"kitsun/"+threadId} initialRequest={localTool.request}
           sources={localTool.tool==="canon" && castContext.ownerId ? canonDialogueSources(messages.filter(m=>!m.actionTurn&&!m.sourceTurn&&!m.pending&&!m.stopped&&!m.error&&
@@ -1297,6 +1348,16 @@ function AssistantThreadView({
           model={modelDisplayName}
           choose={() => onOpenModel?.()}
           plugins={[
+            {
+              icon: Smartphone, label: isEn ? "Phone apps" : "Приложения телефона",
+              disabled: streaming || Boolean(backgroundPending || currentAction || reference || sources.length) || manualActive,
+              run: () => {
+                if (!hasDeviceBridge()) { toast.info(phoneOnly(isEn)); return; }
+                if (isGuest || !uid) { onRequireAuth(); return; }
+                setInput(prev => phoneIntent(prev) ? prev : phonePrefix(isEn) + prev);
+                requestAnimationFrame(() => inputRef.current?.focus({preventScroll:true}));
+              },
+            },
             {icon:NotebookPen,label:"IGseek Canon",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("canon")},
             {icon:Paperclip,label:"IGseek Twin",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("twin")},
             {icon:ChartNoAxesCombined,label:isEn?"Open Living conclusion":"Открыть Живой вывод",disabled:!manualAvailable,run:()=>openInlineManually("living-conclusion")},

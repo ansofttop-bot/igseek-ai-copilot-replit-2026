@@ -8,6 +8,10 @@ import android.view.accessibility.AccessibilityNodeInfo as Node
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun Node.isAccessibilitySensitive() =
+    (Build.VERSION.SDK_INT >= 34 && isAccessibilityDataSensitive) ||
+        PhoneScreen.sensitive(inputType, PhoneScreen.clean(viewIdResourceName) + " " + PhoneScreen.clean(contentDescription))
+
 /** A node id has meaning in exactly one reviewed window. No coordinates or arbitrary Intents. */
 internal data class PhoneRow(
     val label: String, val role: String, val actions: List<String>,
@@ -35,8 +39,9 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
             RegexOption.IGNORE_CASE
         )
 
+        private val spacing = Regex("""[\p{C}\s]+""")
         fun clean(value: CharSequence?) = value?.toString().orEmpty()
-            .replace(Regex("""[\p{C}\s]+"""), " ").trim().take(140)
+            .replace(spacing, " ").trim().take(140)
 
         fun sensitive(inputType: Int, label: String): Boolean {
             val kind = inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
@@ -59,7 +64,7 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                     node.packageName?.toString() != pkg || node.windowId != root.windowId) return
                 var button = parentButton
                 if (node.isVisibleToUser) {
-                    if (node.isPassword || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) {
+                    if (node.isPassword || node.isAccessibilitySensitive()) {
                         blocked = true
                         return
                     }
