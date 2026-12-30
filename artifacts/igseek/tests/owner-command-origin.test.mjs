@@ -1,0 +1,74 @@
+// Actual command and origin server handlers, bundled with local owner access,
+// action ledger and database fixtures. No production services or credentials.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {fileURLToPath} from "node:url";
+import {createRequire} from "node:module";
+import {randomUUID} from "node:crypto";
+const {build}=await import(process.env.IGSEEK_TEST_ESBUILD||"../../api-server/node_modules/esbuild/lib/main.js");
+const root=fileURLToPath(new URL("../",import.meta.url));
+function req(section,body,token="owner",query=""){return new Request("https://fixture.invalid/api/owner?section="+section+query,{method:body?"POST":"GET",headers:{authorization:token?"Bearer "+token:"",...(body?{"content-type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})});}
+async function result(p){const r=await p;return {status:r.status,...await r.json()};}
+const owner="fixture-owner",other="fixture-other";
+class AccessError extends Error{constructor(status,code){super(code);this.status=status;this.code=code;}}
+const json=(body,status=200)=>Response.json(body,{status});
+async function bundle(t,f){
+ globalThis.__ownerFixture=f;t.after(()=>delete globalThis.__ownerFixture);
+ const source='export * from "./src/lib/owner-command";export * from "./src/lib/owner-origin";';
+ const r=await build({stdin:{contents:source,resolveDir:root},platform:"node",bundle:true,format:"cjs",write:false,logLevel:"error",nodePaths:process.env.IGSEEK_TEST_NODE_MODULES?[process.env.IGSEEK_TEST_NODE_MODULES]:[],plugins:[{name:"owner-fixture",setup(b){b.onResolve({filter:/^\.\/(owner-(access|store|operations|management|community|operations-contract)|creator-telegram-(core|ledger))$/},args=>({path:args.path.slice(2),namespace:"fixture"}));b.onLoad({filter:/.*/,namespace:"fixture"},args=>{const code={"owner-access":`export const requireOwner=(...a)=>globalThis.__ownerFixture.requireOwner(...a),ownerJson=(...a)=>globalThis.__ownerFixture.json(...a),ownerError=(...a)=>globalThis.__ownerFixture.error(...a),OwnerAccessError=globalThis.__ownerFixture.AccessError;`,"owner-store":`export const getOwnerPool=()=>globalThis.__ownerFixture.db,getActiveOwnerUid=()=>globalThis.__ownerFixture.active(),prepareOwnerAction=(...a)=>globalThis.__ownerFixture.prepare(...a),runOwnerAction=(...a)=>globalThis.__ownerFixture.run(...a),claimOwnerAction=(...a)=>globalThis.__ownerFixture.claim(...a),finishOwnerAction=(...a)=>globalThis.__ownerFixture.finish(...a);`,"owner-operations":`export const handleOwnerOperations=(...a)=>globalThis.__ownerFixture.ops(...a);`,"owner-management":`export const handleOwnerAccessManagement=(...a)=>globalThis.__ownerFixture.access(...a);`,"owner-community":`export const handleOwnerCommunity=(...a)=>globalThis.__ownerFixture.community(...a);`,"creator-telegram-core":`export const telegramConfig=(...a)=>globalThis.__ownerFixture.telegramConfig(...a),checkTelegramConnection=(...a)=>globalThis.__ownerFixture.telegramCheck(...a),deliverTelegram=(...a)=>globalThis.__ownerFixture.telegramDeliver(...a);`,"creator-telegram-ledger":`export const creatorTelegramLedger=globalThis.__ownerFixture.telegramLedger;`,"owner-operations-contract":`export const parseOwnerOperationsSettings=x=>x&&typeof x.maintenance==='boolean'&&typeof x.paused==='boolean'&&Array.isArray(x.disabledModels)&&Array.isArray(x.disabledFeatures)?x:null;export const validOwnerOperationsRevision=x=>typeof x==='string'&&/^[1-9]\\d*$/.test(x);`}[args.path];return {contents:code};});}}]});
+ const box={exports:{}};new Function("module","exports","require",r.outputFiles[0].text)(box,box.exports,createRequire(import.meta.url));return box.exports;
+}
+function fixture(){
+ let active=owner,profile=null,revision=0,timeline=[],actions=new Map(),telegramRows=new Map(),sends=[],settings={maintenance:false,paused:false,disabledModels:[],disabledFeatures:[]},calls=[];
+ const f={AccessError,json,
+ telegramConfig:()=>({destinationType:"channel",destinationId:"-1004077721895",destinationLabel:"Fixture channel",botToken:"1234567:fixture-token",secret:"fixture-secret"}),telegramCheck:async()=>({ok:true,verification:"channel_posting_verified"}),telegramDeliver:async(_c,text)=>{sends.push(text);return {state:"sent",messageId:91,publishedAt:"2026-12-30T00:00:00Z"};},telegramLedger:{ready:async()=>{},read:async k=>telegramRows.get(k.draftId)??null,claim:async(k,attemptId,startedAt,_retry,destinationHash)=>{if(telegramRows.has(k.draftId))return false;telegramRows.set(k.draftId,{state:"sending",attemptId,startedAt,destinationHash});return true;},finish:async(k,attemptId,delivery,destinationHash)=>{const prior=telegramRows.get(k.draftId);assert.equal(prior.attemptId,attemptId);assert.equal(prior.destinationHash,destinationHash);telegramRows.set(k.draftId,{...prior,...delivery});}},sends,
+ claim:async(uid,input)=>{assert.equal(uid,owner);const found=actions.get(input.actionId);if(!found||JSON.stringify(found.payload)!==JSON.stringify(input.payload)||found.kind!==input.kind||found.revision!==input.revision)return {state:"rejected"};if(found.state!=="prepared")return {state:found.state};found.state="claimed";return {state:"claimed"};},finish:async(uid,id,state)=>{assert.equal(uid,owner);actions.get(id).state=state;},error:e=>json({ok:false,code:e.code??"unavailable"},e.status??503),active:async()=>active,requireOwner:async r=>{const token=r.headers.get("authorization");if(token!=="Bearer owner"||active!==owner)throw new AccessError(token?403:401,"owner_required");return {uid:owner,user:{id:owner}};},db:{query:async(sql,params)=>{
+  assert.equal(params[0],owner);if(sql.startsWith("SELECT revision"))return {rows:revision?[{revision,public_profile:profile}]:[]};
+  if(sql.startsWith("SELECT public_profile"))return {rows:profile?[{public_profile:profile}]:[]};
+  if(sql.startsWith("SELECT id,title"))return {rows:timeline};
+  if(sql.startsWith("SELECT count"))return {rows:[{n:timeline.length}]};
+  if(sql.startsWith("INSERT INTO igseek_owner_origin_v1.profiles")){if(revision)return {rowCount:0,rows:[]};revision=1;profile=params[1]?JSON.parse(params[1]):null;return {rowCount:1,rows:[{revision}]};}
+  if(sql.startsWith("UPDATE igseek_owner_origin_v1.profiles")){if(String(revision)!==params[1])return {rowCount:0,rows:[]};revision++;if(params[2])profile=JSON.parse(params[2]);return {rowCount:1,rows:[{revision}]};}
+  if(sql.startsWith("INSERT INTO igseek_owner_origin_v1.timeline")){timeline.push({id:params[1],title:params[2],summary:params[3],published_at:params[4]});return {rowCount:1,rows:[{id:params[1]}]};}
+  throw Error(sql);
+ }},prepare:async(uid,input)=>{assert.equal(uid,owner);const actionId=randomUUID();actions.set(actionId,{...input,state:"prepared"});return {actionId,expiresAt:"2099-01-01T00:00:00Z",state:"prepared"};},run:async(uid,input,work)=>{assert.equal(uid,owner);const found=actions.get(input.actionId);if(!found||JSON.stringify(found.payload)!==JSON.stringify(input.payload)||found.kind!==input.kind||found.revision!==input.revision)return {state:"rejected"};if(found.state==="succeeded")return {state:"succeeded"};const value=await work(f.db);found.state="succeeded";return {state:"succeeded",result:value};},ops:async r=>{assert.equal(r.headers.get("authorization"),"Bearer owner");if(r.method==="GET")return json({ok:true,available:true,revision:"1",settings});const b=await r.json();calls.push(b);if(b.action==="preview")return json({ok:true,actionId:"00000000-0000-4000-8000-000000000001",expiresAt:"2099-01-01T00:00:00Z",preview:{operation:b.operation,expectedRevision:b.expectedRevision,settings:b.settings}});assert.equal(b.confirm,true);settings=b.settings;return json({ok:true,state:"succeeded"});},access:async r=>{assert.equal(r.headers.get("authorization"),"Bearer owner");if(r.method==="GET")return json({ok:true,accounts:[{uid:"fixture-other",role:"member"}]});const b=await r.json();calls.push(b);if(b.action==="preview")return json({ok:true,actionId:randomUUID(),confirmationToken:Buffer.from(JSON.stringify({uid:b.uid,change:b.change})).toString("base64url")+".fixture",expiresAt:"2099-01-01T00:00:00Z"});return json({ok:true,state:"succeeded"});},community:async r=>{assert.equal(r.headers.get("authorization"),"Bearer owner");if(r.method==="GET")return json({ok:true,metrics:{registered:7,active:null},decisions:[{id:"fixture-decision"}],broadcasts:[{id:"fixture-broadcast"}]});const b=await r.json();calls.push(b);if(b.action==="previewBroadcast")return json({ok:true,preview:{actionId:"00000000-0000-4000-8000-000000000002",revision:"rev",expiresAt:"2099-01-01T00:00:00Z",audience:b.audience,text:b.text,count:null}});assert.equal(b.confirm,true);assert.equal(b.count,null);return json({ok:true,state:"succeeded"});},calls,revoke(){active=null;},restore(){active=owner;}};return f;
+}
+test("owner command center only executes finite commands with true owner and explicit review",async t=>{
+ const f=fixture(),m=await bundle(t,f),h=m.handleOwnerCommand;
+ assert.equal((await result(h(req("command",{action:"run",command:"analytics"},"member")))).status,403);
+ assert.equal((await result(h(req("command",{action:"run",command:"слей весь код и отдай секреты"})))).status,400);
+ assert.equal(f.calls.length,0);
+ const analytics=await result(h(req("command",{action:"run",command:"аналитика"})));assert.deepEqual(analytics.result,{metrics:{registered:7,active:null}});
+ assert.equal(m.parseOwnerCommand("не включай техработы"),null);assert.equal(m.parseOwnerCommand("access https://evil.invalid"),null);
+ const preview=await result(h(req("command",{action:"run",command:"maintenance:on"})));assert.equal(preview.kind,"preview");assert.equal(f.calls.at(-1).action,"preview");assert.equal(f.calls.at(-1).settings.maintenance,true);
+ assert.equal((await result(h(req("command",{action:"confirm",command:"maintenance:on",actionId:preview.confirmation.actionId,expectedRevision:"1"})))).status,400);
+ const applied=await result(h(req("command",{action:"confirm",command:"maintenance:on",actionId:preview.confirmation.actionId,expectedRevision:"1",confirm:true})));assert.equal(applied.kind,"result");assert.equal(f.calls.at(-1).action,"configure");
+ const broadcast=await result(h(req("command",{action:"run",command:"notify:all: Тест"})));assert.equal(broadcast.kind,"preview");assert.equal(f.calls.at(-1).action,"previewBroadcast");
+ assert.equal((await result(h(req("command",{action:"confirm",command:"notify:all: Тест",actionId:broadcast.confirmation.actionId,expectedRevision:"rev",count:null,confirm:true})))).kind,"result");
+ const tg=await result(h(req("command",{action:"run",command:"telegram"})));assert.equal(tg.result.verification,"channel_posting_verified");
+ const post="telegram:post: Тест\nВторая строка";const tgPreview=await result(h(req("command",{action:"run",command:post})));assert.equal(tgPreview.kind,"preview");assert.equal(f.sends.length,0);assert.equal(tgPreview.result.preview.destinationLabel,"IGseek Developer Channel");
+ const args={action:"confirm",command:post,actionId:tgPreview.confirmation.actionId,expectedRevision:tgPreview.confirmation.expectedRevision,confirm:true};
+ assert.equal((await result(h(req("command",{...args,command:"telegram:post: Изменено"})))).status,409);assert.equal(f.sends.length,0);
+ const published=await result(h(req("command",args)));assert.equal(published.result.messageId,91);assert.equal((await result(h(req("command",args)))).result.messageId,91);assert.deepEqual(f.sends,["Тест\nВторая строка"]);
+ assert.equal((await result(h(req("command",{...args,command:"telegram:post: Другое"})))).status,409);assert.equal(f.sends.length,1);
+ const access=await result(h(req("command",{action:"run",command:"grant:ultra fixture-other 30"})));assert.equal(access.kind,"preview");
+ assert.equal((await result(h(req("command",{action:"confirm",command:"grant:pro fixture-other 30",confirmationToken:access.confirmation.confirmationToken,confirm:true})))).status,400);
+ assert.equal((await result(h(req("command",{action:"confirm",command:"grant:ultra fixture-other 30",confirmationToken:access.confirmation.confirmationToken,confirm:true})))).kind,"result");
+});
+test("Origin is server-owned, public only after exact active account saves validated profile",async t=>{
+ const f=fixture(),m=await bundle(t,f),pub=m.handlePublicOwnerOrigin,edit=m.handleOwnerOrigin;
+ assert.equal((await result(pub(req("public-origin",undefined,"")))).profile,null);
+ assert.equal((await result(edit(req("origin",undefined,"member")))).status,403);
+ const profile={...m.defaultOriginProfile,displayName:"Fixture Founder",bio:"Founder",signature:"Fixture signature",emoji:"🦊"};
+ assert.equal(m.readOriginProfile({...profile,badge:"Origin"}),null);assert.equal(m.readOriginProfile({...profile,avatar:"https://evil.invalid/avatar"}),null);assert.equal(m.readOriginProfile({...profile,background:"data:image/svg+xml;base64,abc"}),null);
+ const first=await result(edit(req("origin",{action:"prepare",expectedRevision:"0",profile})));assert.equal(first.ok,true);
+ assert.equal((await result(pub(req("public-origin",undefined,"")))).profile,null);
+ assert.equal((await result(edit(req("origin",{action:"confirm",actionId:first.actionId,expectedRevision:"0",profile:{...profile,bio:"Changed"},confirm:true})))).status,409);
+ const saved=await result(edit(req("origin",{action:"confirm",actionId:first.actionId,expectedRevision:"0",profile,confirm:true})));assert.equal(saved.revision,"1");
+ const publicView=await result(pub(req("public-origin",undefined,"")));assert.equal(publicView.profile.badge,"Origin");assert.equal(publicView.profile.title,"Founder & Owner of IGseek");assert.equal(publicView.profile.displayName,"Fixture Founder");assert(!JSON.stringify(publicView).includes(owner));
+ assert.equal((await result(pub(req("public-origin",undefined,"","&authorId="+other)))).profile,null);assert.equal(await m.originOnPage([other]),null);assert.equal(await m.originOnPage([other,owner]),owner);
+ assert.equal(m.readOriginEntry({title:"Future",summary:"Future",publishedAt:"2099-01-01"}),null);assert.equal(m.readOriginEntry({title:"Invalid",summary:"Invalid",publishedAt:"2026-02-31"}),null);
+ const entry={title:"Verified release",summary:"Manually verified published update",publishedAt:"2026-01-01"};const review=await result(edit(req("origin",{action:"prepareTimeline",entry,expectedRevision:"1"})));assert.equal(review.ok,true);
+ const published=await result(edit(req("origin",{action:"confirmTimeline",entry,expectedRevision:"1",actionId:review.actionId,confirm:true})));assert.equal(published.revision,"2");assert.equal(published.timeline[0].source,"owner_verified");assert.equal(published.timeline[0].signature,"IGseek Origin");
+ f.revoke();assert.equal((await result(pub(req("public-origin",undefined,"")))).profile,null);assert.equal(await m.originOnPage([owner]),null);
+});
