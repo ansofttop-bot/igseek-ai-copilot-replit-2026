@@ -80,11 +80,12 @@ async function commit(owner:string,previous:CreatorThread,next:CreatorThread){
   return result.rowCount===1;
  });
 }
-export async function saveDraft(owner:string,kind:"idea"|"post",text:string,operationId?:string):Promise<CreatorPublicationDraft>{
+export async function saveDraft(owner:string,kind:"idea"|"post",text:string,operationId?:string):Promise<CreatorPublicationDraft&{existing?:true}>{
  await init();return withCreatorTransaction(owner,async db=>{
   const id=operationId??randomUUID();if(!isCreatorDraftId(id))throw new CreatorChatError(400,"Invalid draft");
-  const row=(await db.query("INSERT INTO igseek_creator_chats_v1.drafts(owner_id,id,kind,text) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,id) DO NOTHING RETURNING created_at",[owner,id,kind,text])).rows[0]??(await db.query("SELECT created_at FROM igseek_creator_chats_v1.drafts WHERE owner_id=$1 AND id=$2 AND kind=$3 AND text=$4",[owner,id,kind,text])).rows[0];if(!row)throw new CreatorChatError(409,"Draft changed");
-  return {id,kind,text,version:1,createdAt:new Date(row.created_at).toISOString()};
+  const inserted=(await db.query("INSERT INTO igseek_creator_chats_v1.drafts(owner_id,id,kind,text) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,id) DO NOTHING RETURNING created_at",[owner,id,kind,text])).rows[0];
+  const row=inserted??(await db.query("SELECT created_at FROM igseek_creator_chats_v1.drafts WHERE owner_id=$1 AND id=$2 AND kind=$3 AND text=$4",[owner,id,kind,text])).rows[0];if(!row)throw new CreatorChatError(409,"Draft changed");
+  return {id,kind,text,version:1,createdAt:new Date(row.created_at).toISOString(),...(!inserted?{existing:true as const}:{})};
  });
 }
 /** Only call after a separately authenticated publication capability check.

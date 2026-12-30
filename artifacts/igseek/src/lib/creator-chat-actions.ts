@@ -50,6 +50,7 @@ export const makeCreatorChatActions=(deps:{telegram:Handler;polls:Handler;draft:
    // Even a rejected prior attempt is not automatically repeated by chat replay.
    const prior=await call(deps.telegram,request,"/api/creator/telegram?kind="+kind+"&draftId="+draft.id);
    const receipt=readTelegramReceipt(prior);if(receipt)return receipt;
+   if(draft.existing)return {state:"unconfirmed"};
    if(prior.status!==200||prior.body.available!==true)return {state:"rejected"};
    const preview=await call(deps.telegram,request,"/api/creator/telegram",{action:"preview",kind,draftId:draft.id});
    if(["telegram_already_published","telegram_publication_busy","telegram_outcome_unconfirmed"].includes(preview.body.code))return readTelegramReceipt(await call(deps.telegram,request,"/api/creator/telegram?kind="+kind+"&draftId="+draft.id))??{state:"unconfirmed"};
