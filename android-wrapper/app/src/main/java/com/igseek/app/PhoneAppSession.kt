@@ -109,7 +109,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val queryText = appQuery(goal)
         val apps = pm.queryIntentActivities(query, 0).filter {
-            it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName != activity.packageName
+            it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName !in setOf(activity.packageName, "com.igseek.app", "com.igseek.app.stable")
         }.map {
             val name = PhoneScreen.clean(it.loadLabel(pm)).take(60).ifBlank { it.activityInfo.packageName.take(60) }
             name to ComponentName(it.activityInfo.packageName, it.activityInfo.name)
@@ -125,7 +125,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         val choices = matches + (apps - matches.toSet())
         val current = session
         show(AlertDialog.Builder(activity)
-            .setTitle("IGseek · Выберите приложение")
+            .setTitle("IGseek Action · Выберите приложение")
             .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
                 if (session != current) return@setItems
                 val (name, component) = choices[index]
@@ -137,7 +137,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     private fun confirm(component: ComponentName) {
         val current = session
         val builder = AlertDialog.Builder(activity)
-            .setTitle(label)
+            .setTitle("IGseek Action · $label")
             .setMessage(component.packageName + "\n\n" + goal +
                 "\n\n«Открыть» только запускает приложение. «С ассистентом» позволяет проверить и передать модели текст и кнопки экрана. Каждое действие требует подтверждения.")
             .setNegativeButton("Отмена") { _, _ -> close() }
@@ -153,8 +153,8 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     }
 
     private fun explain() {
-        show(AlertDialog.Builder(activity).setTitle("Доступ к экрану")
-            .setMessage("В разделе «Специальные возможности» включите «IGseek · Приложения телефона», затем вернитесь и повторите запрос. Служба может читать содержимое окон и нажимать кнопки. IGseek использует её в выбранном приложении. Вы проверяете данные перед каждой отправкой модели и подтверждаете каждое действие. Не передавайте секретные данные. Отключить службу можно там же.")
+        show(AlertDialog.Builder(activity).setTitle("IGseek Action · Доступ к экрану")
+            .setMessage("В разделе «Специальные возможности» включите «IGseek Action», затем вернитесь и повторите запрос. Служба может читать содержимое окон и нажимать кнопки. IGseek Action использует её в выбранном приложении. Вы проверяете данные перед каждой отправкой модели и подтверждаете каждое действие. Не передавайте секретные данные. Отключить службу можно там же.")
             .setNegativeButton("Отмена") { _, _ -> close() }
             .setPositiveButton("В настройки") { _, _ ->
                 runCatching { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -178,12 +178,12 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
 
     private fun ready(message: String) {
         if (steps >= 6) {
-            service?.show(this, "IGseek · $label", "$message\nДостигнут лимит шагов.", "В IGseek") {
+            service?.show(this, "IGseek Action · $label", "$message\nДостигнут лимит шагов.", "В IGseek") {
                 finish("completed", steps.toString())
             }
             return
         }
-        service?.show(this, "IGseek · $label", message, "Проверить экран") {
+        service?.show(this, "IGseek Action · $label", message, "Проверить экран") {
             val screen = service?.screen(this)?.first
             if (screen == null) ready("Экран защищён, недоступен или открыто другое приложение.")
             else review(screen)
@@ -191,7 +191,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     }
 
     private fun review(screen: PhoneScreen) {
-        service?.show(this, "Передать модели · $label",
+        service?.show(this, "IGseek Action · $label",
             "Проверьте личные данные. IGseek отправит модели запрос и эти элементы.\n\n" +
                 goal + "\n" + (if (lastAction.isEmpty()) "" else "Последний шаг · $lastAction\n") +
                 "\n" + screen.preview(), "Отправить модели") {
@@ -201,7 +201,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 frame = UUID.randomUUID().toString()
                 val packet = JSONObject().put("frame", frame).put("app", label).put("rows", screen.json())
                     .put("steps", steps).put("last", lastAction)
-                service?.show(this, "IGseek · $label", "Анализирую экран…")
+                service?.show(this, "IGseek Action · $label", "Анализирую экран…")
                 reply?.invoke("partial", packet.toString())
             }
         }
@@ -212,7 +212,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         if (json.optString("op") == "answer") {
             val answer = json.opt("text") as? String ?: return false
             if (answer.isBlank() || answer.length > 2000 || json.length() != 2) return false
-            access.show(this, "Ответ IGseek · $label", answer, "В IGseek") { finish("answer", answer) }
+            access.show(this, "Ответ IGseek Action · $label", answer, "В IGseek") { finish("answer", answer) }
             return true
         }
         val step = PhoneAction.parse(json, screen, goal) ?: return false
@@ -223,7 +223,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
             "backward" -> "Прокрутить назад"
             else -> "Заменить текст на «" + step.text + "» в поле"
         } + " «" + row.describe() + "» (№ " + (step.id + 1) + ")"
-        access.show(this, "Подтвердите шаг · $label", detail, "Выполнить") {
+        access.show(this, "IGseek Action · Подтвердите шаг в $label", detail, "Выполнить") {
             val fresh = access.screen(this, step.id)
             val node = fresh?.second
             if (fresh?.first != screen || node == null || !node.refresh() ||
@@ -249,7 +249,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     companion object {
         // A tool prefix is not an app name ("Phone" / "Телефон"). Avoid substring matches.
         internal fun appQuery(goal: String) = goal.replace(
-            Regex("""(?i)(?:^|\s)(?:/phone|на (?:мо[её]м )?телефоне|on (?:my |the )?phone)(?=$|[\s:—,.!?-])"""), " "
+            Regex("""(?i)(?:^|\s)(?:igseek\s+action|/phone|на (?:мо[её]м )?телефоне|on (?:my |the )?phone)(?=$|[\s:—,.!?-])"""), " "
         )
         internal fun matchesLabel(query: String, label: String): Boolean {
             if (label.length < 2) return false
@@ -259,7 +259,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 query.getOrNull(start + label.length)?.isLetterOrDigit() != true
         }
 
-        internal fun canInspect(pkg: String) = pkg !in setOf("android", "com.igseek.app",
+        internal fun canInspect(pkg: String) = pkg !in setOf("android", "com.igseek.app", "com.igseek.app.stable",
             "com.android.settings", "com.android.systemui", "com.google.android.gms",
             "com.android.vending", "com.android.phone") &&
             !Regex("permissioncontroller|packageinstaller|authenticator|password|keychain|bank|wallet|autofill|\\.settings($|\\.)",

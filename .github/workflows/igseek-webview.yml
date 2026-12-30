@@ -35,10 +35,15 @@ jobs:
         with:
           gradle-version: '8.5'
       - run: gradle -p android-wrapper assembleDebug assembleDebugAndroidTest
+      - name: Build stable release and offline signing kit
+        run: |
+          echo "IGSEEK_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          bash android-wrapper/scripts/stage-release.sh "$((100000 + GITHUB_RUN_NUMBER))"
       - uses: actions/upload-artifact@v4
         with:
-          name: IGseek-WebView-debug
-          path: android-wrapper/app/build/outputs/apk/debug/*.apk
+          name: IGseek-offline-signing-input
+          path: offline/
+          if-no-files-found: error
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -52,5 +57,47 @@ jobs:
           script: |
             gradle -p android-wrapper connectedDebugAndroidTest
             bash android-wrapper/scripts/assist-emulator-smoke.sh android-wrapper/app/build/outputs/apk/debug/app-debug.apk
+            bash android-wrapper/scripts/upgrade-smoke.sh "$IGSEEK_CODE"
       - if: failure()
         run: cat android-wrapper/app/build/outputs/androidTest-results/connected/debug/*xml | head -c 9000
+
+  sign:
+    needs: webview
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: IGseek-offline-signing-input
+          path: offline
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - name: Sign verified release only when the permanent key is configured
+        id: release
+        env:
+          STORE_DATA: ${{ secrets.IGSEEK_ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.IGSEEK_ANDROID_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$STORE_DATA" && -z "$STORE_PASSWORD" ]]; then
+            echo "::notice::Offline signing only. No debug APK published."
+            exit 0
+          fi
+          umask 077
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s' "$STORE_DATA" | base64 --decode > "$dir/key.p12"
+          printf '%s' "$STORE_PASSWORD" > "$dir/pass"
+          unset STORE_DATA STORE_PASSWORD
+          cd offline
+          sha256sum -c SHA256SUMS
+          bash sign-release.sh apksigner.jar IGseek.unsigned "$dir/key.p12" "$dir/pass" ../IGseek-AI.apk
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - if: steps.release.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: IGseek-Android-release
+          path: IGseek-AI.apk
+          if-no-files-found: error

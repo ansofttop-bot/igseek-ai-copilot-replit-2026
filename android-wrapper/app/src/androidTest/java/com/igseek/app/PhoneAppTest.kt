@@ -110,6 +110,7 @@ class PhoneAppTest {
     @Test fun launcherDoesNotConfuseToolPrefixWithTheDialer() {
         fun matches(request: String, label: String) =
             PhoneAppSession.matchesLabel(PhoneAppSession.appQuery(request), label)
+        assertFalse(matches("IGseek Action: открыть заметки", "Action"))
         assertFalse(matches("На телефоне: открой Мой дневник", "Телефон"))
         assertFalse(matches("On my phone: launch Notes", "Phone"))
         assertFalse(matches("Open Notes on my phone", "Phone"))

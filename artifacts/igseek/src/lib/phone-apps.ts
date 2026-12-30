@@ -4,14 +4,14 @@ export function phoneOnly(en: boolean) {
     : "Эта опция доступна только в Android-приложении IGseek AI.";
 }
 
-export const phonePrefix = (en: boolean) => en ? "On my phone: " : "На телефоне: ";
+export const phonePrefix = () => "IGseek Action: ";
 
 const namedApp = /^(?:телеграм[а-яё]*|telegram|tg|whats\s?app|ва[тц]с?ап[а-яё]*|ютуб[а-яё]*|youtube|тикток[а-яё]*|tik\s?tok|инстаграм[а-яё]*|instagram|вконтакте|вк|vk|spotify|спотифай|discord|дискорд[а-яё]*|signal|звонк[аиов]*|телефон[ае]?|контакт[ыахов]*|галере[яюе]|камер[уае]|калькулятор[ае]?|заметк[иах]*|часы|будильник|dialer|phone|contacts|gallery|camera|calculator|notes|clock|яндекс[ .](?:музык[ауе]|карт[ыах]|такси)|google maps|play market|play store|chrome|хром|вайбер|viber|snapchat|zoom|d[еe][еe]ps[еe][еe]k|чатгпт|chatgpt)(?=$|[\s,.!?»"'])/iu;
 
 // Match explicit device tasks only. Never infer permission from a website, attachment or past turn.
 export function phoneIntent(input: string): boolean {
   const text = input.trim();
-  if (/^(?:\/phone(?:\s|$)|на (?:мо[её]м )?телефоне\s*[:—-]|on (?:my |the )?phone\s*[:—-])/iu.test(text)) return true;
+  if (/^(?:igseek\s+action\s*[:—-]|\/phone(?:\s|$)|на (?:мо[её]м )?телефоне\s*[:—-]|on (?:my |the )?phone\s*[:—-])/iu.test(text)) return true;
   if (/(?:https?:\/\/|www\.|в браузере|на сайте|in (?:the )?browser|on the website)/iu.test(text)) return false;
   const command = text.replace(/^(?:(?:пожалуйста|можешь|ассистент|кицун|please|can you)[, ]+)+/iu, "");
   const verb = /^(?:открой(?:те)?|запусти(?:те)?|зайди|перейди|посмотри|проверь|проанализируй|прочитай|покажи|найди|нажми|введи|прокрути|напиши|open|launch|check|inspect|read|find|tap|type|scroll|show|go to)\s+/iu;

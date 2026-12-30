@@ -11,13 +11,17 @@ android {
         applicationId "com.igseek.app"
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName "2.3.0"
+        versionCode = project.providers.gradleProperty("igseekVersionCode").orElse("10").get().toInteger()
+        versionName "2.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
+            // Previous com.igseek.app APKs have incompatible, one-off debug certificates.
+            // Keep one permanent release ID. Both installs can coexist during migration.
+            applicationIdSuffix ".stable"
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

@@ -57,3 +57,12 @@ Thumbs.db
 
 # Generated Vercel server bundle (always rebuilt from current source)
 /artifacts/igseek/server/*.mjs
+
+# Private Android signing material
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pk8
+/IGseek-Android-Signing*
+IGseek-Android-Password.txt
