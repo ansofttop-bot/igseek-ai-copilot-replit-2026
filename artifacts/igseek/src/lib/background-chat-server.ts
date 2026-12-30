@@ -8,6 +8,11 @@ import { SseDecoder, readTextDelta, type SseFrame } from "./sse-decoder";
 import { readArtifactFrame } from "./artifact-payload";
 import { readWebImageFrame } from "./web-image-payload";
 import { readBrowserPreview, type BrowserPreview } from "./browser-preview";
+import {
+  BACKGROUND_IMAGE_RESERVE_BYTES, LEGACY_BACKGROUND_IMAGE_BYTES, LEGACY_BACKGROUND_ROW_BYTES,
+  PRIVATE_BACKGROUND_IMAGE_BYTES, PRIVATE_BACKGROUND_ROW_BYTES, fitBackgroundGeneratedImage,
+  readBackgroundGeneratedImage, type BackgroundGeneratedImage
+} from "./background-image-storage";
 
 const project = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId;
 const database = process.env.FIREBASE_DATABASE_ID || process.env.VITE_FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId || "(default)";
@@ -15,7 +20,7 @@ const dbPath=`projects/${project}/databases/${database}/documents`;
 const endpoint = `https://firestore.googleapis.com/v1/projects/${project}/databases/${encodeURIComponent(database)}/documents`;
 const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 export const BACKGROUND_LIMIT_MS = 240_000;
-const LIMIT_BYTES=750_000;
+const LIMIT_BYTES=LEGACY_BACKGROUND_ROW_BYTES;
 
 type JobMeta = { id:string;chatId:string;position:number;createdAt:string };
 type Row = Record<string,unknown>;
@@ -108,9 +113,13 @@ function parseMeta(raw:unknown,owner:string,payload:unknown):JobMeta|null {
   return {id,chatId,position,createdAt:new Date(createdAt).toISOString()};
 }
 
-function resultCollector(ru:boolean) {
+function resultCollector(ru:boolean,privateStorage:boolean) {
   const row:Row={content:""};
   let done=false,warning=false,oversize=false,browserStatus:string|undefined,preview:BrowserPreview|undefined;
+  const resultLimit=privateStorage?PRIVATE_BACKGROUND_ROW_BYTES:LEGACY_BACKGROUND_ROW_BYTES;
+  const imageLimit=privateStorage?PRIVATE_BACKGROUND_IMAGE_BYTES:LEGACY_BACKGROUND_IMAGE_BYTES;
+  const images:BackgroundGeneratedImage[]=[];
+  let imageInputBytes=0;
   const text=(key:string,value:string)=>{
     const current=String(row[key]||"");
     const next=current+value;
@@ -138,12 +147,23 @@ function resultCollector(ru:boolean) {
         const key:Record<string,string>={calendar_event:"calendar_events",task_event:"task_events",gmail_event:"gmail_events",refusal_event:"refusals",tab_transition_event:"tab_transitions"};
         push(key[frame.event],JSON.parse(frame.data));
       }else if(frame.event==="image"){
-        const v=JSON.parse(frame.data);
-        if(typeof v?.dataUrl==="string"&&/^data:image\/(?:png|jpeg|webp);base64,/.test(v.dataUrl))push("images",v);
+        const v=readBackgroundGeneratedImage(JSON.parse(frame.data));
+        if(!v||images.length>=16||imageInputBytes+v.dataUrl.length>24_000_000){oversize=true;return;}
+        images.push(v);imageInputBytes+=v.dataUrl.length;
       }
     } catch {warning=true;}
   };
-  return {add,finish:(aborted:boolean)=>{
+  return {add,finish:async(aborted:boolean)=>{
+    // The old generic 500 KB item limit silently dropped valid FLUX photos.
+    // Allocate a backend-specific budget after receiving the complete text, then
+    // preserve original image bytes or compress at high quality if needed.
+    for(let i=0;i<images.length;i++){
+      const left=resultLimit-BACKGROUND_IMAGE_RESERVE_BYTES-Buffer.byteLength(JSON.stringify(row));
+      const budget=Math.min(imageLimit,Math.floor(left/(images.length-i))-64);
+      const image=await fitBackgroundGeneratedImage(images[i],budget);
+      if(!image){oversize=true;continue;}
+      row.images=[...(Array.isArray(row.images)?row.images:[]),image];
+    }
     let status=aborted?"cancelled":done&&!warning?"complete":"failed";
     if(!String(row.content).trim()&&!Object.keys(row).some(k=>Array.isArray(row[k])&&(row[k] as unknown[]).length)){
       if(browserStatus==="ready")row.content=ru?"Страница браузера обновлена. Откройте свежий снимок при необходимости.":"Browser page updated. Request a fresh screenshot if needed.";
@@ -156,15 +176,15 @@ function resultCollector(ru:boolean) {
     // Store origin as "url" so every reader revalidates the display-only frame.
     if(preview){
       const safe={status:preview.status,origin:preview.origin,url:preview.origin,title:preview.title,action:preview.action,screenshot:preview.screenshot};
-      if(Buffer.byteLength(JSON.stringify({...row,background_preview:safe}))<=LIMIT_BYTES)
+      if(Buffer.byteLength(JSON.stringify({...row,background_preview:safe}))<=resultLimit-BACKGROUND_IMAGE_RESERVE_BYTES)
         row.background_preview=safe;
       else {
         row.background_preview={...safe,screenshot:undefined};
         row.content+=ru?"\n\nЗапросите свежий снимок, чтобы увидеть страницу.":"\n\nRequest a fresh screenshot to see the page.";
       }
     }
-    // Keep Firestore's 1 MiB maximum including map/list overhead.
-    if(Buffer.byteLength(JSON.stringify(row))>LIMIT_BYTES){delete row.reasoning; if(Buffer.byteLength(JSON.stringify(row))>LIMIT_BYTES)row.content=String(row.content).slice(0,90000);}
+    // Keep the selected store's hard document cap including map/list overhead.
+    if(Buffer.byteLength(JSON.stringify(row))>resultLimit){delete row.reasoning; if(Buffer.byteLength(JSON.stringify(row))>resultLimit)row.content=String(row.content).slice(0,90000);}
     return {...row,background_status:status,updated_at:new Date().toISOString(),updatedAt:new Date().toISOString()};
   }};
 }
@@ -249,7 +269,7 @@ export async function handleBackgroundChat(
   }catch{console.warn("[background-chat] storage failed");return json({error:"Background storage unavailable",code:"background_unavailable"},503);}
   console.info("[background-chat] accepted");
   const abort=new AbortController();
-  const collector=resultCollector(ru);
+  const collector=resultCollector(ru,Boolean(primary)||Boolean(initialVersion?.startsWith("pg:")));
   let live:ReadableStreamDefaultController<Uint8Array>|null=null;
   let attached=true;
   const stream=new ReadableStream<Uint8Array>({
@@ -302,7 +322,7 @@ export async function handleBackgroundChat(
     }catch{collector.add({event:"error",data:"\"Interrupted\""});}
     finally{
       clearTimeout(timeout);clearInterval(poll);
-      const result=collector.finish(abort.signal.aborted&&!deadlineReached);
+      const result=await collector.finish(abort.signal.aborted&&!deadlineReached);
       try{
         // Prefer the version returned by the accepted atomic create. Reads are
         // advisory for cancellation; a read-quota error must not discard the result.

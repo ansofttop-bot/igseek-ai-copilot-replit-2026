@@ -1,17 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { handleBackgroundChat } from "../src/lib/background-chat-server";
 
 const id="8d079f8f-e69e-4abe-8fb4-870e4bfb9fe1";
 const chatId="18ee8255-dcc4-4454-b346-13d155015292";
-function harness(limitMs=3000,pollMs=20) {
+function harness(limitMs=3000,pollMs=20,privateStorage=false) {
   const rows=new Map<string,{row:Record<string,unknown>;version:string}>();
   let version=0;
   let queued:Promise<void>|undefined;
   const store={
-    async create(id:string,row:Record<string,unknown>){if(rows.has(id))return false;rows.set(id,{row,version:String(++version)});return true;},
+    async create(id:string,row:Record<string,unknown>){if(rows.has(id))return false;const v=(privateStorage?"pg:":"")+String(++version);rows.set(id,{row,version:v});return privateStorage?{version:v}:true as const;},
     async read(id:string){return rows.get(id)||null;},
-    async patch(id:string,patch:Record<string,unknown>,v:string){const before=rows.get(id);if(!before||before.version!==v)return false;rows.set(id,{row:{...before.row,...patch},version:String(++version)});return true;},
+    async patch(id:string,patch:Record<string,unknown>,v:string){const before=rows.get(id);if(!before||before.version!==v)return false;rows.set(id,{row:{...before.row,...patch},version:(privateStorage?"pg:":"")+String(++version)});return true;},
   };
   const handler=(request:Request,chat:(req:Request)=>Promise<Response>)=>handleBackgroundChat(request,chat,p=>{queued=p},{auth:async(token)=>token?{id:token,isJwt:true}:null,store:()=>store,limitMs,pollMs});
   function post(owner="alice",signal?:AbortSignal,other:Record<string,unknown>={}){
@@ -175,4 +176,64 @@ test("failed durable commit preserves complete live result and labels cloud save
   assert.match(result,/event: background_save_failed/);
   assert.match(result,/event: done/);
   assert.doesNotMatch(result,/event: error/);
+});
+
+async function genuineLargeImage(width:number,height:number){
+  // Deterministic high entropy creates a real PNG larger than the old 500KB
+  // JSON cap. No external inference, personal content or paid provider.
+  const rgb=Buffer.alloc(width*height*3);
+  let seed=0x9e3779b9;
+  for(let i=0;i<rgb.length;i++){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;rgb[i]=seed&255;}
+  const bytes=await sharp(rgb,{raw:{width,height,channels:3}}).png().toBuffer();
+  return {id:"test-image",title:"Test image",prompt:"Synthetic fixture",description:"Generated",dataUrl:"data:image/png;base64,"+bytes.toString("base64")};
+}
+const imageFrame=(image:Record<string,unknown>)=>"event: image\ndata: "+JSON.stringify(image)+"\n\n";
+const imageDone=['event: delta\ndata: "Изображение готово."\n\n','event: done\ndata: 1\n\n'];
+test("private SQL background storage preserves an original image larger than the legacy 500KB cap after disconnect",async()=>{
+  const image=await genuineLargeImage(512,512);
+  assert.ok(image.dataUrl.length>500_000 && image.dataUrl.length<1_700_000);
+  const h=harness(10000,20,true),client=new AbortController();
+  const response=await h.handler(h.post("alice",client.signal),fake([imageFrame(image),...imageDone],25));
+  client.abort();await response.body?.cancel();await h.wait();
+  const recovered=await (await h.handler(h.status(),fake([]))).json();
+  assert.equal(recovered.status,"complete");
+  assert.deepEqual(recovered.result.images,[image]);
+  assert.equal(recovered.result.content,"Изображение готово.");
+  assert.equal((await h.handler(h.status("bob"),fake([]))).status,404);
+});
+test("legacy background storage compacts a large photo into the existing row without blank image or truncation warning",async()=>{
+  const image=await genuineLargeImage(512,512);
+  const h=harness(10000),response=await h.handler(h.post(),fake([imageFrame(image),...imageDone]));
+  const live=await response.text();
+  assert.ok(live.includes(image.dataUrl),"live frame retains original bytes");
+  const recovered=await (await h.handler(h.status(),fake([]))).json();
+  assert.equal(recovered.result.images.length,1);
+  const saved=recovered.result.images[0];
+  assert.ok(saved.dataUrl.startsWith("data:image/webp;base64,"));
+  assert.equal(saved.id,image.id);
+  assert.equal(saved.prompt,image.prompt);
+  const meta=await sharp(Buffer.from(saved.dataUrl.split(",")[1],"base64")).metadata();
+  assert.equal(meta.width,512);assert.equal(meta.height,512);
+  assert.ok(Buffer.byteLength(JSON.stringify(h.rows.get(id)?.row))<750_000);
+  assert.equal(recovered.result.content,"Изображение готово.");
+});
+test("multiple large images use a shared private row budget rather than silently dropping later images",async()=>{
+  const a=await genuineLargeImage(512,512),b={...a,id:"second"};
+  const h=harness(10000,20,true),r=await h.handler(h.post(),fake([imageFrame(a),imageFrame(b),...imageDone]));
+  await r.text();
+  const recovered=await (await h.handler(h.status(),fake([]))).json();
+  assert.deepEqual(recovered.result.images.map((image:any)=>image.id),["test-image","second"]);
+  assert.ok(Buffer.byteLength(JSON.stringify(h.rows.get(id)?.row))<1_800_000);
+  assert.equal(recovered.result.content,"Изображение готово.");
+});
+test("an oversized 1024px image is re-encoded at full resolution for the private store",async()=>{
+  const image=await genuineLargeImage(1024,1024);assert.ok(image.dataUrl.length>1_800_000);
+  const h=harness(10000,20,true),r=await h.handler(h.post(),fake([imageFrame(image),...imageDone]));
+  await r.text();
+  const recovered=await (await h.handler(h.status(),fake([]))).json();
+  const saved=recovered.result.images[0].dataUrl;
+  const meta=await sharp(Buffer.from(saved.split(",")[1],"base64")).metadata();
+  assert.equal(meta.width,1024);assert.equal(meta.height,1024);
+  assert.ok(saved.length<1_700_000);
+  assert.equal(recovered.result.content,"Изображение готово.");
 });
