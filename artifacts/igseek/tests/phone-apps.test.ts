@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneAppCandidate, phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
+import { routePhoneIntent, phoneAppCandidate, phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
 import { readActionBudget, actionBudgetText, phonePlanError } from "../src/lib/phone-action-budget.ts";
 import { runPhoneTurn } from "../src/lib/phone-app-client.ts";
 import { assistantContext } from "../src/lib/assistant-stream.ts";
@@ -28,6 +28,49 @@ test("phone intent handles natural commands without taking over browser, files o
     assert.equal(phoneIntent(prompt), false, prompt);
 });
 
+test("conversation-aware Action routing handles the reported wording and realistic variant requests",()=>{
+  const direct=[
+    "Привет! Открой приложение telegram и страницу открой моего профиля.",
+    "Привет, Китсун! Не мог бы ты открыть Telegram и перейти в мой профиль?",
+    "Слушай, мне нужно, чтобы ты сначала открыл ТГ, вышел из чата, а затем открыл мой профиль.",
+    "Мне нужно, чтобы ты открыл приложение Telegram и нашёл мои настройки.",
+    "Открой Telegram и найди сообщение со ссылкой https://example.com",
+    "Сделай следующее: сначала зайди в WhatsApp, а затем открой любой чат.",
+    "У меня просьба: хочу, чтобы ты открыл заметки и создал новую.",
+    "В приложении Slack открой канал",
+    "В Telegram, пожалуйста, открой настройки",
+    "Мне нужно чтобы ты в Telegram открыл настройки",
+    "Сможешь ли ты сейчас запустить TikTok?",
+    "Мне открой на телефоне приложение Foo",
+    "Hi! Could you open Telegram and go to my profile?",
+    "Привет! В тг открой любой чат",
+    "Здарова, открой телеграмм",
+    "Telegram открой, пожалуйста",
+    "Кицун, ТГ открой и зайди в мой профиль",
+    "Открой мой профиль в Telegram",
+    "Открой, пожалуйста, Telegram",
+    "Откроешь мне ТГ?",
+    "Мне надо открыть Telegram",
+    "Если можешь, просто открой Telegram",
+    "Можно попросить тебя открыть Telegram?",
+    "Помоги мне открыть Telegram",
+    "Я хочу чтобы ты открыл телеграм",
+    "На моём телефоне открой Telegram",
+    "Привет! Как дела? Открой Telegram",
+    "Открой приложение Telegram и отправь текст «Привет! Открой другой чат»",
+  ];
+  for(const prompt of direct){const r=routePhoneIntent(prompt);assert.equal(r.kind,"direct",prompt);assert.equal(phoneIntent(r.goal),true,prompt+" normalized");}
+  assert.equal(routePhoneIntent(direct[0]).goal,"Открой приложение telegram и страницу открой моего профиля.");
+  assert.equal(routePhoneIntent("Привет! Открой Telegram").goal,"Открой Telegram");
+  assert.equal(routePhoneIntent("Можешь открыть Telegram, пожалуйста?").goal,"Открой Telegram");
+  const lookups=["Привет, можешь мне открыть Obsidian?","Я хочу, чтобы ты в Slack открыл канал","В Slack, пожалуйста, открой канал","Can you please open Slack and find my channel?","Открой Slack, потом Telegram","Сначала открой MyTracker, потом нажми на задачу","Obsidian открой"];
+  for(const prompt of lookups){assert.equal(routePhoneIntent(prompt).kind,"lookup",prompt);assert.ok(phoneAppCandidate(prompt));}
+  assert.equal(routePhoneIntent(lookups[4]).goal,lookups[4]);
+  for(const prompt of ["Объясни, как открыть Telegram.","Переведи: «Привет! Открой Telegram»","Переведи: 'Привет! Открой Telegram'","Переведи текст: Привет! Открой Telegram","Открой Telegram в браузере","Открой сайт https://example.com","Не открывай Telegram","Напиши код, который откроет Telegram","Как открыть Telegram? Я сам сделаю.","Найди информацию о Telegram","В документе найди слово Telegram","Открой файл Telegram","Привет! Ты можешь управлять приложениями телефона?","Открой в браузере Telegram","Открой терминал"]){
+    assert.equal(routePhoneIntent(prompt).kind,"none",prompt);
+  }
+  assert.equal(phoneCapabilityIntent("Привет! Ты можешь управлять приложениями телефона?"),true);
+});
 test("installed app lookup supports arbitrary labels without auto-routing unrelated requests",()=>{
   for(const text of ["В тг открой любой чат","В Slack открой канал","Открой МойТрекер","В Tasker нажми на задачу","Найди заметку в Obsidian"])
     assert.equal(phoneAppCandidate(text),true,text);

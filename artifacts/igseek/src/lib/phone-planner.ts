@@ -13,7 +13,7 @@ export const ACTION_INSTRUCTIONS = [
 ].join("\n");
 
 const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/ё/g,"е").replace(/\s+/g," ").trim().replace(/[.!?]+$/,"");
-const ownProfile = /(?:мо[йияеюё]|сво[йияеюё])\s+профил[а-яё]*|\bmy (?:account |user )?profile\b/iu;
+const ownProfile = /(?:мо(?:й|я|и|е|ё|его|ему|ей|им|ем|ю)|сво(?:й|я|и|е|ё|его|ему|ей|им|ем|ю))\s+профил[а-яё]*|\bmy (?:account |user )?profile\b/iu;
 const profileLabels = /^(?:мой профиль|свой профиль|личный профиль|профиль|my profile|your profile|profile|my account|мой аккаунт|мой акаунт)$/u;
 const menuLabels = /^(?:открыть (?:боковое |навигационное |главное )?меню|меню навигации|открыть меню навигации|главное меню|open (?:the )?(?:navigation |main |side )?menu|navigation drawer|open drawer|navigation menu)$/u;
 const backLabels = /^(?:назад|вернуться|перейти назад|back|go back|navigate up)$/u;

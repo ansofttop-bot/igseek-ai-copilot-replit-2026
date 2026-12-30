@@ -1,6 +1,6 @@
 import {admitTool,displayToolPlan} from "@/lib/tool-tier-ui";
 import { hasDeviceBridge } from "@/lib/device";
-import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneIntent, phoneOnly, phonePrefix } from "@/lib/phone-apps";
+import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneIntent, phoneOnly, phonePrefix, routePhoneIntent } from "@/lib/phone-apps";
 import { resolvePhoneAppIntent, runPhoneTurn } from "@/lib/phone-app-client";
 import { actionBudgetText, type ActionBudget } from "@/lib/phone-action-budget";
 import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
@@ -499,13 +499,14 @@ function AssistantThreadView({
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
       if (resolvingPhone.current) return;
-      let phone = !retryId && phoneIntent(text);
-      let phoneGoal = text;
-      if (!phone && !retryId && !reference && !sources.length && hasDeviceBridge() && !phoneCapabilityIntent(text)) {
+      const route=retryId ? {kind:"none",goal:text} : routePhoneIntent(text);
+      let phone = route.kind==="direct";
+      let phoneGoal = route.goal;
+      if (!phone && route.kind==="lookup" && !retryId && !reference && !sources.length && hasDeviceBridge() && !phoneCapabilityIntent(text)) {
         const ownerAtResolution=auth.currentUser;
         resolvingPhone.current=true;
         try {
-          if (await resolvePhoneAppIntent(text)) { phone=true; phoneGoal=phonePrefix()+text; }
+          if (await resolvePhoneAppIntent(phoneGoal)) { phone=true; phoneGoal=phonePrefix()+phoneGoal; }
         } finally { resolvingPhone.current=false; }
         if (routeRef.current!==routeScope || active.current || auth.currentUser!==ownerAtResolution) return;
       }

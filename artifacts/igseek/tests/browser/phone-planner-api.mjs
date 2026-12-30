@@ -33,7 +33,7 @@ test("real route uses fast UI controls, compact no-reasoning planner and recover
     }
     throw Error("Unexpected fixture request");
   });
-  const goal="Открой тг и открой там мои профиль";
+  const goal="Привет! Открой приложение telegram и страницу открой моего профиля.";
   let last="";
   for(const [steps,label] of ["Назад","Открыть меню навигации","Мой профиль"].entries()){
     const out=await handleChatPost(req(frame(label,steps,last),goal));

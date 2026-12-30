@@ -23,7 +23,8 @@ export function phoneCapabilityAnswer(en: boolean, android: boolean): string {
 // A capability question isn't a request to start a session. Concrete commands
 // are matched by phoneIntent first, separately from this factual reply.
 export function phoneCapabilityIntent(input: string): boolean {
-  const text = input.trim();
+  let text = input.trim();
+  while (greeting.test(text)) text=text.replace(greeting,"").trimStart();
   if (/^(?:что такое|расскажи (?:мне )?про|как работает|what is|how does)\s+igseek action[\s?!.,]*$/iu.test(text)) return true;
   if (!/(?:телефон[а-яё]*|смартфон[а-яё]*|андроид[а-яё]*|android|приложени[а-яё]*|apps?|phone|igseek action)/iu.test(text)) return false;
   return /^(?:(?:а|ну|слушай|скаж[иите]+)[, ]+)*(?:(?:что|какие|как)\s+(?:(?:функции|действия|возможности)\s+)?(?:ты\s+)?(?:можешь|умеешь|доступн|возможност|работаешь|взаимодействуешь|управляешь)|(?:ты\s+)?(?:можешь|умеешь|способен|способна)(?:\s+ли)?(?:\s+ты)?\s+(?:управлять|взаимодействовать|работать|открывать|запускать|нажимать|анализировать|читать|пользоваться|использовать|делать|видеть)|(?:умеет|может)\s+ли\s+(?:igseek|ассистент|нейросеть)|(?:есть|доступна|доступен)\s+ли|what can (?:you|igseek)\b|can (?:you|igseek) (?:control|manage|interact|use|open apps|operate|access)|do you (?:support|have))/iu.test(text);
@@ -43,36 +44,129 @@ export function phoneProductContext(workspace: unknown, device: unknown): string
 
 const namedApp = /^(?:телеграм[а-яё]*|telegram|tg|тг|whats\s?app|ва[тц]с?ап[а-яё]*|ютуб[а-яё]*|youtube|тикток[а-яё]*|tik\s?tok|инстаграм[а-яё]*|instagram|вконтакте|вк|vk|spotify|спотифай|discord|дискорд[а-яё]*|signal|звонк[аиов]*|телефон[ае]?|контакт[ыахов]*|галере[яюе]|камер[уае]|калькулятор[ае]?|заметк[иах]*|часы|будильник|dialer|phone|contacts|gallery|camera|calculator|notes|clock|яндекс[ .](?:музык[ауе]|карт[ыах]|такси)|google maps|play market|play store|chrome|хром|вайбер|viber|snapchat|zoom|d[еe][еe]ps[еe][еe]k|чатгпт|chatgpt)(?=$|[\s,.!?»"'])/iu;
 
-const leadingAppAction = /^(?:в|in|inside)\s+(.{2,85}?)\s+(?:открой(?:те)?|открыть|зайди|зайти|перейди|посмотри|проверь|прочитай|покажи|найди|нажми|введи|прокрути|напиши|open|check|read|find|tap|type|scroll|show)\s+/iu;
-const explicitAppVerb = /^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|посмотри|проверь|проанализируй|прочитай|покажи|найди|нажми|введи|прокрути|напиши|open|launch|check|inspect|read|find|tap|type|scroll|show|go to)\s+/iu;
-const stripPolite = (text: string) => text.replace(/^(?:(?:пожалуйста|(?:ты\s+)?можешь(?:\s+ли)?(?:\s+ты)?|ассистент|кицун|please|can you)[, ]+)+/iu, "");
-const browserIntent = /(?:https?:\/\/|www\.|в браузере|на сайте|in (?:the )?browser|on the website)/iu;
+// Product routing is shared by the client and the phone-app API. The actual
+// goal and quoted text stay intact; only conversational prefaces are removed.
+const directPrefix = /^(?:igseek\s+action\s*[:—-]|\/phone(?:\s|$)|на (?:мо[её]м )?телефоне\s*[:—-]|on (?:my |the )?phone\s*[:—-])/iu;
+const greeting = /^(?:привет(?:ик)?|здарова|здорово|хелло|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер)|доброй ночи|доброго времени суток|хай|hello|hi|hey|good (?:morning|afternoon|evening)|как дела)(?=$|[\s!?,.:;—-])[\s!?,.:;—-]*/iu;
+const preface = /^(?:(?:а|ну|слушай|значит|короче|просто|пожалуйста|ассистент|кицун|kitsun|игсик|igseek|давай|сначала|для начала|затем|потом|дальше|и затем|а затем|а теперь|и теперь|теперь|мне|для меня|please|kindly|now|first|then|and then|okay|ok)(?=$|[\s,.:;!—-])|(?:ты\s+)?(?:можешь|сможешь)(?:\s+ли)?(?:\s+ты)?(?:\s+сейчас)?(?=$|[\s,.:;!—-])|(?:не\s+)?мог(?:ла|ли)?\s+бы\s+(?:ты|вы)|can you|could you|would you|if you can|если (?:можешь|не сложно|не трудно)|буд(?:ь|ьте)\s+добр(?:а|ы|)|(?:я\s+)?(?:хочу|прошу|попрошу)\s*,?\s*(?:чтобы\s+(?:ты|вы)|тебя|вас)|(?:мне\s+)?(?:нужно|надо|хочется)\s*,?\s*(?:чтобы\s+(?:ты|вы))|(?:у\s+меня\s+(?:есть\s+)?просьба|задача такая|задача(?=\s*:)|сдела(?:й|л(?:а)?) следующее|вот что нужно сделать|помоги мне с этим)[\s:;,—-]*|можно(?:\s+ли)?\s+(?:тебя\s+)?попросить(?:\s+тебя)?|помоги(?:\s+мне)?(?=\s+(?:открыть|запустить|зайти|перейти)\s)|(?:мне\s+)?(?:нужно|надо|хочу|хочется)\s+(?=(?:открыть|запустить|зайти|перейти|посмотреть|проверить)\s)|i (?:want|need) you to|i'd like you to|i would like you to)\s*[,.:;!—-]*\s*/iu;
 
-// Unknown app names are resolved against the actual installed launcher list, on
-// the Android device, without transmitting the inventory or starting an app.
-export function phoneAppCandidate(input: string): boolean {
-  const text = stripPolite(input.trim());
-  return !browserIntent.test(text) && (leadingAppAction.test(text) || /^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|перейти|open|launch|go to)\s+/iu.test(text) || (explicitAppVerb.test(text) && /\s(?:в|на|in|inside|on)\s+/iu.test(text)));
+function stripConversationLead(raw:string):string {
+  let text=raw.trim();
+  // Repeated greetings and polite prefixes, e.g. "Привет! Слушай, не мог бы ты...".
+  for(let i=0;i<16;i++){
+    const next=text.replace(greeting,"").replace(preface,"").trimStart();
+    if(next===text)break;
+    text=next;
+  }
+  return text;
 }
 
-// Match explicit device tasks only. Never infer permission from a website, attachment or past turn.
-export function phoneIntent(input: string): boolean {
-  const text = input.trim();
-  if (/^(?:igseek\s+action\s*[:—-]|\/phone(?:\s|$)|на (?:мо[её]м )?телефоне\s*[:—-]|on (?:my |the )?phone\s*[:—-])/iu.test(text)) return true;
-  if (browserIntent.test(text)) return false;
-  const command = stripPolite(text);
-  const contextual = command.match(leadingAppAction);
-  if (contextual && (namedApp.test(contextual[1].replace(/^[«"]/u,"")) ||
-    /^(?:установленном )?приложении\s+/iu.test(contextual[1]))) return true;
-  const verb = /^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|перейти|посмотри|посмотреть|проверь|проверить|проанализируй|проанализировать|прочитай|прочитать|покажи|показать|найди|найти|нажми|нажать|введи|ввести|прокрути|прокрутить|напиши|написать|open|launch|check|inspect|read|find|tap|type|scroll|show|go to)\s+/iu;
-  if (!verb.test(command)) return false;
-  const rest = command.replace(verb, "").replace(/^(?:мне |там |пожалуйста,? |для меня |my |the )+/iu, "");
-  if (/(?:^|\s)(?:на (?:мо[её]м )?телефоне|в приложении|в установленном приложении|экран (?:моего )?телефона|журнал звонков|последни[ейх]+ звон[а-я]+|on (?:my |the )?phone|in the app|phone screen|call log)(?:$|[\s,.!?])/iu.test(rest)) return true;
-  if (/^(?:открой(?:те)?|открыть|запусти(?:те)?|запустить|зайди|зайти|перейди|перейти|open|launch|go to)\s/iu.test(command) &&
-    /^(?:(?:в )?(?:установленное )?приложение(?:\s|$)|(?:installed )?app(?:\s|$)|сообщения$|messages$)/iu.test(rest)) return true;
-  return rest.split(/\s+(?:в|in|inside|on)\s+/iu).some(part =>
-    namedApp.test(part.replace(/^(?:в |in |on |the |«|")+/iu, "")));
+const verbSource="открой(?:те)?|открыть|откроешь|открыл(?:а|и)?|запусти(?:те)?|запустить|запустишь|запустил(?:а|и)?|зайди|зайти|зайд[её]шь|заш(?:[её]л|ла|ли)|перейди|перейти|перейд[её]шь|переш(?:[её]л|ла|ли)|посмотри|посмотреть|посмотрел(?:а|и)?|проверь|проверить|проверил(?:а|и)?|проанализируй|проанализировать|прочитай|прочитать|прочитал(?:а|и)?|покажи|показать|показал(?:а|и)?|найди|найти|наш(?:[её]л|ла|ли)|нажми|нажать|нажал(?:а|и)?|введи|ввести|ввел(?:а|и)?|прокрути|прокрутить|пролистай|пролистать|напиши|написать|выбери|выбрать|поищи|поискать|переключи|переключить|включи|включить|включил(?:а)?|сделай|сделать|сделал(?:а)?|поставь|поставить|сохрани|сохранить|создай|создать|отметь|отметить|закрой|закрыть|выйди|выйти|отправь|отправить|open|launch|check|inspect|read|find|tap|type|scroll|show|go to|switch to|select|close|send";
+const launchSource="открой(?:те)?|открыть|откроешь|открыл(?:а|и)?|запусти(?:те)?|запустить|запустишь|запустил(?:а|и)?|зайди|зайти|зайд[её]шь|заш(?:[её]л|ла|ли)|перейди|перейти|перейд[её]шь|переш(?:[её]л|ла|ли)|open|launch|go to|switch to";
+const explicitAppVerb=new RegExp("^(?:"+verbSource+")(?:\\s*,\\s*|\\s+)","iu");
+const launchVerb=new RegExp("^(?:"+launchSource+")(?:\\s*,\\s*|\\s+)","iu");
+const leadingAppAction=new RegExp("^(?:в|in|inside|на)\\s+(.{2,85}?)\\s+("+verbSource+")\\s+","iu");
+const bareAppAction=/^(.{2,55}?)[\s,:—-]+(открой(?:те)?|открывай|запусти(?:те)?|зайди|перейди|посмотри|проверь|покажи|найди|open|launch|check|show)(?=$|[\s,.!?])/iu;
+const webDestination=/^(?:в браузере|через браузер|на сайте|in (?:the )?browser|on the website)(?:$|[\s,.!?])/iu;
+const nonAppContext=/^(?:документ[а-яё]*|файл[а-яё]*|текст[а-яё]*|ответ[а-яё]*|таблиц[а-яё]*|код[а-яё]*|репозитор[а-яё]*|проект[а-яё]*|терминал[а-яё]*|интернет[а-яё]*|браузер[а-яё]*|сайт[а-яё]*|этот чат|этом чате|этом диалоге|document|file|text|answer|spreadsheet|code|repository|project|terminal|web|browser|website|this chat)(?:$|[\s,.!?])/iu;
+const urlDestination=/^(?:https?:\/\/|www\.|(?:веб[ -]?)?сайт(?:\s|$)|website(?:\s|$)|web app(?:\s|$))/iu;
+const metaIntent=/^(?:как\s+(?:мне\s+)?(?:открыть|запустить|зайти|перейти|проверить|найти)|как\s+(?:ты|это|работает)|почему|объясни|расскажи|покажи\s+(?:мне\s+)?как|подскажи\s+(?:мне\s+)?как|напиши\s+(?:код|инструкцию|программу|статью|текст\s+о)|составь\s+(?:инструкцию|руководство|промпт)|what is|how (?:do|can|to|does)|explain|tell me how|write (?:a |an )?(?:guide|tutorial|code|program)|не\s+(?:надо|нужно|открывай|запускай|заходи|хочу)|don['’]t\s+(?:open|launch|go|tap))/iu;
+const deviceTarget=/(?:^|\s)(?:на (?:мо[её]м )?телефоне|на (?:мо[её]м )?смартфоне|в установленном приложении|в приложении|экран (?:моего )?телефона|журнал звонков|последни[ейх]+ звон[а-я]+|on (?:my |the )?phone|in the app|phone screen|call log)(?:$|[\s,.!?])/iu;
+const appWord=/^(?:(?:в )?(?:установленное )?приложение(?:\s|$)|(?:installed )?app(?:\s|$)|сообщения$|messages$)/iu;
+const cleanAppStart=(s:string)=>s.replace(/^(?:(?:в|на|in|inside|on|the|my|мне|там|пожалуйста|для меня|приложение|приложении|app)\s+|[«"])+/iu,"");
+const appTargets=(s:string)=>s.split(/\s+(?:в|на|in|inside|on|через|из)\s+/iu)
+  .some(part=>namedApp.test(cleanAppStart(part)));
+
+// Clause offsets are preserved; never turn text inside quoted examples or
+// fenced code into a real command. Normal app-name quotes remain usable.
+function commandStarts(text:string):number[]{
+  const starts=[0];
+  let quote="", code=false;
+  for(let i=0;i<text.length;i++){
+    if(text.startsWith("```",i)){code=!code;i+=2;continue;}
+    if(code)continue;
+    const c=text[i];
+    if(quote){if(c===quote)quote="";continue;}
+    if(c==="«"){quote="»";continue;}
+    if(c==='"'){quote='"';continue;}
+    if(c==="‘"){quote="’";continue;}
+    if(c==="'"&&(i===0||/[\s:=(,]/u.test(text[i-1]))){quote="'";continue;}
+    if(c==="`"){quote="`";continue;}
+    if(/[.!?;\n]/u.test(c)&&(c==="\n"||!text[i+1]||/\s/u.test(text[i+1]))){starts.push(i+1);continue;}
+    if((i===0||/[\s,]/u.test(text[i-1]))&&/^(?:а потом|и потом|а затем|и затем|а теперь|и теперь|затем|потом|and then|then)\s+/iu.test(text.slice(i)))starts.push(i);
+  }
+  return starts;
 }
+type PhoneRoute={kind:"direct"|"lookup"|"none";goal:string};
+const directGoal=(command:string)=>{
+  // Canonicalize only the leading launch verb for the native open-only path.
+  // Never alter text that the user wants typed or sent later in the goal.
+  return command.replace(/^(?:открыл(?:а|и)?|открыть|откроешь)(?=\s|,)/iu,"Открой")
+    .replace(/^(?:запустил(?:а|и)?|запустить|запустишь)(?=\s)/iu,"Запусти")
+    .replace(/^(?:заш(?:[её]л|ла|ли)|зайти|зайд[её]шь)(?=\s)/iu,"Зайди")
+    .replace(/^(?:переш(?:[её]л|ла|ли)|перейти|перейд[её]шь)(?=\s)/iu,"Перейди")
+    .replace(/^(открой(?:те)?|запусти(?:те)?|зайди|перейди|open|launch|go to)\s*,?\s+(?:пожалуйста|please|просто)\s*,?\s+/iu,"$1 ")
+    .replace(/^(открой(?:те)?|запусти(?:те)?|зайди|перейди|open|launch|go to)\s*,\s*/iu,"$1 ")
+    .replace(/,\s*(?:пожалуйста|please)[.!?]*$/iu,"").trim();
+};
+
+export function routePhoneIntent(input:string):PhoneRoute {
+  const text=input.trim();
+  if(directPrefix.test(text))return {kind:"direct",goal:text};
+  // Text transformations can contain unquoted example commands. Treat their
+  // payload as text, not independent authorization to operate Android.
+  if(/^(?:переведи|перефразируй|перепиши|процитируй|отредактируй|составь\s+(?:промпт|инструкцию)|напиши\s+(?:промпт|инструкцию|код)|translate|rewrite|rephrase|quote|summarize|write\s+(?:a |an )?(?:prompt|guide|code))(?:$|[\s:,.])/iu.test(stripConversationLead(text)))
+    return {kind:"none",goal:text};
+  let lookup:PhoneRoute|null=null;
+  for(const start of commandStarts(text)){
+    const command=stripConversationLead(text.slice(start).trim());
+    if(!command || metaIntent.test(command)||webDestination.test(command))continue;
+    if(directPrefix.test(command))return lookup??{kind:"direct",goal:command};
+    // App-first expressions: "В Telegram открой…", "В приложении Foo нажми…".
+    const contextual=command.match(leadingAppAction);
+    if(contextual){
+      if(webDestination.test(contextual[1])||nonAppContext.test(contextual[1]))continue;
+      if(namedApp.test(cleanAppStart(contextual[1])) || /^(?:установленном )?приложении\s+/iu.test(contextual[1]) || /^(?:мо[её]м\s+)?(?:телефоне|смартфоне)$/iu.test(contextual[1]))
+        return lookup??{kind:"direct",goal:command};
+      lookup??={kind:"lookup",goal:command};
+      continue;
+    }
+    const verb=command.match(explicitAppVerb);
+    if(!verb){
+      const bare=command.match(bareAppAction);
+      // Subject-first: "Telegram открой" (including name in quotes). Limit
+      // this to an app-shaped name or a known local target; no prose extraction.
+      if(bare&&!nonAppContext.test(bare[1])&&/^[«"]?[\p{L}\p{N}\s._-]{2,45}[»"]?$/u.test(bare[1].trim())){
+        const target=bare[1].trim(), operation=bare[2].toLowerCase()==="открывай"?"Открой":bare[2];
+        const tail=command.slice(bare[0].length).trim().replace(/^[,.:!?]+\s*/u,"").replace(/^(?:пожалуйста|please)[.!?]*$/iu,"");
+        const goal=directGoal(operation+" "+target+(tail?" "+tail:""));
+        if(namedApp.test(cleanAppStart(target)))return lookup??{kind:"direct",goal};
+        if(!/^(?:это|его|ее|её|они|он|она|этот|эту|я|ты|он мне|я тебе|в документе)(?:$|\s)/iu.test(target))
+          lookup??={kind:"lookup",goal};
+      }
+      continue;
+    }
+    const rest=stripConversationLead(command.slice(verb[0].length).replace(/^(?:(?:там|my|the)\s+)+/iu,"").trim());
+    // A link or explicit browser/site as the action's destination stays web.
+    // URLs later in an actual Android app task are legitimate task data.
+    const firstDestination=rest.split(/\s+(?:и|а потом|затем|потом|and|then)\s+/iu,1)[0];
+    if(webDestination.test(rest)||urlDestination.test(rest)||nonAppContext.test(rest)||
+      /(?:^|\s)(?:в браузере|через браузер|на сайте|in (?:the )?browser|on the website)(?:$|[\s,.!?])/iu.test(firstDestination))continue;
+    if(deviceTarget.test(rest)||((launchVerb.test(command))&&appWord.test(rest)))
+      return lookup??{kind:"direct",goal:directGoal(command)};
+    if(appTargets(rest)){
+      // Asking for an explanation/text about an app is not a request to operate it.
+      if(/^(?:информацию|сведения|статью|текст|код|инструкцию)\s+(?:о|об|про|about)\s+/iu.test(rest))continue;
+      return lookup??{kind:"direct",goal:directGoal(command)};
+    }
+    if(launchVerb.test(command)||/\s(?:в|на|in|inside|on|через)\s+/iu.test(rest))
+      lookup??={kind:"lookup",goal:directGoal(command)};
+  }
+  return lookup??{kind:"none",goal:text};
+}
+
+export function phoneAppCandidate(input:string):boolean{return routePhoneIntent(input).kind!=="none";}
+export function phoneIntent(input:string):boolean{return routePhoneIntent(input).kind==="direct";}
 
 type Row = { id: number; label: string; role: string; actions: string[]; checked?: boolean };
 export type PhoneFrame = { frame: string; app: string; rows: Row[]; steps: number; last: string };
