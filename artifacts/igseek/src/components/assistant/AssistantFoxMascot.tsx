@@ -341,7 +341,7 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
   const appearance = useAssistantAppearance(ownerId ?? null);
   const {gesture, sequence} = useFoxChoreography(state, motion && appearance === "classic");
   const [kitsunGesture, setKitsunGesture] = useState(0);
-  const [themeVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
+  const [baseVisuals, setThemeVisuals] = useState<FoxThemeVisuals>(() => detectFoxThemeVisuals());
   useEffect(() => {
     const syncTheme = () => {
       const next = detectFoxThemeVisuals();
@@ -372,6 +372,8 @@ export const AssistantFoxMascot = memo(function AssistantFoxMascot({
     };
   }, []);
 
+  const foxColor = personal && personal.ownerId===ownerId ? personal.appearance.foxColor : null;
+  const themeVisuals = foxColor ? {...baseVisuals, portraitColor:foxColor, accentId:"creator"} : baseVisuals;
   const pose = avatarPose(state);
   const label = state === "idle" ? "" : detail || LABELS[state][langIndex[lang] ?? 0];
   const tasksLabel = OPEN_TASKS[lang] || OPEN_TASKS.en;

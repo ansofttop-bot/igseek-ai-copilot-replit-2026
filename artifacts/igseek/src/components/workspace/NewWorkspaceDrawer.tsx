@@ -1,3 +1,4 @@
+import { useCreatorPins } from "@/components/creator/CreatorPins";
 import { useCreatorPersonalization, CREATOR_SHORTCUT_LABELS } from "@/components/creator/CreatorCustomization";
 import { orderedCreatorSections } from "@/lib/creator-personalization";
 import { Fragment, useRef, useState } from "react";
@@ -48,6 +49,7 @@ export function NewWorkspaceDrawer({
   children,
 }: NewDrawerProps) {
   const t = useT();
+  const pins = useCreatorPins(close);
   const personal = useCreatorPersonalization()?.appearance ?? null;
   const personalSections=orderedCreatorSections(sections,personal);
   const [selectedProject, setSelectedProject] = useState("");
@@ -138,6 +140,7 @@ export function NewWorkspaceDrawer({
             </nav>
           )}
           {!inSearch && personal?.shortcuts.length ? <div className="ig-creator-shortcuts" role="group" aria-label={t("Quick shortcuts")}>{personal.shortcuts.map(id=><button type="button" className="rounded-lg border border-border px-2 text-xs" aria-current={active===id?"page":undefined} key={id} onClick={()=>{close();go(id);}}>{t(CREATOR_SHORTCUT_LABELS[id])}</button>)}</div> : null}
+          {!inSearch && pins.buttons}
           {history ? (
             <ChatHistory
               {...history}
@@ -172,7 +175,8 @@ export function NewWorkspaceDrawer({
   };
   return (
     <>
-      {desktop && active === "chat" && history && openDrawer && !railHidden && (
+      {pins.dialog}
+    {desktop && active === "chat" && history && openDrawer && !railHidden && (
         <aside className="ig-chat-rail ig-sidebar" aria-label={t("Workspace navigation")}>
           {contents(true)}
         </aside>

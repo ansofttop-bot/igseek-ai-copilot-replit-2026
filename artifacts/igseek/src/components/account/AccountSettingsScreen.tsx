@@ -124,6 +124,7 @@ export function AccountSettingsScreen({
   imageUsage, imageLimit, lang, t, onClose, onSignOut, onLanguageChange,
   onChangeName, onSync, onOpenPlan, onOpenAppearance, onReset, onSignIn,
 }: AccountSettingsScreenProps) {
+  const [copiedId,setCopiedId]=useState("");
   const c = copy[lang] || copy.en;
   const [expanded, setExpanded] = useState<"name" | "sync" | "capabilities" | null>(null);
   const [name, setName] = useState(user.name);
@@ -248,7 +249,10 @@ export function AccountSettingsScreen({
                   <AccountRow icon={ShieldCheck} label={t("Reset app data")} onClick={onReset} />
                 </div>
                 {!isGuest && <footer className="ig-account-ref-member">
-                  <span>ID <bdi>{user.id}</bdi></span>
+                  <button type="button" className="select-text break-all text-start" title={lang==="ru"?"Скопировать ID":"Copy ID"}
+                    onClick={()=>void navigator.clipboard?.writeText(user.id).then(()=>setCopiedId(user.id)).catch(()=>{})}>
+                    ID <bdi>{user.id}</bdi> · {copiedId===user.id?(lang==="ru"?"Скопировано":"Copied"):(lang==="ru"?"Копировать":"Copy")}
+                  </button>
                   {memberSince && <span>{t("Member since")} {memberSince}</span>}
                 </footer>}
               </section>

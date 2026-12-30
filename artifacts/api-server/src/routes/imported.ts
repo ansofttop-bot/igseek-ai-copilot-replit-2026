@@ -95,6 +95,8 @@ router.all("/air-revision", bridge((handlers as unknown as {handleAirRevisionPos
 router.all("/assistant-reference", bridge((handlers as unknown as {handleAssistantReferencePost: Handler}).handleAssistantReferencePost));
 router.all("/browser-control", bridge((handlers as unknown as { handleAssistantBrowserControl: Handler }).handleAssistantBrowserControl));
 router.all("/creator/telegram", bridge((handlers as unknown as { handleCreatorTelegram: Handler }).handleCreatorTelegram));
+router.all("/creator/profile", bridge((handlers as unknown as { handleCreatorProfile: Handler }).handleCreatorProfile));
+router.all("/creator/public", bridge((handlers as unknown as { handlePublicCreator: Handler }).handlePublicCreator));
 router.all("/creator/me", bridge((handlers as unknown as { handleCreatorMe: Handler }).handleCreatorMe));
 router.all("/creator/consent", bridge((handlers as unknown as { handleCreatorConsent: Handler }).handleCreatorConsent));
 router.all("/device-connector", bridge((handlers as unknown as { handleDeviceConnectorRequest: Handler }).handleDeviceConnectorRequest));

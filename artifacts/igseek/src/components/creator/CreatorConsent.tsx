@@ -28,7 +28,7 @@ export function CreatorConsentDialog({ownerId,onComplete,onClose}:{ownerId:strin
       await creatorRequest(ownerId,"/api/creator/consent",{method:"POST",body:{accepted:true,version:CREATOR_CONSENT_VERSION},signal:abort.signal});
       const access=readCreatorAccess(await creatorRequest(ownerId,"/api/creator/me",{signal:abort.signal}));
       if(access?.role!=="cofounder"||access.consentRequired)throw new Error("Missing verified grant");
-      if(!abort.signal.aborted)onComplete(access);
+      if(!abort.signal.aborted){window.dispatchEvent(new Event("igseek:creator-consent"));onComplete(access);}
     }catch{if(!abort.signal.aborted)setError(true);}
     finally{if(!abort.signal.aborted){pending.current=false;setBusy(false);}}
   };

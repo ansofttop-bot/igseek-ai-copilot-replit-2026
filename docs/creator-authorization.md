@@ -65,3 +65,12 @@ verified UID is the entire identity boundary.
 * Other backend routes must call `requireCreatorCapability(request, capability)`.
   A failed lookup or missing capability is never an authorization. Browser/UI
   rendering decisions are not security controls.
+
+
+## Creator profile and pins
+
+Apply the private storage migration `docs/migrations/creator-login-v2.sql` after the original poll schema. Bind the sole official profile by inserting only `owner_id` into `igseek_creator.profiles` as database owner. Use the same verified account ID as the grant. A binding cannot grant permissions. No client can create or change the binding. The display name defaults to IGseek until the owner changes it.
+
+The five capabilities for this workspace are dashboard, posts, ideas, polls and customization. Statistics are independent. After personal consent the sidebar shows three fixed conversations outside ordinary history. Each Telegram delivery requires review of its fixed destination and exact message.
+
+Private appearance and the public Space card are saved separately. The public route returns only name, bio, color, avatar, emoji and status. The server checks the current grant and consent for the medal and Space bylines. An unavailable or revoked binding hides the medal. The profile editor does not accept a UID or verification flag.

@@ -212,3 +212,15 @@ export async function handleCreatorConsent(request: Request, dependencies: Creat
     return Response.json({ error: message }, { status, headers });
   }
 }
+
+// For a server-owned profile binding only. This returns no credentials
+// and cannot authorize a request or write on the profile owner's behalf.
+export async function visibleCreatorMedal(uid: string): Promise<boolean> {
+  if (!validCreatorUid(uid)) return false;
+  const grant = await readGrant(uid);
+  return !!grant && grant.user_id === uid && grant.role === "cofounder" &&
+    grant.revoked_at === null && Array.isArray(grant.capabilities) &&
+    grant.capabilities.every(c => capabilities.has(c)) &&
+    grant.capabilities.includes("creator:dashboard") &&
+    grant.capabilities.includes("creator:customization") && await readConsent(uid);
+}

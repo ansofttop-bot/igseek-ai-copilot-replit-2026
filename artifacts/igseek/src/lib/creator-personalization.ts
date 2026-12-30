@@ -10,11 +10,11 @@ export const FONTS={
   mono:'ui-monospace, SFMono-Regular, Consolas, monospace',
 } as const;
 export type CreatorAppearance={
-  tint:string|null; accent:string|null; font:keyof typeof FONTS;
+  foxColor:string|null; tint:string|null; accent:string|null; font:keyof typeof FONTS;
   wallpaper:string|null; avatar:string|null; order:PrimarySection[]; shortcuts:ShortcutSection[];
 };
 export const defaultCreatorAppearance=():CreatorAppearance=>({
-  tint:null,accent:null,font:"system",wallpaper:null,avatar:null,order:[...PRIMARY_SECTIONS],shortcuts:[],
+  foxColor:null,tint:null,accent:null,font:"system",wallpaper:null,avatar:null,order:[...PRIMARY_SECTIONS],shortcuts:[],
 });
 export const creatorAppearanceKey=(ownerUid:string)=>"igseek:creator-appearance:v1:"+encodeURIComponent(ownerUid);
 export const allowCreatorCustomization=(ownerUid:string|null,authUid:string|null,role:unknown,capabilities:unknown)=>{
@@ -35,7 +35,7 @@ export function normalizeCreatorAppearance(raw:unknown):CreatorAppearance {
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return defaultCreatorAppearance();
   const o=raw as Record<string,unknown>,order=uniqueAllowed(o.order,PRIMARY_SECTIONS);
   return {
-    tint:hex(o.tint),accent:hex(o.accent),
+    foxColor:hex(o.foxColor),tint:hex(o.tint),accent:hex(o.accent),
     font:typeof o.font==="string"&&Object.hasOwn(FONTS,o.font)?o.font as keyof typeof FONTS:"system",
     wallpaper:safeCreatorImage(o.wallpaper,800_000), avatar:safeCreatorImage(o.avatar,200_000),
     order:[...order,...PRIMARY_SECTIONS.filter(v=>!order.includes(v))],

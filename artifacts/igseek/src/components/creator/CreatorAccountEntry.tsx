@@ -1,3 +1,4 @@
+import type {CreatorChatKind} from "@/lib/creator-chat-contract";
 import {lazy,Suspense,useEffect,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {BadgeCheck, ChartNoAxesColumnIncreasing, ChevronRight, LayoutGrid, MessageCircle, Palette, UsersRound, X} from "lucide-react";
@@ -11,7 +12,7 @@ import {CreatorConsentDialog,creatorConsentLabel} from "./CreatorConsent";
 import "./creator.css";
 
 const CreatorChats=lazy(()=>import("./CreatorChats").then(m=>({default:m.CreatorChats})));
-const CreatorCustomization=lazy(()=>import("./CreatorCustomization").then(m=>({default:m.CreatorCustomization})));
+import {CreatorCustomization} from "./CreatorCustomization";
 
 function CreatorOverview({ownerId}:{ownerId:string}){
   const lang=useLang(),c=creatorCopy[lang];
@@ -43,14 +44,14 @@ function CreatorOverview({ownerId}:{ownerId:string}){
   </section>;
 }
 type Page="overview"|"chats"|"appearance";
-function CreatorCabinet({ownerId,access,onClose}:{ownerId:string;access:CreatorAccess;onClose:()=>void}){
+export function CreatorCabinet({ownerId,access,onClose,initialKind}:{initialKind?:CreatorChatKind;ownerId:string;access:CreatorAccess;onClose:()=>void}){
   const lang=useLang(),c=creatorCopy[lang],caps=access.capabilities;
   const tabs=[
     ...(caps.includes("creator:stats")?[{id:"overview" as const,label:c.overview,icon:LayoutGrid}]:[]),
     ...(caps.some(cap=>["creator:ideas","creator:posts","creator:polls"].includes(cap))?[{id:"chats" as const,label:c.chats,icon:MessageCircle}]:[]),
     ...(caps.includes("creator:customization")?[{id:"appearance" as const,label:c.appearance,icon:Palette}]:[]),
   ];
-  const [page,setPage]=useState<Page>(tabs[0]?.id??"overview"),[review,setReview]=useState<TelegramDraft|null>(null);
+  const [page,setPage]=useState<Page>(initialKind?"chats":tabs[0]?.id??"overview"),[review,setReview]=useState<TelegramDraft|null>(null);
   const current=tabs.some(t=>t.id===page)?page:tabs[0]?.id;
   return <Dialog.Root open onOpenChange={open=>{if(!open)onClose();}}>
     <Dialog.Portal>
@@ -73,7 +74,7 @@ function CreatorCabinet({ownerId,access,onClose}:{ownerId:string;access:CreatorA
           {!current&&<p>{c.noCapability}</p>}
           {current==="overview"&&<CreatorOverview ownerId={ownerId}/>}
           <Suspense fallback={<p role="status">{c.loading}</p>}>
-            {current==="chats"&&<div hidden={!!review}><CreatorChats ownerId={ownerId} verified={true} capabilities={caps}
+            {current==="chats"&&<div hidden={!!review}><CreatorChats initialKind={initialKind} ownerId={ownerId} verified={true} capabilities={caps}
               onReviewTelegram={draft=>{if(caps.includes("creator:posts")&&isCurrentCreatorOwner(ownerId)&&draft.draftId&&["idea","post"].includes(draft.kind))setReview(draft);}}/></div>}
             {current==="chats"&&review&&caps.includes("creator:posts")&&
               <CreatorTelegram key={review.kind+":"+review.draftId} ownerId={ownerId} draft={review} onBack={()=>setReview(null)}/>}

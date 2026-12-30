@@ -237,6 +237,8 @@ const routes = {
   '/api/creator/stats': handlers.handleCreatorStatsRequest,
   '/api/browser-control': handlers.handleAssistantBrowserControl,
   '/api/creator/telegram': handlers.handleCreatorTelegram,
+  '/api/creator/profile': handlers.handleCreatorProfile,
+  '/api/creator/public': handlers.handlePublicCreator,
   '/api/creator/me': handlers.handleCreatorMe,
   '/api/creator/consent': handlers.handleCreatorConsent,
   ...(typeof handlers.handleAssistantRequest === 'function'

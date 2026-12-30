@@ -68,7 +68,7 @@ test("consent is explicit and precedes poll; failed skip is not treated as handl
       assert.deepEqual(route.request().postDataJSON(),{accepted:true,version:"creator-terms-v1"});
       postCount++;consent=true;return json(route,{ok:true});
     }
-    if(route.request().method()==="GET")return json(route,{ok:true,poll:{id:"fixture",kind:"choice",title:"Question",options:["A","B"]}});
+    if(route.request().method()==="GET")return json(route,{ok:true,poll:skips>=2?null:{id:"fixture",kind:"choice",title:"Question",options:["A","B"]}});
     skips++;assert.deepEqual(route.request().postDataJSON(),{id:"fixture",action:"skip"});
     return skips===1?json(route,{ok:false,code:"unavailable"},503):json(route,{ok:true,submitted:"skip",alreadyHandled:false});
   },"mode=login");
@@ -114,4 +114,62 @@ test("Idea review requests its own private recipient, not the public Post channe
   await panel.getByRole("button",{name:"Send privately",exact:true}).click();assert.equal(sends,0);
   await panel.getByRole("button",{name:"Confirm private delivery",exact:true}).click();
   await panel.getByText("Sent privately",{exact:false}).waitFor();assert.equal(sends,1);
+});
+
+test("required choice survives Escape and is followed by a one-click notice",async t=>{
+  const queue=[{id:"first",kind:"choice",title:"Question",options:["A","B"],delivery:"required"},
+    {id:"second",kind:"text",title:"Notice",options:[],delivery:"notice"}];
+  const page=await setup(t,(route,url)=>{
+    if(url.pathname==="/api/creator/me")return json(route,memberAccess);
+    if(route.request().method()==="GET")return json(route,{ok:true,poll:queue[0]??null});
+    const body=route.request().postDataJSON();
+    assert.deepEqual(body,queue.length===2?{id:"first",action:"vote",choice:0}:{id:"second",action:"ack"});
+    queue.shift();return json(route,{ok:true,submitted:body.action,alreadyHandled:false});
+  },"mode=login&lang=ru");
+  const poll=page.locator("[data-creator-poll]");
+  await poll.waitFor();await page.keyboard.press("Escape");
+  assert.equal(queue.length,2);
+  assert.equal(await poll.getByText("Пропустить").count(),0);
+  await poll.getByRole("radio").first().check();
+  await poll.locator("button[type=submit]").click();
+  await poll.getByText("Notice",{exact:true}).waitFor();
+  assert.equal(await poll.locator("input,textarea").count(),0);
+  await poll.getByRole("button",{name:"Понятно"}).click();
+  await poll.waitFor({state:"detached"});
+  assert.equal(queue.length,0);
+});
+
+test("three pinned shortcuts, delivery types and public profile are scoped to this owner",async t=>{
+  const profile={name:"Creator",bio:"",color:"#123456",avatar:null,emoji:null,status:null};
+  let saved=null;
+  const page=await setup(t,(route,url)=>{
+    if(url.pathname==="/api/creator/me")return json(route,ownerAccess);
+    if(url.pathname==="/api/creator/profile"){
+      if(route.request().method()==="POST")saved=route.request().postDataJSON();
+      return json(route,{ok:true,profile,appearance:null});
+    }
+    if(url.pathname==="/api/creator/chats")return json(route,{ok:true,thread:{kind:url.searchParams.get("kind"),revision:0,messages:[]}});
+    if(url.pathname==="/api/creator/polls")return json(route,{ok:true,polls:[]});
+    return json(route,{ok:false},404);
+  },"mode=pins&lang=ru&theme=dark");
+  const pins=page.locator("[data-creator-pin]");await pins.first().waitFor();
+  assert.equal(await pins.count(),3);
+  await page.locator('[data-creator-pin="poll"]').click();
+  const panel=page.locator("[data-creator-cabinet]");
+  await panel.locator("#creator-panel-poll").waitFor();
+  await panel.getByRole("checkbox").check();
+  await panel.locator("select").selectOption("notice");
+  assert.equal(await panel.getByRole("checkbox").count(),0);
+  await panel.getByRole("button",{name:"Оформление",exact:true}).click();
+  const edit=panel.locator(".ig-author-edit");
+  await edit.waitFor();
+  await edit.getByRole("textbox").first().fill("Kitsun");
+  await edit.getByRole("button",{name:"Сохранить публичный профиль"}).click();
+  await edit.getByText("Профиль обновлён в Space").waitFor();
+  assert.deepEqual(saved,{profile:{...profile,name:"Kitsun"}});
+  assert.equal(await edit.locator("footer").count(),1);
+  assert.ok(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await page.evaluate(()=>window.setCreatorTestOwner("another-user"));
+  await panel.waitFor({state:"detached"});
+  assert.equal(await pins.count(),0);
 });
