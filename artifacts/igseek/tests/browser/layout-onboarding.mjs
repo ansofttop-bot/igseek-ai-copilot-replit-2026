@@ -50,7 +50,7 @@ after(async () => {
   await server?.close();
 });
 
-async function open(t, width, height, theme, lang, profile) {
+async function open(t, width, height, theme, lang, profile, runtime = "browser", path) {
   const context = await browser.newContext({
     viewport: { width, height },
     hasTouch: width < 600,
@@ -67,7 +67,8 @@ async function open(t, width, height, theme, lang, profile) {
     return route.continue();
   });
   await context.addInitScript(
-    ({ uid, theme, lang, profile }) => {
+    ({ uid, theme, lang, profile, runtime }) => {
+      window.IGseekRuntime = runtime;
       if (localStorage.getItem("igseek:clean_slate_v6")) return;
       const user = { uid, email: "layout@example.invalid", token: "fixture" };
       const settings = { clean_slate_v6: "1", theme, lang, ["pro_reg_offer_shown:" + uid]: "1" };
@@ -80,14 +81,14 @@ async function open(t, width, height, theme, lang, profile) {
       }
       for (const [k, v] of Object.entries(settings)) localStorage.setItem("igseek:" + k, v);
     },
-    { uid, theme, lang, profile },
+    { uid, theme, lang, profile, runtime },
   );
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   t.after(() => assert.deepEqual(errors, []));
   page.setDefaultTimeout(15000);
-  await page.goto(origin + (profile ? "/app?tab=chat" : "/"), { waitUntil: "domcontentloaded", timeout: 90000 });
+  await page.goto(origin + (path || (profile ? "/app?tab=chat" : "/")), { waitUntil: "domcontentloaded", timeout: 90000 });
   await page.locator("#ig-launch").waitFor({ state: "detached", timeout: 60000 });
   return page;
 }
@@ -96,12 +97,56 @@ async function fits(locator) {
   assert.ok(await locator.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), String(locator));
 }
 
+// A real swipe must scroll the registration surface, not a programmatic
+// scrollIntoView (which can even move an overflow:hidden element).
+async function assertTouchScroll(page) {
+  const { width, height } = page.viewportSize();
+  if (width >= 600) return;
+  const form = page.locator("form:has(.ig-layout-picker)");
+  await form.waitFor();
+  const scroller = page.locator(".ig-login-redesign, .ig-auth-screen, .ig-registration-scroll:has(.ig-layout-picker)").first();
+  const start = await scroller.evaluate(el => {
+    el.scrollTop = 0;
+    return { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
+  });
+  const bounds = await scroller.boundingBox();
+  const submit = form.locator("button[type=submit]");
+  const reachable = async () => {
+    const box = await submit.boundingBox();
+    return box && box.y >= 0 && box.y + box.height <= Math.min(height, bounds.y + bounds.height) + 1;
+  };
+  assert.ok(bounds && bounds.y >= -2 && bounds.y + bounds.height <= height + 2,
+    `registration scrollport exceeds viewport: ${JSON.stringify(bounds)}`);
+  if (await reachable()) return;
+  assert.ok(start.max > 2, "submit is clipped but registration has no scroll range");
+  const cdp = await page.context().newCDPSession(page);
+  const x = Math.round(Math.min(width - 20, bounds.x + bounds.width / 2));
+  const bottom = Math.round(Math.min(height - 35, bounds.y + bounds.height - 35));
+  const distance = Math.min(300, bottom - Math.max(25, bounds.y + 25));
+  try {
+    for (let swipe=0; swipe<8 && !(await reachable()); swipe++) {
+      const previous = await scroller.evaluate(el => el.scrollTop);
+      await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x,y:bottom}]});
+      for (let step=1; step<=8; step++) {
+        await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x,y:Math.round(bottom-distance*step/8)}]});
+        await page.waitForTimeout(20);
+      }
+      await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+      await page.waitForFunction(({el,previous}) => el.scrollTop > previous + 1,
+        {el:await scroller.elementHandle(),previous}, {timeout:3000});
+      await page.waitForTimeout(150);
+    }
+    assert.ok(await reachable(), "confirmation button cannot be reached by swiping");
+  } finally { await cdp.detach(); }
+}
+
 async function choose(page, layout, lang, theme) {
   const picker = page.locator(".ig-layout-picker");
   const form = page.locator("form:has(.ig-layout-picker)");
   const submit = form.locator("button[type=submit]");
   await picker.waitFor();
   await fits(picker);
+  await assertTouchScroll(page);
   assert.equal(await picker.evaluate((el) => getComputedStyle(el).direction), lang === "ar" ? "rtl" : "ltr");
   assert.ok(await submit.isDisabled());
   await form.locator(".grid-cols-3 > button").nth(2).click();
@@ -139,6 +184,8 @@ async function choose(page, layout, lang, theme) {
   if (process.env.IGSEEK_VISUAL_DIR)
     await page.screenshot({ path: process.env.IGSEEK_VISUAL_DIR + "/" + lang + "classic.png" });
   await page.locator(".ig-layout-dialog .ig-layout-close").click();
+  await page.locator(".ig-layout-dialog").waitFor({state:"detached"});
+  await assertTouchScroll(page);
   assert.ok(await picker.locator("input[value=new]").isChecked());
   if (layout === "old") {
     await picker.locator("input[value=new]").focus();
@@ -206,6 +253,27 @@ for (const [width, height, theme, lang, layout] of [
         .evaluate((el) => el === document.activeElement),
     );
     await choose(page, layout, lang, theme);
+  });
+}
+
+test("Direct in-app registration scrolls in the Android shell", async (t) => {
+  const page = await open(t, 320, 480, "dark", "ru", null, "apk", "/app");
+  const card = page.locator(".igseek-auth-card");
+  await card.waitFor();
+  await card.locator(".ig-auth-modes button").last().click();
+  await card.locator("input[type=email]").fill("layout@example.invalid");
+  for (const input of await card.locator("input[type=password]").all()) await input.fill("fixture-only");
+  await card.locator("#signup-accept-terms").check();
+  await card.locator("#signup-accept-privacy").check();
+  await card.locator(".ig-auth-primary").click();
+  await choose(page, "new", "ru", "dark");
+});
+
+for (const runtime of ["browser", "apk"]) {
+  test("Short mobile onboarding swipes in " + runtime, async (t) => {
+    const page = await open(t, 320, 480, "dark", "ru", { needs_accent_onboarding: true }, runtime);
+    await page.getByRole("dialog").filter({has:page.locator(".ig-layout-picker")}).waitFor();
+    await choose(page, "new", "ru", "dark");
   });
 }
 

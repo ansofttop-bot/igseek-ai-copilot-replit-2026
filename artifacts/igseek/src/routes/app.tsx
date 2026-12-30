@@ -11449,7 +11449,7 @@ function AuthModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-xl"
+      className="ig-registration-scroll fixed inset-0 z-50 flex items-start justify-center bg-black/80 p-4 backdrop-blur-xl"
     >
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.04]"
@@ -11532,7 +11532,7 @@ function AccentOnboardingModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[80] flex items-start justify-center bg-black/75 backdrop-blur-md p-4 overflow-y-auto"
+      className="ig-registration-scroll fixed inset-0 z-[80] flex items-start justify-center bg-black/75 backdrop-blur-md p-4"
     >
       <motion.form
         onSubmit={handleSubmit}
@@ -11540,7 +11540,7 @@ function AccentOnboardingModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 8 }}
         transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        className="my-auto w-full max-w-md rounded-3xl border border-border bg-background/95 p-6 shadow-2xl backdrop-blur-2xl"
+        className="my-auto w-full max-w-md shrink-0 rounded-3xl border border-border bg-background/95 p-6 shadow-2xl backdrop-blur-2xl"
       >
         <div className="flex items-center gap-3 mb-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand-border)] shrink-0">

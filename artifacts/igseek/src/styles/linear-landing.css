@@ -147,3 +147,16 @@
   border:1px solid var(--ig-ui-border-strong,var(--border)); background:var(--ig-ui-panel,var(--background));
 }
 .ig-linear-access.ig-auth-screen .ig-linear-account input[aria-invalid=true] { border-color:var(--ig-ui-danger,var(--destructive)); }
+
+/* Both in-app registration overlays scroll independently of the locked workspace. */
+.ig-registration-scroll {
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
+  padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  scroll-padding-block: 1rem;
+}
+.ig-registration-scroll > :is(form, .igseek-auth-card) { flex-shrink: 0; min-width: 0; }
