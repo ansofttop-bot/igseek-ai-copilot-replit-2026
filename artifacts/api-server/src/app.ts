@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
+import { ownerRuntimeGate } from "./routes/imported";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -27,6 +28,7 @@ app.use(
 );
 app.set("trust proxy", 1);
 app.use(cors());
+app.use("/api", ownerRuntimeGate);
 app.use(express.raw({ type: () => true, limit: "20mb" }));
 app.use(express.urlencoded({ extended: true }));
 
