@@ -2,7 +2,55 @@
 
 This is the active Android host for https://igseekai.vercel.app/. The APK in
 `.migration-backup` predates live theme updates and microphone permissions.
-The current app ID is `com.igseek.app`. Keep the original signing key for upgrades.
+The public **IGseek AI** release uses `com.igseek.app.stable`. The old
+`com.igseek.app` package is reserved for debug builds. Earlier GitHub runners
+signed those with different temporary keys. Keep an existing legacy installation
+while signing into the new one. Local WebView data, widgets, the system assistant
+role and Accessibility grants belong to each installation separately.
+
+## Release updates
+
+Use the **IGseek Android WebView** workflow on `main`. It assigns version code
+`100000 + GITHUB_RUN_NUMBER`. A fresh workflow run advances the code. A web-only
+deployment requires no APK update. Do not reset the workflow counter, change
+the release application ID or replace the key. The only valid release signing
+certificate SHA-256 is
+`0d225e204acf044e5ff39699d073e9bd5ef8dab988afb8eea016122cd01c10f8`.
+
+The emulator installs a test copy alongside the legacy build, applies the next
+version with `adb install -r` and checks the package UID and first install time.
+Its temporary key is only used on that emulator. Do not distribute test APKs.
+
+### Offline signing
+
+Download `IGseek-offline-signing-input` from a successful run on the trusted
+branch, check its GitHub archive digest, and extract to a clean directory.
+Check the version in `output-metadata.json` against the last published release.
+Keep private files outside the checkout and never upload them as artifacts.
+The private backup consists of `IGseek-Android.p12` (alias `igseek`) and
+`IGseek-Android-Password.txt`. Retain protected copies in separate locations.
+With JDK 17 or newer, OpenSSL and Bash, run inside the extracted folder
+
+```sh
+sha256sum -c SHA256SUMS
+bash sign-release.sh apksigner.jar IGseek.unsigned \
+  /private/IGseek-Android.p12 /secure/IGseek-Android-Password.txt IGseek-AI.apk
+```
+
+The signing script checks the keystore and verifies the signed APK against the
+same pinned certificate. Share only the resulting `IGseek-AI.apk`.
+
+### Optional signing on GitHub
+
+For automatic signing, the repository owner can use GitHub Actions secrets
+`IGSEEK_ANDROID_KEYSTORE_B64` (base64 of the PKCS12 file) and
+`IGSEEK_ANDROID_STORE_PASSWORD` (the password). Configure both only in a
+trusted repository whose release branch and workflows are protected. Never
+commit either value. The separate signing job runs only on `main` after tests.
+When these secrets are absent, sign offline. The workflow never publishes a
+debug APK as a fallback.
+
+## Local development
 
 Use JDK 17, Gradle 8.5 and Android SDK 34. From the repository root run
 
@@ -68,7 +116,7 @@ session token bridge or authority to act on an account.
 Describe screen uses the screenshot explicitly delivered by Android to the
 current voice session. It first shows a thumbnail and asks whether to send it.
 Android may deliver assist hierarchy metadata together with its screenshot;
-the session ignores it. No data is collected via Accessibility or MediaProjection.
+the session ignores it. This voice sheet does not use Accessibility or MediaProjection.
 Protected/disabled screenshots and legacy activity-only invocations cannot be
 described. Pixel data is retained in process memory until submission or dismissal,
 not in local files; the explicitly confirmed image is sent to the same published
@@ -95,22 +143,16 @@ It selects IGseek temporarily only on an emulator and invokes Android's voice
 session service, then checks the native sheet's visible controls. It does not
 submit a question, record or upload any screen content.
 
-Version 2.2.3 (code 8) adds immersive system chrome to the existing native assistant fix. Use the same APK signing key
-as the installed app for an in-place update. The existing CI artifact is a
-debug build; an APK signed with a different key cannot update the installed
-copy. Do not uninstall the existing app unless the user understands that local
-WebView data may be removed; a web deployment alone cannot install this feature.
+## IGseek Action in the Assistant (2.4.0)
 
-## Phone apps in the Assistant (2.3.0, code 9)
-
-In the signed-in Assistant open **Приложения телефона / Phone apps** or ask
+In the signed-in Assistant open **IGseek Action** or ask
 “Открой приложение Заметки и найди яблоки”. For uncommon app names use the
 menu or start with “На телефоне:”. Browsers and installed PWAs show an
 Android-only notice. A shell preview flag does not enable device control.
 
 * Android matches launcher labels locally and asks you to confirm the app and
   package. **Открыть** launches it without sharing its screen. **С ассистентом**
-  requires enabling **IGseek · Приложения телефона** in Android Accessibility.
+  requires enabling **IGseek Action** in Android Accessibility.
   After first-time setup return to the Assistant and repeat the request.
 * Tap **Проверить экран** on the floating panel. Inspect the preview. Only
   **Отправить модели** shares the app label, request, last accepted step and
