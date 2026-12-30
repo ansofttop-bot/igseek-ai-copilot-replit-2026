@@ -1,6 +1,6 @@
 import type {LangCode} from "@/lib/i18n";
 const en = {
-  cofounder:"Co-founder",cabinet:"Creator workspace",workspaceDescription:"Ideas, publishing and feedback in one place.",
+  cofounder:"Co-founder",cabinet:"Co-owner workspace",workspaceDescription:"Ideas, publishing and feedback in one place.",
   overview:"Overview",chats:"Chats",appearance:"Appearance",close:"Close",back:"Back",loading:"Loading…",retry:"Retry",
   error:"Couldn't load the latest data. Try again.", unavailable:"Unavailable", updated:"Updated", community:"Community",
   users:"Registered users",active:"Active users",subscriptions:"Active verified access",pro:"Pro",ultra:"Ultra",total:"Total",
@@ -17,7 +17,7 @@ const en = {
   postFailed:"Publication failed. It was not confirmed.", cancel:"Cancel", delivery:"Message ID",refresh:"Refresh preview",
 };
 type Copy = typeof en;
-const ru:Copy={cofounder:"Совладелец",cabinet:"Кабинет создателя",workspaceDescription:"Идеи, публикации и обратная связь в одном месте.",
+const ru:Copy={cofounder:"Совладелец",cabinet:"Кабинет совладельца",workspaceDescription:"Идеи, публикации и обратная связь в одном месте.",
   overview:"Обзор",chats:"Чаты",appearance:"Оформление",close:"Закрыть",back:"Назад",loading:"Загрузка…",retry:"Повторить",
   error:"Не удалось загрузить актуальные данные. Попробуйте ещё раз.",unavailable:"Недоступно",updated:"Обновлено",community:"Сообщество",
   users:"Зарегистрированные пользователи",active:"Активные пользователи",subscriptions:"Проверенные действующие доступы",pro:"Pro",ultra:"Ultra",total:"Всего",
@@ -32,7 +32,7 @@ const ru:Copy={cofounder:"Совладелец",cabinet:"Кабинет созд
   alreadyPublished:"Этот черновик уже опубликован.",busy:"Публикация уже выполняется. До проверки не повторяйте отправку.",
   expired:"Предпросмотр устарел. Запросите новый.",notAvailable:"Публикация в Telegram недоступна.",reviewFailed:"Не удалось подготовить предпросмотр.",
   postFailed:"Не удалось подтвердить отправку.", cancel:"Отмена",delivery:"ID сообщения",refresh:"Обновить предпросмотр"};
-const es:Copy={cofounder:"Cofundador",cabinet:"Espacio de creador",workspaceDescription:"Ideas, publicaciones y comentarios en un solo lugar.",
+const es:Copy={cofounder:"Cofundador",cabinet:"Espacio del copropietario",workspaceDescription:"Ideas, publicaciones y comentarios en un solo lugar.",
   overview:"Resumen",chats:"Chats",appearance:"Apariencia",close:"Cerrar",back:"Atrás",loading:"Cargando…",retry:"Reintentar",
   error:"No se pudieron cargar los datos actuales. Inténtalo otra vez.",unavailable:"No disponible",updated:"Actualizado",community:"Comunidad",
   users:"Usuarios registrados",active:"Usuarios activos",subscriptions:"Accesos activos verificados",pro:"Pro",ultra:"Ultra",total:"Total",
@@ -44,7 +44,7 @@ const es:Copy={cofounder:"Cofundador",cabinet:"Espacio de creador",workspaceDesc
   published:"Publicado",unconfirmed:"No se pudo confirmar la publicación. No reintentes hasta comprobarla.",alreadyPublished:"Este borrador ya se publicó.",
   busy:"La publicación está en curso. No la repitas hasta comprobarla.",expired:"La vista previa caducó. Solicita otra.",notAvailable:"La publicación en Telegram no está disponible.",
   reviewFailed:"No se pudo preparar la vista previa.",postFailed:"No se pudo confirmar el envío.",cancel:"Cancelar",delivery:"ID del mensaje",refresh:"Actualizar vista previa"};
-const fr:Copy={cofounder:"Cofondateur",cabinet:"Espace créateur",workspaceDescription:"Idées, publications et retours au même endroit.",
+const fr:Copy={cofounder:"Cofondateur",cabinet:"Espace copropriétaire",workspaceDescription:"Idées, publications et retours au même endroit.",
   overview:"Aperçu",chats:"Discussions",appearance:"Apparence",close:"Fermer",back:"Retour",loading:"Chargement…",retry:"Réessayer",
   error:"Impossible de charger les données actuelles. Réessayez.",unavailable:"Indisponible",updated:"Mis à jour",community:"Communauté",
   users:"Utilisateurs inscrits",active:"Utilisateurs actifs",subscriptions:"Accès actifs vérifiés",pro:"Pro",ultra:"Ultra",total:"Total",
@@ -56,7 +56,7 @@ const fr:Copy={cofounder:"Cofondateur",cabinet:"Espace créateur",workspaceDescr
   published:"Publié",unconfirmed:"Publication non confirmée. Ne réessayez pas avant vérification.",alreadyPublished:"Ce brouillon a déjà été publié.",
   busy:"Une publication est en cours. Ne réessayez pas avant vérification.",expired:"L’aperçu a expiré. Demandez-en un nouveau.",notAvailable:"Publication Telegram indisponible.",
   reviewFailed:"Impossible de préparer l’aperçu.",postFailed:"Envoi non confirmé.",cancel:"Annuler",delivery:"ID du message",refresh:"Actualiser l’aperçu"};
-const ar:Copy={cofounder:"شريك مؤسس",cabinet:"مساحة المنشئ",workspaceDescription:"الأفكار والمنشورات والتعليقات في مكان واحد.",
+const ar:Copy={cofounder:"شريك مؤسس",cabinet:"مساحة المالك المشارك",workspaceDescription:"الأفكار والمنشورات والتعليقات في مكان واحد.",
   overview:"نظرة عامة",chats:"الدردشات",appearance:"المظهر",close:"إغلاق",back:"رجوع",loading:"جارٍ التحميل…",retry:"إعادة المحاولة",
   error:"تعذر تحميل أحدث البيانات. حاول مرة أخرى.",unavailable:"غير متاح",updated:"تم التحديث",community:"المجتمع",
   users:"المستخدمون المسجلون",active:"المستخدمون النشطون",subscriptions:"الوصول النشط الموثّق",pro:"Pro",ultra:"Ultra",total:"الإجمالي",
