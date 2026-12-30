@@ -80,12 +80,8 @@ import { checkContent, refusalMessage } from "../../lib/content-filters";
 import { isChinaSensitive } from "../../lib/sensitive-topics";
 import { callOpenRouterDeepSeekStream, callOpenRouterDeepSeekText } from "../../lib/openrouter-deepseek";
 import { generateImageWithOpenRouter } from "../../lib/openrouter-image";
-import {
-  DAILY_PHOTO_LIMIT,
-
-  resolvePhotoQuotaActorKey,
-} from "../../lib/photo-limits-server";
-import { reserveImageSlot, refundImageSlot, completeImageSlot } from "../../lib/image-quota-store";
+import { FREE_IMAGE_LIMIT, resolvePhotoQuotaActorKey } from "../../lib/photo-limits-server";
+import { routeImageGeneration, finalizeImageRoute, finishImageRoute, refundFailedImageRoute, type ImageRoute } from "../../lib/image-tier-router";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
 import { searchWebRich } from "../../lib/web-search";
@@ -284,7 +280,7 @@ const IMAGE_TOOL = {
   type: "function" as const,
   function: {
     name: "generate_image",
-    description: "Generate a NEW image via OpenRouter (Free: fast lightweight model; Pro: smart multimodal model with reference image support). Use edit_image when modifying an existing photo.",
+    description: "Generate a NEW image with the server-selected plan model (Free: standard, Pro: advanced up to allowance then standard, Ultra: advanced). Use edit_image when modifying an existing photo.",
     parameters: {
       type: "object",
       properties: {
@@ -1660,12 +1656,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
               !wantsDebianFiles &&
               !wantsDebianBrowser;
 
-            const authed = token
-              ? await Promise.race([
-                  getUserFromToken(token).catch(() => null),
-                  new Promise<null>((resolve) => setTimeout(() => resolve(null), wantsDebianBrowser || wantsDebianFiles || compound ? 5000 : 1200)),
-                ])
-              : null;
+            const verifiedAuth=token?getUserFromToken(token).catch(()=>null):Promise.resolve(null);
+            const authed=token?await Promise.race([verifiedAuth,
+              new Promise<null>(resolve=>setTimeout(()=>resolve(null),wantsDebianBrowser||wantsDebianFiles||compound?5000:1200))]):null;
 
             // Profile reads are scoped only to the independently verified session;
             // no caller-supplied UID, email, profile, or role enters this path.
@@ -1769,6 +1762,16 @@ export async function handleChatPost(request: Request): Promise<Response> {
               return;
             }
 
+            // The chat's quick model-selection fallback must never decide image
+            // entitlements. Await the same real server entitlement for every
+            // image operation rather than downgrading an Ultra/Pro on timeout.
+            const freeTier = { tier:"free" as const, isPro:false, isUltra:false, expiresAt:null };
+            const resolvedImageAccess=verifiedAuth.then(async user=>{
+              if(token&&!user)return null;
+              const entitlement=user?await resolveEffectiveUserTier(user,request.headers.get("x-igseek-sub-proof")).catch(()=>null):freeTier;
+              return entitlement?{entitlement,actor:resolvePhotoQuotaActorKey(request,user?.signInProvider==="anonymous"?null:user?.id,parsed.deviceFp)}:null;
+            });
+            const resolvedImageTier=resolvedImageAccess.then(value=>value?.entitlement??null);
             const [serverMemories, initialLibraryItems, userTierInfo]: [
               MemoryRow[],
               ServerLibraryItem[],
@@ -1788,12 +1791,10 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 : Promise.resolve([]),
               authed
                 ? Promise.race([
-                    resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => ({ tier: "free" as const, isPro: false, isUltra: false, expiresAt: null })),
-                    new Promise<{ tier: "pro" | "free"; isPro: boolean; expiresAt: string | null }>((resolve) =>
-                      setTimeout(() => resolve({ tier: "free", isPro: false, expiresAt: null }), 650),
-                    ),
+                    resolvedImageTier.then(t=>t??freeTier),
+                    new Promise<typeof freeTier>(resolve=>setTimeout(()=>resolve(freeTier),650)),
                   ])
-                : Promise.resolve({ tier: "free" as const, isPro: false, expiresAt: null }),
+                : Promise.resolve(freeTier),
             ]);
             const isProUser = userTierInfo.isPro;
             const isUltraUser = Boolean(userTierInfo.isUltra);
@@ -1898,77 +1899,61 @@ export async function handleChatPost(request: Request): Promise<Response> {
               return;
             }
 
-            // Server-authoritative photo quota. The client hint is only used to
-            // migrate usage from older installs; the server must increment on
-            // every successful generation so clearing local storage cannot
-            // grant unlimited free images.
-            const FREE_IMAGE_DAILY_LIMIT = DAILY_PHOTO_LIMIT;
-            const photoQuotaActorKey = resolvePhotoQuotaActorKey(
-              request,
-              authed?.id,
-              parsed.deviceFp,
-            );
-            let freeImageUsed=0;
-            let freeImageResetAt=Date.now()+24*60*60*1000;
-            let freeReservation:string|null=null;
-            let proReservation:string|null=null;
+            let photoQuotaActorKey=resolvePhotoQuotaActorKey(request,authed?.id,parsed.deviceFp);
+            const imageRu=/[а-яё]/i.test(visualPrompt||lastUserMessage);
             let proFallbackNotified=false;
-            const beginFreeImageGeneration=async():Promise<boolean>=>{
-              if(isProUser)return true;
-              const slot=await reserveImageSlot(photoQuotaActorKey,"free");
-              freeImageUsed=slot.used;if(slot.resetAt)freeImageResetAt=slot.resetAt;
-              freeReservation=slot.id;return slot.allowed;
+            const beginImageGeneration=async():Promise<ImageRoute>=>{
+              operationSignal.throwIfAborted();
+              const access=await resolvedImageAccess;
+              if(!access)throw new Error(imageRu?"Не удалось подтвердить аккаунт или тариф для генерации изображений.":"Could not verify the account or image generation plan.");
+              const {entitlement,actor}=access;
+              photoQuotaActorKey=actor;
+              operationSignal.throwIfAborted();
+              const accountTier=entitlement.isUltra?"ultra":entitlement.isPro?"pro":"free";
+              const route=await routeImageGeneration(photoQuotaActorKey,accountTier);
+              if(!route.allowed&&route.slot){
+                send("image_limit",JSON.stringify({scope:"image",used:route.slot.used,limit:FREE_IMAGE_LIMIT,resetAt:route.slot.resetAt}));
+              }
+              if(route.accountTier==="pro"&&route.forcePollinations&&!proFallbackNotified&&route.slot){
+                proFallbackNotified=true;
+                send("image_fallback_notice",JSON.stringify({
+                  message:imageRu
+                    ?"Лимит продвинутой модели: 5 изображений за 2 часа. Используется стандартная модель без лимита IGseek. Редактирование фото требует доступного продвинутого слота."
+                    :"Advanced model allowance: 5 images per 2 hours. Using the standard model with no IGseek quota. Image editing requires an available advanced slot.",
+                  retryAfterMinutes:Math.max(1,Math.ceil((route.slot.resetAt-Date.now())/60000)),limit:route.slot.limit,
+                }));
+              }
+              return route;
             };
-            const sendFreePhotoUsage = (): void => {
-              if (isProUser) return;
-              send(
-                "photo_usage",
-                JSON.stringify({
-                  used: freeImageUsed,
-                  limit: FREE_IMAGE_DAILY_LIMIT,
-                  resetAt: freeImageResetAt,
-                }),
-              );
+            const runImageProvider=async(route:ImageRoute,args:Omit<Parameters<typeof generateImageWithOpenRouter>[0],"tier"|"forcePollinations">)=>{
+              operationSignal.throwIfAborted();
+              route.providerStarted=true;
+              const result=await generateImageWithOpenRouter({...args,tier:route.tier,forcePollinations:route.forcePollinations});
+              // A provider downgrade must not be presented as a studio image.
+              if(result.tier!==(route.forcePollinations?"free":"pro"))throw Error(imageRu?"Генератор вернул изображение не выбранного уровня.":"The image provider returned the wrong model tier.");
+              return result;
             };
-
-            const rollbackFreeImageQuota=async():Promise<void>=>{
-              const id=freeReservation;freeReservation=null;
-              if(id)await refundImageSlot(photoQuotaActorKey,"free",id).catch(e=>console.error("Image quota refund not confirmed",e));
+            const deliverRoutedImage=async(route:ImageRoute,image:GeneratedImage):Promise<void>=>{
+              operationSignal.throwIfAborted();
+              await finalizeImageRoute(photoQuotaActorKey,route);
+              operationSignal.throwIfAborted();
+              if(streamClosed)throw new DOMException("Image stream closed","AbortError");
+              send("image",JSON.stringify(image));
+              if(streamClosed)throw new DOMException("Image stream closed","AbortError");
+              finishImageRoute(route);
+              if(route.accountTier==="free"&&route.slot)send("photo_usage",JSON.stringify({used:route.slot.used,limit:route.slot.limit,resetAt:route.slot.resetAt}));
             };
-            const shouldUseProImageFallback=async():Promise<boolean>=>{
-              if(!isProUser)return false;
-              const slot=await reserveImageSlot(photoQuotaActorKey,"pro");
-              proReservation=slot.id;
-              if(slot.allowed)return false;
-              if(!proFallbackNotified){proFallbackNotified=true;send("image_fallback_notice",JSON.stringify({message:"IGseek Pro studio hourly limit reached. Using the fast image model.",retryAfterMinutes:Math.max(1,Math.ceil((slot.resetAt-Date.now())/60000)),limit:slot.limit}));}
-              return true;
-            };
-            const completeImageQuota=()=>{completeImageSlot(freeReservation);completeImageSlot(proReservation);freeReservation=null;proReservation=null;sendFreePhotoUsage();};
+            const rollbackImageQuota=(route:ImageRoute|null,error:unknown)=>refundFailedImageRoute(photoQuotaActorKey,route,error,operationSignal.aborted||streamClosed).catch(()=>console.warn("Image quota refund not confirmed"));
+            const freeLimitMessage=imageRu?"Лимит IGseek Free: 5 изображений за скользящие 2 часа. В Pro доступна продвинутая модель (5 за 2 часа), затем стандартная без лимита IGseek.":"IGseek Free allows 5 images in a rolling 2-hour window. Pro allows 5 advanced images per 2 hours, then the standard model without an IGseek quota.";
             if (directImage) {
-              let reserved;
+              let imageRoute:ImageRoute|null=null;
               try {
-                reserved = await beginFreeImageGeneration();
-              } catch {
-                send("error",JSON.stringify("Не удалось проверить лимит изображений. Проверьте хранилище квот на сервере."));
-                send("done","1");
-                safeClose();
-                return;
+                imageRoute=await beginImageGeneration();
+              } catch (error) {
+                if(!operationSignal.aborted)send("error",JSON.stringify(sanitizeErrorForUser((error as Error)?.message,imageRu?"Не удалось проверить лимит изображений.":"Could not check the image allowance.")));
+                send("done","1");safeClose();return;
               }
-              if (!reserved) {
-                send(
-                  "image_limit",
-                  JSON.stringify({
-                    scope: "image",
-                    used: freeImageUsed,
-                    limit: FREE_IMAGE_DAILY_LIMIT,
-                    resetAt: freeImageResetAt,
-                  }),
-                );
-                send("done", "1");
-                safeClose();
-                return;
-              }
-              const reservedFreeSlot = !isProUser;
+              if(!imageRoute.allowed){send("done","1");safeClose();return;}
               let imageDelivered = false;
               let finishImage: ((ok: boolean) => void) | undefined;
               try {
@@ -1984,17 +1969,14 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 }
 
                 const imageTitle = rawImgPrompt.slice(0, 64);
-                finishImage = startTool(isProUser && refImages.length > 0 ? "edit_image" : "generate_image");
+                finishImage = startTool(wantsImageEdit || (imageRoute.allowReferences && refImages.length>0) ? "edit_image" : "generate_image");
                 send("image_start", JSON.stringify({ title: imageTitle, prompt: rawImgPrompt }));
 
-                const useFallbackModel = await shouldUseProImageFallback();
-                const imgResult = await generateImageWithOpenRouter({
+                const imgResult = await runImageProvider(imageRoute,{
                   prompt: rawImgPrompt,
-                  tier: isProUser ? "pro" : "free",
-                  referenceImages: isProUser ? refImages : [],
-                  mode: isProUser && refImages.length > 0 ? "edit" : "generate",
+                  referenceImages: imageRoute.allowReferences ? refImages : [],
+                  mode: wantsImageEdit || (imageRoute.allowReferences && refImages.length > 0) ? "edit" : "generate",
                   signal: operationSignal,
-                  forcePollinations: useFallbackModel,
                 });
 
                 const imageObj: GeneratedImage = {
@@ -2003,12 +1985,10 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   prompt: rawImgPrompt,
                   dataUrl: imgResult.dataUrl,
                 };
-                send("image", JSON.stringify(imageObj));
-                finishImage(true);
-                imageDelivered = true;
-                completeImageQuota();
+                await deliverRoutedImage(imageRoute,imageObj);
+                imageDelivered=true;finishImage(true);
                 const ru = /[а-яё]/i.test(rawImgPrompt);
-                const refNote = !isProUser && refImages.length > 0
+                const refNote = !imageRoute.allowReferences && refImages.length > 0
                   ? (ru ? "\n\nВ тарифе Free использовано только текстовое описание. Работа с образцами доступна в Pro."
                     : "\n\nFree uses the text prompt only. Reference images require Pro.")
                   : "";
@@ -2018,7 +1998,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 return;
               } catch (imgErr: any) {
                 finishImage?.(false);
-                if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
+                if (!imageDelivered) await rollbackImageQuota(imageRoute,imgErr);
                 if (streamAbort.signal.aborted || imgErr?.name === "AbortError") {
                   safeClose();
                   return;
@@ -3475,30 +3455,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       });
                     }
                   } else if (tc.function.name === "generate_image") {
-                    let reservedFreeSlot = false;
+                    let imageRoute:ImageRoute|null=null;
                     let imageDelivered = false;
                     try {
-                      if (!await beginFreeImageGeneration()) {
-                        send(
-                          "image_limit",
-                          JSON.stringify({
-                            scope: "image",
-                            used: freeImageUsed,
-                            limit: FREE_IMAGE_DAILY_LIMIT,
-                            resetAt: freeImageResetAt,
-                          }),
-                        );
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: false,
-                            error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Free includes ${FREE_IMAGE_DAILY_LIMIT} photos/24h (while Chat stays unlimited) and IGseek Pro unlocks unlimited photos and reference editing.`,
-                          }),
-                        });
+                      imageRoute=await beginImageGeneration();
+                      if(!imageRoute.allowed){
+                        followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:freeLimitMessage})});
                         return;
                       }
-                      reservedFreeSlot = !isProUser;
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
                         title?: string;
                         prompt?: string;
@@ -3512,15 +3476,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         .filter((a) => a.dataUrl?.startsWith("data:image/"))
                         .map((a) => ({ dataUrl: a.dataUrl, mimeType: a.type }));
 
-                      const useFallbackModel = await shouldUseProImageFallback();
-                      const generated = await generateImageWithOpenRouter({
+                      const generated = await runImageProvider(imageRoute,{
                         prompt: parsedArgs.prompt,
                         instruction: visualPrompt,
-                        tier: isProUser ? "pro" : "free",
-                        referenceImages: isProUser ? attachedReferenceImages : [],
+                        referenceImages: imageRoute.allowReferences ? attachedReferenceImages : [],
                         mode: "generate",
                         signal: operationSignal,
-                        forcePollinations: useFallbackModel,
                       });
                       const dataUrl = generated.dataUrl;
 
@@ -3539,9 +3500,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           : undefined,
                         dataUrl,
                       };
-                      send("image", JSON.stringify(image));
-                      imageDelivered = true;
-                      completeImageQuota();
+                      await deliverRoutedImage(imageRoute,image);
+                      imageDelivered=true;
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -3549,12 +3509,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           ok: true,
                           model: generated.modelUsed,
                           tier: generated.tier,
-                          usedReferenceImages: isProUser && attachedReferenceImages.length > 0,
-                          message: `Image "${image.title}" generated via OpenRouter (${generated.tier}) and shown to the user. Confirm briefly without describing the image in detail.${!isProUser && attachedReferenceImages.length > 0 ? " Note briefly that reference-image conditioning is unlocked on Pro." : ""}`,
+                          usedReferenceImages: imageRoute.allowReferences && attachedReferenceImages.length > 0,
+                          message: `Image "${image.title}" generated with the verified image model (${generated.tier}) and shown to the user. Confirm briefly without describing the image in detail.${!imageRoute.allowReferences && attachedReferenceImages.length > 0 ? " Note briefly that reference-image conditioning is unlocked on Pro." : ""}`,
                         }),
                       });
                     } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
+                      if (!imageDelivered) await rollbackImageQuota(imageRoute,e);
                       if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
                       const errMsg = (e as Error).message || "Image generation failed";
                       send("image_error", JSON.stringify({ message: errMsg }));
@@ -3565,30 +3525,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       });
                     }
                   } else if (tc.function.name === "edit_image") {
-                    let reservedFreeSlot = false;
+                    let imageRoute:ImageRoute|null=null;
                     let imageDelivered = false;
                     try {
-                      if (!await beginFreeImageGeneration()) {
-                        send(
-                          "image_limit",
-                          JSON.stringify({
-                            scope: "image",
-                            used: freeImageUsed,
-                            limit: FREE_IMAGE_DAILY_LIMIT,
-                            resetAt: freeImageResetAt,
-                          }),
-                        );
-                        followupMessages.push({
-                          role: "tool",
-                          tool_call_id: tc.id,
-                          content: JSON.stringify({
-                            ok: false,
-                            error: `Daily Free photo limit (${FREE_IMAGE_DAILY_LIMIT}/${FREE_IMAGE_DAILY_LIMIT}) reached. Tell the user concisely that IGseek Pro unlocks unlimited studio image generation and native reference photo editing.`,
-                          }),
-                        });
+                      imageRoute=await beginImageGeneration();
+                      if(!imageRoute.allowed){
+                        followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify({ok:false,error:freeLimitMessage})});
                         return;
                       }
-                      reservedFreeSlot = !isProUser;
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as {
                         title?: string;
                         prompt?: string;
@@ -3604,15 +3548,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       const imageTitle = String(parsedArgs.title ?? "Edited image");
                       send("image_start", JSON.stringify({ title: imageTitle, prompt: parsedArgs.prompt }));
 
-                      const useFallbackModel = await shouldUseProImageFallback();
-                      const edited = await generateImageWithOpenRouter({
+                      const edited = await runImageProvider(imageRoute,{
                         prompt: parsedArgs.prompt,
                         instruction: visualPrompt,
-                        tier: isProUser ? "pro" : "free",
-                        referenceImages: isProUser ? sourceImages : [],
-                        mode: isProUser && sourceImages.length > 0 ? "edit" : "generate",
+                        referenceImages: imageRoute.allowReferences ? sourceImages : [],
+                        mode: "edit",
                         signal: operationSignal,
-                        forcePollinations: useFallbackModel,
                       });
                       const editedDataUrl = edited.dataUrl;
 
@@ -3631,9 +3572,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           : undefined,
                         dataUrl: editedDataUrl,
                       };
-                      send("image", JSON.stringify(image));
-                      imageDelivered = true;
-                      completeImageQuota();
+                      await deliverRoutedImage(imageRoute,image);
+                      imageDelivered=true;
                       followupMessages.push({
                         role: "tool",
                         tool_call_id: tc.id,
@@ -3641,12 +3581,12 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           ok: true,
                           model: edited.modelUsed,
                           tier: edited.tier,
-                          usedReferenceImages: isProUser && sourceImages.length > 0,
-                          message: `Image "${image.title}" ready via OpenRouter (${edited.tier}) and shown to the user. Confirm briefly.${!isProUser && sourceImages.length > 0 ? " Mention briefly that native reference-image editing requires IGseek Pro." : ""}`,
+                          usedReferenceImages: imageRoute.allowReferences && sourceImages.length > 0,
+                          message: `Image "${image.title}" ready with the verified image model (${edited.tier}) and shown to the user. Confirm briefly.${!imageRoute.allowReferences && sourceImages.length > 0 ? " Mention briefly that native reference-image editing requires IGseek Pro." : ""}`,
                         }),
                       });
                     } catch (e) {
-                      if (reservedFreeSlot && !imageDelivered) await rollbackFreeImageQuota();
+                      if (!imageDelivered) await rollbackImageQuota(imageRoute,e);
                       if (streamAbort.signal.aborted || (e as Error)?.name === "AbortError") throw e;
                       const errMsg = (e as Error).message || "Image editing failed";
                       send("image_error", JSON.stringify({ message: errMsg }));
@@ -4815,19 +4755,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 !invalidCounts.has("generate_image") && !invalidCounts.has("edit_image");
 
               if (explicitImageIntent && visualPrompt) {
-                if (!await beginFreeImageGeneration()) {
-                  send(
-                    "image_limit",
-                    JSON.stringify({
-                      scope: "image",
-                      used: FREE_IMAGE_DAILY_LIMIT,
-                      limit: FREE_IMAGE_DAILY_LIMIT,
-                      resetAt: freeImageResetAt,
-                    }),
-                  );
-                } else {
-                  let finishFallback: ((ok: boolean) => void) | undefined;
-                  try {
+                let imageRoute:ImageRoute|null=null,imageDelivered=false;
+                let finishFallback:((ok:boolean)=>void)|undefined;
+                try {
+                  imageRoute=await beginImageGeneration();
+                  if(imageRoute.allowed){
                     const fallbackPrompt =
                       visualPrompt
                         .replace(
@@ -4836,20 +4768,17 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         )
                         .trim() || visualPrompt;
                     const imageTitle = fallbackPrompt.slice(0, 64) || "Generated image";
-                    finishFallback = startTool(isProUser && wantsImageEdit ? "edit_image" : "generate_image");
+                    finishFallback = startTool(wantsImageEdit ? "edit_image" : "generate_image");
                     send("image_start", JSON.stringify({ title: imageTitle, prompt: fallbackPrompt }));
 
                     const reuseHistory = wantsImageEdit || reusesImageHistory(visualPrompt);
                     const sourceImages = collectLatestSourceImages(parsed.userAttachments,
                       reuseHistory ? cleanMessages : [], reuseHistory ? lastGeneratedImageState : null);
-                    const useFallbackModel=await shouldUseProImageFallback();
-                    const generated = await generateImageWithOpenRouter({
-                      forcePollinations:useFallbackModel,
+                    const generated = await runImageProvider(imageRoute,{
                       prompt: fallbackPrompt,
                       instruction: visualPrompt,
-                      tier: isProUser ? "pro" : "free",
-                      referenceImages: isProUser ? sourceImages : [],
-                      mode: isProUser && sourceImages.length > 0 && wantsImageEdit ? "edit" : "generate",
+                      referenceImages: imageRoute.allowReferences ? sourceImages : [],
+                      mode: wantsImageEdit ? "edit" : "generate",
                       signal: operationSignal,
                     });
                     lastGeneratedImageDataUrl = generated.dataUrl;
@@ -4859,17 +4788,17 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       prompt: fallbackPrompt,
                       dataUrl: generated.dataUrl,
                     };
-                    send("image", JSON.stringify(imageObj));
-                    finishFallback(true);
-                    completeImageQuota();
+                    await deliverRoutedImage(imageRoute,imageObj);
+                    imageDelivered=true;finishFallback(true);
                     if (/не могу|не умею|cannot|can't|недоступн/i.test(finalAssistantText)) {
                       const correction = `\n\n✅ Изображение «${imageTitle}» сгенерировано.`;
                       finalAssistantText += correction;
                       send("delta", JSON.stringify(correction));
                     }
-                  } catch (autoImgErr) {
+                  }
+                } catch (autoImgErr) {
                     finishFallback?.(false);
-                    await rollbackFreeImageQuota();
+                    if(!imageDelivered)await rollbackImageQuota(imageRoute,autoImgErr);
                     if (!streamAbort.signal.aborted && (autoImgErr as Error)?.name !== "AbortError") {
                       send(
                         "image_error",
@@ -4881,7 +4810,6 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         }),
                       );
                     }
-                  }
                 }
               }
 

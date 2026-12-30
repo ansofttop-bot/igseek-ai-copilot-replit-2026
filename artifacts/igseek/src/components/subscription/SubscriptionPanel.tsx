@@ -1,3 +1,4 @@
+import {photoPolicyCopy} from "@/lib/photo-policy-copy";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { useRef, useState, type FormEvent } from "react";
 import {
@@ -55,6 +56,7 @@ export function SubscriptionPanel({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isRu = lang === "ru";
+  const photoPolicy=photoPolicyCopy[lang];
   const isUltra = Boolean(subscription.isUltra || subscription.plan === "ultra");
   const isPro = Boolean(subscription.isPro);
   const activePlanName = isUltra ? "IGseek Ultra" : isPro ? "IGseek Pro" : t("Free plan");
@@ -180,8 +182,8 @@ export function SubscriptionPanel({
       active: isUltra,
       accent: true,
       features: isRu
-        ? ["Расширенный выбор моделей", "Супер-Совет ИИ", "Субагенты на выбранной модели"]
-        : ["Extended model selection", "Super Council", "Subagents on your chosen model"],
+        ? ["Расширенный выбор моделей", "Супер-Совет ИИ", "Субагенты на выбранной модели",photoPolicy.ultra]
+        : ["Extended model selection", "Super Council", "Subagents on your chosen model",photoPolicy.ultra],
     },
     {
       id: "pro" as const,
@@ -192,12 +194,14 @@ export function SubscriptionPanel({
       features: isRu
         ? [
             "Совет ИИ из 2 экспертов и глубокое рассуждение до уровня Max",
-            "Фото с часовым лимитом студийного режима, планы ассистента, Engine и облачная память",
+            photoPolicy.pro,
+            "Планы ассистента, Engine и облачная память",
             "Озвучка ответов, экспорт в Markdown и фоновый Автопилот Google",
           ]
         : [
             "2-expert AI Council and Deep Reasoning up to Max effort",
-            "Photos with hourly studio limits, Assistant plans, Engine and Cloud Memory",
+            photoPolicy.pro,
+            "Assistant plans, Engine and Cloud Memory",
             "Voice playback, Markdown export, and Google Autopilot",
           ],
     },
@@ -210,12 +214,14 @@ export function SubscriptionPanel({
       features: isRu
         ? [
             "Чат и веб-поиск",
-            "5 фото в сутки, 4 запуска планов ассистента и 4 запуска Engine",
+            photoPolicy.free,
+            "4 запуска планов ассистента и 4 запуска Engine",
             "До 12 фактов в облачной памяти",
           ]
         : [
             "Chat and web search",
-            "5 photos per day, 4 Assistant plan runs, and 4 Engine runs",
+            photoPolicy.free,
+            "4 Assistant plan runs and 4 Engine runs",
             "Up to 12 saved facts in Cloud Memory",
           ],
     },

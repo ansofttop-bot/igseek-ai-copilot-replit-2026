@@ -12,6 +12,8 @@ after(()=>fs.rm(dir,{recursive:true,force:true}));
 const host = "http://127.0.0.1:1/tool-routing-fixture";
 process.env.AIKEYS_API_KEY = "local-routing-fixture";
 process.env.AIKEYS_BASE_URL = host;
+delete process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN;
+delete process.env.IGSEEK_POLLINATIONS_FREE_MODEL;
 const {POST} = await import("../../api/index.mjs");
 const sse = x => new Response("data: "+JSON.stringify({choices:[x]})+"\n\ndata: [DONE]\n\n",
   {headers:{"content-type":"text/event-stream"}});
@@ -24,10 +26,13 @@ async function turn(t, messages, {allowImage=false, previousImage=false, rogue=f
   let checkedUnavailable = false;
   const mock = t.mock.method(globalThis,"fetch", async (input,opts) => {
     const url = String(input);
-    if(url.startsWith("https://black-forest-labs-flux-1-schnell.hf.space/") && allowImage){
-      if(url.endsWith("/call/infer")){imageCalls.push(JSON.parse(opts.body).data[0]);return Response.json({event_id:"fixture"});}
-      if(url.endsWith("/call/infer/fixture"))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');
-      return new Response(malformedImage?Buffer.from([255,216,255]):png,{headers:{"content-type":malformedImage?"image/jpeg":"image/png"}});
+    if(url.startsWith("https://image.pollinations.ai/prompt/") && allowImage){
+      const u=new URL(url);
+      assert.equal(new Headers(opts.headers).has("authorization"),false);
+      assert.equal(opts.redirect,"error");
+      assert.equal(u.searchParams.get("width"),"768");assert.equal(u.searchParams.get("height"),"768");
+      imageCalls.push(decodeURIComponent(u.pathname.slice("/prompt/".length)));
+      return new Response(malformedImage?Buffer.from([255,216,255]):png,{headers:{"content-type":malformedImage?"image/jpeg":"image/png","x-model-used":"sana","x-cache":"MISS"}});
     }
     if(url !== host+"/chat/completions") {other.push(url);throw new Error("Unexpected request");}
     const body = JSON.parse(opts.body);

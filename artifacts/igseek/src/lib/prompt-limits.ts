@@ -43,7 +43,7 @@ export function isScopeUnlimited(scope: PromptScope, uid?: string | null): boole
 
 export const CANCEL_REFUND_WINDOW_MS = 5000;
 export const PROMPT_RESET_INTERVAL_MS = 12 * 60 * 60 * 1000;
-export const IMAGE_RESET_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const IMAGE_RESET_INTERVAL_MS = 2 * 60 * 60 * 1000;
 
 export function getPromptResetIntervalMs(scope: PromptScope = "engine"): number {
   return scope === "image" ? IMAGE_RESET_INTERVAL_MS : PROMPT_RESET_INTERVAL_MS;
@@ -146,8 +146,12 @@ export function normalizePromptSnapshot(raw: any, now = Date.now()): {
       }
       continue;
     }
+    if(scope==="image"&&resetAt[scope]>now+IMAGE_RESET_INTERVAL_MS){
+      // Obsolete client daily counters are not server authority.
+      resetAt[scope]=now+IMAGE_RESET_INTERVAL_MS;changed=true;
+    }
     if (resetAt[scope] > 0 && now >= resetAt[scope]) {
-      usage[scope] = 0;
+      usage[scope] = scope==="image"?Math.min(usage[scope],PROMPT_LIMITS.image-1):0;
       resetAt[scope] = 0;
       changed = true;
     } else if (usage[scope] >= PROMPT_LIMITS[scope] && resetAt[scope] === 0) {
@@ -360,14 +364,14 @@ export function syncPromptUsageFromCloud(uid: string, cloudRaw: any): PromptUsag
     engine: Math.max(localSnap.usage.engine, cloudSnap.usage.engine),
     chat: Math.max(localSnap.usage.chat, cloudSnap.usage.chat),
     flow: Math.max(localSnap.usage.flow, cloudSnap.usage.flow),
-    image: Math.max(localSnap.usage.image, cloudSnap.usage.image),
+    image: localSnap.usage.image,
   };
 
   const mergedResetAt: PromptResetAt = {
     engine: mergeResetTimestamp("engine", mergedUsage.engine, PROMPT_LIMITS.engine, localSnap.resetAt.engine, cloudSnap.resetAt.engine, now),
     chat: mergeResetTimestamp("chat", mergedUsage.chat, PROMPT_LIMITS.chat, localSnap.resetAt.chat, cloudSnap.resetAt.chat, now),
     flow: mergeResetTimestamp("flow", mergedUsage.flow, PROMPT_LIMITS.flow, localSnap.resetAt.flow, cloudSnap.resetAt.flow, now),
-    image: mergeResetTimestamp("image", mergedUsage.image, PROMPT_LIMITS.image, localSnap.resetAt.image, cloudSnap.resetAt.image, now),
+    image: localSnap.resetAt.image,
   };
 
   const mergedSnapshot: PromptLimitsSnapshot = { usage: mergedUsage, resetAt: mergedResetAt };
@@ -454,6 +458,25 @@ export function ensureScopeResetTimestamp(scope: PromptScope, uid?: string | nul
     syncProfileToCloud(keyUid, updated);
   }
   return nextReset;
+}
+
+/**
+ * Image quota is authoritative on the server. Keep an exact result for display
+ * from the latest SSE response, without syncing it to client-writable profiles
+ * or device counters. At the earliest rolling expiry the next request can ask
+ * the server again; this cache never authorizes or blocks generation.
+ */
+export function applyServerPhotoUsage(
+  uid:string|null|undefined,quota:{used?:number;limit?:number;resetAt?:number},
+):number {
+  const snapshot=readPromptSnapshot(uid);
+  if(!Number.isFinite(quota.used)||quota.used!<0||quota.limit!==PROMPT_LIMITS.image)return snapshot.resetAt.image;
+  const now=Date.now(),used=clampCount(quota.used,PROMPT_LIMITS.image);
+  const reported=clampTimestamp(quota.resetAt);
+  const resetAt=used>=PROMPT_LIMITS.image&&reported>now?reported:0;
+  const nextUsed=used>=PROMPT_LIMITS.image&&reported<=now?PROMPT_LIMITS.image-1:used;
+  writeSnapshotToStorage(uid,{usage:{...snapshot.usage,image:nextUsed},resetAt:{...snapshot.resetAt,image:resetAt}});
+  return resetAt;
 }
 
 export function markScopeExhausted(scope: PromptScope, uid?: string | null, resetAtMs?: number): number {

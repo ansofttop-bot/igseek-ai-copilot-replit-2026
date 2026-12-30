@@ -27,18 +27,24 @@ test("a fresh image command is not an edit of the previous picture",()=>{
   for (const text of ["Лес в том же стиле","/img отредактируй фото","using the previous image","Сделай по предыдущему фото","/img сделай фон светлее"])
     assert.equal(reusesImageHistory(text),true);
 });
-test("generated direction reaches the actual free provider; an explicit request remains unchanged",async(t)=>{
-  const urls:string[]=[];
+test("generated direction reaches the official weak provider; an explicit request remains unchanged",async(t)=>{
+  const oldToken=process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN,oldModel=process.env.IGSEEK_POLLINATIONS_FREE_MODEL;
+  delete process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN;
+  delete process.env.IGSEEK_POLLINATIONS_FREE_MODEL;
+  t.after(()=>{if(oldToken===undefined)delete process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN;else process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN=oldToken;if(oldModel===undefined)delete process.env.IGSEEK_POLLINATIONS_FREE_MODEL;else process.env.IGSEEK_POLLINATIONS_FREE_MODEL=oldModel;});
+  const prompts:string[]=[];
   t.mock.method(globalThis,"fetch",async(i:RequestInfo|URL,init?:RequestInit)=>{
-    const url=new URL(String(i)); assert.equal(url.host,"black-forest-labs-flux-1-schnell.hf.space");
-    if(url.pathname.endsWith("/call/infer")){const args=JSON.parse(String(init?.body)).data;urls.push(args[0]);assert.equal(args.length,6);return Response.json({event_id:"fixture"});}
-    if(url.pathname.endsWith("/call/infer/fixture"))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');
-    return new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVR4nGNMOSHHwMDAwMDAxAADCBYAJNYBUKTiHw4AAAAASUVORK5CYII=","base64"),{headers:{"Content-Type":"image/png"}});
+    const url=new URL(String(i)); assert.equal(url.host,"image.pollinations.ai");
+    assert.equal(new Headers(init?.headers).has("authorization"),false);
+    assert.equal(init?.redirect,"error");
+    assert.equal(url.searchParams.get("width"),"768");assert.equal(url.searchParams.get("height"),"768");
+    prompts.push(decodeURIComponent(url.pathname.slice("/prompt/".length)));
+    return new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVR4nGNMOSHHwMDAwMDAxAADCBYAJNYBUKTiHw4AAAAASUVORK5CYII=","base64"),{headers:{"Content-Type":"image/png","x-model-used":"sana","x-cache":"MISS"}});
   });
   const a=await generateImageWithOpenRouter({prompt:"Фото лодки",tier:"free"});
   await generateImageWithOpenRouter({prompt:"Постер в красном стиле",tier:"free"});
-  assert.match(a.dataUrl,/^data:image\/png/);assert.match(urls[0],/^Фото лодки/);assert.match(urls[0],/art direction/);
-  assert.equal(urls[1],"Постер в красном стиле");
+  assert.match(a.dataUrl,/^data:image\/png/);assert.match(prompts[0],/^Фото лодки/);assert.match(prompts[0],/art direction/);
+  assert.equal(prompts[1],"Постер в красном стиле");
 });
 test("video scene art direction varies; rendered spec remains stable, preserves explicit red and custom JSON",()=>{
   const directions=[0,.17,.33,.52,.71,.85,.99].map(seed=>videoArtDirection("Море на рассвете",()=>seed));

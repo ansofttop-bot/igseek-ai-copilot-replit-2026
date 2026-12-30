@@ -129,3 +129,10 @@ test("named Commons scope remains stricter than Wikipedia through alternate quer
     assert.ok(wikiPhotoScope(q).commonsOnly);
   }
 });
+
+test("explicit edit remains an edit in direct image mode, so a text-only model cannot silently replace the reference",()=>{
+  const edited=chatVisualIntent("Отредактируй фото",true,true);
+  assert.equal(edited.direct,true);
+  assert.equal(edited.edit,true);
+  assert.equal(edited.generate,false);
+});

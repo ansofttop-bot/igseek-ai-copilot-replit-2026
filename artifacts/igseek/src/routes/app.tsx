@@ -96,6 +96,7 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { LegalDocModal, type LegalDocType } from "@/components/auth/LegalDocModal";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { sanitizeErrorForUser } from "@/lib/error-sanitizer";
+import {photoPolicyCopy} from "@/lib/photo-policy-copy";
 import { useTheme, useAccent, applyAccent, applyCustomAccentHex, getStoredCustomAccentHex, getStoredTheme, getStoredAccent, ACCENT_PRESETS, type AccentId } from "@/lib/theme";
 import {
   readFlowLibraryFiles,
@@ -147,7 +148,7 @@ import {
   formatRemainingReset,
   isUserProStatus,
   isWithinCancelRefundWindow,
-  markScopeExhausted,
+  applyServerPhotoUsage,
   readPromptSnapshot,
   refundPrompt,
   setUserProStatus,
@@ -3075,7 +3076,6 @@ function Index() {
                   if (img && typeof img.dataUrl === "string" && img.dataUrl.startsWith("data:image/")) {
                     currentAssistantMsg.pendingImage = undefined;
                     currentAssistantMsg.images = [...(currentAssistantMsg.images ?? []), img];
-                    consumePrompt("image", usageUid);
                     updateLiveUi(true);
                     if (img.dataUrl.length > 200_000) {
                       void compressImageDataUrlIfNeeded(img.dataUrl, 200_000).then((compactUrl) => {
@@ -3101,9 +3101,7 @@ function Index() {
                   };
                   const noticeText = notice.message
                     ? sanitizeErrorForUser(notice.message)
-                    : `IGseek Image limit (${notice.limit ?? 4} images/hr) reached. Using fast IGseek model${
-                        notice.retryAfterMinutes ? ` (~${notice.retryAfterMinutes} min)` : ""
-                      }.`;
+                    : photoPolicyCopy[lang].fallback;
                   currentAssistantMsg.imageFallbackNotice = noticeText;
                   toast.info(noticeText, { duration: 6000 });
                   updateLiveUi();
@@ -3111,9 +3109,7 @@ function Index() {
               } else if (currentEvent === "photo_usage") {
                 try {
                   const quota = JSON.parse(raw) as { used?: number; limit?: number; resetAt?: number };
-                  if (typeof quota.used === "number" && quota.used >= PROMPT_LIMITS.image) {
-                    markScopeExhausted("image", usageUid, quota.resetAt);
-                  }
+                  applyServerPhotoUsage(usageUid, quota);
                 } catch {  }
               } else if (currentEvent === "image_limit") {
                 try {
@@ -3122,7 +3118,7 @@ function Index() {
                     limit?: number;
                     resetAt?: number;
                   };
-                  const effectiveReset = markScopeExhausted("image", usageUid, limitEvt.resetAt);
+                  const effectiveReset = applyServerPhotoUsage(usageUid, limitEvt);
                   currentAssistantMsg.pendingImage = undefined;
                   currentAssistantMsg.limitCooldown = {
                     scope: "image",
@@ -11655,7 +11651,7 @@ function ProfileModal({
 }) {
   const t = useT();
   const lang = useLang();
-  const { isPro: isProLimits, usage: accountUsage, limits: accountLimits } = usePromptLimits(usageUid);
+  const { isPro: isProLimits } = usePromptLimits(usageUid);
   const isProPlan = Boolean(subscription?.isPro || isProLimits);
   const [activeTab, setActiveTab] = useState<"settings" | "personalization" | "subscription" | "account">(initialTab);
   useEffect(() => {
@@ -11802,8 +11798,6 @@ function ProfileModal({
         isCloudAccount={isFirebaseCloudAccount}
         sync={cloudSync}
         syncing={manualSyncing}
-        imageUsage={accountUsage.image}
-        imageLimit={accountLimits.image}
         lang={lang}
         t={t}
         onClose={onClose}

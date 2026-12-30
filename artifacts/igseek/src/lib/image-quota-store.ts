@@ -2,23 +2,18 @@ import { getSupabaseRestConfig } from "./supabase-rest";
 import crypto from "node:crypto";
 import { getPostgresPool, isPostgresConfigured } from "../db/postgres";
 import {
-  checkServerPhotoQuota,
-  consumeServerPhotoQuota,
-  releaseServerPhotoQuota,
-  evaluateProHourlyImageRoute,
-  recordProHourlyImageGeneration,
-  DAILY_PHOTO_LIMIT,
-  PHOTO_RESET_INTERVAL_MS,
-  PRO_HOURLY_PAID_IMAGE_LIMIT,
-  PRO_HOURLY_WINDOW_MS,
+  FREE_IMAGE_LIMIT,
+  PRO_ADVANCED_IMAGE_LIMIT,
+  IMAGE_WINDOW_MS,
+  normalizeImageQuotaState,
+  mutateLocalImageQuota,
+  type ImageQuotaState as State,
 } from "./photo-limits-server";
 type Kind = "free" | "pro";
-type Slot = { id: string; at: number };
-type State = { slots: Slot[]; resetAt: number };
-type Reservation = { id: string | null; allowed: boolean; used: number; limit: number; resetAt: number };
+type Store = "postgres" | "supabase" | "redis" | "local";
+export type ImageReservation = { id: string | null; allowed: boolean; used: number; limit: number; resetAt: number };
 let ready: Promise<unknown> | undefined;
-let warnedNoStore = false;
-const localReservations = new Map<string, { actor: string; kind: Kind; at: number }>();
+const reservations = new Map<string,{actor:string;kind:Kind;store:Store;at:number}>();
 async function init() {
   ready ??= getPostgresPool()
     .query(
@@ -41,27 +36,24 @@ function redisConfig() {
   return null;
 }
 
-function remoteStore() {
-  if (isPostgresConfigured()) return "postgres";
-  if (getSupabaseRestConfig()) return "supabase";
-  if (redisConfig()) return "redis";
-  // No durable quota store configured (typical for a fresh Vercel deploy): fall back to the
-  // per-instance in-memory counter instead of failing every image request.
-  if ((process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) && !warnedNoStore) {
-    warnedNoStore = true;
-    console.warn("[image-quota] No durable quota store configured; using in-memory limits. Set DATABASE_URL, SUPABASE_*, or KV_REST_* for persistent limits.");
-  }
+function remoteStore():Store {
+  if(isPostgresConfigured())return "postgres";
+  if(getSupabaseRestConfig())return "supabase";
+  if(redisConfig())return "redis";
+  // A production instance-local counter is not a real account-wide quota.
+  if(process.env.VERCEL==="1"||process.env.AWS_LAMBDA_FUNCTION_NAME||process.env.NODE_ENV==="production")
+    throw new Error(unavailable);
   return "local";
 }
-
-function normalize(state: State, kind: Kind, now: number) {
-  if (kind === "free" && state.resetAt > 0 && state.resetAt <= now) {
-    state.slots = [];
-    state.resetAt = 0;
-  }
-  if (kind === "pro") state.slots = state.slots.filter((slot) => slot.at > now - PRO_HOURLY_WINDOW_MS);
+function limitFor(kind:Kind){return kind==="free"?FREE_IMAGE_LIMIT:PRO_ADVANCED_IMAGE_LIMIT;}
+function quotaState(s:State,kind:Kind,now:number,id:string|null,allowed:boolean):ImageReservation {
+  normalizeImageQuotaState(s,now);
+  const limit=limitFor(kind),used=s.slots.length;
+  // At quota, the earliest timestamp that restores at least one slot.
+  // If a legacy row contains > limit slots, wait for enough slots to expire.
+  const next=used>=limit?s.slots[used-limit].at+IMAGE_WINDOW_MS:0;
+  return {id,allowed,used,limit,resetAt:next};
 }
-
 // Compare and swap the complete previous state. A concurrent writer forces a
 // fresh read. Never retry an ambiguous network failure or switch stores mid-call.
 async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: number) => T): Promise<T> {
@@ -97,7 +89,7 @@ async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: nu
       throw new Error(unavailable);
     const state: State = previous ? structuredClone(previous) : { slots: [], resetAt: 0 };
     const now = Date.now();
-    normalize(state, kind, now);
+    normalizeImageQuotaState(state, now);
     const result = fn(state, now);
     if (JSON.stringify(previous) === JSON.stringify(state)) return result;
     const ok = supabase
@@ -107,8 +99,9 @@ async function mutateRemote<T>(actor: string, kind: Kind, fn: (s: State, now: nu
   }
   throw new Error(unavailable);
 }
-async function mutate<T>(actor: string, kind: Kind, fn: (s: State, now: number) => T): Promise<T> {
-  if (!isPostgresConfigured())
+async function mutate<T>(store:Store,actor: string, kind: Kind, fn: (s: State, now: number) => T): Promise<T> {
+  if(store==="local")return mutateLocalImageQuota(actor,kind,fn);
+  if (store!=="postgres")
     return mutateRemote(actor, kind, fn).catch(() => {
       throw new Error(unavailable);
     });
@@ -126,7 +119,7 @@ async function mutate<T>(actor: string, kind: Kind, fn: (s: State, now: number) 
     );
     const now = Number(q.rows[0].now);
     const s = q.rows[0].state as State;
-    normalize(s, kind, now);
+    normalizeImageQuotaState(s, now);
     const result = fn(s, now);
     await c.query("UPDATE igseek_image_quota_v2 SET state=$3 WHERE actor=$1 AND kind=$2", [
       actor,
@@ -142,53 +135,48 @@ async function mutate<T>(actor: string, kind: Kind, fn: (s: State, now: number) 
     c.release();
   }
 }
-export async function reserveImageSlot(actor: string, kind: Kind): Promise<Reservation> {
-  const limit = kind === "free" ? DAILY_PHOTO_LIMIT : PRO_HOURLY_PAID_IMAGE_LIMIT;
-  if (remoteStore() === "local") {
-    const id = crypto.randomUUID();
-    const now = Date.now();
-    if (kind === "free") {
-      const before = checkServerPhotoQuota(actor);
-      if (!before.allowed) return { ...before, id: null };
-      const next = consumeServerPhotoQuota(actor);
-      localReservations.set(id, { actor, kind, at: now });
-      return { ...next, allowed: true, id };
-    }
-    const route = evaluateProHourlyImageRoute(actor, now);
-    if (route.usePollinationsFallback)
-      return { id: null, allowed: false, used: route.countInLastHour, limit, resetAt: route.resetAt || 0 };
-    const used = recordProHourlyImageGeneration(actor, now);
-    const resetAt = used >= limit ? evaluateProHourlyImageRoute(actor, now).resetAt ?? 0 : 0;
-    // Pro attempts count even on provider failure. Only Free needs a refundable reservation.
-    return { id, allowed: true, used, limit, resetAt };
-  }
-  return mutate(actor, kind, (s, now) => {
-    const allowed = s.slots.length < limit;
-    const id = allowed ? crypto.randomUUID() : null;
-    if (id) s.slots.push({ id, at: now });
-    if (kind === "free" && s.slots.length >= limit && !s.resetAt) s.resetAt = now + PHOTO_RESET_INTERVAL_MS;
-    const resetAt =
-      kind === "free" ? s.resetAt : s.slots.length >= limit ? s.slots[0].at + PRO_HOURLY_WINDOW_MS : 0;
-    return { id, allowed, used: s.slots.length, limit, resetAt };
-  }).catch(() => {
-    throw new Error(unavailable);
+export async function reserveImageSlot(actor:string,kind:Kind):Promise<ImageReservation>{
+  try{
+    const store=remoteStore();
+    // Discard process-local handles only after their rolling slot would expire.
+    for(const [id,r] of reservations)if(r.at<=Date.now()-IMAGE_WINDOW_MS)reservations.delete(id);
+    const result=await mutate(store,actor,kind,(s,now)=>{
+      const allowed=s.slots.length<limitFor(kind),id=allowed?crypto.randomUUID():null;
+      if(id)s.slots.push({id,at:now});
+      return quotaState(s,kind,now,id,allowed);
+    });
+    if(result.id)reservations.set(result.id,{actor,kind,store,at:Date.now()});
+    return result;
+  }catch{throw new Error(unavailable);}
+}
+export async function refundImageSlot(actor:string,kind:Kind,id:string):Promise<void>{
+  const r=reservations.get(id);
+  if(!r||r.actor!==actor||r.kind!==kind)return;
+  // Only reservations from an unfinished operation are refundable; never
+  // refund a completed receipt or another account's slot. Cancel the handle
+  // before making the CAS so an ambiguous network failure cannot be retried.
+  reservations.delete(id);
+  if(remoteStore()!==r.store)throw new Error(unavailable);
+  await mutate(r.store,actor,kind,(s,now)=>{
+    s.slots=s.slots.filter(x=>x.id!==id);
+    normalizeImageQuotaState(s,now);
   });
 }
-export async function refundImageSlot(actor: string, kind: Kind, id: string): Promise<void> {
-  if (remoteStore() === "local") {
-    const r = localReservations.get(id);
-    if (!r || r.actor !== actor || r.kind !== kind) return;
-    localReservations.delete(id);
-    if (kind === "free" && Date.now() - r.at < PHOTO_RESET_INTERVAL_MS) releaseServerPhotoQuota(actor);
-    // Keep an attempted paid slot on uncertain provider failures to avoid duplicate charges.
-    return;
-  }
-  await mutate(actor, kind, (s) => {
-    const before = s.slots.length;
-    s.slots = s.slots.filter((x) => x.id !== id);
-    if (kind === "free" && before !== s.slots.length && s.slots.length < DAILY_PHOTO_LIMIT) s.resetAt = 0;
-  });
+/** Convert a held reservation into a successful generation timestamp
+ * immediately before emitting verified provider bytes. The same slot ID is
+ * retained, so no additional allowance is consumed and CAS protects peers. */
+export async function finalizeImageSlot(actor:string,kind:Kind,id:string):Promise<ImageReservation>{
+  const r=reservations.get(id);
+  if(!r||r.actor!==actor||r.kind!==kind||remoteStore()!==r.store)throw new Error(unavailable);
+  try{
+    return await mutate(r.store,actor,kind,(s,now)=>{
+      const slot=s.slots.find(x=>x.id===id);
+      if(!slot)throw new Error(unavailable);
+      slot.at=now;
+      return quotaState(s,kind,now,id,true);
+    });
+  }catch{throw new Error(unavailable);}
 }
-export function completeImageSlot(id: string | null) {
-  if (id) localReservations.delete(id);
+export function completeImageSlot(id:string|null){
+  if(id)reservations.delete(id);
 }

@@ -16,4 +16,4 @@ createRoot(document.getElementById("root")!).render(q.get("mode")==="space"?<Spa
  <AccountSettingsScreen user={{id:"fixture-user",name:"Fixture",email:"fixture@example.invalid",since:"2026-01-01"}} isGuest={false} canEditName={false}
  subscription={{plan:"free",isPro:false,isUltra:false,status:"free",startedAt:null,expiresAt:null,daysLeft:0,lastKeyId:null,durationDays:0}} isCloudAccount={true}
  sync={{uid:"fixture-user",status:"idle",lastSyncedAt:null,error:null,counts:{projects:0,chats:0,library:0,memories:0}}} syncing={false}
- imageUsage={0} imageLimit={5} lang={lang} t={x=>x} onClose={()=>{}} onSignOut={()=>{}} onSync={()=>{}} onOpenPlan={()=>{}} onOpenAppearance={()=>{}} onReset={()=>{}}/>);
+ lang={lang} t={x=>x} onClose={()=>{}} onSignOut={()=>{}} onSync={()=>{}} onOpenPlan={()=>{}} onOpenAppearance={()=>{}} onReset={()=>{}}/>);

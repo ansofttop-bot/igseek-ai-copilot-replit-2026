@@ -447,10 +447,11 @@ test("Chat tools: fragmented names, final snapshots, mixed text and calls, inter
 test("Image tools: local limits, atomic REST reservations and replay-safe refunds", async t => {
   const { reserveImageSlot, refundImageSlot } = await import("../src/lib/image-quota-store");
   const saved = process.env;
-  process.env = { VERCEL: "1" };
-  t.after(() => { process.env = saved; });
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"igseek-image-quota-"));
+  process.env={NODE_ENV:"test",DATA_DIR:dir};
+  t.after(()=>{process.env=saved;fs.rmSync(dir,{recursive:true,force:true});});
   const actor = "test:" + crypto.randomUUID();
-  // A fresh deployment without a store uses a per-instance limit.
+  // A local dev instance retains a rolling, replay-safe counter.
   const local = await Promise.all(Array.from({ length: 6 }, () => reserveImageSlot(actor, "free")));
   assert.equal(local.filter((slot) => slot.allowed).length, 5);
   await refundImageSlot(actor, "free", local[0].id!);
@@ -504,15 +505,16 @@ test("Image quota uses one complete Redis provider pair even with partial KV set
   assert.deepEqual(calls, ["https://complete.invalid", "https://complete.invalid"]);
 });
 
-test("Image quota on Vercel without a store enforces per-instance Free and Pro windows", async t => {
+test("Local image quota enforces both two-hour rolling windows; production fails closed without durable quota", async t => {
   const { reserveImageSlot, completeImageSlot, refundImageSlot } = await import("../src/lib/image-quota-store");
   const saved = process.env;
-  process.env = { VERCEL: "1" };
-  t.after(() => { process.env = saved; });
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"igseek-image-quota-"));
+  process.env={NODE_ENV:"test",DATA_DIR:dir};
+  t.after(()=>{process.env=saved;fs.rmSync(dir,{recursive:true,force:true});});
   const actor = crypto.randomUUID();
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  for (const [tier, limit, windowMs] of [["free", 5, 86400000], ["pro", 4, 3600000]] as const) {
+  for (const [tier, limit, windowMs] of [["free", 5, 7200000], ["pro", 5, 7200000]] as const) {
     for (let i = 1; i <= limit; i++) {
       const slot = await reserveImageSlot(actor, tier);
       assert.ok(slot.allowed && slot.id);
@@ -529,6 +531,9 @@ test("Image quota on Vercel without a store enforces per-instance Free and Pro w
     assert.equal(next.used, 1);
     completeImageSlot(next.id);
   }
+  process.env.VERCEL="1";
+  await assert.rejects(()=>reserveImageSlot(actor,"free"),/лимит/);
+  await assert.rejects(()=>reserveImageSlot(actor,"pro"),/лимит/);
 });
 
 test("Russian direct image requests do not depend on chat model tool calls", async t => {
@@ -553,11 +558,11 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
       return Response.json(true);
     }
     externalRequests.push(JSON.stringify([url.href, [...new Headers(init?.headers)], init?.body]));
-    if(url.hostname==="black-forest-labs-flux-1-schnell.hf.space"){
-      assert.equal(new Headers(init.headers).has("authorization"),false);
-      if(url.pathname.endsWith("/call/infer")){providerCalls++;assert.equal(JSON.parse(String(init.body)).data.length,6);return Response.json({event_id:"fixture"});}
-      if(url.pathname.endsWith("/call/infer/fixture"))return new Response('event: complete\ndata: [{"url":"https://black-forest-labs-flux-1-schnell.hf.space/picture"}]\n\n');
-      return new Response(new Uint8Array(imageBody));
+    if(url.hostname==="image.pollinations.ai"){
+      assert.equal(new Headers(init.headers).has("authorization"),false);assert.equal(init.redirect,"error");
+      assert.ok(url.pathname.startsWith("/prompt/"));
+      assert.equal(url.searchParams.get("width"),"768");assert.equal(url.searchParams.get("height"),"768");providerCalls++;
+      return new Response(new Uint8Array(imageBody),{headers:{"x-model-used":"sana","x-cache":"MISS"}});
     }
     queries.push(url.searchParams.get("gsrsearch") || url.searchParams.get("q") || "");
     return Response.json({});
@@ -589,7 +594,7 @@ test("Russian direct image requests do not depend on chat model tool calls", asy
     assert.equal((state as {slots:unknown[]}).slots.length, 1);
   }
   assert.equal(providerCalls, 4);
-  assert.doesNotMatch(externalRequests.join(" "), /unused-pollinations-test-secret|(?:gen|image)\.pollinations\.ai/);
+  assert.doesNotMatch(externalRequests.join(" "), /unused-pollinations-test-secret|gen\.pollinations\.ai|\.hf\.space/);
 });
 
 test("AIKeys routes every standard mode and Ultra council member to the current catalog", async () => {

@@ -118,6 +118,8 @@ test("wrong UID in owner response fails closed",async t=>{
 for(const mobile of [true,false])test("real account settings: owner dashboard all sections and explicit confirmations "+(mobile?"mobile":"desktop"),async t=>{
  const {page,calls}=await setup(t,{query:mobile?"theme=dark":"",viewport:mobile?{width:320,height:640}:{width:1280,height:800}});
  const console=await open(page);
+ assert.equal(await page.locator(".ig-account-ref-quota,.ig-account-ref-meter,.ig-account-ref-quota-status").count(),0);
+ assert.equal(await page.locator(".ig-account-ref-right>.ig-account-ref-plan").count(),1);
  assert.equal(await console.getByRole("tab").count(),10);assert.equal(await page.locator("[data-creator-entry]").count(),0);
  assert.ok(await console.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
  const input=console.getByRole("textbox",{name:"Enter a supported command"});
@@ -163,7 +165,7 @@ for(const [width,height,reducedMotion] of [[320,640,"reduce"],[360,780,"no-prefe
  test("actual main account screen uses authenticated Owner Origin identity at "+width+"px",async t=>{
   const {page,calls}=await setup(t,{mainProfile:true,query:"lang=ru&theme=light",viewport:{width,height},reducedMotion});
   const screen=page.locator("[data-testid=account-redesign]"),hero=screen.locator("[data-owner-main-profile]"),dialog=page.locator(".ig-account-ref");
-  await hero.waitFor();await hero.getByText("Ansofter",{exact:true}).waitFor();await hero.getByText("Founder & Owner of IGseek",{exact:true}).waitFor();
+  await hero.waitFor();assert.equal(await screen.locator(".ig-account-ref-quota,.ig-account-ref-meter,.ig-account-ref-quota-status").count(),0);await hero.getByText("Ansofter",{exact:true}).waitFor();await hero.getByText("Founder & Owner of IGseek",{exact:true}).waitFor();
   assert.equal(await dialog.getAttribute("data-owner-profile"),"true");
   assert.equal(await screen.locator(".ig-account-ref-identity,.ig-account-ref-avatar").count(),0);
   const avatar=hero.locator(".ig-account-owner-avatar img");await avatar.waitFor();
@@ -202,4 +204,19 @@ test("owner with an unpublished Origin can open console but cannot paint a claim
  await page.locator("[data-owner-entry]").waitFor();
  assert.equal(await page.locator("[data-owner-main-profile]").count(),0);
  assert.equal(await page.locator(".ig-account-ref").getAttribute("data-owner-profile"),null);
+});
+
+for(const [width,height] of [[320,640],[1440,900]])for(const isCoowner of [false,true])test("account settings has no quota card for "+(isCoowner?"coowner":"member")+" at "+width+"px",async t=>{
+ const {page}=await setup(t,{role:{ok:true,role:"member"},creator:isCoowner?coowner:{role:"member",capabilities:[]},viewport:{width,height},query:"lang=ru"});
+ const screen=page.locator("[data-testid=account-redesign]"),dialog=page.locator(".ig-account-ref");
+ await screen.waitFor();
+ if(isCoowner)await screen.locator("[data-creator-entry]").waitFor();
+ assert.equal(await screen.locator(".ig-account-ref-quota,.ig-account-ref-meter,.ig-account-ref-quota-status").count(),0);
+ assert.equal(await screen.getByText("Лимит генераций изображений",{exact:true}).count(),0);
+ assert.equal(await screen.locator(".ig-account-ref-right>.ig-account-ref-plan").count(),1);
+ assert.equal(await screen.locator(".ig-account-ref-right>section").count(),0);
+ assert.ok(await screen.locator(".ig-account-ref-plan").isVisible());
+ assert.ok(await screen.locator(".ig-account-ref-identity").isVisible());
+ assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ if(width<720){await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);assert.ok(await screen.locator(".ig-account-ref-footer").isVisible());}
 });

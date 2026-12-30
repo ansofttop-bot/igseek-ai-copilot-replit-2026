@@ -1742,11 +1742,11 @@ const DICT: Record<string, Dict> = {
   "d. left": { ru: "дн. ост.", es: "d. rest.", fr: "j. rest.", ar: "يوم متبقي" },
   "month": { ru: "мес", es: "mes", fr: "mois", ar: "شهر" },
   "mo": { ru: "мес", es: "mes", fr: "mois", ar: "شهر" },
-  "Unlimited Chat, Engine, Flow & Photos on standard models.": {
-    ru: "Безлимитные Chat, Engine, Flow и фото на базовых моделях.",
-    es: "Chat, Engine, Flow y fotos ilimitados en modelos estándar.",
-    fr: "Chat, Engine, Flow et photos illimités sur modèles standards.",
-    ar: "دردشة و Engine و Flow وصور غير محدودة على النماذج القياسية.",
+  "Image generation allowances depend on your plan.": {
+    ru: "Доступность генерации фото зависит от тарифа.",
+    es: "La cuota de imágenes depende de tu plan.",
+    fr: "Le quota d’images dépend de votre offre.",
+    ar: "تعتمد حصة الصور على خطتك.",
   },
   "Automatic 30-day tracking active": {
     ru: "Автоотслеживание подписки (30 дн.) активно",
@@ -1779,11 +1779,11 @@ const DICT: Record<string, Dict> = {
     fr: "Tous les outils, pièces jointes, recherche web et Library",
     ar: "جميع الأدوات والمرفقات والبحث على الويب والمكتبة",
   },
-  "Standard image generation without daily caps": {
-    ru: "Базовая генерация изображений без дневных лимитов",
-    es: "Generación estándar de imágenes sin límites diarios",
-    fr: "Génération d'images standard sans limite quotidienne",
-    ar: "إنشاء صور قياسي دون حدود يومية",
+  "Standard image generation with no IGseek quota on Pro": {
+    ru: "Базовая генерация изображений без лимита IGseek на Pro",
+    es: "Generación estándar de imágenes sin cuota IGseek en Pro",
+    fr: "Génération standard d’images sans quota IGseek avec Pro",
+    ar: "توليد الصور القياسي دون حصة IGseek على Pro",
   },
   "More advanced models & deep reasoning across all tabs": {
     ru: "Более продвинутые модели и глубокое рассуждение во всех вкладках",
@@ -1980,23 +1980,23 @@ const DICT: Record<string, Dict> = {
     fr: "Photos",
     ar: "الصور",
   },
-  "Photos (per day)": {
-    ru: "Фото (в день)",
-    es: "Fotos (por día)",
-    fr: "Photos (par jour)",
-    ar: "الصور (يوميًا)",
+  "Photos (per 2 hours)": {
+    ru: "Фото (за 2 часа)",
+    es: "Fotos (cada 2 horas)",
+    fr: "Photos (toutes les 2 heures)",
+    ar: "الصور (كل ساعتين)",
   },
-  "Daily photo limit exhausted": {
-    ru: "Дневной лимит фото исчерпан",
-    es: "Límite diario de fotos agotado",
-    fr: "Limite quotidienne de photos épuisée",
-    ar: "تم استنفاد الحد اليومي للصور",
+  "Free photo limit exhausted": {
+    ru: "Лимит фото на Free исчерпан",
+    es: "Límite de fotos de Free agotado",
+    fr: "Limite de photos Free épuisée",
+    ar: "تم استنفاد حد الصور في Free",
   },
-  "You have used all 5 daily photo generations and edits. Limits renew automatically every 24 hours, and text chat remains unlimited.": {
-    ru: "Вы использовали все 5 бесплатных генераций и правок фото за сутки. Лимит обновится автоматически через 24 часа, а текстовый чат остаётся безлимитным.",
-    es: "Has usado las 5 generaciones y ediciones diarias de fotos. El límite se renueva automáticamente cada 24 horas y el chat de texto sigue siendo ilimitado.",
-    fr: "Vous avez utilisé les 5 générations et retouches photo quotidiennes. La limite se réinitialise automatiquement toutes les 24 heures et le chat texte reste illimité.",
-    ar: "لقد استخدمت جميع الـ 5 عمليات توليد وتعديل للصور اليومية. يتجدد الحد تلقائيًا كل 24 ساعة، وتبقى المحادثة النصية غير محدودة.",
+  "You have used all 5 photo generations and edits in the last 2 hours. Text chat remains unlimited.": {
+    ru: "Вы использовали все 5 генераций и правок фото за последние 2 часа. Текстовый чат остаётся безлимитным.",
+    es: "Has usado las 5 generaciones y ediciones de fotos de las últimas 2 horas. El chat de texto sigue siendo ilimitado.",
+    fr: "Vous avez utilisé les 5 générations et retouches photo des deux dernières heures. Le chat texte reste illimité.",
+    ar: "لقد استخدمت جميع عمليات توليد وتعديل الصور الخمس خلال آخر ساعتين. تبقى المحادثة النصية غير محدودة.",
   },
   "Delete chat": {
     ru: "Удалить чат",

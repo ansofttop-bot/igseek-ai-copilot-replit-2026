@@ -1,4 +1,4 @@
-import {isHfImageTokenConfigured} from "./openrouter-image";
+import {isHfImageTokenConfigured,isPollinationsImageTokenConfigured,isCloudflareImageConfigured,ADVANCED_IMAGE_MODEL} from "./openrouter-image";
 import { AIKEYS_DEFAULT_BASE_URL, getAiKeysApiKey, getAiKeysBaseUrl, resolveKeyVault24DeepSeekModel } from "./deepseek-models";
 
 const IMAGE_ID_RE = /image|imagen|flux|seedream|dall|sdxl|stable-diffusion|midjourney|ideogram|recraft|kontext|nano-banana|grok-imagine|z-image|wan-.*image|qwen-image/i;
@@ -26,10 +26,14 @@ export async function handleAiProviderDiagnostics(): Promise<Response> {
     },
     lastImageOnThisInstance: lastImage,
     imageProvidersConfigured: {
-      mode: "free-hf-spaces-only",
-      freePrimary: "flux-schnell-hf-space",
-      proPrimary: "flux-hf-spaces",
-      proEditPrimary: "flux-kontext-hf-space",
+      mode: "verified-free-providers",
+      freePrimary: "pollinations-sana-classic",
+      weakConfigured: true,
+      optionalWeakTokenConfigured: isPollinationsImageTokenConfigured(),
+      proPrimary: ADVANCED_IMAGE_MODEL,
+      proEditPrimary: ADVANCED_IMAGE_MODEL,
+      advancedConfigured:isCloudflareImageConfigured(),
+      explicitlyConfiguredHfBackup:isHfImageTokenConfigured(),
       freeAccountTokenConfigured: isHfImageTokenConfigured(),
       paidImageGatewaysDisabled: true,
     },

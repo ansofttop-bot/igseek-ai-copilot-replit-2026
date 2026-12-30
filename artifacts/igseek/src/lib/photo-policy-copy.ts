@@ -1,0 +1,55 @@
+import type {LangCode} from "./i18n";
+
+/** UI copy only. All image routing, rolling quotas and provider admission are server-authoritative. */
+export const photoPolicyCopy = {
+  ru: {
+    free: "5 генераций и правок фото за 2 часа",
+    pro: "5 генераций и правок на продвинутой модели за 2 часа, затем базовая Pollinations без лимита IGseek (при доступности провайдера)",
+    ultra: "Продвинутая генерация и правки фото без лимита IGseek (при доступности провайдера)",
+    exhausted: "Лимит фото на Free исчерпан",
+    cooldown: "На Free доступно 5 генераций и правок фото за 2 часа. В Pro после 5 продвинутых изображений доступна базовая Pollinations без лимита IGseek при доступности провайдера, а в Ultra нет лимита IGseek и на продвинутую модель.",
+    next: "Следующее фото через",
+    ready: "Можно попробовать новый запрос на фото. Квоту проверит сервер.",
+    fallback: "Лимит продвинутой модели: 5 фото за 2 часа. Выбрана базовая Pollinations без лимита IGseek; генерация зависит от доступности провайдера.",
+  },
+  en: {
+    free: "5 photo generations and edits per 2 hours",
+    pro: "5 advanced image generations and edits per 2 hours, then standard Pollinations generation with no IGseek quota (subject to provider availability)",
+    ultra: "Advanced image generation and editing with no IGseek quota (subject to provider availability)",
+    exhausted: "Free photo limit reached",
+    cooldown: "Free includes 5 photo generations and edits per 2 hours. Pro offers 5 advanced images and then standard Pollinations generation with no IGseek quota (subject to provider availability); Ultra removes the IGseek quota for advanced images too.",
+    next: "Next image available in",
+    ready: "You can try a new photo request. The server will check the quota.",
+    fallback: "Advanced model allowance: 5 images per 2 hours. The standard Pollinations model is selected with no IGseek quota; generation depends on provider availability.",
+  },
+  es: {
+    free: "5 generaciones y ediciones de fotos cada 2 horas",
+    pro: "5 imágenes con el modelo avanzado cada 2 horas y después Pollinations sin cuota de IGseek (según disponibilidad del proveedor)",
+    ultra: "Generación y edición avanzadas de imágenes sin cuota de IGseek (según disponibilidad del proveedor)",
+    exhausted: "Límite de fotos de Free alcanzado",
+    cooldown: "Free incluye 5 generaciones y ediciones de fotos cada 2 horas. Pro ofrece 5 imágenes avanzadas y después Pollinations sin cuota de IGseek (según disponibilidad del proveedor); Ultra elimina también la cuota de IGseek del modelo avanzado.",
+    next: "Próxima imagen disponible en",
+    ready: "Ya puedes intentar solicitar otra imagen; el servidor comprobará la cuota.",
+    fallback: "Límite del modelo avanzado: 5 imágenes cada 2 horas. Se selecciona Pollinations sin cuota de IGseek; la generación depende de la disponibilidad del proveedor.",
+  },
+  fr: {
+    free: "5 générations et retouches photo toutes les 2 heures",
+    pro: "5 images avec le modèle avancé toutes les 2 heures, puis Pollinations sans quota IGseek (selon la disponibilité du fournisseur)",
+    ultra: "Génération et retouche avancées d’images sans quota IGseek (selon la disponibilité du fournisseur)",
+    exhausted: "Limite de photos Free atteinte",
+    cooldown: "Free comprend 5 générations et retouches photo toutes les 2 heures. Pro offre 5 images avancées, puis Pollinations sans quota IGseek selon sa disponibilité ; Ultra supprime aussi le quota IGseek du modèle avancé.",
+    next: "Prochaine image disponible dans",
+    ready: "Vous pouvez réessayer ; le serveur vérifiera le quota.",
+    fallback: "Quota du modèle avancé : 5 images toutes les 2 heures. Le modèle standard Pollinations est sélectionné sans quota IGseek ; la génération dépend de sa disponibilité.",
+  },
+  ar: {
+    free: "٥ عمليات توليد وتعديل للصور كل ساعتين",
+    pro: "٥ صور بالنموذج المتقدم كل ساعتين، ثم Pollinations دون حصة IGseek (حسب توفر المزود)",
+    ultra: "توليد وتعديل الصور بالنموذج المتقدم دون حصة IGseek (حسب توفر المزود)",
+    exhausted: "تم بلوغ حد الصور في Free",
+    cooldown: "تشمل Free ٥ عمليات توليد وتعديل للصور كل ساعتين. تمنح Pro ٥ صور بالنموذج المتقدم ثم Pollinations دون حصة IGseek (حسب توفر المزود)، بينما تزيل Ultra حصة IGseek للنموذج المتقدم أيضًا.",
+    next: "الصورة التالية متاحة بعد",
+    ready: "يمكنك تجربة طلب صورة جديد؛ سيتحقق الخادم من الحصة.",
+    fallback: "حصة النموذج المتقدم: ٥ صور كل ساعتين. تم اختيار Pollinations دون حصة IGseek؛ ويعتمد التوليد على توفر المزود.",
+  },
+} as const satisfies Record<LangCode,Record<string,string>>;

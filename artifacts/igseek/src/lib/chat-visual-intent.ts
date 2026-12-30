@@ -60,9 +60,15 @@ export function chatVisualIntent(instruction: string, imageMode: boolean, hasEdi
   if (imageCommand.test(text)) return {...noVisualResult, direct:true, generate:true};
   if (typedOutput.test(text) || terminalCommand.test(text) || asksForWords.test(text) || editNonVisualObject.test(text) || textAsMedium.test(text)) return noVisualResult;
   const photo = explicitPhotoSubject(text);
+  const noun = visualNoun.test(text);
+  const wantsEdit = hasEditableImage && edit.test(text) &&
+    (visualChange.test(text) || noun && !/^(?:сделай|make)\s/iu.test(text) && visualDeliverable(text.replace(edit,"")));
   // A mode is a fallback for open-ended prompts, not permission to synthesize
   // a picture that the user explicitly asked us to retrieve from a source.
   if (imageMode) {
+    // Preserve an actual editing instruction on the direct image lane. This
+    // prevents text-only quota fallback from silently replacing the reference.
+    if(wantsEdit)return {...noVisualResult,direct:true,edit:true};
     const retrieval = /^(?:найди|поищи|find|search\s+for|look\s+for)\s/iu.test(text)
       || /(?:реальн[а-яё]*|\breal\b|википеди[а-яё]*|\bwikipedia\b)/iu.test(text);
     if (photo && (retrieval || wikiPhotoScope(photo).wikiOnly))
@@ -72,9 +78,6 @@ export function chatVisualIntent(instruction: string, imageMode: boolean, hasEdi
         !visualDeliverable(text.replace(lookUp, ""))) return noVisualResult;
     return {...noVisualResult, direct:true, generate:true};
   }
-  const noun = visualNoun.test(text);
-  const wantsEdit = hasEditableImage && edit.test(text) &&
-    (visualChange.test(text) || noun && !/^(?:сделай|make)\s/iu.test(text) && visualDeliverable(text.replace(edit,"")));
   const search = !wantsEdit && (Boolean(photo) || lookUp.test(text) && visualDeliverable(text.replace(lookUp, "")));
   const wantsGeneration = !wantsEdit && !search && (
     draw.test(text) && !/^draw (?:a )?(?:conclusions?|comparisons?|parallels?|lots|money|funds)\b/iu.test(text) ||

@@ -1,4 +1,5 @@
-import { imageArtDirection } from "./media-art-direction";
+import sharp from "sharp";
+import { compactImagePrompt, imageArtDirection } from "./media-art-direction";
 
 export interface OpenRouterImageResult {
   dataUrl: string;
@@ -10,6 +11,7 @@ export interface OpenRouterImageResult {
 /**
  * Verified Gradio FLUX output only. The retired image.pollinations.ai host
  * can return unrelated cached images with a 200 response; never use it.
+ * Weak: the supported authenticated zero-price Pollinations catalog. Advanced: FLUX.
  * Anonymous ZeroGPU is best effort. A server-only HF token may use a verified
  * free personal account quota; paid accounts/paid fallback are not enabled.
  */
@@ -320,6 +322,78 @@ async function callFluxSpace(
   return Buffer.from(await img.arrayBuffer());
 }
 
+export function isPollinationsImageTokenConfigured():boolean{return /^sk_[A-Za-z0-9_-]+$/.test((process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN||"").trim());}
+/** Pollinations Free API Classic is the no-key SANA route. Its official
+ * 45-second per-IP limit remains in effect; never work around it. The optional
+ * account path may use only an officially listed zero-price model. */
+async function callPollinationsWeak(prompt:string,signal:AbortSignal,seed:number):Promise<OpenRouterImageResult>{
+  const key=(process.env.IGSEEK_POLLINATIONS_IMAGE_TOKEN||"").trim();
+  if(!isPollinationsImageTokenConfigured()){
+    const classic=new URL(`https://image.pollinations.ai/prompt/${encodeURIComponent(compactImagePrompt(prompt))}`);
+    classic.searchParams.set("width","768");classic.searchParams.set("height","768");classic.searchParams.set("seed",String(seed));
+    const image=await fetch(classic.toString(),{redirect:"error",signal});
+    if(!image.ok)throw providerError(image.status);
+    // The documented free route must return actual SANA generation, not a
+    // placeholder from a legacy model or an accidental payment response.
+    if(image.headers.get("x-model-used")?.toLowerCase()!=="sana")throw new ImageProviderError("unavailable","Unverified Pollinations Classic result.");
+    return toResult(Buffer.from(await image.arrayBuffer()),"pollinations:sana","free");
+  }
+  const headers={Authorization:`Bearer ${key}`};
+  const cat=await fetch("https://gen.pollinations.ai/image/models?free=true&source=official",{headers,redirect:"error",signal});
+  if(!cat.ok)throw providerError(cat.status);
+  const models:unknown=await cat.json();
+  if(!Array.isArray(models))throw hfError("");
+  const valid=models.filter((value)=>{
+    if(!value||typeof value!=="object")return false;
+    const m=value as Record<string,unknown>,p=m.pricing;
+    return typeof m.name==="string"&&/^[a-zA-Z0-9_./-]{1,160}$/.test(m.name)&&
+      Array.isArray(m.input_modalities)&&m.input_modalities.includes("text")&&
+      Array.isArray(m.output_modalities)&&m.output_modalities.includes("image")&&
+      !!p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).some(k=>k!=="currency")&&Object.entries(p).every(([k,v])=>k==="currency"||(((typeof v==="string"&&v.trim()!=="")||typeof v==="number")&&Number.isFinite(Number(v))&&Number(v)===0));
+  }) as Array<{name:string;input_modalities:string[];output_modalities:string[]}>;
+  const configured=process.env.IGSEEK_POLLINATIONS_FREE_MODEL?.trim();
+  const chosen=(configured?valid.find(m=>m.name===configured):valid.find(m=>/flux.*schnell/i.test(m.name))??valid[0]);
+  if(!chosen)throw new ImageProviderError("unavailable","Pollinations currently has no verified zero-price image model.");
+  const url=new URL(`https://gen.pollinations.ai/image/${encodeURIComponent(compactImagePrompt(prompt))}`);
+  url.searchParams.set("model",chosen.name);url.searchParams.set("seed",String(seed));
+  const image=await fetch(url.toString(),{headers,redirect:"error",signal});
+  if(!image.ok)throw providerError(image.status);
+  return toResult(Buffer.from(await image.arrayBuffer()),`pollinations:${chosen.name}`,"free");
+}
+
+export const ADVANCED_IMAGE_MODEL="@cf/black-forest-labs/flux-2-klein-4b";
+function cloudflareImageConfig(){
+ const account=(process.env.IGSEEK_CF_IMAGE_ACCOUNT_ID||"").trim();
+ const token=(process.env.IGSEEK_CF_IMAGE_TOKEN||"").trim();
+ // This explicit deployment setting is written only after verifying Workers
+ // Free in the account dashboard. Never opt a user into paid Workers usage.
+ return /^[a-f0-9]{32}$/i.test(account)&&/^[A-Za-z0-9_-]{20,256}$/.test(token)&&process.env.IGSEEK_CF_IMAGE_FREE_PLAN==="1"?{account,token}:null;
+}
+export function isCloudflareImageConfigured(){return !!cloudflareImageConfig();}
+async function callCloudflareAdvanced(prompt:string,refs:NonNullable<ReturnType<typeof decodeDataUrlImage>>[],signal:AbortSignal):Promise<OpenRouterImageResult>{
+ const cfg=cloudflareImageConfig();if(!cfg)throw new ImageProviderError("auth","Продвинутая модель требует подключения бесплатного аккаунта Cloudflare.");
+ const form=new FormData();form.append("prompt",prompt);form.append("width","1024");form.append("height","1024");form.append("seed",String(Math.floor(Math.random()*2147483647)));
+ // The official Klein API accepts up to four reference files smaller than
+ // 512x512. Preserve aspect ratio/orientation and every reference; no silent drop.
+ for(let i=0;i<refs.length;i++){
+   throwIfAborted(signal);
+   const png=await sharp(refs[i].buffer,{limitInputPixels:24_000_000,failOn:"error"}).rotate().resize({width:504,height:504,fit:"inside",withoutEnlargement:true}).png().toBuffer();
+   form.append(`input_image_${i}`,new Blob([new Uint8Array(png)],{type:"image/png"}),`reference-${i}.png`);
+ }
+ const url=`https://api.cloudflare.com/client/v4/accounts/${cfg.account}/ai/run/${ADVANCED_IMAGE_MODEL}`;
+ const response=await fetch(url,{method:"POST",headers:{Authorization:`Bearer ${cfg.token}`},body:form,redirect:"error",signal});
+ if(!response.ok)throw providerError(response.status);
+ // Cloudflare returns {success:true,result:{image:"<base64>"}} for this
+ // model. Reject non-image data and oversized responses even if HTTP is 200.
+ const data=await response.json() as {success?:boolean;result?:{image?:unknown};errors?:Array<{code?:number;message?:string}>};
+ if(data.success!==true){const error=(data.errors||[]).map(x=>String(x.message||"")).join(" ");if(/quota|neurons|rate limit|free allocation/i.test(error))throw new ImageProviderError("quota","Внешняя бесплатная квота продвинутого генератора исчерпана.");throw hfError("");}
+ const encoded=data.result?.image;
+ if(typeof encoded!=="string"||encoded.length>Math.ceil(MAX_IMAGE_BYTES*4/3)+1024||!/^data:image\/[^;]+;base64,|^[A-Za-z0-9+/=\s]+$/.test(encoded))throw hfError("");
+ const compact=encoded.replace(/^data:image\/[^;]+;base64,/,"").replace(/\s+/g,"");
+ if(!compact||!/^[A-Za-z0-9+/]+={0,2}$/.test(compact))throw hfError("");
+ return toResult(Buffer.from(compact,"base64"),`cloudflare:${ADVANCED_IMAGE_MODEL}`,"pro");
+}
+
 async function generateImageInner(params: {
   prompt: string;
   tier: "free" | "pro";
@@ -329,7 +403,7 @@ async function generateImageInner(params: {
   mode?: "generate" | "edit";
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** Legacy option name: skip studio models and select the fast FLUX model. */
+  /** Pro overflow: use the weak Pollinations model without an IGseek quota. */
   forcePollinations?: boolean;
 }): Promise<OpenRouterImageResult> {
   const originalPrompt = normalizePrompt(params.prompt);
@@ -343,12 +417,28 @@ async function generateImageInner(params: {
           .filter((item): item is NonNullable<typeof item> => item !== null)
           .slice(0, MAX_EDIT_FILES)
       : [];
-  const wantsEdit = params.mode === "edit" || decodedRefs.length > 0;
+  const declaredRefs=params.referenceImages?.length??0;
+  if(declaredRefs>MAX_EDIT_FILES)throw new Error("Можно прикрепить не более четырёх изображений.");
+  if(isPro&&decodedRefs.length!==declaredRefs)throw new Error("Не удалось прочитать одно из прикреплённых изображений.");
+  const wantsEdit = params.mode === "edit" || declaredRefs > 0;
   const cleanPrompt = wantsEdit ? originalPrompt : imageArtDirection(originalPrompt, normalizePrompt(params.instruction || originalPrompt));
+  const weak=params.tier==="free"||params.forcePollinations===true;
+  if(weak){
+    if(wantsEdit)throw new Error("Слабая модель не редактирует изображения. Повторите после восстановления лимита продвинутой модели.");
+    try{const result=await withTimeout(params.signal,params.timeoutMs??80_000,s=>callPollinationsWeak(cleanPrompt,s,Math.floor(Math.random()*2147483647)));return result;}
+    catch(e){if(params.signal?.aborted)throw e;if(e instanceof ImageProviderError&&e.kind==="auth")throw new Error("Слабый генератор требует авторизации. Обратитесь к администратору IGseek.");if(e instanceof ImageProviderError&&e.kind==="quota")throw new Error("Внешняя квота слабого генератора временно исчерпана. Попробуйте позже.");throw new Error("Бесплатная слабая модель временно недоступна.");}
+  }
   const timeoutMs=Math.min(110_000,Math.max(1000,params.timeoutMs??80_000));
   const attempts:string[]=[];
   (globalThis as {__igseekImageAttempts?:string[]}).__igseekImageAttempts=attempts;
   if(wantsEdit&&decodedRefs.length===0)throw new Error("Для редактирования нужно прикрепить изображение.");
+  if(isCloudflareImageConfigured()){
+    try{return await withTimeout(params.signal,timeoutMs,s=>callCloudflareAdvanced(cleanPrompt,decodedRefs,s));}
+    catch(e){if(params.signal?.aborted)throw e;const reason=e instanceof ImageProviderError?e.kind:"unavailable";attempts.push(`cloudflare: ${reason}`);if(reason==="quota")throw new Error("Внешняя бесплатная квота продвинутого генератора исчерпана. Попробуйте позже.");if(reason==="auth")throw new Error("Продвинутый генератор требует авторизации. Обратитесь к администратору IGseek.");throw new Error("Продвинутая модель временно недоступна.");}
+  }
+  // Retain the former advanced HF provider only when a free HF account was
+  // explicitly provisioned. Do not silently downgrade an already configured CF route.
+  if(!isHfImageTokenConfigured())throw new Error("Продвинутая модель требует подключения бесплатного генератора Cloudflare.");
   const token=await verifiedFreeHfToken(params.signal);
   const started=Date.now();
   const spaces=wantsEdit?FLUX_EDIT_SPACES:isPro?FLUX_PRO_SPACES:FLUX_FREE_FALLBACK_SPACES;
