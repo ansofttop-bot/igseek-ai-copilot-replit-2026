@@ -113,6 +113,7 @@ test("connectivity refuses invalid credentials, wrong destinations and membershi
     ["getChat", f => f.problem(403), "telegram_destination_unavailable"],
     ["getChat", f => f.result({id:Number(channel)-1,type:"channel"}), "telegram_destination_unavailable"],
     ["getChat", f => f.result({id:Number(channel),type:"supergroup"}), "telegram_destination_unavailable"],
+    ["getChatMember", f => f.problem(403), "telegram_permission_missing"],
     ["getChatMember", f => f.result({user:f.getBot(),status:"member"}), "telegram_permission_missing"],
     ["getChatMember", f => f.result({user:f.getBot(),status:"administrator",can_post_messages:false}), "telegram_permission_missing"],
     ["getChatMember", f => f.result({user:f.getBot(),status:"administrator"}), "telegram_permission_missing"],
@@ -158,8 +159,8 @@ function handlerFixture(kind = "post") {
   const handler = createCreatorTelegramHandler({
     async authorize(req) {
       const actor = req.headers.get("authorization");
-      if (actor === owner || actor === "fixture-posts-only") {
-        return {ownerId:owner,canPublishIdeas:actor===owner};
+      if (actor === owner || actor === "fixture-other" || actor === "fixture-posts-only") {
+        return {ownerId:actor==="fixture-posts-only"?owner:actor,canPublishIdeas:actor!=="fixture-posts-only"};
       }
       throw Object.assign(Error(), {status:actor==="member"?403:401});
     },
@@ -200,7 +201,7 @@ function handlerFixture(kind = "post") {
     health:(actor=owner,includeDraft=true)=>call({kind,...(includeDraft?{draftId}:{})},actor,"GET"),
     preview:(actor=owner)=>call({action:"preview",kind,draftId},actor),
     publish:(confirmationToken,actor=owner,confirm=true)=>call({action:"publish",kind,draftId,confirmationToken,confirm},actor),
-    getClaims:()=>claims,getRow:()=>row,tick:ms=>time+=ms,
+    getClaims:()=>claims,getRow:()=>row,setRow:x=>row=x,tick:ms=>time+=ms,
     setConfigured:x=>configured=x,setStorage:x=>storage=x,
   };
 }
@@ -213,6 +214,7 @@ test("authorization and missing confirmation deny before any Telegram connectivi
     assert.equal((await f.publish("fixture-token",actor)).status,status);
   }
   assert.equal((await f.publish("fixture-token",owner,false)).code,"telegram_confirmation_required");
+  assert.equal((await f.publish("fixture-token",owner,true)).code,"telegram_confirmation_invalid");
   assert.deepEqual(f.transport.calls,[],"authorization/confirm denial occurs before network");
   assert.equal((await f.health(owner,false)).available,true);
   f.transport.calls.length=0;
@@ -302,6 +304,26 @@ test("unknown delivery outcome blocks a new preview even after time passes; heal
   const status=await f.health();
   assert.equal(status.status,200);
   assert.deepEqual(status.publication,{state:"unconfirmed"});
+  assert.equal(sends(c).length,1);
+  assert.deepEqual(c.violations,[]);
+});
+
+test("status lookup is scoped to the authorized draft; stale or malformed receipts cannot claim success", async () => {
+  const f=handlerFixture(), c=f.transport;
+  assert.equal((await f.call({kind:f.kind,draftId:"not-a-uuid"},owner,"GET")).status,400);
+  const pre=await f.preview();
+  assert.equal((await f.publish(pre.confirmationToken)).messageId,7);
+  const other=await f.health("fixture-other");
+  assert.equal(other.status,200);
+  assert.equal(other.publication,undefined,"another granted account must not see the owner's publication");
+  assert.equal(sends(c).length,1);
+  // A stale local claim may represent an external send, so never allow a new one.
+  f.setRow({state:"sending",attemptId:randomUUID(),startedAt:Date.parse("2026-12-29T11:00Z"),destinationHash:"fixture"});
+  assert.deepEqual((await f.health()).publication,{state:"unconfirmed"});
+  assert.equal((await f.preview()).code,"telegram_outcome_unconfirmed");
+  // Even a corrupted sent receipt must not be reported as a successful send.
+  f.setRow({state:"sent",attemptId:randomUUID(),startedAt:Date.parse("2026-12-29T11:00Z"),destinationHash:"fixture",messageId:0,publishedAt:"broken"});
+  assert.deepEqual((await f.health()).publication,{state:"unconfirmed"});
   assert.equal(sends(c).length,1);
   assert.deepEqual(c.violations,[]);
 });
