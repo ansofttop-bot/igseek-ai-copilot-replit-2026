@@ -117,7 +117,7 @@ test("connectivity refuses invalid credentials, wrong destinations and membershi
     ["getChatMember", f => f.result({user:f.getBot(),status:"member"}), "telegram_permission_missing"],
     ["getChatMember", f => f.result({user:f.getBot(),status:"administrator",can_post_messages:false}), "telegram_permission_missing"],
     ["getChatMember", f => f.result({user:f.getBot(),status:"administrator"}), "telegram_permission_missing"],
-    ["getChatMember", f => f.result({user:{...f.getBot(),id:botId+1},status:"administrator",can_post_messages:true}), "telegram_permission_missing"],
+    ["getChatMember", f => f.result({user:{...f.getBot(),id:botId+1},status:"administrator",can_post_messages:true}), "telegram_check_unavailable"],
     ["getMe", f => f.problem(429), "telegram_check_unavailable"],
     ["getChat", f => f.problem(502), "telegram_check_unavailable"],
     ["getChatMember", () => { throw Error("fixture transport down"); }, "telegram_check_unavailable"],
@@ -173,7 +173,7 @@ function handlerFixture(kind = "post") {
     now:()=>time,
     ledger:{
       async ready(){ if(!storage)throw new Error("fixture storage unavailable"); },
-      async read(){ return row; },
+      async read(k){ return k.ownerId===owner && k.kind===kind && k.draftId===draftId ? row : null; },
       async claim(k,attemptId,startedAt,retryOf,destinationHash){
         assert.deepEqual(k,{ownerId:owner,kind,draftId});
         if(row && !(row.state==="rejected" && row.attemptId===retryOf && retryOf!==attemptId))return false;
