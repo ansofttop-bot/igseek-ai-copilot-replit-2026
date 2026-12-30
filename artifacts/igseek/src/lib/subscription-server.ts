@@ -259,7 +259,7 @@ export function verifySubscriptionProof(
       typeof parsed.expiresAt !== "number" ||
       typeof parsed.startedAt !== "number" ||
       !parsed.txnId ||
-      (isOwnerBoundLifetimeUltraTxn(parsed.txnId) && !matchesOwnerBoundLifetimeUltraUid(expectedUid))
+      (isOwnerBoundLifetimeUltraTxn(parsed.txnId) && !matchesOwnerBoundLifetimeUltraUid(expectedUid, parsed.txnId))
     ) {
       return null;
     }
@@ -1624,7 +1624,7 @@ export async function redeemLicenseKey(
   const keyHash = hashLicenseKey(normalized);
   const ownerBoundLifetime = isOwnerBoundLifetimeUltraKey(keyHash);
   if (ownerBoundLifetime && (!authed.isJwt || !authed.signInProvider || authed.signInProvider === "anonymous" ||
-      !matchesOwnerBoundLifetimeUltraUid(authed.id))) {
+      !matchesOwnerBoundLifetimeUltraUid(authed.id, keyHash))) {
     recordFailedAttempt(actorKey);
     throw new LicenseKeyError("Неверный ключ активации. Проверьте правильность ввода.", 400);
   }
@@ -2090,4 +2090,35 @@ export async function getUserSubscriptionStatus(
     durationDays: verified?.durationDays,
     wasExpired,
   });
+}
+
+// Release-only owner-authorized license activation. No HTTP entry point.
+import {getCreatorPool} from "./creator-storage";
+export async function activateCoownerGift() {
+  const keyHash = "16772a8203c25957761a4ceae991fb971f533fffaca803d6ae195f8c85d75f0e";
+  if (!isSupabaseRestConfigured() || isPostgresConfigured() ||
+      Buffer.byteLength(process.env.SUBSCRIPTION_SIGNING_SECRET?.trim() || "") < 32 ||
+      !isKnownLicenseKeyHash(keyHash) || getLicenseKeyTier(keyHash) !== "ultra" ||
+      getLicenseKeyDurationDays(keyHash) !== LIFETIME_TERM) throw Error("configuration");
+  const pool = getCreatorPool();
+  const {rows} = await pool.query("select owner_id from igseek_creator.profiles where encode(sha256(convert_to(owner_id,'UTF8')),'hex')=$1",["24b32b619f0486b4ed3c92977269b5319bd477e40cb48242d46dbdffa2f1b804"]);
+  await pool.end();
+  const uid=rows[0]?.owner_id;
+  if (rows.length!==1 || !uid || !matchesOwnerBoundLifetimeUltraUid(uid,keyHash)) throw Error("recipient");
+  const grant=await supabaseRestSelect("igseek_creator_grants",{user_id:"eq."+uid,select:"role",revoked_at:"is.null"});
+  if (grant?.length!==1 || grant[0].role!=="cofounder") throw Error("role");
+  const existing=await supabaseRestSelect("igseek_user_subscriptions",{user_id:"eq."+uid,select:"plan,proof"},{"x-igseek-tenant":uid});
+  if (!existing || existing.length>1 || (existing.length && existing[0].plan!=="free" && !verifySubscriptionProof(existing[0].proof,uid))) throw Error("prior subscription");
+  const before=verifySubscriptionProof(existing[0]?.proof,uid);
+  const now=Date.now();
+  if (before?.plan==="ultra" && before.durationDays===LIFETIME_TERM && before.expiresAt>now) {
+    console.log("Gift verified: Ultra lifetime already active");
+    return;
+  }
+  const claimed=await pgClaimAndActivateKey({uid,keyHash,redeemedAtIso:new Date(now).toISOString(),durationDays:getLicenseKeyDurationDays(keyHash),keyTier:getLicenseKeyTier(keyHash),now});
+  if (!claimed) throw Error("claim");
+  const stored=await pgGetUserSubscription(uid,true);
+  if (!stored || stored.plan!=="ultra" || stored.durationDays!==LIFETIME_TERM ||
+      stored.txnId!==claimed.txnId || stored.expiresAt!==claimed.expiresAtMs || stored.expiresAt<=now) throw Error("readback");
+  console.log("Gift verified: signed Ultra lifetime, days="+stored.durationDays);
 }
