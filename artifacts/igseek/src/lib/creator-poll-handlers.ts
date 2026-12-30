@@ -6,13 +6,15 @@ import {
 } from "./creator-poll-contract";
 import type { PollStore } from "./creator-poll-store";
 import type { CreatorStats } from "./creator-stats";
+import type { NoticeParticipant,ParticipantIdentity } from "./owner-notice-participant";
 type Capability = "creator:polls" | "creator:stats";
 export type PollDependencies = {
   authorize: (
     request: Request,
     capability: Capability,
   ) => Promise<{ id: string }>;
-  participant: (request: Request) => Promise<{ id: string }>;
+  participant: (request: Request) => Promise<ParticipantIdentity>;
+  notices?: NoticeParticipant;
   store: PollStore;
   stats: () => Promise<CreatorStats>;
 };
@@ -102,13 +104,14 @@ export function createCreatorPollHandlers(deps: PollDependencies) {
       if (request.method !== "GET" && request.method !== "POST")
         return wrongMethod();
       try {
-        const { id } = await deps.participant(request);
-        if (request.method === "GET")
-          return json(200, { ok: true, poll: await deps.store.unseen(id) });
-        const result = await deps.store.submit(
-          id,
-          parsePollInput(await body(request)),
-        );
+        const participant = await deps.participant(request),id=participant.id;
+        if (request.method === "GET"){
+          // Preserve the existing poll priority and client display contract.
+          const poll=await deps.store.unseen(id);
+          return json(200,{ok:true,poll:poll??await deps.notices?.unseen(participant)??null});
+        }
+        const parsed=parsePollInput(await body(request));
+        const result=await deps.notices?.submit(participant,parsed)??await deps.store.submit(id,parsed);
         return json(200, { ok: true, ...result });
       } catch (e) {
         return error(e);
