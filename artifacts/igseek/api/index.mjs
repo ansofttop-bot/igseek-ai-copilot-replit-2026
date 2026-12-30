@@ -32,6 +32,7 @@ const REQUIRED_HANDLER_EXPORTS = [
   'handleDeviceConnectorRequest',
   'handleSpaceRequest',
   'handleCreatorTelegram', 'handleCreatorMe', 'handleCreatorConsent', 'handleCreatorChatsRequest',
+  'handleOwnerRequest', 'guardOwnerRuntimeRequest',
   'handlePollParticipantRequest', 'handleCreatorPollRequest', 'handleCreatorStatsRequest',
   'startAssistantScheduler',
   'handleVideoRequest',
@@ -220,6 +221,7 @@ async function injectSkillsIntoGenericTabRequest(request, targetUrl) {
 const routes = {
   '/api/chat': handlers.handleChatPost,
   '/api/creator/chats': handlers.handleCreatorChatsRequest,
+  '/api/owner': handlers.handleOwnerRequest,
   '/api/playbook-step': handlers.handlePlaybookStepPost,
   '/api/air-revision': handlers.handleAirRevisionPost,
   '/api/assistant-reference': handlers.handleAssistantReferencePost,
@@ -259,6 +261,10 @@ async function dispatch(request) {
       url.pathname = `/api/${rewrittenPath.replace(/^\/+/, '')}`;
     }
     const path = url.pathname.replace(/\/+$/, '');
+    // Owner runtime switches only act after explicit server-side provisioning.
+    // The guard is body-free and receives the normalized rewritten API path.
+    const ownerGuard = await handlers.guardOwnerRuntimeRequest(request, path);
+    if (ownerGuard) return ownerGuard;
     // Forward only Space's application parameters. Vercel may append
     // infrastructure/access query metadata; none of those fields authorize
     // Space operations. Retain duplicates for the handler to reject.
