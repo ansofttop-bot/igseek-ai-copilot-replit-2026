@@ -25,9 +25,7 @@ export * from "./src/lib/owner-router";
   return {contents:handlers.map(n=>"export const "+n+"=r=>globalThis.__ownerFixture.feature("+JSON.stringify(n)+",r)").join(";")};
  });
 }}]});
-const exports={};
-new Function("require","module","exports",bundle.outputFiles[0].text)(require,{exports},exports);
-// esbuild sets module.exports rather than mutating the initially passed object.
+// Evaluate the bundled handler exactly once with the fake dependencies.
 const mod={exports:{}};
 new Function("require","module","exports",bundle.outputFiles[0].text)(require,mod,mod.exports);
 const api=mod.exports;
