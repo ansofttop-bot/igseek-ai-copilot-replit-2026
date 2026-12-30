@@ -5,6 +5,16 @@ export type LangCode = "en" | "ru" | "es" | "fr" | "ar";
 type Dict = Partial<Record<LangCode, string>>;
 
 const DICT: Record<string, Dict> = {
+  "Select element": {ru:"Выбрать элемент",es:"Seleccionar elemento",fr:"Choisir un élément",ar:"اختر عنصرًا"},
+  "Selected element": {ru:"Выбранный элемент",es:"Elemento seleccionado",fr:"Élément sélectionné",ar:"العنصر المحدد"},
+  "Edit selected element": {ru:"Изменить выбранный элемент",es:"Editar elemento seleccionado",fr:"Modifier l’élément sélectionné",ar:"تعديل العنصر المحدد"},
+  "Tap or click an element in the preview.": {ru:"Нажмите на нужный элемент в предпросмотре.",es:"Toca o pulsa un elemento de la vista previa.",fr:"Touchez ou cliquez sur un élément de l’aperçu.",ar:"اضغط على عنصر في المعاينة."},
+  "Describe the selected change": {ru:"Что изменить в этом элементе?",es:"Describe el cambio seleccionado",fr:"Décrivez la modification souhaitée",ar:"صف التغيير المطلوب"},
+  "Apply with AI": {ru:"Изменить с ИИ",es:"Aplicar con IA",fr:"Appliquer avec l’IA",ar:"تطبيق بالذكاء الاصطناعي"},
+  "Applying selected edit…": {ru:"Изменяем выбранный элемент…",es:"Aplicando el cambio…",fr:"Modification en cours…",ar:"جارٍ تطبيق التعديل…"},
+  "Selected edit applied. Preview updated.": {ru:"Изменение применено. Предпросмотр обновлён.",es:"Cambio aplicado. Vista previa actualizada.",fr:"Modification appliquée. Aperçu actualisé.",ar:"تم تطبيق التعديل وتحديث المعاينة."},
+  "No editable source found for this element.": {ru:"Не найден исходный код для редактирования элемента.",es:"No se encontró código editable para este elemento.",fr:"Aucune source modifiable trouvée pour cet élément.",ar:"لم يتم العثور على مصدر قابل للتعديل لهذا العنصر."},
+  "Could not safely apply the selected edit. No files were changed.": {ru:"Не удалось безопасно применить правку. Файлы не изменены.",es:"No se pudo aplicar el cambio de forma segura. No se modificaron archivos.",fr:"Impossible d’appliquer la modification en toute sécurité. Aucun fichier modifié.",ar:"تعذّر تطبيق التعديل بأمان. لم تتغير الملفات."},
   "Quick shortcuts": {ru:"Быстрые переходы",es:"Accesos rápidos",fr:"Raccourcis",ar:"اختصارات"},
   "Your workspace": { ru: "Рабочее пространство", es: "Tu espacio de trabajo", fr: "Votre espace de travail", ar: "مساحة عملك" },
   "Create & explore": { ru: "Создание и поиск", es: "Crear y explorar", fr: "Créer et explorer", ar: "الإنشاء والاستكشاف" },

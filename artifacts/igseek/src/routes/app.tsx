@@ -2,6 +2,8 @@ import { CreatorPersonalizationContext, useVerifiedCreatorPersonalization } from
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
 import { engineDocsQuery } from "@/lib/engine-build-tools";
+import { applyEngineVisualEdit, ENGINE_VISUAL_EDIT_INSTRUCTION, prepareEngineVisualEdit, visualEditRequest, type EnginePreviewSelection } from "@/lib/engine-visual-edit";
+import { fetchChat } from "@/lib/background-chat-client";
 import { EngineBuildTools } from "@/components/workspace/EngineBuildTools";
 import { canSelectModelChoice, FREEDOM_PROFILE, freedomReplyProfile, resolveModelChoice } from "@/lib/model-choice";
 import { LocalFeaturePanel } from "@/components/workspace/LocalFeaturePanel";
@@ -73,6 +75,7 @@ import { BranchFailure, prepareEditBranch, persistGuestBranch, type EditBranch }
 import { ActionMenu, Composer, Header, More, SearchField, SettingsView, Welcome, type Destination } from "@/components/workspace/WorkspaceShell";
 import {
   CircleUserRound,
+  MousePointer2,
   SlidersHorizontal,
   Share2,
   EllipsisVertical,
@@ -9494,6 +9497,14 @@ function EngineView({
   });
   const [deployModalOpen, setDeployModalOpen] = useState(false);
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
+  const [previewPicking, setPreviewPicking] = useState(false);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [previewSelection, setPreviewSelection] = useState<EnginePreviewSelection | null>(null);
+  const [previewEditPrompt, setPreviewEditPrompt] = useState("");
+  const [previewEditBusy, setPreviewEditBusy] = useState(false);
+  const resetPreviewSelection = () => {
+    setPreviewPicking(false); setPreviewSelection(null); setPreviewEditPrompt("");
+  };
   const [newFileName, setNewFileName] = useState("");
   const [isAddingFile, setIsAddingFile] = useState(false);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
@@ -9609,6 +9620,11 @@ function EngineView({
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: "user" | "assistant"; content: string; filesUpdated?: string[]; limitCooldown?: LimitCooldownPayload; artifacts?: Artifact[]; tabTransitions?: TabRecommendation[] }>>(INITIAL_ENGINE_MESSAGES);
 
   const [files, setFiles] = useState<Record<string, string>>(INITIAL_ENGINE_FILES);
+  useEffect(() => {
+    setPreviewPicking(false); setPreviewSelection(null); setPreviewEditPrompt("");
+    setPreviewReady(false);
+  }, [files, activeChatId, cloudUid, engineTab]);
+  useEffect(() => { setPreviewEditBusy(false); }, [activeChatId, cloudUid]);
   const engineCanonScope=JSON.stringify([cloudUid,usageUid,activeChatId,selectedProjectId]);
   const [engineCanon,setEngineCanon]=useState<{scope:string;request:string}|null>(null);
   useEffect(()=>{setEngineCanon(cur=>cur?.scope===engineCanonScope?cur:null);},[engineCanonScope]);
@@ -9912,10 +9928,14 @@ function EngineView({
     }
   };
 
-  const generateWithAI = async (customPrompt?: string) => {
+  const generateWithAI = async (customPrompt?: string, visualSelection?: EnginePreviewSelection) => {
     const targetPrompt = (customPrompt ?? prompt).trim();
     if (!targetPrompt || isGenerating) return;
-    const localIntent=localFeatureIntent(targetPrompt);
+    if (visualSelection && (!activeChatId || publishFilesScope !== activeChatId)) return;
+    const visualSources = visualSelection ? prepareEngineVisualEdit(files, visualSelection) : [];
+    if (visualSelection && !visualSources.length) { toast.error(t("No editable source found for this element.")); return; }
+    const displayPrompt = visualSelection ? t("Edit selected element") + " (" + visualSelection.selector + "): " + targetPrompt : targetPrompt;
+    const localIntent=visualSelection ? null : localFeatureIntent(targetPrompt);
     if(localIntent==="canon"){setEngineCanon({scope:engineCanonScope,request:targetPrompt.slice(0,600)});setPrompt("");return;}
     if(localIntent==="twin"){toast.info(lang==="ru"?"Откройте Twin в чате или Kitsun и выберите CSV только в локальном инструменте.":"Open Twin in Chat or Kitsun, then select your CSV inside the local tool.");return;}
     if (!canUsePrompt("engine", usageUid)) {
@@ -9926,7 +9946,7 @@ function EngineView({
       setEngineTab("chat");
       setChatMessages((prev) => [
         ...prev,
-        { id: userMsgId, role: "user" as const, content: targetPrompt },
+        { id: userMsgId, role: "user" as const, content: displayPrompt },
         {
           id: limitMsgId,
           role: "assistant" as const,
@@ -9952,9 +9972,10 @@ function EngineView({
     abortControllerRef.current = controller;
 
     const userMsgId = `user-${Date.now()}`;
-    const newChatMsgs = [...chatMessages, { id: userMsgId, role: "user" as const, content: targetPrompt }];
+    const newChatMsgs = [...chatMessages, { id: userMsgId, role: "user" as const, content: displayPrompt }];
     setChatMessages(newChatMsgs);
-    setPrompt("");
+    if (!visualSelection) setPrompt("");
+    else { resetPreviewSelection(); setPreviewEditBusy(true); }
 
     const currentChatId = activeChatId || `engine-${Date.now()}`;
     const requestFiles={...(activeChatId&&publishFilesScope!==activeChatId?INITIAL_ENGINE_FILES:files)};
@@ -9967,7 +9988,7 @@ function EngineView({
     onGeneratingChange?.(currentChatId, true);
 
     try {
-      const systemInstruction = `You are an expert AI Code Engine in IGseek. Your task is to generate a complete React app ready for Vercel.
+      const systemInstruction = visualSelection ? ENGINE_VISUAL_EDIT_INSTRUCTION : `You are an expert AI Code Engine in IGseek. Your task is to generate a complete React app ready for Vercel.
 Respond to the user in their language, keep chat explanations concise, and follow these strict rules:
 1. Do NOT paste huge source files directly into regular prose in chat!
 2. Keep chat text to a short summary explaining what was built or updated.
@@ -10010,7 +10031,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
 
       const subProof = getStoredSubscriptionProof(cloudUid || usageUid);
       const githubImports = new Map<string,string>();
-      const res = await chatWithGitHub({
+      const engineRequest: RequestInit = {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -10018,7 +10039,10 @@ Engine Studio automatically parses these blocks and writes files directly into t
           ...(subProof ? { "x-igseek-sub-proof": subProof } : {}),
         },
         body: JSON.stringify({
-          messages: [
+          messages: visualSelection ? [
+            { role: "system", content: systemInstruction },
+            { role: "user", content: visualEditRequest(targetPrompt, visualSelection, visualSources) },
+          ] : [
             { role: "system", content: systemInstruction },
             ...recentTurns(newChatMsgs.filter((m) => !m.limitCooldown), true)
               .map((m) => ({ role: m.role, content: m.content })),
@@ -10027,14 +10051,17 @@ Engine Studio automatically parses these blocks and writes files directly into t
           model,
           agent,
           workspace: "engine",
-          libraryFiles: engineDocsQuery(targetPrompt)?[]:buildChatLibraryPayload(unifiedLibItems, {
+          libraryFiles: visualSelection || engineDocsQuery(targetPrompt)?[]:buildChatLibraryPayload(unifiedLibItems, {
             metadataOnly: !/(library|библиотек|файл|документ|отч[её]т|импорт|используй.*файл)/i.test(
               newChatMsgs[newChatMsgs.length - 1]?.content ?? "",
             ),
           }),
         }),
         signal: controller.signal,
-      }, {workspace:"engine",engineFiles:requestFiles, imports:githubImports});
+      };
+      // A visual edit only modifies this local project; it must never route through GitHub actions.
+      const res = visualSelection ? await fetchChat(engineRequest)
+        : await chatWithGitHub(engineRequest, {workspace:"engine",engineFiles:requestFiles, imports:githubImports});
 
       if (!res.ok) throw await readApiError(res);
       if (!res.body) throw new Error(t("Failed to get a response from the server. Please try again."));
@@ -10055,6 +10082,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
 
       const formatStreamingPreview = (rawText: string, rawReasoning: string, toolStatus: string) => {
         const cleaned = rawText
+          .replace(/```engine-edit[^\n]*\n[\s\S]*?(?:```|$)/g, "")
           .replace(/```file:[^\n]*\n[\s\S]*?(?:```|$)/g, (block) => {
             const pathMatch = /^```file:([^\n]+)/.exec(block);
             const fname = pathMatch?.[1]?.trim() || "file";
@@ -10170,13 +10198,19 @@ Engine Studio automatically parses these blocks and writes files directly into t
         throw new Error(t("Failed to get a response from the server. Please try again."));
       }
 
-      const parsedEngine = engineDocsQuery(targetPrompt) ? parseEngineFileBlocks(fullText,collectedArtifacts,"reference") : res.headers.has("x-igseek-github")
+      controller.signal.throwIfAborted();
+      const scopedEdit = visualSelection ? (() => {
+        try { return applyEngineVisualEdit(fullText, requestFiles, engineJob.files, visualSources); }
+        catch { throw new Error(t("Could not safely apply the selected edit. No files were changed.")); }
+      })() : null;
+      const parsedEngine = scopedEdit
+        ? { filesMap: {}, updatedList: scopedEdit.updatedList, cleanChatText: scopedEdit.summary }
+        : engineDocsQuery(targetPrompt) ? parseEngineFileBlocks(fullText,collectedArtifacts,"reference") : res.headers.has("x-igseek-github")
         ? { filesMap: Object.fromEntries(githubImports), updatedList: [...githubImports.keys()], cleanChatText: fullText }
         : parseEngineFileBlocks(fullText,collectedArtifacts,engineActivities.some(a=>a.tool==="engine_infer_json_type"||a.tool==="engine_check_contrast"||a.tool==="convert_units")?"explicit-files":"generate");
       const updatedFilesList = parsedEngine.updatedList;
       const newFilesMap = parsedEngine.filesMap;
-      controller.signal.throwIfAborted();
-      const nextFiles={...engineJob.files,...newFilesMap};
+      const nextFiles=scopedEdit?.files ?? {...engineJob.files,...newFilesMap};
 
       let cleanText = parsedEngine.cleanChatText;
       if (!cleanText) {
@@ -10195,7 +10229,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
         },
       ];
 
-      const projectTitle = targetPrompt.length > 35 ? targetPrompt.slice(0, 35) + "…" : targetPrompt;
+      const projectTitle = visualSelection
+        ? (chats.find(c=>c.id===currentChatId)?.title || t("Engine project"))
+        : targetPrompt.length > 35 ? targetPrompt.slice(0, 35) + "…" : targetPrompt;
       try {
         window.localStorage.setItem(
           `igseek:engine_proj_${currentChatId}`,
@@ -10206,7 +10242,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       onSaveEngineChat?.(
         currentChatId,
         projectTitle,
-        targetPrompt,
+        displayPrompt,
         cleanText,
         nextFiles,
         nextChatMsgs,
@@ -10217,6 +10253,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         setFiles(nextFiles);
         setPublishFilesScope(currentChatId);
         setChatMessages(nextChatMsgs);
+        if (visualSelection) toast.success(t("Selected edit applied. Preview updated."));
       }
     } catch (err: any) {
       if (err?.name === "AbortError") {
@@ -10233,6 +10270,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
       } else {
         const cleanErr = apiErrorMessage(err, t);
         const detail = cleanErr ? ` — ${cleanErr}` : "";
+        if (visualSelection && activeChatIdRef.current === currentChatId) toast.error(cleanErr || t("Could not safely apply the selected edit. No files were changed."));
         if (activeChatIdRef.current === currentChatId) {
           setChatMessages([
             ...newChatMsgs,
@@ -10245,6 +10283,7 @@ Engine Studio automatically parses these blocks and writes files directly into t
         }
       }
     } finally {
+      if (visualSelection && activeChatIdRef.current===currentChatId) setPreviewEditBusy(false);
       if(activeEngineJobsRef.current.get(currentChatId)===engineJob){
         activeEngineJobsRef.current.delete(currentChatId);onGeneratingChange?.(currentChatId,false);
         if(activeEngineReceiptRef.current===receipt)activeEngineReceiptRef.current=null;
@@ -10923,7 +10962,12 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <button type="button" aria-pressed={previewPicking} disabled={!previewReady || isGenerating || !activeChatId || publishFilesScope !== activeChatId}
+                    onClick={() => previewPicking ? resetPreviewSelection() : setPreviewPicking(true)}
+                    className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${previewPicking ? "bg-[var(--brand-soft)] text-[var(--brand)] border-[var(--brand-border)]" : "border-zinc-200 dark:border-white/10 text-zinc-700 dark:text-zinc-200"}`}>
+                    <MousePointer2 className="h-4 w-4" aria-hidden="true" />{t("Select element")}
+                  </button>
                   <div className="flex rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 p-0.5 text-xs">
                     <button
                       aria-pressed={previewDevice === "desktop"}
@@ -10962,6 +11006,26 @@ Engine Studio automatically parses these blocks and writes files directly into t
                 </div>
               </div>
 
+              {previewPicking && <div className="shrink-0 border-b border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-900 p-2.5 sm:px-4" data-engine-visual-editor>
+                {!previewSelection ? <p role="status" className="text-xs text-muted-foreground">{t("Tap or click an element in the preview.")}</p> :
+                  <form onSubmit={e=>{e.preventDefault(); if(previewEditPrompt.trim() && !isGenerating) void generateWithAI(previewEditPrompt,previewSelection);}} className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0 text-xs">
+                      <span className="font-semibold">{t("Selected element")}</span>
+                      <code title={previewSelection.selector} className="max-w-full break-all rounded-lg bg-zinc-200 dark:bg-white/10 px-2 py-1">{previewSelection.selector}</code>
+                      {previewSelection.text && <span className="min-w-0 text-muted-foreground truncate max-w-full">{previewSelection.text}</span>}
+                    </div>
+                    <div className="flex gap-2 items-end min-w-0">
+                      <textarea aria-label={t("Describe the selected change")} placeholder={t("Describe the selected change")} value={previewEditPrompt} maxLength={1500}
+                        onChange={e=>setPreviewEditPrompt(e.target.value)} rows={2}
+                        className="flex-1 min-w-0 min-h-11 max-h-24 resize-y rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-zinc-950 p-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/30" />
+                      <button type="submit" disabled={!previewEditPrompt.trim() || isGenerating} className="min-h-11 shrink-0 rounded-xl ig-engine-primary bg-black dark:bg-[var(--brand)] text-white px-3 text-xs font-semibold disabled:opacity-40">{t("Apply with AI")}</button>
+                    </div>
+                  </form>}
+              </div>}
+              {previewEditBusy && isGenerating && <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 text-xs border-b border-zinc-200 dark:border-white/10">
+                <span role="status" className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{t("Applying selected edit…")}</span>
+                <button type="button" onClick={()=>{stopGenerating();setPreviewEditBusy(false);}} className="min-h-10 rounded-xl px-2 text-muted-foreground">{t("Stop")}</button>
+              </div>}
               <div className="flex-1 min-h-0 flex items-start justify-center bg-zinc-900 p-2 md:p-4 overflow-y-auto">
                 <div
                   className={`transition-all duration-300 ${
@@ -10971,7 +11035,9 @@ Engine Studio automatically parses these blocks and writes files directly into t
                   }`}
                 >
                   <Suspense fallback={<div role="status" className="p-3 text-sm text-zinc-400">{t("Live preview")}…</div>}>
-                    <EnginePreviewFrame files={files} title={t("Live preview")} />
+                    <EnginePreviewFrame files={files} title={t("Live preview")} picking={previewPicking}
+                      onReady={()=>setPreviewReady(true)} onSelection={selection=>{setPreviewSelection(selection);setPreviewEditPrompt("");}}
+                      onCancel={resetPreviewSelection} />
                   </Suspense>
                 </div>
               </div>

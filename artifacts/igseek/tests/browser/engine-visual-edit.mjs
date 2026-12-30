@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import {test,before,after} from "node:test";
+import {chromium} from "playwright-core";
+import {createServer} from "vite";
+import {fileURLToPath} from "node:url";
+let origin=process.env.IGSEEK_E2E_ORIGIN,server,browser;
+before(async()=>{if(!origin){const root=fileURLToPath(new URL("../../",import.meta.url));server=await createServer({root,configFile:root+"vite.config.ts",logLevel:"error",server:{host:"127.0.0.1",port:0,hmr:false}});await server.listen();origin="http://127.0.0.1:"+server.httpServer.address().port;}browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--disable-gpu"]});});
+after(async()=>{await browser?.close();await server?.close();});
+const sse=text=>({headers:{"content-type":"text/event-stream"},body:"event: delta\ndata: "+JSON.stringify(text)+"\n\nevent: done\ndata: 1\n\n"});
+const fence=String.fromCharCode(96).repeat(3);
+const initial='<!doctype html><html><body><button id="target" onclick="this.textContent=\'clicked\'">Start now</button><button id="other">Other</button><input id="hidden-value" value="DO_NOT_SEND_THIS_VALUE"></body></html>';
+for(const mobile of [false,true])test("Engine visual editing "+(mobile?"mobile":"desktop"),{timeout:100000},async t=>{
+  const ctx=await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1280,height:800},isMobile:mobile,hasTouch:mobile,serviceWorkers:"block"});t.after(()=>ctx.close());
+  await ctx.addInitScript(()=>{localStorage.setItem("igseek:local_user",JSON.stringify({uid:"engine_visual_fixture",email:"qa@example.invalid",displayName:"QA",token:"fixture"}));localStorage.setItem("igseek:clean_slate_v6","1");localStorage.setItem("igseek:has_logged_in","1");localStorage.setItem("igseek:lang","en");});
+  const calls=[];
+  await ctx.route("**/*",route=>{const url=new URL(route.request().url());if(url.origin!==origin)return route.abort();if(url.pathname==="/api/chat"){const body=route.request().postDataJSON();calls.push(body);const content=body.messages.at(-1)?.content;if(content==="Build a page")return route.fulfill(sse("Generated page\n"+fence+"file:index.html\n"+initial+"\n"+fence));const req=JSON.parse(content);assert.equal(req.selected_element.selector,"#target");assert.equal(req.user_request,"Change the label to Continue");assert.ok(req.existing_source.some(s=>s.path==="index.html"&&s.content===initial));assert.deepEqual(body.libraryFiles,[]);return route.fulfill(sse("Updated selected button.\n"+fence+"engine-edit\n"+JSON.stringify({edits:[{path:"index.html",before:"Start now",after:"Continue"}]})+"\n"+fence));}if(url.pathname.startsWith("/api/"))return route.fulfill({json:{ok:true,data:{},messages:[],items:[],projects:[],files:[]}});return route.continue();});
+  const page=await ctx.newPage();page.setDefaultTimeout(20000);await page.goto(origin+"/app?tab=engine",{waitUntil:"domcontentloaded",timeout:60000});
+  const composer=page.locator(".ig-engine-start form textarea");await composer.fill("Build a page");await composer.press("Enter");
+  await page.getByText("Generated page",{exact:false}).first().waitFor();
+  await page.locator(".ig-engine-editor").getByRole("button",{name:"Preview",exact:true}).click();
+  const iframe=page.frameLocator('iframe[title="Live preview"]');
+  await iframe.getByRole("button",{name:"Start now",exact:true}).waitFor();
+  const picker=page.getByRole("button",{name:"Select element",exact:true});
+  await picker.click();
+  const target=iframe.locator("#target");if(mobile)await target.tap();else await target.click();
+  assert.equal(await target.innerText(),"Start now");
+  assert.equal(calls.length,1);
+  await page.getByRole("textbox",{name:"Describe the selected change"}).fill("Change the label to Continue");
+  await page.getByRole("button",{name:"Apply with AI"}).click();
+  await iframe.getByRole("button",{name:"Continue",exact:true}).waitFor();
+  assert.equal(await iframe.locator("#other").innerText(),"Other");
+  assert.equal(calls.length,2);
+  // normal interaction resumes after the edit, and the changed project is saved.
+  const changed=iframe.getByRole("button",{name:"Continue",exact:true});if(mobile)await changed.tap();else await changed.click();
+  await iframe.getByRole("button",{name:"clicked",exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith("igseek:engine_proj_")&&JSON.parse(localStorage.getItem(k)).files?.["index.html"]?.includes(">Continue</button>"))));
+});
