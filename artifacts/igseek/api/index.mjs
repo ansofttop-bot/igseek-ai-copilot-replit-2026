@@ -263,7 +263,9 @@ async function dispatch(request) {
     const path = url.pathname.replace(/\/+$/, '');
     // Owner runtime switches only act after explicit server-side provisioning.
     // The guard is body-free and receives the normalized rewritten API path.
-    const ownerGuard = await handlers.guardOwnerRuntimeRequest(request, path);
+    let ownerGuard;
+    try { ownerGuard = await handlers.guardOwnerRuntimeRequest(request, path); }
+    catch { return Response.json({ok:false,code:'owner_runtime_unavailable'}, {status:503,headers:{'cache-control':'private,no-store'}}); }
     if (ownerGuard) return ownerGuard;
     // Forward only Space's application parameters. Vercel may append
     // infrastructure/access query metadata; none of those fields authorize
