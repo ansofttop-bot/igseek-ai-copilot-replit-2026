@@ -77,6 +77,8 @@ test("only reviewed, bounded screen rows and supported actions can be proposed",
     {op:"open",pkg:"other.app"}, good]) assert.equal(phoneProposal(step, screen, goal), null);
   const choice = {finish_reason:"stop", message:{content:JSON.stringify(good[1])}};
   assert.deepEqual(phoneCompletion({choices:[choice]}, screen, goal), good[1]);
+  assert.deepEqual(phoneCompletion({choices:[{...choice,message:{content:'{"op":"tap","id":"2"}'}}]},screen,goal),good[1]);
+  assert.equal(phoneCompletion({choices:[{...choice,message:{content:'{"op":"tap","id":"99"}'}}]},screen,goal),null);
   for (const c of [[choice,choice], [{...choice, finish_reason:"length"}], [{...choice, message:{...choice.message,tool_calls:[]}}],
     [{...choice,message:{content:"ok"}}]]) assert.equal(phoneCompletion({choices:c}, screen, goal), null);
 });
@@ -228,4 +230,21 @@ test("provider overload is not a daily quota, storage error and unauthorized hav
   const inactive = await phonePlanError(Response.json({code:"action_quota_unavailable"}, {status:503}), true);
   assert.match(inactive.message, /couldn’t check your remaining time/);
   assert.match((await phonePlanError(new Response(null, {status:401}), true)).message, /Sign in again/);
+});
+
+test("a quick transport failure retries the same frame but sends exactly one native step",async t=>{
+  let start:any,attempts=0,nativeSteps=0;
+  native(t,(msg,send)=>{
+    if(msg.action==="phoneStart"){start=msg;send(msg.id,"partial",JSON.stringify(screen));}
+    else if(msg.action==="phoneStep"){
+      nativeSteps++;assert.equal(msg.frame,screen.frame);send(msg.id,"ok");
+      setImmediate(()=>send(start.id,"answer","Готово"));
+    }else assert.fail("Unexpected native action");
+  });
+  const result=await runPhoneTurn({...turn(),plan:async s=>{
+    assert.equal(s.frame,screen.frame);
+    if(++attempts===1)throw new TypeError("transient connection failure");
+    return Response.json({op:"answer",text:"Готово"});
+  }});
+  assert.equal(result,"Готово");assert.equal(attempts,2);assert.equal(nativeSteps,1);
 });

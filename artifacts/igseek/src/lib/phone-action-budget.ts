@@ -40,8 +40,7 @@ export class PhonePlanError extends Error {
 // A provider 429 is NOT a personal daily limit. Never show raw API/provider text to the
 // user, let alone forward it to an Android accessibility panel.
 export async function phonePlanError(response: Response, en: boolean): Promise<PhonePlanError> {
-  const code: unknown = (response.status === 429 || response.status === 503)
-    ? (await response.json().catch(() => null))?.code : undefined;
+  const code: unknown = (await response.json().catch(() => null))?.code;
   if (response.status === 429 && code === "action_daily_quota_exhausted") {
     return new PhonePlanError("daily", en
       ? "Your daily IGseek Action time is used up. It resets at 00:00 UTC. No new step was sent to Android."
@@ -53,6 +52,15 @@ export async function phonePlanError(response: Response, en: boolean): Promise<P
     : "IGseek Action не удалось проверить остаток времени. Попробуйте позже.";
   else if (response.status === 429) message = en
     ? "The model is busy. Try again shortly." : "Модель сейчас перегружена. Попробуйте чуть позже.";
+  else if(code==="action_invalid_step")message=en
+    ? "The model returned invalid screen steps twice. No unverified step was executed."
+    : "Модель дважды вернула неверный шаг для этого экрана. Непроверенное действие не выполнено.";
+  else if(code==="action_step_timeout")message=en
+    ? "The screen model timed out. No unverified step was executed."
+    : "Модель не успела проанализировать экран. Непроверенный шаг не выполнен.";
+  else if(response.status===409)message=en
+    ? "The previous analysis is still finishing. Try again shortly."
+    : "Предыдущий анализ ещё завершается. Повторите запрос чуть позже.";
   else if (response.status === 401) message = en
     ? "Sign in again to use IGseek Action." : "Войдите снова, чтобы пользоваться IGseek Action.";
   else message = en ? "IGseek Action couldn’t analyze this screen. No new step was sent to Android."

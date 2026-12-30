@@ -124,6 +124,11 @@ export function phoneCompletion(result: unknown, screen: PhoneFrame, goal: strin
   if (raw.length > 8192) return null;
   try {
     const json = raw.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i)?.[1] ?? raw;
-    return phoneProposal(JSON.parse(json), screen, goal);
+    const parsed:unknown=JSON.parse(json);
+    // Some compatible gateways serialize numeric ids as strings. Normalize
+    // only canonical integer strings; the same row/action validator still applies.
+    const normalized=record(parsed)&&typeof parsed.id==="string"&&/^(?:0|[1-9]\d?)$/.test(parsed.id)
+      ? {...parsed,id:Number(parsed.id)} : parsed;
+    return phoneProposal(normalized, screen, goal);
   } catch { return null; }
 }

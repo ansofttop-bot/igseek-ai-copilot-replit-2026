@@ -874,7 +874,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; freedom?: boolean; opening?: Opening; setupOnly?: boolean },
+  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; phoneGeneration?: boolean; freedom?: boolean; opening?: Opening; setupOnly?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -903,7 +903,7 @@ async function callKeyVault24DeepSeek(
       { role: "system", content: buildChatToolGuide(tools) });
   }
   const isNonDeepSeekModel = Boolean(targetModel && !targetModel.toLowerCase().startsWith("deepseek-"));
-  const safeMaxTokens = options?.setupOnly ? 1024 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
+  const safeMaxTokens = options?.phoneGeneration ? (options.effort === "none" ? 640 : 1000) : options?.setupOnly ? 1024 : options?.guidedGeneration ? 2_500 : options?.castGeneration ? 1800 : options?.interactiveGeneration ? 8_192 : options?.vectorGeneration ? 6_000 : isNonDeepSeekModel
     ? Math.min(8_192, Math.max(4_096, execProfile.maxTokens))
     : tier === "ultra"
       ? Math.min(12_288, Math.max(8_192, execProfile.maxTokens))
@@ -916,15 +916,19 @@ async function callKeyVault24DeepSeek(
     options?.plainText ? normalizedMessages : toApiMessages(normalizedMessages),
     options?.replyPreferences,
   );
-  const providerMessages = options?.freedom
-    ? prependOpening(prepared, options.opening)
-    : bindSystemPrompt(prepared);
+  // The Action planner has its own complete, narrowly scoped JSON-only contract.
+  // Never inject the chat identity, conversational tools, history or verbosity guidance into it.
+  const providerMessages = options?.phoneGeneration
+    ? prepared
+    : options?.freedom
+      ? prependOpening(prepared, options.opening)
+      : bindSystemPrompt(prepared);
   const bodyPayload: Record<string, unknown> = isNonDeepSeekModel
     ? {
         model: targetModel,
         stream: !options?.nonStreaming,
         max_tokens: safeMaxTokens,
-        temperature: execProfile.temperature,
+        temperature: options?.phoneGeneration ? 0.1 : execProfile.temperature,
         messages: providerMessages,
         ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
       }
@@ -932,15 +936,15 @@ async function callKeyVault24DeepSeek(
         model: targetModel,
         stream: !options?.nonStreaming,
         max_tokens: safeMaxTokens,
-        temperature: execProfile.temperature,
-        top_p: execProfile.top_p,
-        ...(execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
-        ...(execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
+        temperature: options?.phoneGeneration ? 0.1 : execProfile.temperature,
+        top_p: options?.phoneGeneration ? 0.8 : execProfile.top_p,
+        ...(!options?.phoneGeneration && execProfile.frequency_penalty != null ? { frequency_penalty: execProfile.frequency_penalty } : {}),
+        ...(!options?.phoneGeneration && execProfile.presence_penalty != null ? { presence_penalty: execProfile.presence_penalty } : {}),
         messages: providerMessages,
         ...(tools && tools.length ? { tools, tool_choice: "auto" } : {}),
       };
   if (!omitNoReasoningParams && !isNonDeepSeekModel) {
-    bodyPayload.reasoning_effort = execProfile.reasoningEffort;
+    bodyPayload.reasoning_effort = options?.phoneGeneration ? (options.effort === "none" ? "none" : "low") : execProfile.reasoningEffort;
   }
   const externalSignal = options?.signal;
   const fetchStartedAt = Date.now();
@@ -968,7 +972,7 @@ async function callKeyVault24DeepSeek(
       authorization: `Bearer ${apiKey}`,
     },
     body: serializedBody,
-    ...(options?.guidedGeneration ? {redirect:"error" as const} : {}),
+    ...((options?.guidedGeneration || options?.phoneGeneration) ? {redirect:"error" as const} : {}),
     signal: externalSignal?AbortSignal.any([externalSignal,headerController.signal]):headerController.signal,
   }).finally(()=>clearTimeout(headerTimer));
   console.info(
@@ -1217,7 +1221,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
   if (new URL(request.url).searchParams.get("purpose") === "phone-apps") {
     return servePhoneApp(request, (key, messages, model, override, tier, effort, signal) =>
       callKeyVault24DeepSeek(key, keyvault24BaseUrl, messages, null, model, false, 0, override, false, false,
-        {signal, headerTimeoutMs:25_000, tier, effort, plainText:true, nonStreaming:true, guidedGeneration:true}));
+        {signal, headerTimeoutMs:12_000, tier, effort, plainText:true, nonStreaming:true, phoneGeneration:true}));
   }
   const purpose = new URL(request.url).searchParams.get("purpose");
   const access = requestAccess(request, ["canon","guided","cast"].includes(purpose ?? ""));

@@ -45,7 +45,32 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, p
     waiting = true;
     lastFrame = screen.frame;
     status(say("Анализирую выбранный экран…", "Reviewing the selected screen…"));
-    const response = await plan(screen, requests.signal);
+    // A planning retry cannot execute a native step. Retry only quick transport
+    // failures or a short concurrent-lease conflict, then validate one receipt.
+    const started = Date.now();
+    let response:Response|undefined;
+    for(let attempt=0;attempt<2;attempt++){
+      try { response=await plan(screen,requests.signal); }
+      catch(err) {
+        check();
+        if(attempt!==0 || Date.now()-started>6000)throw err;
+        status(say("Восстанавливаю соединение…","Recovering connection…"));
+        continue;
+      }
+      check();
+      if(response.ok || attempt || Date.now()-started>6000)break;
+      const code=await response.clone().json().catch(()=>null);
+      const retryAfter=Number(response.headers.get("retry-after")??0);
+      if(!((response.status===409&&retryAfter<=2)||(response.status===502&&!code?.code)))break;
+      status(say("Повторяю анализ экрана…","Retrying screen analysis…"));
+      if(retryAfter>0)await new Promise<void>(resolve=>{
+        const stop=()=>{clearTimeout(timer);resolve();};
+        const timer=setTimeout(()=>{requests.signal.removeEventListener("abort",stop);resolve();},Math.min(retryAfter*1000,2000));
+        requests.signal.addEventListener("abort",stop,{once:true});
+      });
+      check();
+    }
+    if(!response)throw Error(failed);
     check();
     if (!response.ok) throw await phonePlanError(response, en);
     const snapshot = readActionBudget(response.headers);
