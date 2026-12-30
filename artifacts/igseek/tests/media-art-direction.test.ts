@@ -60,3 +60,13 @@ test("video scene art direction varies; rendered spec remains stable, preserves 
     assert.equal(html,renderCodeVideoStudioHtml(input));
   }
 });
+test("an English tool translation is not discarded in favor of an untranslated Russian prompt",async(t)=>{
+  const urls:string[]=[];
+  t.mock.method(globalThis,"fetch",async(i:RequestInfo|URL)=>{
+    const u=new URL(String(i));assert.equal(u.host,"image.pollinations.ai");
+    urls.push(decodeURIComponent(u.pathname.split("/prompt/")[1]));
+    return new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVR4nGNMOSHHwMDAwMDAxAADCBYAJNYBUKTiHw4AAAAASUVORK5CYII=","base64"),{headers:{"x-model-used":"sana"}});
+  });
+  await generateImageWithOpenRouter({prompt:"A single bright blue triangle on a plain white background",instruction:"Сгенерируй ярко-синий треугольник на белом фоне",tier:"free"});
+  assert.deepEqual(urls,["A single bright blue triangle on a plain white background"]);
+});

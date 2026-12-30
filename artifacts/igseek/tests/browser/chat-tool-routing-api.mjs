@@ -37,6 +37,10 @@ async function turn(t, messages, {allowImage=false, previousImage=false, rogue=f
     if(url !== host+"/chat/completions") {other.push(url);throw new Error("Unexpected request");}
     const body = JSON.parse(opts.body);
     const tools = (body.tools||[]).map(t=>t.function.name);
+    if(body.stream===false&&body.messages.some(m=>String(m.content).includes("Translate this image request faithfully"))){
+      assert.deepEqual(tools,[]);
+      return Response.json({choices:[{message:{content:"A photo of a tiger"}}]});
+    }
     calls.push(tools);
     if (body.stream === false) return Response.json({choices:[{message:{content:'{"tool":"none"}'}}]});
     const feedback = body.messages.find(m=>m.role==="tool"&&m.tool_call_id==="not_offered");
@@ -80,7 +84,7 @@ test("money.txt turn never offers, executes, recovers or bills a visual tool, ev
 test("an explicit photo generation still returns provider bytes on the dedicated image route",async t=>{
   const result = await turn(t,[u("Сгенерируй фото тигра")],{allowImage:true});
   assert.equal(result.imageCalls.length,1);
-  assert.ok(result.imageCalls[0].includes("тигра"));
+  assert.ok(result.imageCalls[0].includes("tiger"));
   assert.equal(result.calls.length,0);
   assert.ok(result.frames.includes("event: image\n"));
   assert.ok(result.frames.includes(png.toString("base64")));

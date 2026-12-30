@@ -1927,6 +1927,23 @@ export async function handleChatPost(request: Request): Promise<Response> {
             };
             const runImageProvider=async(route:ImageRoute,args:Omit<Parameters<typeof generateImageWithOpenRouter>[0],"tier"|"forcePollinations">)=>{
               operationSignal.throwIfAborted();
+              // SANA's text encoder needs an English brief for reliable results.
+              // Direct Russian requests have no planner-provided translation, so
+              // use one bounded call through the existing configured text model.
+              // Never send references or chat history to the translator.
+              if(route.forcePollinations&&args.mode!=="edit"&&/[а-яё]/iu.test(args.prompt)&&keyvault24Key){
+                const translated=await callOpenRouterDeepSeekText({
+                  tier:"free",uiModel:"instinct",maxTokens:640,temperature:0,timeoutMs:6500,signal:operationSignal,
+                  messages:[
+                    {role:"system",content:"Translate this image request faithfully into a concise English visual description. Preserve subject, style, colors, composition, exclusions and explicitly requested literal text. Do not invent details. Return only the English visual description, no commentary."},
+                    {role:"user",content:args.prompt.slice(0,4000)},
+                  ],
+                });
+                operationSignal.throwIfAborted();
+                if(translated&&/[a-z]{3}/i.test(translated)&&!/[а-яё]/iu.test(translated.replace(/["“][^"”]*["”]/gu,""))&&translated.length<=4000){
+                  args={...args,instruction:args.instruction||args.prompt,prompt:translated};
+                }
+              }
               route.providerStarted=true;
               const result=await generateImageWithOpenRouter({...args,tier:route.tier,forcePollinations:route.forcePollinations});
               // A provider downgrade must not be presented as a studio image.

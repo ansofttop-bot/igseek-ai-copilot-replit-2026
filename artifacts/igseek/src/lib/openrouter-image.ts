@@ -8,13 +8,9 @@ export interface OpenRouterImageResult {
   tier: "free" | "pro";
 }
 
-/**
- * Verified Gradio FLUX output only. The retired image.pollinations.ai host
- * can return unrelated cached images with a 200 response; never use it.
- * Weak: the supported authenticated zero-price Pollinations catalog. Advanced: FLUX.
- * Anonymous ZeroGPU is best effort. A server-only HF token may use a verified
- * free personal account quota; paid accounts/paid fallback are not enabled.
- */
+/** Verified image bytes only. Weak: Pollinations Free Classic SANA or an
+ * explicitly configured zero-price model. Advanced: Cloudflare FLUX.2 Klein;
+ * optional verified free HF account, never paid or anonymous GPU fallback. */
 const MAX_EDIT_FILES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -421,7 +417,12 @@ async function generateImageInner(params: {
   if(declaredRefs>MAX_EDIT_FILES)throw new Error("Можно прикрепить не более четырёх изображений.");
   if(isPro&&decodedRefs.length!==declaredRefs)throw new Error("Не удалось прочитать одно из прикреплённых изображений.");
   const wantsEdit = params.mode === "edit" || declaredRefs > 0;
-  const cleanPrompt = wantsEdit ? originalPrompt : imageArtDirection(originalPrompt, normalizePrompt(params.instruction || originalPrompt));
+  const instruction=normalizePrompt(params.instruction||originalPrompt);
+  // SANA follows English descriptions substantially better than Cyrillic.
+  // Keep the already prepared English translation rather than replacing it
+  // with the untranslated user instruction. No additional stylistic invention.
+  const preparedEnglish=/[а-яё]/iu.test(instruction)&&!/[а-яё]/iu.test(originalPrompt)&&originalPrompt!==instruction;
+  const cleanPrompt = wantsEdit||preparedEnglish ? originalPrompt : imageArtDirection(originalPrompt,instruction);
   const weak=params.tier==="free"||params.forcePollinations===true;
   if(weak){
     if(wantsEdit)throw new Error("Слабая модель не редактирует изображения. Повторите после восстановления лимита продвинутой модели.");
