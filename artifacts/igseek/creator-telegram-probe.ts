@@ -11,11 +11,15 @@ async function run(){
   const channel=telegramConfig("post"),idea=telegramConfig("idea");
   // Compare against the previously verified official channel, never use this
   // constant to route traffic, choose alternative destinations or send.
-  const channelResult=channel&&channel.destinationId==="-1004077721895"
-    ?checkTelegramConnection(channel)
-    :Promise.resolve({ok:false as const,reason:channel?"channel_identity_mismatch":"telegram_not_configured"});
-  const ideaResult=idea?checkTelegramConnection(idea):Promise.resolve({ok:false as const,reason:"telegram_not_configured"});
-  const [post,privateIdea]=await Promise.all([channelResult,ideaResult]);
+  const verify=async (config:NonNullable<ReturnType<typeof telegramConfig>>)=>{
+    const result=await checkTelegramConnection(config);
+    // Only the read-only request may be repeated once after a transient timeout.
+    return !result.ok&&result.reason==="telegram_check_unavailable"?checkTelegramConnection(config):result;
+  };
+  const post=channel&&channel.destinationId==="-1004077721895"
+    ?await verify(channel)
+    :{ok:false as const,reason:channel?"channel_identity_mismatch":"telegram_not_configured"};
+  const privateIdea=idea?await verify(idea):{ok:false as const,reason:"telegram_not_configured"};
   console.log("telegram_probe: post="+(post.ok?post.verification:post.reason)+" idea="+(privateIdea.ok?privateIdea.verification:privateIdea.reason));
   if(!post.ok||!privateIdea.ok)process.exitCode=1;
 }
