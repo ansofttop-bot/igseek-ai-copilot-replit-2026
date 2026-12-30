@@ -1,3 +1,4 @@
+import { guardOwnerFeature } from "../../lib/owner-operations-runtime";
 import { isGuidedChatBody } from "../../lib/guided-choices.js";
 import { handleChatPost } from "./chat.js";
 import { verifyVideoProof } from "../../lib/video-access.js";
@@ -38,6 +39,7 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
   const isolatedAssistant = isGuidedChatBody(parsedBody) || parsedBody?.assistantSources !== undefined || parsedBody?.assistantTask !== undefined || parsedBody?.researchStage !== undefined || parsedBody?.assistantConversationAction !== undefined;
   const videoReq = isolatedAssistant ? null : parseChatVideoRequest(parsedBody);
   if (videoReq) {
+    const ownerBlock=await guardOwnerFeature("video");if(ownerBlock)return ownerBlock;
     const token = extractBearerToken(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
     if (videoReq.mode !== "code" && (!authed || !authed.isJwt)) return Response.json({error:"Authentication required for video generation."},{status:401});
@@ -59,6 +61,7 @@ const waveTtsCooldownByUid = new Map<string, number>();
 const videoGenCooldownByUid = new Map<string, number>();
 
 export async function handleWaveTtsPost(request: Request): Promise<Response> {
+  const ownerBlock=await guardOwnerFeature("wave-tts");if(ownerBlock)return ownerBlock;
   if (request.method.toUpperCase() !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
@@ -131,6 +134,7 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const pathname = url.pathname.replace(/\/+$/, "");
+  if(method==="POST"){const ownerBlock=await guardOwnerFeature("video");if(ownerBlock)return ownerBlock;}
 
   if (pathname.endsWith("/capabilities") && method === "GET") {
     return Response.json(getVideoCapabilities());

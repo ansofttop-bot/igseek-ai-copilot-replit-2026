@@ -1,3 +1,4 @@
+import { ownerTextProviderFetch } from "../owner-operations-runtime";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AssistantPlan, AssistantSettings, AssistantSource, Briefing, InboxItem } from "../assistant-contract";
@@ -81,9 +82,9 @@ export async function aiJson<T>(owner:string,instruction:string,input:unknown,sc
   let response:Response|undefined;
   for(const model of getKeyVault24FallbackChain("instinct",false).slice(0,2)) {
     try {
-      response=await fetch(`${getAiKeysBaseUrl()}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages,reasoning_effort:"low",max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
+      response=await ownerTextProviderFetch(model,`${getAiKeysBaseUrl()}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages,reasoning_effort:"low",max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
       if (response.status === 400) {
-        response=await fetch(`${getAiKeysBaseUrl()}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages,max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
+        response=await ownerTextProviderFetch(model,`${getAiKeysBaseUrl()}/chat/completions`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages,max_tokens:5000,temperature:0.25}),signal:AbortSignal.timeout(45000)});
       }
       if (response.ok) break;
       if ([401,402,403].includes(response.status)) break;
