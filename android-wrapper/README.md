@@ -154,6 +154,7 @@ Android-only notice. A shell preview flag does not enable device control.
   package. **Открыть** launches it without sharing its screen. **С ассистентом**
   requires enabling **IGseek Action** in Android Accessibility.
   After first-time setup return to the Assistant and repeat the request.
+* Daily active analysis time (UTC): **Free 10 minutes**, **Pro 3 hours**, **Ultra unlimited**. Only approved model processing is metered by the server, not app selection, local launch, reading or confirming a step. Remaining time is the server snapshot after the latest analyzed screen, not a countdown. Older supported APKs also receive server quota enforcement and the result in the Assistant.
 * Tap **Проверить экран** on the floating panel. Inspect the preview. Only
   **Отправить модели** shares the app label, request, last accepted step and
   up to 64 visible accessibility rows with IGseek and the selected AI provider.

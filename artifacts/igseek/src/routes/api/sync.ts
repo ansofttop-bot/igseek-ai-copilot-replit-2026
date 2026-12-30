@@ -3,7 +3,8 @@ import { SyncBranchSchema, SyncMutationSchema } from "../../lib/sync-contract";
 import { spaceChatImportRequest } from "../../lib/space-chat-import";
 import { ImportFailure } from "../../lib/space-chat-import-server";
 import { BranchFailure } from "../../lib/chat-edit-branch";
-import { getUserFromToken } from "../../lib/memory-server";
+import { resolvedToolPlan } from "../../lib/direct-tool-access";
+import { getUserFromToken, withMemoryCapacity, MemoryCapacityError } from "../../lib/memory-server";
 import {
   ALLOWED_SYNC_COLLECTIONS,
   checkSyncStorageHealth,
@@ -123,6 +124,13 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
       const body=parsed.data;
 
       const action = body.action || "upsert";
+      let memoryPlan: ReturnType<typeof resolvedToolPlan> | undefined;
+      const writeOne = async (collection:string, id:string, data:Record<string,any>)=>{
+        const persist=()=>upsertSyncedDoc(authed.id,collection,id,data);
+        if (collection!=="memories") return persist();
+        memoryPlan ??= resolvedToolPlan(authed,req).catch(()=>"free" as const);
+        return withMemoryCapacity(authed.id,token,await memoryPlan,id,persist);
+      };
 
       if (action === "batch_upsert" && Array.isArray(body.docs)) {
         const saved: Array<Record<string, any>> = [];
@@ -131,7 +139,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
           if (!ALLOWED_SYNC_COLLECTIONS.has(col)) return jsonResponse({error:"Invalid collection"},400);
           const payload = (item.data && typeof item.data === "object" ? item.data : item) as Record<string, any>;
           const id = String(item.docId || item.id || payload.id);
-          const doc = await upsertSyncedDoc(authed.id, col, id, payload);
+          const doc = await writeOne(col, id, payload);
           saved.push(doc);
         }
         return jsonResponse({ ok: true, docs: saved });
@@ -154,7 +162,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
 
       const payload = (body.data && typeof body.data === "object" ? body.data : {}) as Record<string, any>;
       const docId = String(body.docId || payload.id);
-      const saved = await upsertSyncedDoc(authed.id, collection, docId, payload);
+      const saved = await writeOne(collection, docId, payload);
       return jsonResponse({ ok: true, doc: saved });
     }
 
@@ -173,6 +181,7 @@ export async function handleSyncRequest(req: Request): Promise<Response> {
 
     return jsonResponse({ error: "Method not allowed" }, 405);
   } catch (err: any) {
+    if (err instanceof MemoryCapacityError) return jsonResponse({error:err.message,code:err.code},err.status);
     console.error("[api/sync] error:", err);
     return jsonResponse({ error: sanitizeErrorForUser(err?.message,"Sync request failed") }, 503, 30);
   }

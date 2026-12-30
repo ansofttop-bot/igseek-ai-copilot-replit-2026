@@ -5,6 +5,8 @@ import { useT } from "@/lib/i18n";
 
 export type WorkspaceAction = {
   label: string;
+  /** Stable policy key, never a translated label. */
+  feature?: string;
   icon: LucideIcon;
   run: () => void;
   selected?: boolean;

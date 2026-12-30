@@ -1,3 +1,4 @@
+import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { chatWithGitHub } from "@/lib/github-agent";
 import { SpeechLanguage } from "@/components/SpeechLanguage";
 import { useSpeechLocale } from "@/hooks/useSpeechLocale";
@@ -13,8 +14,13 @@ import { useT } from "@/lib/i18n";
 async function getWaveAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const h: Record<string, string> = { ...(extra || {}) };
   try {
-    const tok = await auth.currentUser?.getIdToken();
-    if (tok) h.authorization = `Bearer ${tok}`;
+    const user = auth.currentUser;
+    const tok = await user?.getIdToken();
+    if (tok && user && auth.currentUser?.uid===user.uid) {
+      h.authorization = `Bearer ${tok}`;
+      const proof=getStoredSubscriptionProof(user.uid);
+      if (proof) h["x-igseek-sub-proof"]=proof;
+    }
   } catch {}
   return h;
 }

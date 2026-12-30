@@ -1,0 +1,11 @@
+# IGseek Action: daily active time
+
+Free: 600,000 ms/day. Pro: 10,800,000 ms/day. The server verifies Firebase identity and subscription; Ultra has no daily Action time budget. Native per-session timeouts and confirmation requirements are unchanged. Days reset at 00:00 UTC. Switching between Free and Pro does not restart the daily counter.
+
+Only the span of a server agent step (dispatch, inference and reading/validating the result) is timed. Android app selection, local “open only”, reading the screen yourself, reviewing or confirming a step and idle gaps are not charged. The final synchronous local Android accessibility call is not timed by the server; a client cannot report arbitrary elapsed time.
+
+Before enabling this version, run `scripts/action-quota-supabase.sql` once on the same primary database used for IGseek quota storage, with the usual Supabase roles. This release intentionally does not auto-create production tables. Direct PostgreSQL and server-side Supabase REST use the same RPC. Free/Pro fail closed when it is unavailable. The table contains only UID, day, usage and an opaque short-lived reservation, never goals or screen content.
+
+Only one step for a UID runs at a time. The server bounds work to the remaining quota, request deadline and UTC day, and settles network errors/cancellation before exposing a step. An orphaned reservation expires without charging a guessed duration; a late worker cannot publish its result. The public plan response schema has not changed. The 429 with `code: action_daily_quota_exhausted` differs from provider rate limits; 409 indicates another active step, 503 a meter outage. Completed steps have `X-IGseek-Action-Tier` and, for limited tiers, `X-IGseek-Action-{Limit-Seconds,Remaining-Seconds,Reset-At}`.
+
+Run `node --experimental-transform-types --test artifacts/igseek/tests/action-meter.test.ts`. For the SQL concurrency/isolation integration test, prepare an **empty local throwaway** PostgreSQL database named `igseek_action_meter_test` (local postgres user; roles anon, authenticated and service_role BYPASSRLS), set `IGSEEK_ACTION_TEST_PGPORT` to its loopback port and run `node --experimental-transform-types --test artifacts/igseek/tests/action-meter-db.test.ts`. It never uses project/production connection variables.

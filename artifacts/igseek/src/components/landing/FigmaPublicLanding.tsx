@@ -1,4 +1,4 @@
-import {photoPolicyCopy} from "@/lib/photo-policy-copy";
+import {planFeatures} from "@/lib/tool-plan-copy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -134,35 +134,17 @@ function Features({lang}: {lang:LangCode}) {
 }
 
 type Phrase = [string,string,string,string,string];
-const photoPhrase=(key:"free"|"pro"|"ultra"):Phrase=>[photoPolicyCopy.ru[key],photoPolicyCopy.en[key],photoPolicyCopy.es[key],photoPolicyCopy.fr[key],photoPolicyCopy.ar[key]];
 function Products({lang}: {lang:LangCode}) {
   const lp = (...s:Phrase) => pick(lang,...s);
   const flagshipNames = ULTRA_FLAGSHIP_MODELS.map(model => model.name).join(", ");
-  const plans: {name: string; key: "free"|"pro"|"ultra"; price: string; features:Phrase[]}[] = [
-    {name:"IGseek Free",key:"free",price:"0 ₽",features:[
-      ["Чат без суточной квоты и веб-поиск","Chat without a daily quota, web search","Chat sin cuota diaria y búsqueda web","Chat sans quota quotidien et recherche Web","الدردشة دون حصة يومية والبحث على الويب"],
-      ["Instinct, Chat и Flash с базовым рассуждением","Instinct, Chat and Flash with basic reasoning","Instinct, Chat y Flash con razonamiento básico","Instinct, Chat et Flash avec raisonnement de base","Instinct وChat وFlash مع الاستدلال الأساسي"],
-      photoPhrase("free"),
-      ["4 запуска Engine и 4 плана, сброс через 12 ч","4 Engine runs and 4 plans, quotas reset after 12 h","4 usos de Engine y 4 planes, reinicio tras 12 h","4 utilisations d’Engine et 4 plans, quota rétabli après 12 h","٤ استخدامات لـ Engine و٤ خطط، تُستعاد الحصة بعد ١٢ ساعة"],
-      ["До 12 записей в облачной памяти","Up to 12 cloud memory entries","Hasta 12 entradas de memoria en la nube","Jusqu’à 12 entrées en mémoire cloud","حتى ١٢ إدخالًا في الذاكرة السحابية"],
-    ]},
-    {name:"IGseek Pro",key:"pro",price:"100 ₽",features:[
-      ["Все возможности Free","Everything in Free","Todo lo de Free","Toutes les fonctions Free","جميع ميزات Free"],
-      ["Рассуждение до Max и расширенный контекст","Reasoning up to Max and longer context","Razonamiento hasta Max y contexto ampliado","Raisonnement jusqu’à Max et contexte étendu","استدلال حتى Max وسياق موسّع"],
-      ["Совет ИИ из двух экспертов","Two-expert AI Council","Consejo IA de 2 expertos","Conseil IA à 2 experts","مجلس ذكاء اصطناعي من خبيرين"],
-      ["Engine и планы ассистента без квот Free","Engine and assistant plans without Free quotas","Engine y planes sin las cuotas de Free","Engine et plans sans les quotas Free","Engine وخطط المساعد دون حصص Free"],
-      photoPhrase("pro"),
-      ["Расширенная память, озвучка ответов и экспорт в Markdown","Extended memory, voice playback and Markdown export","Memoria ampliada, lectura en voz y exportación Markdown","Mémoire étendue, lecture vocale et export Markdown","ذاكرة موسعة ونطق الردود وتصدير Markdown"],
-      ["Фоновый Автопилот Google","Background Google Autopilot","Piloto automático de Google en segundo plano","Pilote automatique Google en arrière-plan","التشغيل الآلي لـ Google في الخلفية"],
-    ]},
-    {name:"IGseek Ultra",key:"ultra",price:"400 ₽",features:[
-      photoPhrase("ultra"),
-      ["Все возможности Pro","Everything in Pro","Todo lo de Pro","Toutes les fonctions Pro","جميع ميزات Pro"],
-      [`Флагманские модели: ${flagshipNames}`,`Flagship models: ${flagshipNames}`,`Modelos avanzados: ${flagshipNames}`,`Modèles phares : ${flagshipNames}`,`نماذج رائدة: ${flagshipNames}`],
-      ["Супер-Совет из трёх моделей","Three-model Super Council","Superconsejo de tres modelos","Super Conseil à trois modèles","مجلس متقدم من ثلاثة نماذج"],
-      ["Запуск субагентов на выбранной модели","Subagents on your chosen model","Subagentes con el modelo elegido","Sous-agents sur le modèle choisi","وكلاء فرعيون على النموذج المختار"],
-    ]},
-  ];
+  const plans = (["free","pro","ultra"] as const).map(key=>({
+    key,name:"IGseek "+({free:"Free",pro:"Pro",ultra:"Ultra"}[key]),price:({free:"0 ₽",pro:"100 ₽",ultra:"400 ₽"}[key]),
+    features:[
+      ...(key==="pro"?[lp("Включает Free","Includes Free","Incluye Free","Inclut Free","يشمل Free")]
+        :key==="ultra"?[lp("Включает Pro","Includes Pro","Incluye Pro","Inclut Pro","يشمل Pro")]:[]),
+      ...planFeatures(lang,key).map((text,index)=>key==="ultra"&&index===0 ? text+": "+flagshipNames : text),
+    ],
+  }));
   return <section className="ig-fl-section ig-fl-products" aria-labelledby="ig-fl-products-title">
     <h1 id="ig-fl-products-title">{lp("Выберите тариф","Choose your plan","Elige tu plan","Choisissez votre offre","اختر خطتك")}</h1>
     <div className="ig-fl-grid ig-fl-grid-three">
@@ -172,7 +154,7 @@ function Products({lang}: {lang:LangCode}) {
           <h2>{plan.name}</h2><p className="ig-fl-plan-price is-number"><bdi dir="ltr">{plan.price}</bdi></p>
           {plan.key==="free"? <Link className="ig-fl-button ig-fl-plan-cta" to="/app">{lp("Начать бесплатно","Start for free","Empieza gratis","Commencer gratuitement","ابدأ مجانًا")}<ArrowUpRight/></Link>
             : <a className="ig-fl-button ig-fl-plan-cta" href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">{lp(`Выбрать ${plan.key==="pro"?"Pro":"Ultra"}`,`Choose ${plan.name}`,`Elegir ${plan.name}`,`Choisir ${plan.name}`,`اختر ${plan.name}`)}<ArrowUpRight/></a>}
-          <ul>{plan.features.map((feature,i)=><li key={feature[1]}><Check/><span>{i===0&&plan.key!=="free"?<strong>{lp(...feature)}</strong>:lp(...feature)}</span></li>)}</ul>
+          <ul>{plan.features.map((feature,i)=><li key={feature}><Check/><span>{i===0&&plan.key!=="free"?<strong>{feature}</strong>:feature}</span></li>)}</ul>
         </div>
       </article>)}
     </div>

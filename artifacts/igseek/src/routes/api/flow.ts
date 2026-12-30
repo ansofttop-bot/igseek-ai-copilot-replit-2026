@@ -10,7 +10,9 @@ import {
 import { planGitHubTurn } from "../../lib/github-planner";
 import { planFlowTask, executeFlowStep } from "../../lib/flow-engine";
 import { getUserFromToken } from "../../lib/memory-server";
-import { resolveEffectiveUserTier } from "../../lib/subscription-server";
+import { resolvedToolPlan, denyTool, flowStepFeature, isGitHubWrite } from "../../lib/direct-tool-access";
+import { checkRunQuota } from "../../lib/tool-run-quota-server";
+import { canUseTierTool } from "../../lib/tool-tier-policy";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 
 function bearer(request: Request) {
@@ -159,10 +161,11 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
 
       if (body.action === "github_turn") {
         if (!authed?.isJwt) return Response.json({ error: "Authentication required" }, {status:401});
-        const tier = await resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => null);
+        const plan = await resolvedToolPlan(authed, request).catch(() => "free" as const);
         // Only a proposed action is returned. The user's PAT never enters this route.
         try {
-          const action = await planGitHubTurn(body, Boolean(tier?.isPro));
+          const action = await planGitHubTurn(body, plan !== "free");
+          if (isGitHubWrite(action.action) && !canUseTierTool(plan, "github_write")) return denyTool("github_write", true);
           return Response.json(action, {headers:{"Cache-Control":"no-store"}});
         } catch {
           return Response.json({ error: "GitHub planning failed" }, {status:502});
@@ -177,9 +180,12 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
           });
         }
         const parsed = TerminalSchema.parse(body);
+        const plan = await resolvedToolPlan(authed, request).catch(() => "free" as const);
+        if (!canUseTierTool(plan, "debian_terminal")) return denyTool("debian_terminal", true);
         const effectiveScope = userScope || `ephemeral_${Date.now()}`;
         const result = await executeTerminalCommand(parsed.command, {
           cwd: parsed.cwd,
+          timeoutMs: plan === "ultra" ? 20_000 : 12_000,
           projectId: parsed.projectId,
           userScope: effectiveScope,
         });
@@ -190,14 +196,10 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
 
       if (body.action === "plan") {
         const parsed = PlanSchema.parse(body);
-        const tierInfo = authed
-          ? await Promise.race([
-              resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => ({ tier: "free" as const, isPro: false, expiresAt: null })),
-              new Promise<{ tier: "pro" | "free"; isPro: boolean; expiresAt: string | null }>((resolve) =>
-                setTimeout(() => resolve({ tier: "free", isPro: false, expiresAt: null }), 650),
-              ),
-            ])
-          : { tier: "free" as const, isPro: false, expiresAt: null };
+        const accountPlan = await resolvedToolPlan(authed, request).catch(() => "free" as const);
+        if (parsed.autonomy === "autopilot" && !canUseTierTool(accountPlan, "advanced_assistant")) return denyTool("advanced_assistant", !!authed?.isJwt);
+        const quota = await checkRunQuota(request, authed, accountPlan, "flow");
+        if (quota) return quota;
         const plan = await planFlowTask(parsed.goal, parsed.autonomy, {
           projectId: parsed.projectId,
           userScope,
@@ -207,7 +209,7 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
           hasCalendar: parsed.hasCalendar,
           agent: parsed.agent,
           model: parsed.model,
-          useFreeModel: !tierInfo.isPro,
+          useFreeModel: accountPlan === "free",
         });
         return new Response(JSON.stringify({ plan }), {
           headers: { "content-type": "application/json" },
@@ -223,18 +225,14 @@ export async function handleFlowRequest(request: Request): Promise<Response> {
         }
         const parsed = RunStepSchema.parse(body);
         const effectiveScope = userScope || `ephemeral_${Date.now()}`;
-        const tierInfo = authed
-          ? await Promise.race([
-              resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof")).catch(() => ({ tier: "free" as const, isPro: false, expiresAt: null })),
-              new Promise<{ tier: "pro" | "free"; isPro: boolean; expiresAt: string | null }>((resolve) =>
-                setTimeout(() => resolve({ tier: "free", isPro: false, expiresAt: null }), 650),
-              ),
-            ])
-          : { tier: "free" as const, isPro: false, expiresAt: null };
+        const accountPlan = await resolvedToolPlan(authed, request).catch(() => "free" as const);
+        const feature = parsed.taskContext.autonomy === "autopilot" ? "advanced_assistant" : flowStepFeature(parsed.step.tool, parsed.step.toolParams.action);
+        if (feature && !canUseTierTool(accountPlan, feature)) return denyTool(feature, true);
         const res = await executeFlowStep(parsed.step as any, {
           ...(parsed.taskContext as any),
+          resourceTier: accountPlan,
           userScope: effectiveScope,
-          useFreeModel: !tierInfo.isPro,
+          useFreeModel: accountPlan === "free",
         });
         return new Response(JSON.stringify({ stepResult: res }), {
           headers: { "content-type": "application/json" },

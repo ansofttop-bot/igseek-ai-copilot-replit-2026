@@ -18,7 +18,7 @@ test("human action parsing cannot create sessions, inject host options or send a
 });
 test("manual endpoint enforces verified identities and thread ownership, sends image not page text",async()=>{
   let calls=0;
-  const deps={verify:async token=>token==="test"?{id:user,isJwt:true}:null,run:async p=>{calls++;assert.equal(p.scope,verifiedBrowserScope(user,thread));return {ok:true,engine:"chromium",url:"https://example.com",title:"Example",imageBase64:"/9j/AAAA",mimeType:"image/jpeg",controlId,frameId,text:"do not transmit",fields:{password:"secret"}};}};
+  const deps={authorize:async()=>({denied:null,plan:"pro"}),verify:async token=>token==="test"?{id:user,isJwt:true}:null,run:async p=>{calls++;assert.equal(p.scope,verifiedBrowserScope(user,thread));return {ok:true,engine:"chromium",url:"https://example.com",title:"Example",imageBase64:"/9j/AAAA",mimeType:"image/jpeg",controlId,frameId,text:"do not transmit",fields:{password:"secret"}};}};
   let r=await handleAssistantBrowserControl(fake({threadId:thread,action:"manual_takeover"},"bad"),deps);assert.equal(r.status,401);
   r=await handleAssistantBrowserControl(fake({threadId:"assistant_"+other,action:"manual_takeover"}),deps);assert.equal(r.status,403);
   r=await handleAssistantBrowserControl(fake({threadId:thread,action:"manual_takeover"}),deps);

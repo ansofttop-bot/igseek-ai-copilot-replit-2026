@@ -44,6 +44,7 @@ export type ManualBrowserAction = typeof MANUAL_BROWSER_ACTIONS[number];
 export const isManualBrowserAction = (action: unknown): action is ManualBrowserAction => typeof action === "string" && (MANUAL_BROWSER_ACTIONS as readonly string[]).includes(action);
 export interface ChromiumRequest {
   scope?: string | null;
+  resourceTier?: "free"|"pro"|"ultra"; // set by server; never copied from tool arguments
   workspaceScope?: string;
   upload?: BrowserUpload; // trusted handoff prepared by the human-only control endpoint
   preview?: boolean;
@@ -153,7 +154,7 @@ const actions = new Set([
   "close",
   ...MANUAL_BROWSER_ACTIONS,
 ]);
-async function start(key: string) {
+async function start(key: string, tabLimit: number) {
   if (sessions.size + reserving.size >= MAX_SESSIONS)
     throw new Error("Browser capacity reached.");
   reserving.add(key);
@@ -200,7 +201,7 @@ async function start(key: string) {
       return route.continue();
     });
     const page = await context.newPage();
-    const tabs=new DialogTabs<Page>();tabs.attach(page);
+    const tabs=new DialogTabs<Page>(tabLimit);tabs.attach(page);
     // Keep popups without switching behind the user. Context egress policy covers each tab.
     context.on("page", popup=>{if(!tabs.attach(popup))void popup.close().catch(()=>{});});
     const s: Session = {
@@ -573,7 +574,7 @@ async function perform(
     await disposeHandles(s);s.page=target;await target.bringToFront();
   }
   if(action==="new_tab"&&s.page.url()!=="about:blank"){
-    if(!s.tabs.room())return fault("browser_tab_limit","The dialog has six open tabs.");
+    if(!s.tabs.room())return fault("browser_tab_limit","This dialog has reached its plan’s tab limit.");
     const t=await s.context.newPage();
     try{
       if(!s.tabs.attach(t))throw Error();
@@ -768,6 +769,9 @@ export async function runChromiumBrowser(
     return fault("browser_busy", "Another browser action is in progress.");
   busy.add(key);
   let s = sessions.get(key);
+  const tabLimit = p.resourceTier === "ultra" ? 6 : 3;
+  // Preserve already open tabs on downgrade; block new tabs and popups until below the limit.
+  if (s) s.tabs.setLimit(tabLimit);
   if (s) clearTimeout(s.idle);
   try {
     if (s?.manual && s.manual.expires < Date.now()) s.manual = undefined;
@@ -845,7 +849,7 @@ export async function runChromiumBrowser(
       if (p.action !== "open" && p.action!=="new_tab"&&p.action!=="watch_start")
         return fault("browser_no_session", "Open a public page first.");
       try {
-        s = await start(key);
+        s = await start(key,tabLimit);
       } catch {
         return fault(
           "browser_unavailable",

@@ -1,3 +1,4 @@
+import { requireDirectTool } from "../../lib/direct-tool-access";
 import { guardOwnerFeature } from "../../lib/owner-operations-runtime";
 import { isGuidedChatBody } from "../../lib/guided-choices.js";
 import { handleChatPost } from "./chat.js";
@@ -42,7 +43,9 @@ export async function handleChatWithVideoOrTextPost(request: Request): Promise<R
     const ownerBlock=await guardOwnerFeature("video");if(ownerBlock)return ownerBlock;
     const token = extractBearerToken(request);
     const authed = token ? await getUserFromToken(token).catch(() => null) : null;
-    if (videoReq.mode !== "code" && (!authed || !authed.isJwt)) return Response.json({error:"Authentication required for video generation."},{status:401});
+    const {denied, plan} = await requireDirectTool(request,"video",authed);
+    if (denied) return denied;
+    videoReq.seconds = Math.min(plan === "ultra" ? 15 : 10, videoReq.seconds);
     const url = new URL(request.url);
     return handleChatVideoStream(videoReq, url.origin, authed?.isJwt ? authed.id : null, request.signal);
   }
@@ -70,6 +73,8 @@ export async function handleWaveTtsPost(request: Request): Promise<Response> {
   if (!authed || !authed.isJwt) {
     return Response.json({ error: "Authentication required for Wave TTS." }, { status: 401 });
   }
+  const {denied} = await requireDirectTool(request, "voice", authed);
+  if (denied) return denied;
   const lastTts = waveTtsCooldownByUid.get(authed.id) || 0;
   if (Date.now() - lastTts < 1_000) {
     return Response.json({ error: "Too many TTS requests. Please wait a moment." }, { status: 429 });
@@ -142,6 +147,10 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
 
   if (pathname.endsWith("/code-studio") && method === "POST") {
     try {
+      const token=extractBearerToken(request), user=token?await getUserFromToken(token).catch(()=>null):null;
+      const {denied,plan} = await requireDirectTool(request,"video",user);
+      if (denied) return denied;
+      const maxSeconds = plan === "ultra" ? 15 : 10;
       const body = (await request.json().catch(() => null)) as {
         prompt?: string;
         seconds?: number;
@@ -152,13 +161,13 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
       if (body?.spec && typeof body.spec === "object" && Array.isArray(body.spec.scenes) && body.spec.scenes.length > 0) {
         const checked=z.object({title:z.string().max(120),bpm:z.number().min(60).max(180),accent:z.string().max(20),resolution:z.string().max(30),fps:z.number().min(1).max(60),generatedBy:z.string().max(60).optional(),scenes:z.array(z.object({bg:z.string().max(20),fg:z.string().max(20),accent:z.string().max(20),duration:z.number().min(.8).max(10),headline:z.string().max(120),sub:z.string().max(300).optional(),style:z.enum(["slash","counter","strobe","shutter","float","folio"]),metric:z.string().max(40).optional()})).min(1).max(12)}).safeParse(body.spec);
         if(!checked.success)return Response.json({error:"Invalid video scene specification"},{status:400});
+        // Existing shared/self-contained playback is free; only creating a new studio export is gated.
         spec = checked.data;
       } else {
-        const token=extractBearerToken(request);const user=token?await getUserFromToken(token):null;
         if(!user?.isJwt)return Response.json({error:"Sign in to generate video scripts with AI"},{status:401});
         const last=videoGenCooldownByUid.get(user.id)||0;if(Date.now()-last<10000)return Response.json({error:"Please retry in a few seconds"},{status:429});videoGenCooldownByUid.set(user.id,Date.now());
         const prompt = String(body?.prompt || "").trim().slice(0,4000) || "IGseek Motion Promo";
-        const seconds = Number(body?.seconds ?? body?.durationSec ?? 10);
+        const seconds = Math.min(maxSeconds, Number(body?.seconds ?? body?.durationSec ?? 10) || 10);
         spec = await generateCodeVideoSpec(prompt, seconds);
       }
       const encoded = Buffer.from(JSON.stringify(spec), "utf8").toString("base64url");

@@ -1,3 +1,4 @@
+import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { useEffect, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { auth } from "@/lib/firebase";
@@ -19,8 +20,13 @@ import { useT } from "@/lib/i18n";
 async function videoHeaders(json = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = json ? { "content-type": "application/json" } : {};
   try {
-    const token = await auth.currentUser?.getIdToken();
-    if (token) headers.authorization = `Bearer ${token}`;
+    const user = auth.currentUser;
+    const token = await user?.getIdToken();
+    if (token && user && auth.currentUser?.uid===user.uid) {
+      headers.authorization = `Bearer ${token}`;
+      const proof=getStoredSubscriptionProof(user.uid);
+      if (proof) headers["x-igseek-sub-proof"]=proof;
+    }
   } catch {}
   return headers;
 }

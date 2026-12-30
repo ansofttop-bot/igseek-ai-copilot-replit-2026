@@ -4,7 +4,13 @@ import firebaseConfig from "../../firebase-applet-config.json";
 import { getWritableDataDir } from "./server-data-dir";
 import { callOpenRouterDeepSeekText, isOpenRouterConfigured } from "./openrouter-deepseek";
 import { verifyFirebaseIdToken } from "./auth-server";
-import { deleteSyncedDocs, listSyncedDocs, upsertSyncedDoc } from "./sync-server";
+import { deleteSyncedDocs, listSyncedDocs, listSyncedDocsWithStatus, isSyncStorageDurable, upsertSyncedDoc } from "./sync-server";
+
+import type { ToolPlan } from "./tool-tier-policy";
+
+export class MemoryCapacityError extends Error {
+  constructor(public readonly status: 409|429|503, public readonly code: string, message: string) { super(message); }
+}
 
 export type MemoryAttachment = {
   name: string;
@@ -447,7 +453,66 @@ async function commitMemory(userId: string, row: MemoryRow, firestoreConfirmed: 
   return row;
 }
 
+const FREE_MEMORY_COUNT = 12;
+
+/** Count identities only. Firestore plus the backup can contain disjoint legacy
+ * rows; a partial/failed read is not evidence that a new slot exists. */
+async function verifiedMemoryIds(userId: string, token: string): Promise<Set<string>> {
+  const sources = await Promise.all((["user_id","userId"] as const).map(fieldPath =>
+    firestoreFetch(":runQuery",token,{method:"POST",body:JSON.stringify({structuredQuery:{
+      select:{fields:[{fieldPath:"__name__"}]},from:[{collectionId:"memories"}],
+      where:{fieldFilter:{field:{fieldPath},op:"EQUAL",value:{stringValue:userId}}},limit:FREE_MEMORY_COUNT+1,
+    }})})));
+  const ids = new Set<string>();
+  for (const rows of sources) {
+    if (!Array.isArray(rows) || rows.some(row=>row?.error || (!row?.document?.name && !row?.readTime))) throw Error("unconfirmed memory index");
+    for (const row of rows) if (row.document?.name) ids.add(String(row.document.name).split("/").at(-1)!);
+  }
+  if (isSyncStorageDurable()) {
+    const backup = await listSyncedDocsWithStatus(userId,"memories");
+    if (!backup.durable) throw Error("unconfirmed memory backup");
+    for (const row of backup.docs) if(row.id) ids.add(String(row.id));
+  }
+  return ids;
+}
+
+/** All first-party memory creators, including sync batch members, share this lease.
+ * A known existing ID may be edited even after downgrade. Deletion is always free. */
+export async function withMemoryCapacity<T>(userId: string, token: string, suppliedTier: ToolPlan | undefined,
+  existingId: string | null, write: ()=>Promise<T>): Promise<T> {
+  const unavailable = () => new MemoryCapacityError(503,"memory_quota_unavailable","Не удалось проверить лимит памяти. Повторите позже.");
+  let plan=suppliedTier;
+  if (!plan) {
+    const user=await getUserFromToken(token);
+    if (!user?.isJwt || user.id!==userId) throw unavailable();
+    const {resolveEffectiveUserTier}=await import("./subscription-server");
+    plan=(await resolveEffectiveUserTier(user,null,{readOnly:true}).catch(()=>({tier:"free" as const}))).tier;
+  }
+  if (plan!=="free") return write();
+  const {reserveMemoryWriteSlot}=await import("./tool-run-quota-server");
+  const guard=await reserveMemoryWriteSlot(userId).catch(()=>{throw unavailable();});
+  if (!guard) throw new MemoryCapacityError(409,"memory_write_busy","Память обновляется. Повторите через несколько секунд.");
+  try {
+    const ids=await verifiedMemoryIds(userId,token).catch(()=>{throw unavailable();});
+    if (ids.size>=FREE_MEMORY_COUNT && !(existingId && ids.has(existingId)))
+      throw new MemoryCapacityError(429,"free_memory_full","В Free можно сохранить 12 фактов. Удалите один, чтобы добавить новый.");
+    return await write();
+  } finally { await guard.release().catch(()=>{}); }
+}
+
 export async function createMemory(
+  userId: string,
+  token: string,
+  input: {
+    content: string;
+    kind?: string;
+    attachment?: MemoryAttachment | null;
+  }, verifiedTier?: ToolPlan,
+): Promise<MemoryRow> {
+  return withMemoryCapacity(userId, token, verifiedTier, null, () => createMemoryUnchecked(userId,token,input));
+}
+
+async function createMemoryUnchecked(
   userId: string,
   token: string,
   input: {
@@ -687,7 +752,7 @@ export async function analyzeAndUpdateMemory(
   userMessage: string,
   assistantMessage: string,
   token?: string,
-  options?: { useFreeModel?: boolean },
+  options?: { useFreeModel?: boolean; verifiedTier?: ToolPlan },
 ): Promise<boolean> {
   if (!token || (!isFirebaseJwt(token) && !isLocalFallbackToken(token))) return false;
   const trimmedMsg = userMessage.trim();
@@ -752,7 +817,7 @@ export async function analyzeAndUpdateMemory(
         await createMemory(userId, token, {
           content,
           kind: d.kind || "other",
-        });
+        }, options?.verifiedTier);
         changed = true;
       } else if (d.action === "update") {
         const content = String(d.content || "").trim().slice(0, 400);

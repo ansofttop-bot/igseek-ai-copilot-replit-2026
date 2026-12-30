@@ -1,3 +1,4 @@
+import {toolTierBadge} from "@/lib/tool-tier-ui";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { FREEDOM_PROFILE } from "@/lib/model-choice";
@@ -326,6 +327,7 @@ type ComposerProps = {
   model: string;
   choose: () => void;
   plugins: Action[];
+  admit?: (feature:string)=>boolean;
   shortcuts?: Action[];
   compactShortcuts?: boolean;
   /** Without an attachment handler the plus button opens the available tools directly. */
@@ -333,6 +335,7 @@ type ComposerProps = {
   expand?: () => void;
   tray?: ReactNode;
   research?: boolean;
+  researchAllowed?:boolean;
 };
 export function Composer({
   assistant,
@@ -349,12 +352,14 @@ export function Composer({
   model,
   choose,
   plugins,
+  admit,
   shortcuts,
   compactShortcuts,
   attach,
   expand,
   tray,
   research,
+  researchAllowed=true,
 }: ComposerProps) {
   const t = useT();
   const [menu, setMenu] = useState<"attach" | "plugins" | null>(null);
@@ -399,7 +404,7 @@ export function Composer({
   }, [menu]);
   const [deep, setDeep] = useState(() => {
     try {
-      return research && localStorage.getItem("igseek:deep_research_enabled") === "1";
+      return research && researchAllowed && localStorage.getItem("igseek:deep_research_enabled") === "1";
     } catch {
       return false;
     }
@@ -479,22 +484,23 @@ export function Composer({
   const allChips = [...(shortcuts ?? []), ...plugins.filter((item) => item.chip)];
   const compact = !!compactShortcuts && narrow;
   const visibleChips = compact ? allChips.slice(0, 3) : allChips;
-  const activeTools = [deep && t("Deep Research"), ...plugins.filter((item) => item.selected).map((item) => item.label)]
+  const activeTools = [deep && researchAllowed && t("Deep Research"), ...plugins.filter((item) => item.selected).map((item) => item.label)]
     .filter(Boolean).join(" · ");
   const chips = shortcuts && !busy && !value && !tray && !focus && !menu && (
     <ToolRail compact={compact} label={t("Tools")}>
       {visibleChips.map(
-        ({ icon: Icon, label, chip, run, selected, disabled }) => (
+        ({ icon: Icon, label, chip, run, selected, disabled, feature }) => (
           <button
             type="button"
             key={label}
-            onClick={run}
+            onClick={() => {if(!feature || !admit || admit(feature))run();}}
             aria-pressed={selected}
             disabled={disabled}
             title={label}
           >
             {selected ? <Check aria-hidden="true" /> : <Icon aria-hidden="true" />}
             <span>{typeof chip === "string" ? chip : label}</span>
+            {toolTierBadge(feature) && <small className="ig-minimum-plan">{toolTierBadge(feature)}</small>}
           </button>
         ),
       )}
@@ -556,7 +562,7 @@ export function Composer({
             )}
             <div className="seek-picker-items" key={visibleMenu}>
               {(visibleMenu === "attach" ? options : plugins).map(
-                ({ icon: Icon, label, run: action, selected, disabled, divider }, i) => (
+                ({ icon: Icon, label, run: action, selected, disabled, divider, feature }, i) => (
                   <div className="seek-option" key={label}>
                     {menu === "plugins" && i === 1 && research && (
                       <div
@@ -572,10 +578,14 @@ export function Composer({
                       data-disclosure={action === openPlugins || undefined}
                       disabled={disabled}
                       aria-pressed={selected}
-                      onClick={() => run(action)}
+                      onClick={() => {
+                        if (feature && admit && !admit(feature)) { setMenu(null);return; }
+                        run(action);
+                      }}
                     >
                       <Icon aria-hidden="true" />
                       <span>{label}</span>
+                      {toolTierBadge(feature) && <small className="ig-minimum-plan">{toolTierBadge(feature)}</small>}
                       {action === openPlugins && <ChevronRight aria-hidden="true" />}
                       {selected && <Check aria-hidden="true" />}
                     </button>

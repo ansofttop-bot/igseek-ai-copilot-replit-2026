@@ -11,6 +11,12 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const buildFile=await readFile(new URL("../../api-server/build.mjs",import.meta.url),"utf8");
 const external=JSON.parse(buildFile.match(/const external = (\[[\s\S]*?\]);/)[1].replace(/,(\s*\])/g,"$1"));
 const fixturePlugin={name:"dialog-browser-fixtures",setup(b){
+ // Paid-feature fixture: real auth/ownership checks remain exercised. No credentials or live database.
+ b.onLoad({filter:/[/\\]subscription-server\.ts$/},async a=>{
+  const original=await readFile(a.path,"utf8");
+  return {loader:"ts",contents:original.replace("export async function resolveEffectiveUserTier(", "async function actualFixtureOriginalTier(")+
+   '\nexport async function resolveEffectiveUserTier(user){return user?.isJwt && user.signInProvider!=="anonymous"?{tier:"pro",isPro:true,isUltra:false,expiresAt:null}:{tier:"free",isPro:false,isUltra:false,expiresAt:null}}'};
+ });
  b.onResolve({filter:/^@tanstack\/react-router$/},()=>({path:"router",namespace:"fixture"}));
  b.onResolve({filter:/^\.\/auth-server$/},args=>args.importer.endsWith("/lib/memory-server.ts")?{path:"auth",namespace:"fixture"}:undefined);
  b.onResolve({filter:/^\.\/debian-agent-runtime$/},args=>/assistant-browser-(?:control|tool)\.ts$/.test(args.importer)?{path:"browser",namespace:"fixture"}:undefined);

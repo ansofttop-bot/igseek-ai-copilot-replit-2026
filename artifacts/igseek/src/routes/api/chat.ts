@@ -31,7 +31,7 @@ import { fitsAnchor, referenceHistory, REFERENCE_MAX_MESSAGES, REFERENCE_MAX_TUR
 import { isExplicitDelegation, describeUnconfirmedDelegation, type DelegationReceipts } from "../../lib/delegation-receipts";
 import { isTerminalActionRequest } from "../../lib/terminal-receipts";
 import { VECTOR_ANIMATION_TOOL, createVectorAnimationArtifact, VECTOR_GENERATION_PROMPT, decodeVectorModelCompletion } from "../../lib/vector-animation-tool";
-import { wantsVectorAnimation, isVectorSceneEdit } from "../../lib/vector-animation";
+import { wantsVectorAnimation, isVectorSceneEdit, VECTOR_ANIMATION_LANGUAGE } from "../../lib/vector-animation";
 import { buildChatToolGuide, describeDownloadOutcome, type DownloadOutcome } from "../../lib/chat-tool-guide";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
@@ -85,6 +85,9 @@ import { FREE_IMAGE_LIMIT, resolvePhotoQuotaActorKey } from "../../lib/photo-lim
 import { routeImageGeneration, finalizeImageRoute, finishImageRoute, refundFailedImageRoute, type ImageRoute } from "../../lib/image-tier-router";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { resolveEffectiveUserTier } from "../../lib/subscription-server";
+import { canUseTierTool, isBrowserCleanup, minimumToolPlan, subagentConcurrency, tierError } from "../../lib/tool-tier-policy";
+import { checkRunQuota, reserveSubagentSlot } from "../../lib/tool-run-quota-server";
+
 import { searchWebRich } from "../../lib/web-search";
 import { continuesWebSearch, evidenceReceipt, lookupForTurn, noSearchReply, SEARCH_CITATION_GUIDE, SEARCH_EVIDENCE_GUIDE, verifiedSearchReply, type ChatSearchReceipt } from "../../lib/chat-search-evidence";
 import {
@@ -1035,9 +1038,30 @@ async function readReferenceRequest(request:Request, signal:AbortSignal) {
   return ReferenceRequest.parse(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)));
 }
 
+// Per HTTP request only. Never accept a plan, UID, model choice, workspace
+// name or internal-looking header as evidence of entitlement.
+function requestAccess(request: Request, readOnly = false) {
+  const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+  let auth: ReturnType<typeof getUserFromToken> | undefined;
+  const user = () => auth ??= token && token.length <= 8192 ? getUserFromToken(token).catch(() => null) : Promise.resolve(null);
+  let state: Promise<Awaited<ReturnType<typeof resolveEffectiveUserTier>> | null> | undefined;
+  const entitlement = () => state ??= user().then(account => {
+    if (!account?.isJwt || !account.signInProvider || account.signInProvider === "anonymous")
+      return {tier:"free" as const, isPro:false, isUltra:false, expiresAt:null};
+    return resolveEffectiveUserTier(account, request.headers.get("x-igseek-sub-proof"), {readOnly}).catch(() => null);
+  });
+  const denied = async (feature: string, ru = true): Promise<Response | null> => {
+    const state = await entitlement();
+    if (!state) return Response.json({error:ru?"Не удалось проверить подписку. Повторите попытку.":"Could not verify the subscription. Please retry.",code:"tier_unavailable"}, {status:503,headers:{"cache-control":"private, no-store"}});
+    if (canUseTierTool(state.tier,feature)) return null;
+    return Response.json(tierError(feature,ru),{status:403,headers:{"cache-control":"private, no-store"}});
+  };
+  return {user,entitlement,denied};
+}
 // A Playbook step is an isolated text transformation, never a tool-capable Chat turn.
 export async function handlePlaybookStepPost(request:Request):Promise<Response> {
   const ownerBlock=await guardOwnerFeature("playbook");if(ownerBlock)return ownerBlock;
+  const denial=await requestAccess(request,true).denied("playbook");if(denial)return denial;
   return servePlaybookStep(request,(key,messages,model,override,tier,effort,signal)=>
     callKeyVault24DeepSeek(key,getAiKeysBaseUrl(),messages,null,model,false,0,override,false,false,
       {signal,headerTimeoutMs:30_000,tier,effort,nonStreaming:true,plainText:true}));
@@ -1045,6 +1069,7 @@ export async function handlePlaybookStepPost(request:Request):Promise<Response> 
 // Isolated ordinary Chat revision; this route never enters chat/action dispatch.
 export async function handleAirRevisionPost(request:Request):Promise<Response> {
   const ownerBlock=await guardOwnerFeature("air-revision");if(ownerBlock)return ownerBlock;
+  const denial=await requestAccess(request,true).denied("revision");if(denial)return denial;
   return serveAirRevision(request,(key,messages,model,override,tier,effort,signal)=>
     callKeyVault24DeepSeek(key,getAiKeysBaseUrl(),messages,null,model,false,0,override,false,false,
       {signal,headerTimeoutMs:30_000,tier,effort,nonStreaming:true,plainText:true}));
@@ -1078,6 +1103,7 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
   const tier=authed?await Promise.race([resolveEffectiveUserTier(authed,request.headers.get("x-igseek-sub-proof")).catch(()=>free),
     new Promise<typeof free>(r=>setTimeout(()=>r(free),650))]):free;
   const tierTag=tier.isUltra?"ultra":tier.isPro?"pro":"free";
+  if(!canUseTierTool(tierTag,"advanced_assistant")) return Response.json(tierError("advanced_assistant"),{status:403,headers:{"cache-control":"private, no-store"}});
   const profile=getModelExecutionProfile(body.model,tierTag,tier.isPro?body.reasoningEffort:"low",false);
   const history=referenceHistory(messages,pin,profile.maxHistoryMessages);
   if(!history)return invalid();
@@ -1191,7 +1217,12 @@ export async function handleChatPost(request: Request): Promise<Response> {
       callKeyVault24DeepSeek(key, keyvault24BaseUrl, messages, null, model, false, 0, override, false, false,
         {signal, headerTimeoutMs:25_000, tier, effort, plainText:true, nonStreaming:true, guidedGeneration:true}));
   }
-  if(new URL(request.url).searchParams.get("purpose")==="canon") return serveCanon(request,(key,messages,signal)=>
+  const purpose = new URL(request.url).searchParams.get("purpose");
+  const access = requestAccess(request, ["canon","guided","cast"].includes(purpose ?? ""));
+  if (purpose === "cast" || purpose === "canon" || purpose === "guided") {
+    const denied = await access.denied(purpose); if (denied) return denied;
+  }
+  if(purpose==="canon") return serveCanon(request,(key,messages,signal)=>
     callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,null,"chat",false,0,undefined,false,false,
       {signal,headerTimeoutMs:25_000,tier:"free",effort:"low",plainText:true,nonStreaming:true,guidedGeneration:true}));
   const guided=(body?:unknown)=>serveGuidedTurn(request,(key,messages,model,override,tier,effort,signal)=>
@@ -1208,12 +1239,13 @@ export async function handleChatPost(request: Request): Promise<Response> {
         let parsed: z.infer<typeof BodySchema>;
         try {
           const raw:unknown=await request.json();
-          if(isGuidedChatBody(raw))return guided(raw);
+          if(isGuidedChatBody(raw))return (await access.denied("guided")) ?? guided(raw);
           if(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.hasOwn(raw,"castTurn"))
             return Response.json({error:"Use the dedicated Cast participant endpoint."},{status:400});
           // Strict explicit composer opt-in: no generic tool recovery or account
           // action is allowed for the single native preparation tool.
           if(raw&&typeof raw==="object"&&!Array.isArray(raw)&&Object.hasOwn(raw,"assistantConversationAction")) {
+            const denied=await access.denied("advanced_assistant");if(denied)return denied;
             return serveAssistantConversationAction(request,raw,(key,messages,tool,model,override,tier,effort,signal)=>
               callKeyVault24DeepSeek(key,keyvault24BaseUrl,messages,[tool],model,false,0,override,false,false,
                 {signal,headerTimeoutMs:24_000,tier,effort,nonStreaming:true,plainText:true}));
@@ -1309,9 +1341,6 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const routeTarget = isolatedTurn || compoundIntent || research || interactiveRequest || castRequest === "explicit" || vectorRequested || parsed.enhancePrompt || parsed.imageMode || parsed.councilMode
           ? null : recommendedTabFor(routeOrigin, visualPrompt);
         const directRecommendation=!!routeTarget && explicitlyRequestsTab(visualPrompt);
-        if (!keyvault24Key && !directRecommendation && !chatNeedsAgent && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
-          return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
-        }
         const primaryHistory = cleanMessages.filter((message, index, messages) => {
           if (message.role === "user" && isChinaSensitive(stripImageDataUrls(message.content))) return false;
           if (message.role !== "assistant") return true;
@@ -1349,6 +1378,37 @@ export async function handleChatPost(request: Request): Promise<Response> {
           });
         }
 
+        // The native fast paths below do not pass through provider tool dispatch.
+        // Match only work actually selected by server-side routing. Basic Chat,
+        // paid-workspace recommendations and browser shutdown remain free.
+        const cleanup = hasAgentWorkspace && isBrowserCleanup(directBrowser?.action);
+        const explicitFeatures: string[] = [];
+        if (parsed.ultraModel && isValidUltraModelId(parsed.ultraModel)) explicitFeatures.push("flagship_model");
+        if (research) explicitFeatures.push("deep_research");
+        if (taskTurn || sourceTurn) explicitFeatures.push("advanced_assistant");
+        if (vectorRequested) explicitFeatures.push("create_vector_animation");
+        if (interactiveRequest === "audit") explicitFeatures.push("audit_document");
+        if (castRequest === "explicit") explicitFeatures.push("cast");
+        if (parsed.enhancePrompt) explicitFeatures.push("enhance_prompt");
+        if (parsed.councilMode) explicitFeatures.push("council");
+        if (!chatNeedsAgent && !directRecommendation && hasAgentWorkspace && !cleanup && (directBrowser || browserDownload || browserIntent(lastUserMessage, cleanMessages, isAssistantRequest))) explicitFeatures.push("debian_browser");
+        if (!chatNeedsAgent && !directRecommendation && hasAgentWorkspace && !cleanup && isTerminalActionRequest(visualPrompt)) explicitFeatures.push("debian_terminal");
+        if (!chatNeedsAgent && !directRecommendation && hasAgentWorkspace && isExplicitDelegation(visualPrompt)) explicitFeatures.push("spawn_subagent");
+        if (!chatNeedsAgent && !directRecommendation && isAssistantRequest && asksForZip(visualPrompt)) explicitFeatures.push("share_workspace_zip");
+        for (const stage of compoundIntent ?? []) if (minimumToolPlan(stage) === "pro") explicitFeatures.push(stage);
+        if (!cleanup) for (const feature of new Set(explicitFeatures)) {
+          const denied=await access.denied(feature,/[а-яё]/i.test(visualPrompt));if(denied)return denied;
+        }
+        if (!keyvault24Key && !directRecommendation && !chatNeedsAgent && castRequest!=="explicit" && !directBrowser && (isolatedTurn || (!directPhoto && !directImage))) {
+          return Response.json({ error: "AI provider API key is not configured on the server." }, { status: 503 });
+        }
+        if (isEngineRequest && !cleanup) {
+          const [user, entitlement] = await Promise.all([access.user(), access.entitlement()]);
+          if (!entitlement) return Response.json({error:"Не удалось проверить тариф Engine. Повторите попытку."},{status:503});
+          const quota=await checkRunQuota(request,user,entitlement.tier,"engine");
+          if(quota)return quota;
+        }
+
         if (chatNeedsAgent) {
           const reason = /[а-яё]/i.test(visualPrompt)
             ? "Браузер, терминал и субагенты доступны в Kitsun, а не в обычном чате. Никаких действий не выполнено."
@@ -1377,27 +1437,6 @@ export async function handleChatPost(request: Request): Promise<Response> {
         if(research && isChinaSensitive(lastUserMessage)) return Response.json({error:"Research unavailable for this request."},{status:400});
 
         if (parsed.enhancePrompt && !isolatedTurn) {
-          const authedEnh = token
-            ? await Promise.race([
-                getUserFromToken(token).catch(() => null),
-                new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
-              ])
-            : null;
-          const subProofHeader = request.headers.get("x-igseek-sub-proof");
-          const tierEnh = authedEnh
-            ? await Promise.race([
-                resolveEffectiveUserTier(authedEnh, subProofHeader).catch(() => ({ tier: "free" as const, isPro: false, isUltra: false, expiresAt: null })),
-                new Promise<{ tier: "pro" | "free"; isPro: boolean; expiresAt: string | null }>((resolve) =>
-                  setTimeout(() => resolve({ tier: "free", isPro: false, expiresAt: null }), 1200),
-                ),
-              ])
-            : { tier: "free" as const, isPro: false, expiresAt: null };
-          if (!tierEnh.isPro) {
-            return new Response(
-              JSON.stringify({ error: "Улучшение промпта доступно в подписке IGseek Pro." }),
-              { status: 403, headers: { "content-type": "application/json; charset=utf-8" } },
-            );
-          }
           const rawDraft = lastUserMessage.trim().slice(0, 2500);
           if (!rawDraft) {
             return new Response(
@@ -1662,7 +1701,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               !wantsDebianFiles &&
               !wantsDebianBrowser;
 
-            const verifiedAuth=token?getUserFromToken(token).catch(()=>null):Promise.resolve(null);
+            const verifiedAuth=access.user();
             const authed=token?await Promise.race([verifiedAuth,
               new Promise<null>(resolve=>setTimeout(()=>resolve(null),wantsDebianBrowser||wantsDebianFiles||compound?5000:1200))]):null;
 
@@ -1678,7 +1717,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             // Offer an inline Cast setup only for clear multi-perspective
             // plain-text requests. Keep the existing ordinary answer path;
             // this card does not invoke a single additional model call.
-            if(castRequest==="suggestion" && fastTextOnlyRequest && !interactiveRequest) {
+            if(castRequest==="suggestion" && fastTextOnlyRequest && !interactiveRequest && canUseTierTool((await access.entitlement())?.tier ?? "free","cast")) {
               const proposal=createCastProposal(visualPrompt,"suggestion");
               if(proposal)send("artifact",JSON.stringify({
                 id:"cast_"+crypto.randomUUID(),title:"Cast",language:CAST_LANGUAGE,content:JSON.stringify(proposal)
@@ -1719,7 +1758,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   fail(say("For document editing or auditing attach readable text, PDF or DOCX rather than an image.","Для редактирования или аудита нужен читаемый текст, PDF или DOCX, а не фотография."));return;
                 }
                 if(sources.some(s=>checkContent(s.text).blocked||isChinaSensitive(s.text))){fail(say("I couldn't safely process the supplied material.","Не удалось безопасно обработать переданный материал."));return;}
-                const tier=authed?await Promise.race([resolveEffectiveUserTier(authed,request.headers.get("x-igseek-sub-proof")).catch(()=>null),new Promise<null>(r=>setTimeout(()=>r(null),650))]):null;
+                const tier=authed?await access.entitlement():null;
                 const tierTag=tier?.isUltra?"ultra":tier?.isPro?"pro":"free";
                 const override=tier?.isUltra&&isValidUltraModelId(parsed.ultraModel)?parsed.ultraModel:undefined;
                 const question=input.question || visualPrompt;
@@ -1754,7 +1793,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
               const ru = /[а-яё]/i.test(lastUserMessage) || !/[a-z]/i.test(lastUserMessage.replace(/https?:\/\/.*|www\..*/i,""));
               const run = async (args: Record<string,unknown>) => {
                 const finish = startTool("debian_browser", browserActionName(args.action));
-                const receipt = await executeAssistantBrowser(browserScope, args, {dialogAction:"user",signal:operationSignal,workspaceScope:isAssistantRequest && !String(args.action).startsWith("watch_long_") ? browserScope : browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
+                const receipt = await executeAssistantBrowser(browserScope, args, {resourceTier:cleanup ? "free" : (await access.entitlement())?.tier ?? "free",dialogAction:"user",signal:operationSignal,workspaceScope:isAssistantRequest && !String(args.action).startsWith("watch_long_") ? browserScope : browserOwner,onPreview:frame=>send("browser_preview",JSON.stringify(frame))});
                 finish(receipt.ok === true);
                 return receipt;
               };
@@ -1772,12 +1811,14 @@ export async function handleChatPost(request: Request): Promise<Response> {
             // entitlements. Await the same real server entitlement for every
             // image operation rather than downgrading an Ultra/Pro on timeout.
             const freeTier = { tier:"free" as const, isPro:false, isUltra:false, expiresAt:null };
-            const resolvedImageAccess=verifiedAuth.then(async user=>{
+            const resolveImageAccess=()=>verifiedAuth.then(async user=>{
               if(token&&!user)return null;
               const entitlement=user?await resolveEffectiveUserTier(user,request.headers.get("x-igseek-sub-proof")).catch(()=>null):freeTier;
               return entitlement?{entitlement,actor:resolvePhotoQuotaActorKey(request,user?.signInProvider==="anonymous"?null:user?.id,parsed.deviceFp)}:null;
             });
-            const resolvedImageTier=resolvedImageAccess.then(value=>value?.entitlement??null);
+            let imageAccessOnce: ReturnType<typeof resolveImageAccess> | undefined;
+            const imageAccess=()=>imageAccessOnce ??= resolveImageAccess();
+            const resolvedTextTier=access.entitlement();
             const [serverMemories, initialLibraryItems, userTierInfo]: [
               MemoryRow[],
               ServerLibraryItem[],
@@ -1796,8 +1837,8 @@ export async function handleChatPost(request: Request): Promise<Response> {
                   ])
                 : Promise.resolve([]),
               authed
-                ? Promise.race([
-                    resolvedImageTier.then(t=>t??freeTier),
+                ? explicitFeatures.length || hasAgentWorkspace ? resolvedTextTier.then(t=>t??freeTier) : Promise.race([
+                    resolvedTextTier.then(t=>t??freeTier),
                     new Promise<typeof freeTier>(resolve=>setTimeout(()=>resolve(freeTier),650)),
                   ])
                 : Promise.resolve(freeTier),
@@ -1910,7 +1951,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             let proFallbackNotified=false;
             const beginImageGeneration=async():Promise<ImageRoute>=>{
               operationSignal.throwIfAborted();
-              const access=await resolvedImageAccess;
+              const access=await imageAccess();
               if(!access)throw new Error(imageRu?"Не удалось подтвердить аккаунт или тариф для генерации изображений.":"Could not verify the account or image generation plan.");
               const {entitlement,actor}=access;
               photoQuotaActorKey=actor;
@@ -2212,7 +2253,7 @@ ${memoryRowsForPrompt
                   ]
                 : [];
 
-            const activeTools = candidates.filter(t => workspaceOffersTool(parsed.workspace, t.function.name));
+            const activeTools = candidates.filter(t => workspaceOffersTool(parsed.workspace, t.function.name) && canUseTierTool(effectiveTierTag,t.function.name));
             if(allowProfileContext && !explicitProfile && authed?.isJwt && authed.signInProvider && authed.signInProvider!=="anonymous" && !vectorRequested && !wantsWebSearch && !parsed.councilMode) activeTools.push(GET_MY_PROFILE_TOOL);
             if (!engineDocsOnly && routeTarget && workspaceOffersTool(parsed.workspace,"suggest_tab_transition")) activeTools.push(recommendationTool(routeTarget));
             if(compound) {
@@ -3124,7 +3165,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     lastUserMessage,
                     finalAssistantText,
                     authed.token,
-                    { useFreeModel: useFreeModels },
+                    { useFreeModel: useFreeModels, verifiedTier: effectiveTierTag },
                   ).catch((e) => console.error("memory analyze error", e));
                 }
                 return;
@@ -3339,7 +3380,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               const seenToolIds = new Set<string>();
               const contracts = new Map(activeTools.map(t => [t.function.name, t.function.parameters]));
               const invalidCounts = new Map<string, number>();
-              const maxToolRounds = compound ? 12 : isAssistantRequest || activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
+              const baseRounds = compound ? 12 : isAssistantRequest || activeTools.some((t) => t.function.name.startsWith("debian_")) ? 8 : 6;
+              const maxToolRounds = isUltraUser ? baseRounds + 2 : baseRounds;
               while (!operationSignal.aborted && currentOutcome.toolCalls.length > 0 && toolRound < maxToolRounds &&
                 (!currentOutcome.finishReason || ["stop", "tool_calls", "function_call"].includes(currentOutcome.finishReason))) {
                 toolRound += 1;
@@ -3447,7 +3489,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           typeof parsedArgs.language !== "string" || !parsedArgs.language.trim() || typeof parsedArgs.content !== "string") {
                         throw new Error("Provide complete JSON with a title, language and full text content; no file was attached.");
                       }
-                      if (parsedArgs.language.trim().toLowerCase() === GUIDED_LANGUAGE || isInteractiveFeatureLanguage(parsedArgs.language.trim().toLowerCase())) throw Error("Interactive feature cards require their dedicated validated generation path.");
+                      if (parsedArgs.language.trim().toLowerCase() === VECTOR_ANIMATION_LANGUAGE || parsedArgs.language.trim().toLowerCase() === GUIDED_LANGUAGE || isInteractiveFeatureLanguage(parsedArgs.language.trim().toLowerCase())) throw Error("Interactive feature cards require their dedicated validated generation path.");
                       if (parsedArgs.language.trim().toLowerCase() === SCHEDULE_SCENARIO_LANGUAGE) {
                         throw new Error("Schedule scenarios are produced only by a successful optimize_schedule calculation.");
                       }
@@ -4285,7 +4327,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                             content: contentText,
                             kind: parsedArgs.kind || "other",
                             ...(attachmentToSave ? { attachment: attachmentToSave } : {}),
-                          });
+                          },effectiveTierTag);
                           memoryMutatedInTool = true;
                           send("memory_updated", "1");
                           followupMessages.push({
@@ -4418,7 +4460,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         inputPath: parsedArgs.input_path,
                         inputText: parsedArgs.input_text,
                         cwd: typeof parsedArgs.cwd === "string" ? parsedArgs.cwd : undefined,
-                        timeoutMs: typeof parsedArgs.timeout_ms === "number" ? parsedArgs.timeout_ms : undefined,
+                        timeoutMs: typeof parsedArgs.timeout_ms === "number" && Number.isFinite(parsedArgs.timeout_ms) ? Math.min(parsedArgs.timeout_ms, isUltraUser ? 45_000 : 25_000) : undefined,
                         signal:operationSignal,
                       });
                       followupMessages.push({
@@ -4481,11 +4523,16 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                       };
                       const scope = chatToolScope;
                       if(!scope)throw new Error("Sign in to delegate a workspace task.");
-                      const result = await runSubagentTask({
+                      if(!authed?.isJwt || !authed.id)throw new Error("Sign in to delegate a workspace task.");
+                      const slot=await reserveSubagentSlot(authed.id,effectiveTierTag);
+                      if(!slot)throw new Error(`Лимит одновременно работающих субагентов: ${subagentConcurrency(effectiveTierTag)}. Дождитесь завершения активной задачи.`);
+                      let result: Awaited<ReturnType<typeof runSubagentTask>>;
+                      try { result = await runSubagentTask({
                         role: String(parsedArgs.role || "Specialist Subagent"),
                         task: String(parsedArgs.task || ""),
                         context: typeof parsedArgs.context === "string" ? parsedArgs.context : undefined,
                         browserScope,
+                        resourceTier: effectiveTierTag,
                         useDebian: Boolean(parsedArgs.use_debian),
                         useWebSearch: Boolean(parsedArgs.use_web_search),
                         scope,
@@ -4495,6 +4542,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         modelOverride: activeUltraModel || undefined,
                         signal: operationSignal,
                       });
+                      } finally { await slot.release(); }
                       // This manifest comes from the child dispatcher, not the child model.
                       if (deferDelegationText && result.tool_receipts) {
                         delegation.succeeded += result.tool_receipts.succeeded;
@@ -4524,6 +4572,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   } else if (tc.function.name === "debian_browser") {
                     if (browserScope && isEngineRequest) engineBrowserUsed = true;
                     const result = await executeAssistantBrowser(browserScope, parseObjectToolArgs(tc.function.arguments), {
+                      resourceTier: effectiveTierTag,
                       dialogAction: isEngineRequest ? undefined : "model",
                       signal: operationSignal,
                       workspaceScope: isAssistantRequest ? chatToolScope : (chatToolScope ?? authed?.id),
@@ -4568,14 +4617,14 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     return;
                   }
                   const name = tc.function.name;
-                  if (!isToolName(name) || !offered.has(name) || !workspaceOffersTool(parsed.workspace, name)) {
+                  if (!isToolName(name) || !offered.has(name) || !workspaceOffersTool(parsed.workspace, name) || !canUseTierTool(effectiveTierTag,name)) {
                     chain.remember(tc.id, name, null);
                     if(compound && isToolName(name) && compound.requested.has(name as any))compound.record(name,false);
                     if (hasAgentWorkspace && name === "debian_terminal") { terminal.failed++; deferTerminalText = true; }
                     followupMessages.push({
                       role: "tool",
                       tool_call_id: tc.id,
-                      content: JSON.stringify({ ok: false, error: "tool_unavailable_for_this_turn" }),
+                      content: JSON.stringify({ ok: false, ...(minimumToolPlan(name) && !canUseTierTool(effectiveTierTag,name) ? tierError(name) : {error:"tool_unavailable_for_this_turn"}) }),
                     });
                     return;
                   }
@@ -4655,10 +4704,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 // parallelize browser/terminal/file writes in the shared scope.
                 for(let i=0;i<currentOutcome.toolCalls.length && !operationSignal.aborted;){
                   const tc=currentOutcome.toolCalls[i];
-                  const independent=(call:ToolCall)=>compound&&call.function.name==="spawn_subagent"&&offered.has("spawn_subagent")&&!call.function.arguments.includes("{{result:")&&parseObjectToolArgs(call.function.arguments).use_debian!==true;
-                  if(independent(tc)&&i+1<currentOutcome.toolCalls.length&&independent(currentOutcome.toolCalls[i+1])&&tc.id!==currentOutcome.toolCalls[i+1].id){
-                    await Promise.all([executeAndRecord(tc),executeAndRecord(currentOutcome.toolCalls[i+1])]);i+=2;
-                  }else{await executeAndRecord(tc);i++;}
+                  const independent=(call:ToolCall)=>call.function.name==="spawn_subagent" && offered.has("spawn_subagent") && !call.function.arguments.includes("{{result:") && parseObjectToolArgs(call.function.arguments).use_debian!==true;
+                  const batch:ToolCall[]=[];
+                  while(batch.length<subagentConcurrency(effectiveTierTag) && i+batch.length<currentOutcome.toolCalls.length && independent(currentOutcome.toolCalls[i+batch.length]))batch.push(currentOutcome.toolCalls[i+batch.length]);
+                  if(batch.length){await Promise.all(batch.map(executeAndRecord));i+=batch.length;}
+                  else{await executeAndRecord(tc);i++;}
                 }
                 if(streamClosed||streamAbort.signal.aborted){safeClose();return;}
                 // Compatible providers require exactly the declared call ordering.
@@ -4933,7 +4983,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   lastUserMessage,
                   finalAssistantText,
                   authed.token,
-                  { useFreeModel: useFreeModels },
+                  { useFreeModel: useFreeModels, verifiedTier: effectiveTierTag },
                 ).catch((e) => console.error("memory analyze error", e));
               }
             } catch (err) {

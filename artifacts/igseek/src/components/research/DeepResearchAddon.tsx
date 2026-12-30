@@ -1,44 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { createPortal } from "react-dom";
-import { isUserProStatus } from "@/lib/prompt-limits";
+import {type ToolPlan} from "@/lib/tool-tier-policy";
+import {tierNotice,toolTierBadge} from "@/lib/tool-tier-ui";
+import type {LangCode} from "@/lib/i18n";
 
 import { researchNotebook, RESEARCH_ENABLED as STORAGE_KEY, type Notebook } from "@/lib/research-notebook";
 import { ResearchEvidencePanel } from "./ResearchEvidencePanel";
 
 const EVENT="igseek:research-notebook";
 type Session=Notebook & {scope:string};
-const USAGE_KEY = "igseek:deep_research_daily_usage_v1";
-const FREE_DAILY_LIMIT = 3;
-
-function getTodayKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
-function readDailyUsage(): number {
-  if (typeof window === "undefined") return 0;
-  try {
-    const raw = window.localStorage.getItem(USAGE_KEY);
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw) as { day?: string; count?: number };
-    if (parsed?.day !== getTodayKey()) return 0;
-    return typeof parsed.count === "number" && parsed.count >= 0 ? parsed.count : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function incrementDailyUsage(): number {
-  const next = readDailyUsage() + 1;
-  try {
-    window.localStorage.setItem(USAGE_KEY, JSON.stringify({ day: getTodayKey(), count: next }));
-  } catch {
-    // ignore
-  }
-  return next;
-}
-
 /** Custom Telescope SVG icon (not a magnifying glass). */
 function TelescopeIcon({ size = 16, className = "" }: { size?: number; className?: string }) {
   return (
@@ -70,11 +41,6 @@ export async function startDeepResearch(init:RequestInit,topic:string,isRu:boole
   const base=JSON.parse(String(init.body));
   if(base.userAttachments?.length || /<!--IGFILE:|!\[[^\]]*\]\(data:/i.test(topic))
     throw Error(isRu?"Исследование пока работает только с текстовым вопросом.":"Research currently supports a text question only.");
-  if(!isUserProStatus() && readDailyUsage()>=FREE_DAILY_LIMIT){
-    window.dispatchEvent(new CustomEvent(EVENT,{detail:{limit:true,scope}}));
-    throw Error(isRu?"Дневной лимит исследований исчерпан.":"Daily research limit reached.");
-  }
-  if(!isUserProStatus())incrementDailyUsage();
   const headers=new Headers(init.headers);headers.set("x-igseek-internal-research","1");
   return researchNotebook({topic,isRu,signal:init.signal || new AbortController().signal,
     request:(stage,content)=>fetch("/api/chat",{method:"POST",headers,signal:init.signal,
@@ -84,20 +50,19 @@ export async function startDeepResearch(init:RequestInit,topic:string,isRu:boole
     publish:data=>window.dispatchEvent(new CustomEvent(EVENT,{detail:{...data,scope}}))});
 }
 
-export function DeepResearchAddon({scope}:{scope:string}) {
-  const [enabled, setEnabled] = useState<boolean>(() => {
+export function DeepResearchAddon({scope,plan,lang,requestAccess}:{scope:string;plan:ToolPlan;lang:LangCode;requestAccess:()=>boolean}) {
+  const [preferred, setEnabled] = useState<boolean>(() => {
     try {
       return typeof window !== "undefined" && window.localStorage.getItem(STORAGE_KEY) === "1";
     } catch {
       return false;
     }
   });
+  const enabled=plan!=="free" && preferred;
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("igseek:research-change", { detail: enabled }));
   }, [enabled]);
 
-  const [usedToday, setUsedToday] = useState<number>(() => readDailyUsage());
-  const [limitNotice, setLimitNotice] = useState<boolean>(false);
   const [latest,setSession] = useState<Session|null>(null);
   const scopeRef=useRef(scope);scopeRef.current=scope;
   const [collapsed,setCollapsed]=useState(false);
@@ -110,11 +75,9 @@ export function DeepResearchAddon({scope}:{scope:string}) {
   },[scope]);
   useEffect(()=>{
     function receive(event:Event){
-      const next=(event as CustomEvent<Session & {limit?:boolean}>).detail;
+      const next=(event as CustomEvent<Session>).detail;
       if(!next||next.scope!==scopeRef.current)return;
-      setUsedToday(readDailyUsage());
-      if(next.limit){setLimitNotice(true);setEnabled(false);try{window.localStorage.setItem(STORAGE_KEY,"0");}catch{}return;}
-      if(next.phase==="plan"){setCollapsed(false);setLimitNotice(false);}
+      if(next.phase==="plan")setCollapsed(false);
       setSession(prev=>prev && prev.startedAt>next.startedAt?prev:next);
     }
     window.addEventListener(EVENT,receive);
@@ -122,15 +85,8 @@ export function DeepResearchAddon({scope}:{scope:string}) {
   },[]);
   const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
 
-  const isPro = isUserProStatus();
-  const remaining = Math.max(0, FREE_DAILY_LIMIT - usedToday);
-
   const toggleEnabled = () => {
-    if (!enabled && !isUserProStatus() && readDailyUsage() >= FREE_DAILY_LIMIT) {
-      setLimitNotice(true);
-      return;
-    }
-    setLimitNotice(false);
+    if (!requestAccess()) return;
     setEnabled((prev) => {
       const next = !prev;
       try {
@@ -188,43 +144,10 @@ export function DeepResearchAddon({scope}:{scope:string}) {
     return () => observer.disconnect();
   }, []);
 
-  const [uiLang, setUiLang] = useState<"ru" | "en">(() => {
-    if (typeof window === "undefined") return "en";
-    try {
-      const saved = (window.localStorage.getItem("igseek:lang") || document.documentElement.lang || "en").toLowerCase();
-      return saved.startsWith("ru") ? "ru" : "en";
-    } catch {
-      return "en";
-    }
-  });
-
-  useEffect(() => {
-    const syncLang = () => {
-      try {
-        const saved = (window.localStorage.getItem("igseek:lang") || document.documentElement.lang || "en").toLowerCase();
-        setUiLang(saved.startsWith("ru") ? "ru" : "en");
-      } catch {
-        // ignore
-      }
-    };
-    window.addEventListener("igseek:lang-change", syncLang);
-    window.addEventListener("storage", syncLang);
-    return () => {
-      window.removeEventListener("igseek:lang-change", syncLang);
-      window.removeEventListener("storage", syncLang);
-    };
-  }, []);
-
-  const isRu = uiLang === "ru";
-  const baseResearchName = isRu ? "Исследование" : "Deep Research";
-  const onWord = isRu ? "вкл" : "on";
-  const researchLabel = isPro
-    ? enabled
-      ? `${baseResearchName} (${onWord} · ∞)`
-      : `${baseResearchName} (∞)`
-    : enabled
-      ? `${baseResearchName} (${onWord} · ${remaining}/${FREE_DAILY_LIMIT})`
-      : `${baseResearchName} (${remaining}/${FREE_DAILY_LIMIT})`;
+  const isRu = lang==="ru";
+  const researchName = {ru:"Глубокое исследование",en:"Deep Research",es:"Investigación profunda",fr:"Recherche approfondie",ar:"البحث المتعمق"}[lang];
+  const badge=toolTierBadge("deep_research") || "Pro";
+  const researchLabel = plan==="free" ? researchName+" · "+tierNotice(lang,badge) : researchName;
 
   return (
     <>
@@ -233,70 +156,20 @@ export function DeepResearchAddon({scope}:{scope:string}) {
         createPortal(
           <button
             type="button"
-            onClick={toggleEnabled}
+            onClick={e=>{ if(plan==="free")e.stopPropagation();toggleEnabled(); }}
             aria-label={researchLabel}
             aria-pressed={enabled}
-            title={
-              isPro
-                ? isRu
-                  ? "Глубокое исследование (Pro — безлимит)"
-                  : "Deep Research (Pro — unlimited)"
-                : isRu
-                  ? `Глубокое исследование: осталось ${remaining} из ${FREE_DAILY_LIMIT} сегодня`
-                  : `Deep Research: ${remaining} of ${FREE_DAILY_LIMIT} left today`
-            }
+            title={researchLabel}
             className={`inline-flex items-center transition-colors ${
               enabled ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <TelescopeIcon size={21} className={enabled ? "text-primary" : ""} />{menuHost.hasAttribute("data-research-menu") && (
-              <><span>{researchLabel}</span>{enabled && <Check size={18} aria-hidden="true" />}</>
+              <><span>{researchName}</span><small className="ig-minimum-plan">{badge}</small>{enabled && <Check size={18} aria-hidden="true" />}</>
             )}
           </button>,
           menuHost,
         )}
-
-      {/* Daily limit reached banner for Free users */}
-      {limitNotice && !isPro && (
-        <div
-          className="ig-dr-card fixed bottom-28 left-1/2 z-40 flex w-[min(92vw,460px)] -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-border/80 bg-background/95 p-3.5 shadow-2xl backdrop-blur-xl"
-          role="alert"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-              <TelescopeIcon size={16} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-foreground">
-                Лимит глубокого исследования исчерпан ({FREE_DAILY_LIMIT}/{FREE_DAILY_LIMIT} в день)
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                На тарифе Pro глубокое исследование доступно без ограничений.
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setLimitNotice(false);
-                window.dispatchEvent(new CustomEvent("igseek:open-subscription"));
-              }}
-              className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
-            >
-              Pro
-            </button>
-            <button
-              type="button"
-              onClick={() => setLimitNotice(false)}
-              className="rounded-lg px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent"
-              aria-label={isRu ? "Закрыть" : "Close"}
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Animated Deep Research progress card floating cleanly in the chat viewport */}
       {session && (

@@ -2,7 +2,7 @@ import { resolveEffectiveUserTier } from "../../lib/subscription-server";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import {
-  createMemory,
+  createMemory, MemoryCapacityError,
   deleteMemory,
   getUserFromToken,
   listAllMemories,
@@ -92,14 +92,16 @@ export async function handleMemoryRequest(request: Request): Promise<Response> {
           attachment: body.attachment,
         });
       } else {
+        const {tier} = await resolveEffectiveUserTier(authed, request.headers.get("x-igseek-sub-proof"), {readOnly: true}).catch(()=>({tier:"free" as const}));
         await createMemory(authed.id, authed.token, {
           content: body.content,
           kind: body.kind || "other",
           attachment: body.attachment,
-        });
+        }, tier);
       }
     } catch (err: any) {
       const status = err?.status === 401 || err?.status === 403 ? err.status : 500;
+      if (err instanceof MemoryCapacityError) return jsonResponse({error:err.message,code:err.code},err.status);
       console.error("Firestore memory save error", err);
       return jsonResponse({ error: sanitizeErrorForUser(err?.message, "Failed to save IGseek memory") }, status);
     }

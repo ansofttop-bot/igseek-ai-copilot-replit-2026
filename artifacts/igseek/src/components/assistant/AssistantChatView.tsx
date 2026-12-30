@@ -1,6 +1,8 @@
+import {admitTool,displayToolPlan} from "@/lib/tool-tier-ui";
 import { hasDeviceBridge } from "@/lib/device";
 import { phoneIntent, phoneOnly, phonePrefix } from "@/lib/phone-apps";
 import { runPhoneTurn } from "@/lib/phone-app-client";
+import { actionBudgetText, type ActionBudget } from "@/lib/phone-action-budget";
 import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
@@ -130,6 +132,7 @@ type AssistantChatMessage = {
   artifacts?: Artifact[];
   sourceTurn?: boolean;
   phoneTurn?: boolean;
+  phoneBudget?: ActionBudget;
   actionTurn?: true; // An isolated conversational handoff; neither payload nor turn is persisted.
   sourceNames?: string[];
   stopped?: boolean;
@@ -246,6 +249,10 @@ function AssistantThreadView({
   };
   const localKey = transcriptKey(uid, threadId);
   const isEn = lang === "en";
+  const displayPlan=displayToolPlan(isGuest || !uid, isPro, isUltra);
+  const requireTool=useCallback((feature:string)=>admitTool(displayPlan,feature,lang,notice=>{
+    toast.info(notice);onOpenPro();
+  }),[displayPlan,lang,onOpenPro]);
   const assistantDisplayName = useAssistantDisplayName(isGuest ? null : uid);
   const t = useT();
   const [workspaceTab, setWorkspaceTab] = useState<AssistantPanelTab | null>(null);
@@ -253,7 +260,7 @@ function AssistantThreadView({
   const senseTrigger = useRef<HTMLButtonElement | null>(null);
   const [senseScope, setSenseScope] = useState<string | null>(null);
   const routeScope = useRouterState({ select: state => state.location.href });
-  const localToolScope=JSON.stringify([uid,isGuest,threadId,routeScope]);
+  const localToolScope=JSON.stringify([uid,isGuest,threadId,routeScope,displayPlan]);
   const [localLaunch,setLocalLaunch]=useState<{scope:string;tool:LocalFeature;request:string}|null>(null);
   const localTool=localLaunch?.scope===localToolScope?localLaunch:null;
   useEffect(()=>{setLocalLaunch(cur=>cur?.scope===localToolScope?cur:null);},[localToolScope]);
@@ -460,7 +467,8 @@ function AssistantThreadView({
       }
     } catch {}
     if(!token) return {ok:false,code:"browser_auth_required"};
-    const r=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({...values,threadId}),keepalive});
+    const proof=getStoredSubscriptionProof(uid);
+    const r=await fetch("/api/browser-control",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token,...(proof?{"x-igseek-sub-proof":proof}:{})},body:JSON.stringify({...values,threadId}),keepalive});
     const body=await r.json().catch(()=>({}));
     if(!r.ok||body.ok!==true) return {ok:false,code:body.code};
     const preview=readBrowserPreview(JSON.stringify(body.preview));
@@ -475,6 +483,7 @@ function AssistantThreadView({
   const [githubRequest, setGithubRequest] = useState("");
   useEffect(() => setGithubRequest(""), [uid]);
   const openLocalTool=useCallback((tool:LocalFeature,request="")=>{
+    if(!requireTool(tool))return;
     if(streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current)return;
     if(sources.length || reference){
       if(tool==="canon"){toast.info(isEn?"Remove attached sources and the reference first; select excerpts inside Canon.":"Сначала уберите источники и опору. Фрагменты выбираются внутри Canon.");return;}
@@ -483,7 +492,7 @@ function AssistantThreadView({
     }
     dismissChatKeyboard(inputRef.current);
     setInput("");setLocalLaunch({scope:localToolScope,tool,request:tool==="canon"?request.slice(0,600):""});
-  },[streaming,backgroundPending,sources.length,reference,isEn,localToolScope]);
+  },[streaming,backgroundPending,sources.length,reference,isEn,localToolScope,requireTool]);
   const sendMessage = useCallback(
     async (overridePrompt?: string, retryId?: string) => {
       const text = (overridePrompt ?? input).trim();
@@ -519,6 +528,9 @@ function AssistantThreadView({
       // Only a fresh, explicit natural-language action, with no reference or files,
       // opts into the isolated selected-model native tool route. No background replay.
       const requestedAction=!phone&&!guided&&!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
+      const paidFeature=guided?"guided":explicitCast?"cast":featureIntent==="audit"?"audit_document":
+        requestedAction && requestedAction!=="live-formula"?"advanced_assistant":null;
+      if(paidFeature && !requireTool(paidFeature))return;
       const actionOwner=requestedAction?auth.currentUser:null;
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
       if (!phone && !guided && !explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
@@ -594,12 +606,15 @@ function AssistantThreadView({
               setFoxDetail(detail);
               setMessages(prev => prev.map(m => m.id === assistantId ? {...m, content:detail} : m));
             },
+            budget: phoneBudget => {
+              if (current()) setMessages(prev => prev.map(m => m.id === assistantId ? {...m, phoneBudget} : m));
+            },
             plan: async (screen, signal) => {
               const token = await owner!.getIdToken();
               signal.throwIfAborted();
               if (!current()) throw Error("Session changed");
               const proof = getStoredSubscriptionProof(uid!);
-              const response = await fetch("/api/chat?purpose=phone-apps", {
+              return fetch("/api/chat?purpose=phone-apps", {
                 method:"POST", cache:"no-store", credentials:"same-origin", redirect:"error", signal,
                 headers:{"content-type":"application/json", authorization:"Bearer " + token,
                   ...(proof ? {"x-igseek-sub-proof":proof} : {})},
@@ -607,8 +622,6 @@ function AssistantThreadView({
                   model:model === "chat" || model === "f1" ? model : "instinct", effort:isPro ? effort : "low",
                   ...(isUltra && ultraModel ? {ultraModel} : {})}),
               });
-              if (!response.ok) throw Error("Phone analysis unavailable");
-              return response.json();
             },
           });
           if (controller.signal.aborted || active.current?.controller !== controller) return;
@@ -991,7 +1004,7 @@ function AssistantThreadView({
         }
       }
     },
-    [openLocalTool,localTool,input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, freedomSelected, t, routeScope, jumpToLatest, assistantAppearance],
+    [requireTool,openLocalTool,localTool,input, sources, streaming, backgroundPending, messages, reference, referenceAvailable, referenceReplyId, invalidReferencePrompt, uid, threadId, history, model, isPro, effort, isEn, isGuest, onRequireAuth, isUltra, ultraModel, freedomSelected, t, routeScope, jumpToLatest, assistantAppearance],
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
@@ -1105,6 +1118,7 @@ function AssistantThreadView({
   // device-only tools usable offline and never invents a model turn or a result.
   const manualAvailable=decisionIdle&&!reference&&!githubRequest&&!currentAction;
   const openInlineManually=(action:AssistantConversationAction["action"])=>{
+    if(action!=="live-formula" && !requireTool("advanced_assistant"))return;
     if(!manualAvailable||actionRef.current||active.current||manualActiveRef.current)return;
     if(!uid||isGuest||auth.currentUser?.uid!==uid||auth.currentUser.isAnonymous){onRequireAuth();return;}
     const slot:InlineAction={scope:routeScope,owner:uid,origin:"manual",action:{id:"manual_"+crypto.randomUUID(),action}};
@@ -1218,7 +1232,9 @@ function AssistantThreadView({
                   </div>
                 )}
                 {m.phoneTurn && m.role === "assistant" && <div role="status" className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Smartphone aria-hidden="true" size={14} />{isEn ? "IGseek Action · not saved" : "IGseek Action · без сохранения"}
+                  <Smartphone aria-hidden="true" size={14} /><span>IGseek Action · {isEn ? "not saved" : "без сохранения"}
+                    {m.phoneBudget && <span className="block">{actionBudgetText(m.phoneBudget, isEn)}</span>}
+                  </span>
                 </div>}
                 {m.role==="assistant"&&currentAction?.assistantId===m.id&&!m.pending&&!m.stopped&&!m.error&&
                   <div key={currentAction.action.id} className="mt-2 w-full min-w-0">{inlineTool(currentAction)}</div>}
@@ -1238,7 +1254,7 @@ function AssistantThreadView({
                     {m.artifacts.map(a => <ArtifactCard key={a.id} messageId={m.id} artifact={a} t={t} archiveOwner={castContext.ownerId} castContext={castContext} />)}
                   </div>
                 ) : null}
-                {m.role === "assistant" && !m.actionTurn && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id} en={isEn} />}
+                {m.role === "assistant" && !m.actionTurn && !!m.content && !isMsgStreaming && !m.pending && !m.stopped && !m.error && (!m.backgroundStatus || m.backgroundStatus === "complete") && <AssistantSlideStudio key={m.id+":"+displayPlan} en={isEn} admit={()=>requireTool("presentation")} />}
                 {m.sourceNames?.length ? <p className="mt-1 max-w-[88%] break-all text-xs text-muted-foreground">{isEn ? "Sources: " : "Источники: "}{m.sourceNames.join(", ")}</p> : null}
                 {m.error && <p role="alert" className="mt-1 text-sm text-destructive">{m.error}</p>}
                 {m.role === "assistant" && !isMsgStreaming && (m.content || m.error || m.stopped) && (
@@ -1347,6 +1363,7 @@ function AssistantThreadView({
           stop={stopStreaming}
           model={modelDisplayName}
           choose={() => onOpenModel?.()}
+          admit={requireTool}
           plugins={[
             {
               icon: Smartphone, label: "IGseek Action",
@@ -1358,18 +1375,18 @@ function AssistantThreadView({
                 requestAnimationFrame(() => inputRef.current?.focus({preventScroll:true}));
               },
             },
-            {icon:NotebookPen,label:"IGseek Canon",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("canon")},
-            {icon:Paperclip,label:"IGseek Twin",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("twin")},
-            {icon:ChartNoAxesCombined,label:isEn?"Open Living conclusion":"Открыть Живой вывод",disabled:!manualAvailable,run:()=>openInlineManually("living-conclusion")},
-            {icon:ListChecks,label:isEn?"Open Decision Inbox":"Открыть Разбор намерения",disabled:!manualAvailable,run:()=>openInlineManually("decision-inbox")},
+            {icon:NotebookPen,feature:"canon", label:"IGseek Canon",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("canon")},
+            {icon:Paperclip,feature:"twin", label:"IGseek Twin",disabled:streaming||Boolean(backgroundPending)||Boolean(currentAction)||manualActive,run:()=>openLocalTool("twin")},
+            {icon:ChartNoAxesCombined,feature:"advanced_assistant", label:isEn?"Open Living conclusion":"Открыть Живой вывод",disabled:!manualAvailable,run:()=>openInlineManually("living-conclusion")},
+            {icon:ListChecks,feature:"advanced_assistant", label:isEn?"Open Decision Inbox":"Открыть Разбор намерения",disabled:!manualAvailable,run:()=>openInlineManually("decision-inbox")},
             {icon:Calculator,label:isEn?"Open Live Formula":"Открыть Живую формулу",disabled:!manualAvailable,run:()=>openInlineManually("live-formula")},
-            {icon:Play,label:isEn?"Open file task":"Открыть задачу по файлам",disabled:!manualAvailable,run:()=>openInlineManually("run-task")},
-            {icon:NotebookPen,label:isEn?"Open conversation brief":"Открыть памятку диалога",disabled:!manualAvailable,run:()=>openInlineManually("brief")},
-            {icon:Paperclip,label:isEn?"Select sources in chat":"Выбрать источники в чате",disabled:!manualAvailable,run:()=>openInlineManually("sources")},
+            {icon:Play,feature:"advanced_assistant", label:isEn?"Open file task":"Открыть задачу по файлам",disabled:!manualAvailable,run:()=>openInlineManually("run-task")},
+            {icon:NotebookPen,feature:"advanced_assistant", label:isEn?"Open conversation brief":"Открыть памятку диалога",disabled:!manualAvailable,run:()=>openInlineManually("brief")},
+            {icon:Paperclip,feature:"advanced_assistant", label:isEn?"Select sources in chat":"Выбрать источники в чате",disabled:!manualAvailable,run:()=>openInlineManually("sources")},
             { icon: Globe, label: "GitHub", disabled:Boolean(reference), run: () => isGuest || !uid ? onRequireAuth() : setGithubRequest("GitHub") },
             {
               icon: Terminal,
-              label: isEn ? "Debian Terminal" : "Терминал Debian",
+              feature:"debian_terminal", label: isEn ? "Debian Terminal" : "Терминал Debian",
               disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Run in Debian terminal: " : "Выполни в терминале Debian: "));
@@ -1378,7 +1395,7 @@ function AssistantThreadView({
             },
             {
               icon: Globe,
-              label: isEn ? "Agent Browser" : "Браузер агента",
+              feature:"debian_browser", label: isEn ? "Agent Browser" : "Браузер агента",
               disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Open in the browser, show a screenshot and summarize: " : "Открой в браузере, покажи снимок и кратко опиши: "));
@@ -1387,7 +1404,7 @@ function AssistantThreadView({
             },
             {
               icon: Film,
-              label: isEn ? "Vector animation" : "Векторная анимация",
+              feature:"create_vector_animation", label: isEn ? "Vector animation" : "Векторная анимация",
               disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Create an interactive vector animation: " : "Создай интерактивную векторную анимацию: "));
@@ -1396,7 +1413,7 @@ function AssistantThreadView({
             },
             {
               icon: Users,
-              label: isEn ? "Spawn Subagent" : "Запустить субагента",
+              feature:"spawn_subagent", label: isEn ? "Spawn Subagent" : "Запустить субагента",
               disabled:Boolean(reference),
               run: () => {
                 setInput((prev) => (prev.trim() ? prev : isEn ? "Spawn subagents to handle: " : "Запусти субагентов для задачи: "));

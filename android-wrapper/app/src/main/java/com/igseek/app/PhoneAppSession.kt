@@ -28,6 +28,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     private var frame = ""
     private var steps = 0
     private var lastAction = ""
+    private var quotaLabel = ""
     private val onLock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) close()
@@ -51,6 +52,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         label = ""
         steps = 0
         lastAction = ""
+        quotaLabel = ""
         runCatching { notify?.invoke(status, text) }
     }
 
@@ -78,7 +80,21 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 }.onFailure { close("error") }
             }
             "phoneStop" -> {
-                if (session == key) close()
+                if (session == key) {
+                    // Only display local, fixed copy. Cancel pending execution first. Old web
+                    // clients emit no notice and still close immediately.
+                    val notice = when (data.optString("notice")) {
+                        "daily" -> "Время на сегодня закончилось. Лимит обновится в 00:00 UTC."
+                        "unavailable" -> "Анализ экрана недоступен. Подробнее в IGseek."
+                        else -> null
+                    }
+                    val access = service
+                    if (notice != null && pending != null && access != null) {
+                        pending = null
+                        frame = ""
+                        access.show(this, "IGseek Action", notice, "В IGseek") { finish("cancelled", "") }
+                    } else close()
+                }
                 respond("ok", "")
             }
             "phoneStep" -> {
@@ -87,6 +103,16 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                     return respond("stale", "")
                 pending = null
                 frame = ""
+                // Read-only, settled snapshot for display. Native never grants an AI step
+                // from this value; the server authorizes and meters every model call.
+                val quota = data.optJSONObject("quota")
+                quotaLabel = when (quota?.optString("tier")) {
+                    "ultra" -> "Ultra · без суточного лимита"
+                    "free", "pro" -> quota?.optInt("remainingSeconds", -1)?.takeIf { it in 0..86400 }?.let {
+                        "Осталось на сегодня: ${it / 60} мин ${it % 60} с"
+                    }.orEmpty()
+                    else -> ""
+                }
                 val valid = runCatching { propose(data.getJSONObject("proposal"), snapshot) }.getOrDefault(false)
                 if (!valid) close("invalid")
                 respond(if (valid) "ok" else "invalid", "")
@@ -139,7 +165,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         val builder = AlertDialog.Builder(activity)
             .setTitle("IGseek Action · $label")
             .setMessage(component.packageName + "\n\n" + goal +
-                "\n\n«Открыть» только запускает приложение. «С ассистентом» позволяет проверить и передать модели текст и кнопки экрана. Каждое действие требует подтверждения.")
+                "\n\n«Открыть» только запускает приложение. «С ассистентом» позволяет проверить и передать модели текст и кнопки экрана. Каждое действие требует подтверждения. В лимит входит только анализ модели, не ожидание ответа от вас.")
             .setNegativeButton("Отмена") { _, _ -> close() }
             .setPositiveButton("Открыть") { _, _ ->
                 if (current == session) launch(component, null)
@@ -209,10 +235,11 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
 
     private fun propose(json: JSONObject, screen: PhoneScreen): Boolean {
         val access = service ?: return false
+        val quotaNote = if (quotaLabel.isEmpty()) "" else "\n\n$quotaLabel"
         if (json.optString("op") == "answer") {
             val answer = json.opt("text") as? String ?: return false
             if (answer.isBlank() || answer.length > 2000 || json.length() != 2) return false
-            access.show(this, "Ответ IGseek Action · $label", answer, "В IGseek") { finish("answer", answer) }
+            access.show(this, "Ответ IGseek Action · $label", answer + quotaNote, "В IGseek") { finish("answer", answer) }
             return true
         }
         val step = PhoneAction.parse(json, screen, goal) ?: return false
@@ -223,7 +250,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
             "backward" -> "Прокрутить назад"
             else -> "Заменить текст на «" + step.text + "» в поле"
         } + " «" + row.describe() + "» (№ " + (step.id + 1) + ")"
-        access.show(this, "IGseek Action · Подтвердите шаг в $label", detail, "Выполнить") {
+        access.show(this, "IGseek Action · Подтвердите шаг в $label", detail + quotaNote, "Выполнить") {
             val fresh = access.screen(this, step.id)
             val node = fresh?.second
             if (fresh?.first != screen || node == null || !node.refresh() ||

@@ -1,16 +1,18 @@
 import { deviceRequest, hasDeviceBridge } from "./device.ts";
 import { phoneFrame, phoneOnly, phoneProposal, type PhoneFrame } from "./phone-apps.ts";
+import { PhonePlanError, phonePlanError, readActionBudget, type ActionBudget } from "./phone-action-budget.ts";
 
 type PhoneTurn = {
   goal: string; en: boolean; signal: AbortSignal;
   current: () => boolean;
   status: (text: string) => void;
-  plan: (screen: PhoneFrame, signal: AbortSignal) => Promise<unknown>;
+  budget?: (value: ActionBudget | undefined) => void;
+  plan: (screen: PhoneFrame, signal: AbortSignal) => Promise<Response>;
 };
 
 // The long-lived request belongs to one WebView document. Native UI is the only source of
 // approved screen frames. A model proposal never counts as an execution receipt.
-export async function runPhoneTurn({goal, en, signal, current, status, plan}: PhoneTurn): Promise<string> {
+export async function runPhoneTurn({goal, en, signal, current, status, budget, plan}: PhoneTurn): Promise<string> {
   if (!hasDeviceBridge()) return phoneOnly(en);
   const say = (ru: string, english: string) => en ? english : ru;
   if (goal.length > 1600) throw Error(say("Сократите запрос до 1600 символов.", "Shorten your request to 1,600 characters."));
@@ -22,7 +24,7 @@ export async function runPhoneTurn({goal, en, signal, current, status, plan}: Ph
     deviceRequest("phoneStop", {session});
   };
   const failed = say("Не удалось получить безопасный шаг. Сеанс закрыт.", "Could not get a valid step. Session closed.");
-  let failure = false;
+  let failure: Error | undefined;
   let waiting = false;
   let lastFrame = "";
   const check = () => {
@@ -36,10 +38,16 @@ export async function runPhoneTurn({goal, en, signal, current, status, plan}: Ph
     waiting = true;
     lastFrame = screen.frame;
     status(say("Анализирую выбранный экран…", "Reviewing the selected screen…"));
-    const proposal = phoneProposal(await plan(screen, requests.signal), screen, goal);
+    const response = await plan(screen, requests.signal);
+    check();
+    if (!response.ok) throw await phonePlanError(response, en);
+    const snapshot = readActionBudget(response.headers);
+    const proposal = phoneProposal(await response.json(), screen, goal);
     check();
     if (!proposal) throw Error("Invalid step");
-    const ack = await deviceRequest("phoneStep", {session, frame: screen.frame, proposal}).result;
+    if (snapshot) budget?.(snapshot);
+    const ack = await deviceRequest("phoneStep", {session, frame: screen.frame, proposal,
+      ...(snapshot ? {quota:snapshot} : {})}).result;
     check();
     if (ack.status !== "ok") throw Error("Step rejected");
     waiting = false;
@@ -51,12 +59,22 @@ export async function runPhoneTurn({goal, en, signal, current, status, plan}: Ph
   try {
     status(say("Выберите приложение на телефоне.", "Choose an app on your phone."));
     const reply = await deviceRequest("phoneStart", {session, goal}, packet => {
-      void onScreen(packet).catch(() => {
-        if (!requests.signal.aborted) { failure = true; stop(); }
+      void onScreen(packet).catch(err => {
+        if (requests.signal.aborted) return;
+        failure = err instanceof PhonePlanError ? err : Error(failed);
+        if (err instanceof PhonePlanError && current()) {
+          budget?.(undefined);
+          status(err.message);
+        }
+        requests.abort();
+        // New APKs show this allowlisted notice on the native panel before returning.
+        // Old APKs still close the session and show the same outcome in the Assistant.
+        deviceRequest("phoneStop", {session, ...(err instanceof PhonePlanError ? {notice:err.notice} : {})});
       });
     }).result;
     signal.throwIfAborted();
-    if (failure || !current()) throw Error(failed);
+    if (!current()) throw Error(failed);
+    if (failure) throw failure;
     switch (reply.status) {
       case "unsupported": return say("Обновите Android-приложение IGseek AI.", "Update the IGseek AI Android app.");
       case "setup": return say("Включите «IGseek Action» в специальных возможностях Android и повторите запрос.", "Enable IGseek Action in Android Accessibility and ask again.");

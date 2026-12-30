@@ -1,3 +1,4 @@
+import { getStoredSubscriptionProof } from "@/lib/subscription-client";
 import { auth } from "@/lib/firebase";
 import { recognitionText } from "@/lib/speech-locale";
 import { hasDeviceBridge } from "@/lib/device";
@@ -283,14 +284,16 @@ export function useVoiceInput({
         void (async () => {
           try {
             const audioBase64 = await blobToBase64(blob);
-            const token = await auth.currentUser?.getIdToken();
-            if (!token) {
+            const user=auth.currentUser;
+            const token = await user?.getIdToken();
+            if (!token || !user || auth.currentUser?.uid!==user.uid) {
               toast.error(tRef.current("Sign in to transcribe recordings."));
               return;
             }
+            const proof=getStoredSubscriptionProof(user.uid);
             const res = await fetch("/api/transcribe", {
               method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(proof?{"x-igseek-sub-proof":proof}:{}) },
               body: JSON.stringify({
                 audioBase64,
                 mimeType: recordedMime,

@@ -1,3 +1,5 @@
+import {admitTool,displayToolPlan,tierNotice} from "@/lib/tool-tier-ui";
+import {interactiveFeatureIntent} from "@/lib/interactive-feature-intent";
 import { CreatorPersonalizationContext, useVerifiedCreatorPersonalization } from "@/components/creator/CreatorCustomization";
 import { TabRecommendationCard } from "@/components/workspace/TabRecommendationCard";
 import { readTabRecommendation, type TabRecommendation } from "@/lib/tab-recommendation";
@@ -713,7 +715,9 @@ function Index() {
     window.addEventListener("igseek:open-subscription", onOpenSub);
     return () => window.removeEventListener("igseek:open-subscription", onOpenSub);
   }, []);
-  const [subscriptionState, setSubscriptionState] = useState<ClientSubscriptionState>(DEFAULT_FREE_SUBSCRIPTION);
+  const [subscriptionSnapshot, setSubscriptionSnapshot] = useState<{uid:string|null;state:ClientSubscriptionState}>({uid:null,state:DEFAULT_FREE_SUBSCRIPTION});
+  const subscriptionState=subscriptionSnapshot.uid===user?.id && !isGuest
+    ? subscriptionSnapshot.state : DEFAULT_FREE_SUBSCRIPTION;
   const [showRegProOffer, setShowRegProOffer] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryPulse, setMemoryPulse] = useState(0);
@@ -810,6 +814,10 @@ function Index() {
   const [needsAccentOnboarding, setNeedsAccentOnboarding] = useState(false);
   const pendingOnboardingUidRef = useRef<string | null>(null);
   const [lang, setLang] = useState<LangCode>(readStoredLang);
+  const displayPlan=displayToolPlan(!user || isGuest,subscriptionState.isPro,Boolean(subscriptionState.isUltra));
+  const requireTool=(feature:string)=>admitTool(displayPlan,feature,lang,notice=>{
+    toast.info(notice);openProfileTab("subscription");
+  });
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
   const [modelChoice, setModelChoice] = useState(() => {
@@ -1182,7 +1190,7 @@ function Index() {
   };
 
   const applySubscriptionState = (next: ClientSubscriptionState, uid?: string | null) => {
-    setSubscriptionState(next);
+    setSubscriptionSnapshot({uid:uid??null,state:next});
     if (uid) {
       setUserProStatus(uid, Boolean(next.isPro));
       saveCachedSubscription(uid, next);
@@ -1200,7 +1208,7 @@ function Index() {
 
   useEffect(() => {
     if (!user || isGuest || user.id === GUEST_ID || user.id.startsWith("local_")) {
-      setSubscriptionState(DEFAULT_FREE_SUBSCRIPTION);
+      setSubscriptionSnapshot({uid:user?.id??null,state:DEFAULT_FREE_SUBSCRIPTION});
       if (user?.id) setUserProStatus(user.id, false);
       return;
     }
@@ -2238,12 +2246,12 @@ function Index() {
   const [composerLongTextOpen, setComposerLongTextOpen] = useState(false);
   const removeAttachment = (id: string) => setAttachments((prev) => prev.filter((a) => a.id !== id));
 
-  const chatToolScope=JSON.stringify([user?.id,isGuest,tab,activeChatId,welcomeVisit,selectionGeneration]);
+  const chatToolScope=JSON.stringify([user?.id,isGuest,tab,activeChatId,welcomeVisit,selectionGeneration,displayPlan]);
   const [chatTool,setChatTool]=useState<{scope:string;tool:LocalFeature;request:string}|null>(null);
   const localChatTool=tab==="chat" && chatTool?.scope===chatToolScope ? chatTool : null;
   useEffect(()=>{setChatTool(cur=>cur?.scope===chatToolScope?cur:null);},[chatToolScope]);
   const openChatTool=(tool:LocalFeature, request="")=>{
-    if(tab!=="chat" || isSending || isLocked)return;
+    if(tab!=="chat" || isSending || isLocked || !requireTool(tool))return;
     if(attachments.length) {
       if(tool==="canon"){toast.info(lang==="ru"?"Сначала удалите вложения. Источники выбираются внутри Canon.":"Remove attachments first. Sources are selected in Canon.");return;}
       setAttachments([]);
@@ -2784,7 +2792,7 @@ function Index() {
       ));
       const castPrompt = filteredHistory.findLast(m => m.role === "user")?.content || "";
       const explicitCast = !sentAttachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
-        !researchEnabled() && isCastText(castPrompt, CAST_LIMITS.topic) && castIntent(castPrompt) === "explicit";
+        !(displayPlan!=="free" && researchEnabled()) && isCastText(castPrompt, CAST_LIMITS.topic) && castIntent(castPrompt) === "explicit";
       let previousGeneratedImage: { dataUrl: string; messageIndex: number } | undefined;
       for (let i = filteredHistory.length - 1; i >= 0; i -= 1) {
         const imgs = filteredHistory[i].images;
@@ -2914,7 +2922,7 @@ function Index() {
       // Binary generation and local workspace-file transfer have their own
       // foreground handlers. Never lose a large binary on a background write.
       const compoundTurn=Boolean(compoundToolIntent(lastPrompt));
-      const deepResearch=researchEnabled()&&!compoundTurn;
+      const deepResearch=displayPlan!=="free"&&researchEnabled()&&!compoundTurn;
       const canBackground=Boolean(!compoundTurn&&!explicitCast&&!deepResearch&&chatId&&user&&!isGuest&&!user.id.startsWith("local_")&&accessToken&&!regenMeta&&
         !sentAttachments.length&&!/\b(?:video|zip|download|image)\b|(?:видео|архив|скачай|картинк|фотограф|изображени)/i.test(lastPrompt));
       const runStreamAttempt = async () => {
@@ -3543,12 +3551,15 @@ function Index() {
     if (isLocked) { setProfileOpen(true); return; }
 
     const guided=isGuidedRequest(trimmed);
-    if(guided && (attachments.length || webSearch || researchEnabled() || (councilMode && subscriptionState.isPro))){
+    if(guided && !requireTool("guided"))return;
+    if(interactiveFeatureIntent(trimmed)==="audit" && !requireTool("audit_document"))return;
+    if(guided && (attachments.length || webSearch || (displayPlan!=="free" && researchEnabled()) || (councilMode && subscriptionState.isPro))){
       toast.info(lang==="ru"?"Для развилки отправьте цель без вложений и других режимов.":"Start a decision rewind without attachments or other modes.");return;
     }
     if(guided && guidedGoal(trimmed) && !verifiedOwner){requireSpaceAuth();return;}
     const setupCast = !attachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
-      !researchEnabled() && isCastText(trimmed, CAST_LIMITS.topic) && castIntent(trimmed) === "explicit";
+      !(displayPlan!=="free" && researchEnabled()) && isCastText(trimmed, CAST_LIMITS.topic) && castIntent(trimmed) === "explicit";
+    if(setupCast && !requireTool("cast"))return;
     if (!guided && !setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
       if (!user || isGuest) { setAuthOpen(true); return; }
       dismissChatKeyboard(composerRef.current);
@@ -3777,7 +3788,7 @@ function Index() {
   // Playbook runs are ephemeral and scoped to the current account and chat.
   // Mounting, editing and accepting never call the provider; only Run does.
   const [playbook, setPlaybook] = useState<{owner:string; chat:string|null} | null>(null);
-  const playbookInScope = !!playbook && playbook.owner===user?.id && playbook.chat===activeChatId && tab==="chat" && !isSending && !isLocked;
+  const playbookInScope = displayPlan!=="free" && !!playbook && playbook.owner===user?.id && playbook.chat===activeChatId && tab==="chat" && !isSending && !isLocked;
   useEffect(() => {if (playbook && !playbookInScope) setPlaybook(null);}, [playbook,playbookInScope]);
   const playbookFreeBasic = !!playbook && playbookInScope && !isGuest && subscriptionState.plan==="free" &&
     !subscriptionState.isPro && !subscriptionState.isUltra && !subscriptionState.proof && !ultraModel &&
@@ -3809,12 +3820,13 @@ function Index() {
     if (!user || !activeChatId || tab!=="chat" || isSending || isLocked) return;
     const i=messages.findIndex(m=>m.id===id), a=messages[i], q=messages[i-1];
     if (!a || !q || streamingMsgIds.has(a.id) || !isRevisionMessage(q,"user") || !isRevisionMessage(a,"assistant")) return;
+    if (!requireTool("revision")) return;
     revisionTrigger.current=trigger;
     setRevisionSource({owner:user.id,chat:activeChatId,id:a.id,qid:q.id,question:q.content,original:a.content});
   };
   const openRevision = useCallback((id:string,trigger:HTMLButtonElement)=>openRevisionRef.current(id,trigger),[]);
   const revisionIndex=revisionSource?messages.findIndex(m=>m.id===revisionSource.id):-1;
-  const revisionInScope=!!revisionSource && revisionSource.owner===user?.id && revisionSource.chat===activeChatId && tab==="chat" && !isSending && !isLocked &&
+  const revisionInScope=displayPlan!=="free" && !!revisionSource && revisionSource.owner===user?.id && revisionSource.chat===activeChatId && tab==="chat" && !isSending && !isLocked &&
     revisionIndex>0 && messages[revisionIndex-1].id===revisionSource.qid && messages[revisionIndex-1].content===revisionSource.question &&
     messages[revisionIndex].content===revisionSource.original && isRevisionMessage(messages[revisionIndex-1],"user") && isRevisionMessage(messages[revisionIndex],"assistant");
   useEffect(()=>{ if (revisionSource && !revisionInScope) setRevisionSource(null); },[revisionSource,revisionInScope]);
@@ -4202,6 +4214,7 @@ function Index() {
   const go = (target: Destination) => {
     setMobileNavOpen(false);
     setSettingsOpen(false);
+    if((target==="video" && !requireTool("video")) || (target==="wave" && !requireTool("voice")))return;
     switch (target) {
       case "settings":
         setLangOpen(false);
@@ -4567,7 +4580,7 @@ function Index() {
       <EditDestinationDialog open={Boolean(editChoice && editChoice.owner===user.id && editChoice.chat===activeChatId && tab==="chat")}
         ru={lang==="ru"} following={editChoice?.tail.length??0} busy={forkBusy} error={forkError}
         onClose={()=>{if(!forkLock.current)setEditChoice(null);}} onBranch={()=>void submitEditDestination(true)} onReplace={()=>void submitEditDestination(false)} />
-      {tab==="chat" && <DeepResearchAddon key={`deep-research:${user.id}`} scope={JSON.stringify([user.id,activeChatId])} />}
+      {tab==="chat" && <DeepResearchAddon lang={lang} plan={displayPlan} requestAccess={()=>requireTool("deep_research")} key={`deep-research:${user.id}`} scope={JSON.stringify([user.id,activeChatId])} />}
       <Drawer
         userName={user.name}
         key={`workspace-drawer:${user.id}`}
@@ -5004,6 +5017,7 @@ function Index() {
                   {tab === "engine" && (
                     <TabWrap key="engine" className="h-full min-h-0 flex flex-col flex-1">
                       <EngineView
+                        admit={requireTool}
                         key={user.id}
                         onPublishApp={(html) => {
                           if (editScope.current.tab !== "engine") return;
@@ -5169,14 +5183,16 @@ function Index() {
                   )}
                   {tab === "wave" && (
                     <TabWrap key="wave">
-                      <WaveLiveCall
+                      {displayPlan==="free" ? <button className="m-4 rounded-xl border p-4" onClick={()=>requireTool("voice")}>
+                        Wave · {tierNotice(lang,"Pro")}
+                      </button> : <WaveLiveCall
                         onGoToChat={() => setTab("chat")}
                         onOpenLibrary={() => setTab("library")}
                         nativeLayout={apkRuntime}
                         lang={lang}
                         model={model}
                         agent={agent}
-                      />
+                      />}
                     </TabWrap>
                   )}
                   {tab === "local" && (
@@ -5298,6 +5314,8 @@ function Index() {
                   }
                   choose={showModel}
                   research
+                  researchAllowed={displayPlan!=="free"}
+                  admit={requireTool}
                   shortcuts={messages.length || githubRequest ? undefined : [
                     { icon: FolderClosed, label: t("Projects"), run: () => go("projects") },
                     { icon: Code2, label: "Engine", run: () => go("engine") },
@@ -5315,7 +5333,7 @@ function Index() {
                     },
                     {
                       icon: Film,
-                      label: lang==="ru"?"Векторная анимация":"Vector animation",
+                      feature:"create_vector_animation", label: lang==="ru"?"Векторная анимация":"Vector animation",
                       run: () => { setInput(prev=>(lang==="ru"?"Создай интерактивную векторную анимацию: ":"Create an interactive vector animation: ")+prev.trim());composerRef.current?.focus(); },
                     },
                     {
@@ -5328,16 +5346,16 @@ function Index() {
                     { icon: Library, divider: true, label: t("Library"), chip: true, run: chooseFromLibrary },
                     { icon: BookOpen, label: t("Skills"), chip: true, run: () => go("skills") },
                     { icon: BookOpen, label: lang==="ru"?"IGseek Ученик":"IGseek Teachback", disabled: isSending || isLocked, run: () => setTeachback({owner:user.id,chat:activeChatId}) },
-                    { icon: BookOpen, label: "IGseek Canon", disabled:isSending||isLocked, run:()=>openChatTool("canon") },
-                    { icon: Layers, label: "IGseek Twin", disabled:isSending||isLocked, run:()=>openChatTool("twin") },
-                    { icon: Layers, label: "IGseek Playbook", disabled: isSending || isLocked, run: () => setPlaybook({owner:user.id,chat:activeChatId}) },
-                    { icon: Brain, divider: true, label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
-                    { icon: Users, label: t("AI Council"), selected: councilMode, run: toggleCouncil },
-                    { icon: Film, label: t("Video Studio"), chip: true, run: () => go("video") },
+                    { icon: BookOpen, feature:"canon", label: "IGseek Canon", disabled:isSending||isLocked, run:()=>openChatTool("canon") },
+                    { icon: Layers, feature:"twin", label: "IGseek Twin", disabled:isSending||isLocked, run:()=>openChatTool("twin") },
+                    { icon: Layers, feature:"playbook", label: "IGseek Playbook", disabled: isSending || isLocked, run: () => setPlaybook({owner:user.id,chat:activeChatId}) },
+                    { icon: Brain, divider: true, feature:"council", label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
+                    { icon: Users, feature:"council", label: t("AI Council"), selected: councilMode, run: toggleCouncil },
+                    { icon: Film, feature:"video", label: t("Video Studio"), chip: true, run: () => go("video") },
                     { icon: Bot, divider: true, label: t("AI Model"), run: showModel },
                     {
                       icon: Sparkles,
-                      label: t("Enhance prompt"),
+                      feature:"enhance_prompt", label: t("Enhance prompt"),
                       run: enhance,
                       disabled: isEnhancingPrompt || input.trim().length < 3,
                     },
@@ -9415,6 +9433,7 @@ const INITIAL_ENGINE_MESSAGES: Array<{ id: string; role: "user" | "assistant"; c
 ];
 
 function EngineView({
+  admit,
   incomingDraft,
   clearIncomingDraft,
   cloudUid,
@@ -9434,6 +9453,7 @@ function EngineView({
   onRequestConfirm,
   onPublishApp,
 }: {
+  admit:(feature:string)=>boolean;
   incomingDraft: string;
   clearIncomingDraft: (value: string) => void;
   cloudUid?: string | null;
@@ -9936,6 +9956,7 @@ function EngineView({
     if (visualSelection && !visualSources.length) { toast.error(t("No editable source found for this element.")); return; }
     const displayPrompt = visualSelection ? t("Edit selected element") + " (" + visualSelection.selector + "): " + targetPrompt : targetPrompt;
     const localIntent=visualSelection ? null : localFeatureIntent(targetPrompt);
+    if(localIntent && !admit(localIntent))return;
     if(localIntent==="canon"){setEngineCanon({scope:engineCanonScope,request:targetPrompt.slice(0,600)});setPrompt("");return;}
     if(localIntent==="twin"){toast.info(lang==="ru"?"Откройте Twin в чате или Kitsun и выберите CSV только в локальном инструменте.":"Open Twin in Chat or Kitsun, then select your CSV inside the local tool.");return;}
     if (!canUsePrompt("engine", usageUid)) {

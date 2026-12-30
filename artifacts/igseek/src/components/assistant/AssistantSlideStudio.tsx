@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /** No source or working draft is stored on the parent or in browser storage. */
-export function AssistantSlideStudio({ en }: { en: boolean }) {
+export function AssistantSlideStudio({ en, admit }: { en: boolean; admit:()=>boolean }) {
   const panel = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false), [error, setError] = useState("");
   useEffect(() => {
@@ -28,8 +28,9 @@ export function AssistantSlideStudio({ en }: { en: boolean }) {
   return <div className="w-full min-w-0 max-w-xl">
     <button type="button" ref={button} aria-expanded={open}
       className="min-h-9 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-      onClick={() => { setError(""); setOpen(v => !v); }}>
+      onClick={() => { if(!open && !admit())return; setError(""); setOpen(v => !v); }}>
       {open ? (en ? "Close slide draft" : "Закрыть черновик слайдов") : (en ? "Make slides" : "Собрать слайды")}
+      {!open && <small className="ig-minimum-plan ms-1">Pro</small>}
     </button>
     {open && <div ref={panel} />}
     {open && error && <p role="alert" className="text-sm text-destructive">{error}</p>}

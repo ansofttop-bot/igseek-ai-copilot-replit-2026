@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
+import { readActionBudget, actionBudgetText, phonePlanError } from "../src/lib/phone-action-budget.ts";
 import { runPhoneTurn } from "../src/lib/phone-app-client.ts";
 import { assistantContext } from "../src/lib/assistant-stream.ts";
 
@@ -94,8 +95,8 @@ test("only native screens advance a session and only the terminal receipt become
       } else setImmediate(() => send(start.id,"answer","Найдено"));
     }
   });
-  const result = await runPhoneTurn({...turn(),plan:async s => s.steps
-    ? {op:"answer",text:"Найдено"} : {op:"type",id:0,text:"яблоки"}});
+  const result = await runPhoneTurn({...turn(),plan:async s => Response.json(s.steps
+    ? {op:"answer",text:"Найдено"} : {op:"type",id:0,text:"яблоки"})});
   assert.equal(result, "Найдено");
   assert.deepEqual(calls, ["phoneStart","phoneStep","phoneStep"]);
   assert.deepEqual(assistantContext([{role:"user",content:goal,sourceTurn:true},
@@ -120,7 +121,74 @@ test("cancellation aborts analysis, closes the exact session and never posts a l
   await assert.rejects(runPhoneTurn({...turn(),signal:controller.signal,plan:async (_, signal) => {
     controller.abort();
     assert.equal(signal.aborted, true);
-    return {op:"tap",id:2};
+    return Response.json({op:"tap",id:2});
   }}), {name:"AbortError"});
   assert.deepEqual(calls, ["phoneStart","phoneStop"]);
+});
+
+const budgetHeaders = {
+  "x-igseek-action-tier":"free",
+  "x-igseek-action-limit-seconds":"600",
+  "x-igseek-action-remaining-seconds":"531",
+  "x-igseek-action-reset-at":"2027-01-01T00:00:00.000Z",
+};
+
+test("Action displays only server-reported active time; waiting does not start a client clock", async t => {
+  let start:any;
+  const snapshots:unknown[] = [];
+  let planned = 0;
+  native(t, (msg, send) => {
+    if (msg.action === "phoneStart") {
+      start=msg;
+      setImmediate(() => {
+        assert.equal(planned, 0);
+        assert.equal(snapshots.length, 0);
+        send(msg.id, "partial", JSON.stringify(screen)); // explicit native approval
+      });
+    } else {
+      assert.equal(msg.action, "phoneStep");
+      assert.deepEqual(snapshots, [msg.quota]);
+      assert.equal(msg.quota.remainingSeconds, 531);
+      send(msg.id, "ok");
+      setImmediate(() => send(start.id, "answer", "Готово"));
+    }
+  });
+  assert.equal(await runPhoneTurn({...turn(), budget:v => snapshots.push(v), plan:async () => {
+    planned++;
+    return Response.json({op:"answer",text:"Готово"}, {headers:budgetHeaders});
+  }}), "Готово");
+  assert.equal(planned, 1);
+  assert.match(actionBudgetText(readActionBudget(new Headers(budgetHeaders))!, false), /8 мин 51 с/);
+  assert.equal(readActionBudget(new Headers({...budgetHeaders, "x-igseek-action-remaining-seconds":"601"})), undefined);
+  assert.equal(readActionBudget(new Headers({...budgetHeaders, "x-igseek-action-remaining-seconds":""})), undefined);
+  assert.match(actionBudgetText(readActionBudget(new Headers({"x-igseek-action-tier":"ultra"}))!, true), /no daily time limit/);
+});
+
+test("exhausted tier blocks native proposal, closes session and preserves actionable quota error", async t => {
+  const calls:string[] = [];
+  let start:any;
+  native(t, (msg, send) => {
+    calls.push(msg.action);
+    if (msg.action === "phoneStart") {
+      start = msg; send(msg.id,"partial",JSON.stringify(screen));
+    } else {
+      assert.equal(msg.action, "phoneStop");
+      assert.equal(msg.session, start.session);
+      assert.equal(msg.notice, "daily");
+      send(start.id, "cancelled"); send(msg.id, "ok");
+    }
+  });
+  await assert.rejects(runPhoneTurn({...turn(), plan:async () => Response.json({
+    code:"action_daily_quota_exhausted", tier:"free", limitSeconds:600, resetAt:budgetHeaders["x-igseek-action-reset-at"],
+  }, {status:429})}), /Время IGseek Action на сегодня закончилось.+00:00 UTC/);
+  assert.deepEqual(calls, ["phoneStart", "phoneStop"]);
+});
+
+test("provider overload is not a daily quota, storage error and unauthorized have distinct guidance", async () => {
+  const overloaded = await phonePlanError(new Response("", {status:429}), false);
+  assert.equal(overloaded.notice, "unavailable");
+  assert.match(overloaded.message, /Модель сейчас перегружена/);
+  const inactive = await phonePlanError(Response.json({code:"action_quota_unavailable"}, {status:503}), true);
+  assert.match(inactive.message, /couldn’t check your remaining time/);
+  assert.match((await phonePlanError(new Response(null, {status:401}), true)).message, /Sign in again/);
 });

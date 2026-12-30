@@ -1,4 +1,4 @@
-import {photoPolicyCopy} from "@/lib/photo-policy-copy";
+import {planFeatures} from "@/lib/tool-plan-copy";
 import { PRIVACY_POLICY_URL, USER_AGREEMENT_URL } from "@/lib/legal";
 import { useRef, useState, type FormEvent } from "react";
 import {
@@ -56,9 +56,8 @@ export function SubscriptionPanel({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isRu = lang === "ru";
-  const photoPolicy=photoPolicyCopy[lang];
   const isUltra = Boolean(subscription.isUltra || subscription.plan === "ultra");
-  const isPro = Boolean(subscription.isPro);
+  const isPro = isUltra || Boolean(subscription.isPro);
   const activePlanName = isUltra ? "IGseek Ultra" : isPro ? "IGseek Pro" : t("Free plan");
 
   const normalizedKey = normalizeLicenseKey(licenseKey);
@@ -181,9 +180,7 @@ export function SubscriptionPanel({
       meta: isRu ? "Включает Pro" : "Includes Pro",
       active: isUltra,
       accent: true,
-      features: isRu
-        ? ["Расширенный выбор моделей", "Супер-Совет ИИ", "Субагенты на выбранной модели",photoPolicy.ultra]
-        : ["Extended model selection", "Super Council", "Subagents on your chosen model",photoPolicy.ultra],
+      features: planFeatures(lang,"ultra"),
     },
     {
       id: "pro" as const,
@@ -191,19 +188,7 @@ export function SubscriptionPanel({
       meta: isRu ? "от 1 дня" : "From 1 day",
       active: isPro && !isUltra,
       accent: false,
-      features: isRu
-        ? [
-            "Совет ИИ из 2 экспертов и глубокое рассуждение до уровня Max",
-            photoPolicy.pro,
-            "Планы ассистента, Engine и облачная память",
-            "Озвучка ответов, экспорт в Markdown и фоновый Автопилот Google",
-          ]
-        : [
-            "2-expert AI Council and Deep Reasoning up to Max effort",
-            photoPolicy.pro,
-            "Assistant plans, Engine and Cloud Memory",
-            "Voice playback, Markdown export, and Google Autopilot",
-          ],
+      features: planFeatures(lang,"pro"),
     },
     {
       id: "free" as const,
@@ -211,19 +196,7 @@ export function SubscriptionPanel({
       meta: isRu ? "Базовый" : "Base",
       active: !isPro,
       accent: false,
-      features: isRu
-        ? [
-            "Чат и веб-поиск",
-            photoPolicy.free,
-            "4 запуска планов ассистента и 4 запуска Engine",
-            "До 12 фактов в облачной памяти",
-          ]
-        : [
-            "Chat and web search",
-            photoPolicy.free,
-            "4 Assistant plan runs and 4 Engine runs",
-            "Up to 12 saved facts in Cloud Memory",
-          ],
+      features: planFeatures(lang,"free"),
     },
   ];
 

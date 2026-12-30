@@ -29,6 +29,7 @@ export interface PlanContext {
 }
 
 export interface StepExecutionContext {
+  resourceTier?: "free"|"pro"|"ultra";
   goal: string;
   autonomy: FlowAutonomyLevel;
   agent?: AgentId;
@@ -263,6 +264,7 @@ Current environment facts:
 - Connected integrations: GitHub=${context.hasGithub ? "CONNECTED" : "not connected (public owner/repo only)"}, Gmail=${context.hasGmail ? "CONNECTED" : "drafts saved locally"}, Calendar=${context.hasCalendar ? "CONNECTED" : ".ics & local reminder"}.
 
 Available tools & required toolParams:
+${context.useFreeModel ? "This free account can execute only web_search, github read-only, library, email and calendar. Never propose terminal, web_monitor or GitHub writes. If the requested operation needs a paid tool, explain the requirement in the title and plan only genuinely useful free steps." : ""}
 - "web_search": Google Search grounding across live web (toolParams: { "query": "specific search query" })
 - "web_monitor": Live HTTP fetch & inspect specific URL (ONLY use if a real https:// URL is known or requested; toolParams: { "url": "https://...", "selector": "optional css/keyword" })
 - "terminal": Execute real bash/python3/node commands inside isolated sandbox (toolParams: { "command": "exact bash command operating in . or ./library" })
@@ -447,6 +449,7 @@ export async function executeFlowStep(
     const cmd = await resolveTerminalCommand(step, taskContext);
     const res = await executeTerminalCommand(cmd, {
       projectId: taskContext.projectId,
+      timeoutMs: taskContext.resourceTier === "ultra" ? 20_000 : 12_000,
       userScope: taskContext.userScope,
       inputText,
     });

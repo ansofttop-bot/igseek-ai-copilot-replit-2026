@@ -26,6 +26,7 @@ export type SubagentTaskInput = {
   task: string;
   context?: string;
   useDebian?: boolean;
+  resourceTier?: "free"|"pro"|"ultra";
   useWebSearch?: boolean;
   scope: string;
   /** Derived only by the authenticated server route, never from model arguments. */
@@ -482,7 +483,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
               inputPath: typeof args.input_path === "string" ? args.input_path : undefined,
               inputText: typeof args.input_text === "string" ? args.input_text : undefined,
               cwd: typeof args.cwd === "string" ? args.cwd : undefined,
-              timeoutMs: typeof args.timeout_ms === "number" ? args.timeout_ms : 15_000,
+              timeoutMs: Math.min(input.resourceTier === "ultra" ? 45_000 : 25_000, typeof args.timeout_ms === "number" ? args.timeout_ms : 15_000),
               signal: controller.signal,
             });
           } else if (fnName === "debian_files" && input.useDebian) {
@@ -499,7 +500,7 @@ You are an autonomous specialist subagent spawned by the main IGseek agent.
           } else if (fnName === "debian_browser" && input.useDebian && browserScope) {
             toolsUsed.push(fnName);
             browserUsed = true;
-            toolResult = await executeAssistantBrowser(browserScope, args, { workspaceScope: input.scope, signal: controller.signal });
+            toolResult = await executeAssistantBrowser(browserScope, args, { workspaceScope: input.scope, signal: controller.signal, resourceTier: input.resourceTier });
           } else if (fnName === "convert_units" && input.useDebian) {
             toolsUsed.push(fnName);
             toolResult = runConvertUnits(args);

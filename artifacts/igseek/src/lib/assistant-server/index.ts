@@ -52,11 +52,11 @@ export async function handleAssistantRequest(request:Request):Promise<Response> 
     if(!user?.isJwt) throw new AssistantError(401,"Войдите в аккаунт IGseek.");
     rateLimit(user.id);
     const input=Input.parse(await request.json()), data=input.data, owner=user.id;
-    const tier=await resolveEffectiveUserTier(user,request.headers.get("x-igseek-sub-proof"));
+    const tier=await resolveEffectiveUserTier(user,request.headers.get("x-igseek-sub-proof"),{readOnly:true});
     const online=request.headers.get("x-google-access-token")||undefined;
     const hasAiKey=Boolean(getAiKeysApiKey());
     const storageError="Нет подключения к базе данных ассистента. Сохранение и выполнение планов приостановлены.";
-    if(input.action!=="status" && input.action!=="disconnect" && !tier.isPro) {
+    if(!["status","disconnect","push"].includes(input.action) && !tier.isPro) {
       throw new AssistantError(403,"Эта функция доступна в IGseek Pro. Синхронизируйте подписку в профиле.");
     }
 

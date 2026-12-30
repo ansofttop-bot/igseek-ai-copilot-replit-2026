@@ -251,3 +251,11 @@ html :is(.seek-menu, .seek-picker, .ig-model-sheet) button:focus-visible,
   :is(.seek-menu, .seek-picker, .ig-model-sheet) button[aria-pressed=true],
   .ig-ui-menu [data-highlighted] { outline: 1px solid Highlight; outline-offset: -2px; }
 }
+
+
+/* Short, non-interactive plan label; unaffected by RTL or long translated tool names. */
+.ig-minimum-plan {
+  display: inline-flex; align-items: center; flex: none; white-space: nowrap;
+  padding: .08em .48em; border: 1px solid currentColor; border-radius: .45em;
+  color: var(--ig-ui-secondary, currentColor); font: 600 .65rem/1.35 system-ui;
+}

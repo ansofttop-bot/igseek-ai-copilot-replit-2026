@@ -1,3 +1,4 @@
+import { requireDirectTool } from "../../lib/direct-tool-access";
 import { isGeminiConfigured, transcribeAudioWithGemini } from "../../lib/gemini-server";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 import { getUserFromToken } from "../../lib/memory-server";
@@ -69,6 +70,9 @@ export async function handleTranscribePost(req: Request): Promise<Response> {
     if (!authed || !authed.isJwt) {
       return Response.json({ error: "Authentication required" }, { status: 401 });
     }
+
+    const {denied} = await requireDirectTool(req, "voice", authed);
+    if (denied) return denied;
 
     if (isTranscribeRateLimited(`uid:${authed.id}`)) {
       return Response.json(

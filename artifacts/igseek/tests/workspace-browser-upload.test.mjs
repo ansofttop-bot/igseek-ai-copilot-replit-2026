@@ -27,7 +27,7 @@ test("file-manager → authenticated review → consent → existing browser con
   assert.equal((await runDebianFileManager({scope,action:"write",path:args.path,content:sample})).ok,true);
   t.after(()=>fs.rm(file.homeDir,{recursive:true,force:true}));
   let calls=0,uploaded=0,last;
-  const deps={verify,run:async p=>{
+  const deps={authorize:async()=>({denied:null,plan:"pro"}),verify,run:async p=>{
     calls++;assert.equal(p.scope,scope);
     if(p.action==="manual_refresh")assert.equal(p.upload,undefined);
     else {assert.equal(p.action,"manual_upload");assert(await attachUpload(pageFor(origin+"/upload",{receive:f=>{last=f;uploaded++;}}),p.upload,()=>{}));}

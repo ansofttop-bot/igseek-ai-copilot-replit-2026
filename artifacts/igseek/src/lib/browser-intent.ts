@@ -87,7 +87,7 @@ export function browserReceiptText(action:string, r:Record<string,unknown>, ru:b
       browser_watch_failed:["Страница не вернула доступный текстовый документ до 512 КиБ. Мониторинг не начался.","No accessible text document under 512 KiB was returned. Monitoring did not start."],
       browser_watch_busy:["В этом диалоге уже есть мониторинг. Сначала напиши «останови мониторинг».","This dialog already has a watch. Type “stop monitoring” first."],
       browser_tab_missing:["Вкладка недоступна. Напиши «покажи вкладки», чтобы получить актуальный список.","That tab is unavailable. Type “list tabs” for the current list."],
-      browser_tab_limit:["Открыты шесть вкладок. Закрой ненужную командой «закрой вкладку 2».","Six tabs are open. Close an unused one, for example “close tab 2”."],
+      browser_tab_limit:["Достигнут лимит вкладок твоей подписки. Закрой ненужную командой «закрой вкладку 2».","Your plan’s open-tab limit was reached. Close an unused one, for example “close tab 2”."],
       browser_last_tab:["Это последняя вкладка. Чтобы закрыть сеанс, напиши «закрой браузер».","This is the last tab. Type “close browser” to end the session."],
       browser_download_limit:["Файл больше 8 МиБ. Выбери файл поменьше.","The file exceeds the 8 MiB download limit."],
       browser_download_http:["Сайт не отдал файл. Проверь прямую ссылку.","The site did not return the file. Check the direct URL."],

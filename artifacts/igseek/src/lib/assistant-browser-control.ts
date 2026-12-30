@@ -1,3 +1,4 @@
+import { requireDirectTool } from "./direct-tool-access";
 // Authenticated human-only controls. This endpoint never invokes an AI provider,
 // creates a browser session, exposes DevTools, or returns page text/form values.
 import { createHash } from "node:crypto";
@@ -63,7 +64,7 @@ export function parseBrowserControl(raw: unknown): { threadId: string; input: Ch
   }
   return {threadId:b.threadId,input};
 }
-export async function handleAssistantBrowserControl(request: Request, dependencies = {verify:getUserFromToken,run:runDebianBrowser}): Promise<Response> {
+export async function handleAssistantBrowserControl(request: Request, dependencies = {verify:getUserFromToken,run:runDebianBrowser,authorize:requireDirectTool}): Promise<Response> {
   if (request.method !== "POST") return json(405,{ok:false,code:"method_not_allowed"});
   try {
     const auth = request.headers.get("authorization") || "";
@@ -78,6 +79,13 @@ export async function handleAssistantBrowserControl(request: Request, dependenci
     if (!parsed) return json(400,{ok:false,code:"invalid_browser_arguments"});
     const scope = verifiedBrowserScope(owner,parsed.threadId);
     if (!scope) return json(403,{ok:false,code:"browser_auth_required"});
+    // A downgrade must never trap an existing browser session or control lease.
+    let resourceTier:"free"|"pro"|"ultra"="free";
+    if (!["manual_close","manual_release"].includes(parsed.input.action)) {
+      const {denied,plan} = await dependencies.authorize(request, "debian_browser", user);
+      if (denied) return denied;
+      resourceTier=plan;
+    }
     let reviewed:{digest:string;size:number}|undefined;
     if (parsed.upload) {
       // Only this verified assistant dialog. Never trust a client-supplied scope.
@@ -91,7 +99,7 @@ export async function handleAssistantBrowserControl(request: Request, dependenci
         }else reviewed={digest,size:bytes.length};
       }catch {return json(422,{ok:false,code:"browser_upload_source_unavailable"});}
     }
-    const result=await dependencies.run({...parsed.input,scope,preview:true,signal:request.signal});
+    const result=await dependencies.run({...parsed.input,scope,resourceTier,preview:true,signal:request.signal});
     if (result.ok!==true) {
       const code=typeof result.code==="string" && /^browser_[a-z_]+$/.test(result.code) ? result.code : "browser_action_failed";
       return json(code==="browser_busy"?409:422,{ok:false,code});

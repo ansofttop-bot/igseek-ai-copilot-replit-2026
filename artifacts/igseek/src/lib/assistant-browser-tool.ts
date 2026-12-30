@@ -156,6 +156,7 @@ export async function executeAssistantBrowser(scope: string | undefined, args: R
   signal?: AbortSignal;
   workspaceScope?: string;
   dialogAction?: "user" | "model";
+  resourceTier?: "free"|"pro"|"ultra";
   onPreview?: (event: BrowserPreview) => void;
 } = {}, run: typeof runDebianBrowser = runDebianBrowser): Promise<Record<string, unknown>> {
   const action = browserActionName(args?.action);
@@ -193,7 +194,7 @@ export async function executeAssistantBrowser(scope: string | undefined, args: R
     if (opts.signal?.aborted) return { ok: false, code: "browser_aborted" };
     const result = await guardedBrowserAction(scope, action, opts.signal, () =>
       run({ ...input, action: action === "close" && opts.dialogAction === "user" ? "manual_close" : input.action,
-        scope, workspaceScope: opts.workspaceScope, preview: Boolean(opts.onPreview), signal: opts.signal }));
+        scope, resourceTier:opts.resourceTier, workspaceScope: opts.workspaceScope, preview: Boolean(opts.onPreview), signal: opts.signal }));
     let previewShown = false;
     if (opts.onPreview && !opts.signal?.aborted && !action.startsWith("watch_") && action!=="list_tabs") {
       const frame = browserPreviewFor(action, result);
