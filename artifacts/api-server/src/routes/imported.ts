@@ -17,7 +17,7 @@ export async function ownerRuntimeGate(req:ExpressRequest,res:ExpressResponse,ne
     const headers=new Headers();
     for(const [name,value] of Object.entries(req.headers))if(value)headers.set(name,Array.isArray(value)?value.join(", "):value);
     const url=new URL(`${req.protocol}://${req.get("host")||"localhost"}${req.originalUrl}`);
-    const path=url.pathname.replace(/\\/+$/,"");
+    const path=url.pathname.replace(/\/+$/,"");
     const guard=(handlers as unknown as {guardOwnerRuntimeRequest:(request:Request,path?:string)=>Promise<Response|null>}).guardOwnerRuntimeRequest;
     const response=await guard(new Request(url,{method:req.method,headers}),path);
     if(!response){next();return;}
