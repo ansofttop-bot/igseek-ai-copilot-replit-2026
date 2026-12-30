@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
+import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneProductContext, phoneCompletion, phoneFrame, phoneIntent, phoneOnly, phonePrefix, phoneProposal } from "../src/lib/phone-apps.ts";
 import { readActionBudget, actionBudgetText, phonePlanError } from "../src/lib/phone-action-budget.ts";
 import { runPhoneTurn } from "../src/lib/phone-app-client.ts";
 import { assistantContext } from "../src/lib/assistant-stream.ts";
@@ -26,6 +26,33 @@ test("phone intent handles natural commands without taking over browser, files o
     "Открой Разбор намерения", "Найди информацию о телефоне", "Open the terminal", "Не открывай приложение",
     "Напиши приложение для Android", "Объясни, как работает камера", "Проверь сообщения в Gmail", "Открой задачу по файлам"])
     assert.equal(phoneIntent(prompt), false, prompt);
+});
+
+test("Assistant knows Action in Android, web and unknown platform without starting a session", () => {
+  for (const prompt of [
+    "Ты можешь управлять приложениями телефона?", "А умеешь ли ты открывать приложения?",
+    "Что ты можешь делать на телефоне?", "Какие функции ты можешь выполнять на смартфоне?",
+    "Как ты взаимодействуешь с телефоном?", "Что такое IGseek Action?",
+    "Can you control apps on my phone?", "What is IGseek Action?"
+  ]) {
+    assert.equal(phoneCapabilityIntent(prompt), true, prompt);
+    assert.equal(phoneIntent(prompt), false, prompt);
+  }
+  for (const prompt of ["Можешь ли ты открыть Telegram?", "Ты можешь открыть приложение Заметки?",
+    "Зайди в приложение дневник", "На телефоне: открой Мой дневник"]) {
+    assert.equal(phoneIntent(prompt), true, prompt);
+    assert.equal(phoneCapabilityIntent(prompt), false, prompt);
+  }
+  for (const prompt of ["Как открыть Telegram?", "Напиши приложение для Android", "Объясни, как работает камера",
+    "Открой в браузере Telegram", "Что умеешь?"]) assert.equal(phoneCapabilityIntent(prompt), false, prompt);
+  assert.match(phoneCapabilityAnswer(false, true), /открывать установленные Android-приложения/);
+  assert.doesNotMatch(phoneCapabilityAnswer(false, true), /доступна только/);
+  assert.match(phoneCapabilityAnswer(false, false), /доступна только в Android-приложении/);
+  assert.match(phoneProductContext("assistant", "android"), /Android device bridge/);
+  assert.match(phoneProductContext("assistant", "web"), /web\/PWA/);
+  assert.match(phoneProductContext("assistant", undefined), /platform is unknown/);
+  assert.match(phoneProductContext("chat", undefined), /direct the user to Assistant/);
+  assert.equal(phoneProductContext("engine", "android"), "");
 });
 
 test("only reviewed, bounded screen rows and supported actions can be proposed", () => {

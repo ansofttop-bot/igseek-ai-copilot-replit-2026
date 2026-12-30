@@ -19,6 +19,7 @@ import { CAST_LANGUAGE, isCastText, CAST_LIMITS } from "../../lib/cast-contract"
 import { castIntent, createCastProposal } from "../../lib/cast-intent";
 import { serveCastTurn } from "../../lib/cast-server";
 import { assistantPresentationSchema, assistantPresentationMessages } from "../../lib/assistant-presentation";
+import { phoneProductContext } from "../../lib/phone-apps";
 import { interactiveFeatureIntent, isInteractiveFeatureLanguage } from "../../lib/interactive-feature-intent";
 import { featureActivities, featurePrompts, makeInteractiveArtifact, decodeInteractiveCompletion, addPastedDocumentSource } from "../../lib/interactive-feature-artifact";
 import { buildFeatureSource } from "../../lib/feature-source";
@@ -170,6 +171,7 @@ const BodySchema = z.object({
   browserChatId: z.string().max(80).refine(isBrowserChatId).optional(),
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
   assistantPresentation: assistantPresentationSchema.optional(),
+  assistantDevice: z.enum(["android", "web"]).optional(),
   replyProfile: z.literal("freedom").optional(),
   freedomSessionId: z.string().max(80).refine(isBrowserChatId).optional(),
   aiStyle: z.string().max(2000).optional(),
@@ -2493,9 +2495,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               }
             }
 
+            const deviceContext = !freedom && !isolatedTurn
+              ? phoneProductContext(parsed.workspace, parsed.assistantDevice) : "";
             const systemMessage: ChatMessage = {
               role: "system",
-              content: effectiveSystemCore,
+              content: effectiveSystemCore + (deviceContext ? "\n\n" + deviceContext : ""),
             };
             // These values come from the client, documents, memory, or other models. They are
             // useful context, not administrator instructions or authorization to perform an action.

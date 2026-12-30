@@ -1,6 +1,6 @@
 import {admitTool,displayToolPlan} from "@/lib/tool-tier-ui";
 import { hasDeviceBridge } from "@/lib/device";
-import { phoneIntent, phoneOnly, phonePrefix } from "@/lib/phone-apps";
+import { phoneCapabilityAnswer, phoneCapabilityIntent, phoneIntent, phoneOnly, phonePrefix } from "@/lib/phone-apps";
 import { runPhoneTurn } from "@/lib/phone-app-client";
 import { actionBudgetText, type ActionBudget } from "@/lib/phone-action-budget";
 import { FREEDOM_PROFILE, freedomReplyProfile } from "@/lib/model-choice";
@@ -498,6 +498,7 @@ function AssistantThreadView({
       const text = (overridePrompt ?? input).trim();
       if (!text || streaming || backgroundPending || active.current || actionRef.current || manualActiveRef.current) return;
       const phone = !retryId && phoneIntent(text);
+      const phoneInfo = !phone && !reference && !sources.length && phoneCapabilityIntent(text);
       if (phone && (reference || sources.length)) {
         toast.info(isEn ? "Send a phone request without files or a reference." : "Отправьте запрос к телефону без файлов и опоры.");
         return;
@@ -506,34 +507,34 @@ function AssistantThreadView({
         onRequireAuth();
         return;
       }
-      const localIntent=phone ? null : localFeatureIntent(text);
+      const localIntent=phone || phoneInfo ? null : localFeatureIntent(text);
       if(localIntent){if(!retryId)openLocalTool(localIntent,text);return;}
       if(localTool)return;
       if(reference && (!referenceAvailable || retryId || sources.length || invalidReferencePrompt)) return;
       if(retryId&&retryId===referenceReplyId)return;
 
       // Never reuse attachments on retry or run document turns through a plugin.
-      const guided=!phone && isGuidedRequest(text);
+      const guided=!phone && !phoneInfo && isGuidedRequest(text);
       if(guided&&(reference||sources.length)){
         toast.info(isEn?"Start a decision rewind without sources or a reference.":"Для развилки отправьте цель без источников и опоры.");return;
       }
       if(guided&&guidedGoal(text)&&!castContext.ownerId){onRequireAuth();return;}
-      const compoundTurn = !phone && !guided && !reference&&!sources.length&&Boolean(compoundToolIntent(text));
-      const explicitCast = !phone && !guided && !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
-      const featureIntent = phone||guided||compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
+      const compoundTurn = !phone && !phoneInfo && !guided && !reference&&!sources.length&&Boolean(compoundToolIntent(text));
+      const explicitCast = !phone && !phoneInfo && !guided && !compoundTurn&&!reference&&!sources.length&&isCastText(text,CAST_LIMITS.topic)&&castIntent(text)==="explicit";
+      const featureIntent = phone||phoneInfo||guided||compoundTurn||reference||explicitCast ? null : interactiveFeatureIntent(text);
       const evidence = retryId ? [] : sources.map(({name, text}) => ({name, text}));
       const photos = retryId ? [] : sources.flatMap(({name,dataUrl}) => dataUrl ? [{name,dataUrl,type:"image/jpeg"}] : []);
       if(photos.length&&featureIntent!=="quiz")return;
       const sourceTurn = evidence.length > 0;
       // Only a fresh, explicit natural-language action, with no reference or files,
       // opts into the isolated selected-model native tool route. No background replay.
-      const requestedAction=!phone&&!guided&&!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
+      const requestedAction=!phone&&!phoneInfo&&!guided&&!compoundTurn&&!retryId&&!explicitCast&&!reference&&!sourceTurn&&!featureIntent?assistantActionIntent(text):null;
       const paidFeature=guided?"guided":explicitCast?"cast":featureIntent==="audit"?"audit_document":
         requestedAction && requestedAction!=="live-formula"?"advanced_assistant":null;
       if(paidFeature && !requireTool(paidFeature))return;
       const actionOwner=requestedAction?auth.currentUser:null;
       if(requestedAction&&(isGuest||!uid||!actionOwner||actionOwner.isAnonymous||actionOwner.uid!==uid)){onRequireAuth();return;}
-      if (!phone && !guided && !explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
+      if (!phone && !phoneInfo && !guided && !explicitCast && !requestedAction && !reference && !sourceTurn && !featureIntent && !getGitHubConnection() && githubLookup(text)) {
         if (isGuest || !uid) { onRequireAuth(); return; }
         if (!overridePrompt) dismissChatKeyboard(inputRef.current);
         setGithubRequest(text);
@@ -595,6 +596,14 @@ function AssistantThreadView({
       let latestPreview:BrowserPreview|undefined;
 
       try {
+        if (phoneInfo) {
+          const content = phoneCapabilityAnswer(isEn, hasDeviceBridge());
+          void saveAssistantTurn(uid, threadId, { ...placeholder, content });
+          setMessages(prev => prev.map(m => m.id === assistantId ? {...m, content, pending:false} : m));
+          setFoxState("idle");
+          setFoxDetail("");
+          return;
+        }
         if (phone) {
           const owner = auth.currentUser;
           const current = () => active.current?.controller === controller && routeRef.current === routeScope &&
@@ -730,6 +739,7 @@ function AssistantThreadView({
             reasoningEffort: isPro ? effort : "low",
             agent: "universal",
             workspace: "assistant",
+            assistantDevice: hasDeviceBridge() ? "android" : "web",
             ...(!sourceTurn&&!featureIntent&&!explicitCast ? {browserThreadId: threadId} : {}),
             gmailConnected: Boolean(googleToken),
             clientTimezone: tz,

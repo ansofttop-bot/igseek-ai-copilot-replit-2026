@@ -6,7 +6,7 @@ const up="http://127.0.0.1:1/assistant-low";
 process.env.AIKEYS_API_KEY="INERT-FIXTURE";process.env.AIKEYS_BASE_URL=up;
 const {POST}=await import("../../api/index.mjs");
 const sse=(delta,finish_reason="stop")=>new Response("data: "+JSON.stringify({choices:[{delta,finish_reason}]})+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
-async function turn(t,{text,model="instinct",effort="low",call=false,route=false,prior=[]}){
+async function turn(t,{text,model="instinct",effort="low",call=false,route=false,prior=[],assistantDevice}){
   const streams=[],routers=[],other=[];
   const cvt={name:"convert_units",arguments:'{"value":"36","from":"km/h","to":"m/s"}'};
   const mock=t.mock.method(globalThis,"fetch",async(u,o)=>{
@@ -22,7 +22,7 @@ async function turn(t,{text,model="instinct",effort="low",call=false,route=false
   });
   try {
     const r=await POST(new Request("http://127.0.0.1/api/index?__path=chat",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({workspace:"assistant",browserThreadId:"aede88cd-d282-4cfb-9042-75ba49dea981",agent:"universal",model,reasoningEffort:effort,messages:[...prior,{role:"user",content:text}]})}));
+      headers:{"content-type":"application/json"},body:JSON.stringify({workspace:"assistant",browserThreadId:"aede88cd-d282-4cfb-9042-75ba49dea981",agent:"universal",model,reasoningEffort:effort,...(assistantDevice?{assistantDevice}:{}),messages:[...prior,{role:"user",content:text}]})}));
     assert.equal(r.status,200);const frames=await r.text();
     assert.match(frames,/^event: done$/m);assert.deepEqual(other,[]);
     return {streams,routers,frames};
@@ -50,4 +50,16 @@ test("ambiguous confirmation still takes the existing route",async t=>{
 });
 test("higher effort remains unchanged",async t=>{
   const {routers}=await turn(t,{effort:"high",text:"What is photosynthesis?"});assert.deepEqual(routers,[true]);
+});
+
+
+test("Assistant's real model request includes accurate Android feature inventory and platform",async t=>{
+  for(const [assistantDevice,pattern] of [["android", /Android device bridge/], ["web", /web\/PWA, with no Android device bridge/], [undefined,/current platform is unknown/]]){
+    const {streams}=await turn(t,{text:"Что ты умеешь?",assistantDevice});
+    const system=streams[0].messages.filter(m=>m.role==="system").map(m=>m.content).join("\n");
+    assert.match(system,/IGseek Action exists in the Assistant/);
+    assert.match(system,pattern);
+    assert.match(system,/Free: 10 active agent minutes\/day; Pro: 3 active hours\/day; Ultra: no daily time limit/);
+    assert.doesNotMatch(JSON.stringify(streams[0].tools),/phoneStart|phoneStep/);
+  }
 });
