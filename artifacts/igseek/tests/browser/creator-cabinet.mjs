@@ -86,7 +86,7 @@ test("consent is explicit and precedes poll; failed skip is not treated as handl
 test("Telegram exact preview, confirmation and ambiguous delivery block a second send",async t=>{
   let publishes=0;const actualText="<b>Plain text</b>\n\nExact.";
   const page=await setup(t,(route,url)=>{
-    if(route.request().method()==="GET"){assert.equal(url.searchParams.get("kind"),"post");return json(route,{available:true,destinationLabel:"IGseek",destinationType:"channel"});}
+    if(route.request().method()==="GET"){assert.equal(url.searchParams.get("kind"),"post");return json(route,{available:true,destinationLabel:"IGseek",destinationType:"channel",verification:"channel_posting_verified"});}
     const body=route.request().postDataJSON();
     if(body.action==="preview")return json(route,{ok:true,text:actualText,destinationLabel:"IGseek",destinationType:"channel",confirmationToken:"fixture-preview",expiresAt:new Date(Date.now()+60_000).toISOString()});
     publishes++;assert.deepEqual(body,{action:"publish",kind:"post",draftId:"fixture-draft",confirmationToken:"fixture-preview",confirm:true});
@@ -103,7 +103,7 @@ test("Telegram exact preview, confirmation and ambiguous delivery block a second
 test("Idea review requests its own private recipient, not the public Post channel",async t=>{
   let sends=0;const actualText="Private reviewed idea";
   const page=await setup(t,(route,url)=>{
-    if(route.request().method()==="GET"){assert.equal(url.searchParams.get("kind"),"idea");return json(route,{available:true,destinationLabel:"Private recipient",destinationType:"private"});}
+    if(route.request().method()==="GET"){assert.equal(url.searchParams.get("kind"),"idea");return json(route,{available:true,destinationLabel:"Private recipient",destinationType:"private",verification:"private_chat_verified"});}
     const body=route.request().postDataJSON();assert.equal(body.kind,"idea");
     if(body.action==="preview")return json(route,{ok:true,text:actualText,destinationLabel:"Private recipient",destinationType:"private",confirmationToken:"fixture-idea",expiresAt:new Date(Date.now()+60_000).toISOString()});
     assert.deepEqual(body,{action:"publish",kind:"idea",draftId:"fixture-draft",confirmationToken:"fixture-idea",confirm:true});sends++;
@@ -172,4 +172,103 @@ test("three pinned shortcuts, delivery types and public profile are scoped to th
   await page.evaluate(()=>window.setCreatorTestOwner("another-user"));
   await panel.waitFor({state:"detached"});
   assert.equal(await pins.count(),0);
+});
+
+for(const kind of ["post","idea"]){
+ test("real cabinet entry: direct "+kind+" draft, verified preview, confirm and reopen receipt with no duplicate",async t=>{
+  const id="c61dae93-9fa0-4b2d-936e-f138f8638ff7",text="Exact draft\nSecond line",destinationType=kind==="idea"?"private":"channel",destinationLabel=kind==="idea"?"Private recipient":"Official channel",
+    verification=kind==="idea"?"private_chat_verified":"channel_posting_verified";
+  let saves=0,previews=0,publishes=0;
+  const page=await setup(t,(route,url)=>{
+    if(url.pathname==="/api/creator/me")return json(route,ownerAccess);
+    if(url.pathname==="/api/creator/stats")return json(route,{ok:false},503);
+    if(url.pathname==="/api/creator/chats"){
+      // A failing model/history service must not prevent entering a manual draft.
+      if(route.request().method()==="GET")return json(route,{ok:false},503);
+      const body=route.request().postDataJSON();assert.deepEqual(body,{action:"saveDraft",kind,text});saves++;
+      return json(route,{ok:true,draft:{id,kind,text,version:1,createdAt:new Date().toISOString()}});
+    }
+    assert.equal(url.pathname,"/api/creator/telegram");
+    if(route.request().method()==="GET"){
+      const k=url.searchParams.get("kind"),other=k!==kind;
+      assert.ok(k==="idea"||k==="post");
+      return json(route,other?{available:false,reason:"telegram_not_configured"}:{
+        available:true,destinationType,destinationLabel,verification,...(url.searchParams.get("draftId")===id&&publishes?{publication:{state:"sent",messageId:73,publishedAt:new Date().toISOString()}}:{})
+      });
+    }
+    const body=route.request().postDataJSON();
+    if(body.action==="preview"){
+      previews++;assert.deepEqual(body,{action:"preview",kind,draftId:id});
+      return json(route,{ok:true,text,destinationType,destinationLabel,confirmationToken:"signed-fixture-preview",expiresAt:new Date(Date.now()+60_000).toISOString()});
+    }
+    publishes++;assert.deepEqual(body,{action:"publish",kind,draftId:id,confirmationToken:"signed-fixture-preview",confirm:true});
+    return json(route,{ok:true,messageId:73,destinationType,destinationLabel});
+  });
+  await page.locator("[data-creator-entry]").click();
+  const cabinet=page.locator("[data-creator-cabinet]");
+  await cabinet.getByRole("button",{name:"Chats",exact:true}).click();
+  if(kind==="idea")await cabinet.getByRole("tab",{name:"Private"}).click();
+  const lane=cabinet.locator("#creator-panel-"+kind);
+  await lane.locator("[data-creator-telegram-connection]").getByText(destinationLabel,{exact:true}).waitFor();
+  await lane.getByRole("textbox",{name:"Draft",exact:true}).fill(text);
+  await lane.getByRole("button",{name:"Save and review",exact:true}).click();
+  const review=cabinet.locator("[data-creator-telegram]");
+  await review.locator("blockquote").waitFor();
+  assert.equal(await review.locator("blockquote").textContent(),text);
+  assert.equal(saves,1);assert.equal(previews,1);assert.equal(publishes,0);
+  await review.getByRole("button",{name:kind==="idea"?"Send privately":"Publish to Telegram",exact:true}).click();
+  assert.equal(publishes,0);
+  await review.getByRole("button",{name:kind==="idea"?"Confirm private delivery":"Confirm publication",exact:true}).click();
+  await review.getByText("Message ID:",{exact:false}).waitFor();assert.equal(publishes,1);
+  assert.ok(await cabinet.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await review.getByRole("button",{name:"Back",exact:true}).click();
+  await lane.getByRole("button",{name:"Open review",exact:true}).click();
+  await review.getByText("Message ID:",{exact:false}).waitFor();
+  assert.equal(saves,1);assert.equal(previews,1);assert.equal(publishes,1);
+  assert.equal(await review.getByRole("button",{name:kind==="idea"?"Send privately":"Publish to Telegram",exact:true}).count(),0);
+ });
+}
+for(const [kind,status] of [
+ ["post",{available:false,reason:"telegram_not_configured"}],
+ ["idea",{available:false,reason:"telegram_permission_missing"}],
+ ["post",{available:true,destinationLabel:"Wrong",destinationType:"channel",verification:"private_chat_verified"}],
+ ["idea",{available:true,destinationLabel:"Wrong",destinationType:"private",verification:"channel_posting_verified"}],
+]){
+ test("unavailable or wrong verification never previews: "+kind+" "+JSON.stringify(status),async t=>{
+  let writes=0;
+  const page=await setup(t,route=>{
+    if(route.request().method()==="GET")return json(route,status);
+    writes++;return json(route,{ok:false},500);
+  },"mode=telegram&kind="+kind);
+  const review=page.locator("[data-creator-telegram]");await review.getByRole("alert").waitFor();
+  assert.equal(writes,0);assert.equal(await review.locator("blockquote").count(),0);
+  assert.equal(await review.getByRole("button",{name:kind==="idea"?"Send privately":"Publish to Telegram",exact:true}).count(),0);
+ });
+}
+test("a connectivity outage at confirmation cannot pretend to publish",async t=>{
+ let publications=0;
+ const page=await setup(t,route=>{
+  if(route.request().method()==="GET")return json(route,{available:true,destinationType:"channel",destinationLabel:"Official",verification:"channel_posting_verified"});
+  const body=route.request().postDataJSON();
+  if(body.action==="preview")return json(route,{ok:true,text:"Draft",destinationLabel:"Official",destinationType:"channel",confirmationToken:"fixture",expiresAt:new Date(Date.now()+60_000).toISOString()});
+  publications++;return json(route,{ok:false,code:"telegram_check_unavailable"},503);
+ },"mode=telegram");
+ const panel=page.locator("[data-creator-telegram]");
+ await panel.getByRole("button",{name:"Publish to Telegram",exact:true}).click();
+ await panel.getByRole("button",{name:"Confirm publication",exact:true}).click();
+ await panel.getByRole("alert").getByText("Telegram access could not be verified.",{exact:false}).waitFor();
+ assert.equal(publications,1);assert.equal(await panel.getByText("Published",{exact:true}).count(),0);
+ assert.equal(await panel.getByRole("button",{name:"Publish to Telegram",exact:true}).count(),0);
+});
+test("an expired preview cannot publish even when it was valid when opened",async t=>{
+ let publications=0;
+ const page=await setup(t,route=>{
+  if(route.request().method()==="GET")return json(route,{available:true,destinationType:"channel",destinationLabel:"Official",verification:"channel_posting_verified"});
+  if(route.request().postDataJSON().action==="preview")return json(route,{ok:true,text:"Draft",destinationLabel:"Official",destinationType:"channel",confirmationToken:"fixture",expiresAt:new Date(Date.now()+1_500).toISOString()});
+  publications++;return json(route,{ok:false},500);
+ },"mode=telegram");
+ const panel=page.locator("[data-creator-telegram]");
+ await panel.getByRole("button",{name:"Publish to Telegram",exact:true}).click();
+ await panel.getByRole("alert").getByText("The preview expired.",{exact:false}).waitFor();
+ assert.equal(await panel.getByRole("button",{name:"Confirm publication",exact:true}).count(),0);assert.equal(publications,0);
 });
