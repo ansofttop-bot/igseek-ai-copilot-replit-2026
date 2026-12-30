@@ -254,3 +254,21 @@ test("stable requestId prevents replay even after refreshed revision, while conf
   assert.equal((await send(first.thread.revision,"Опубликуй: другой текст")).status,409);
   assert.equal(f.executed.length,1);assert.equal(f.transport.length,1);
 });
+
+test("even valid generated proposals cannot execute ambiguous recipient or delayed original requests",async()=>{
+  for(const [kind,command] of [
+    ["idea","Напиши сообщение моему другу и отправь"],
+    ["post","Опубликуй пост о проекте в канале партнёра"],
+    ["post","Опубликуй пост о проекте через час"],
+  ]){
+    const f=fixture();
+    f.setAnswer(JSON.stringify({reply:"Черновик готов.",proposal:{type:"telegram",kind,text:"Модельный черновик."}}));
+    const r=await f.send(kind,command);
+    assert.equal(r.status,200);
+    assert.notEqual(receipt(r)?.state,"sent");
+    assert.deepEqual(f.executed,[]);assert.deepEqual(f.transport,[]);
+  }
+  const f=fixture();f.setAnswer(JSON.stringify({reply:"Черновик готов.",proposal:{type:"telegram",kind:"post",text:"Новая функция доступна."}}));
+  const result=await f.send("post","Опубликуй пост о новой функции");
+  assert.equal(receipt(result)?.state,"sent");assert.equal(f.transport.length,1);
+});
