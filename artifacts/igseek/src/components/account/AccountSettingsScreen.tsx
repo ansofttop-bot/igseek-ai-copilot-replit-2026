@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  ArrowUpRight, Check, ChevronRight, Cloud, Globe, Headphones, Image as ImageIcon,
+  ArrowUpRight, Check, ChevronRight, Cloud, Globe, Headphones,
   LogOut, RefreshCw, ShieldCheck, Sparkles, UserRound, Palette,
   type LucideIcon,
 } from "lucide-react";
@@ -25,8 +25,6 @@ interface AccountSettingsScreenProps {
   isCloudAccount: boolean;
   sync: CloudSyncState;
   syncing: boolean;
-  imageUsage: number;
-  imageLimit: number;
   lang: LangCode;
   t: (key: string) => string;
   onClose: () => void;
@@ -46,47 +44,32 @@ const languages: Record<LangCode, string> = {
 const copy = {
   ru: {
     title: "Настройки аккаунта", editName: "Изменить имя", currentPlan: "Текущий тариф",
-    changePlan: "Сменить тариф", imageQuota: "Лимит генераций изображений",
-    studioLimit: "Студийный лимит — 4 изображения в час. Когда он закончится, можно продолжить в обычном режиме.",
-    studioUnknown: "Точный остаток уточняется при генерации.",
-    dailyLimit: "Дневной лимит — 5 изображений. Чат и поиск доступны без ограничений.",
-    localCount: "Оценка остатка на этом устройстве", support: "Поддержка",
+    changePlan: "Сменить тариф",
+    support: "Поддержка",
     invalidName: "Введите имя от 1 до 80 символов.", editError: "Не удалось изменить имя. Попробуйте ещё раз.",
   },
   en: {
     title: "Account settings", editName: "Change name", currentPlan: "Current plan",
-    changePlan: "Change plan", imageQuota: "Image generation allowance",
-    studioLimit: "Studio allowance is 4 images per hour. When it runs out, standard mode remains available.",
-    studioUnknown: "The exact remaining allowance is checked during generation.",
-    dailyLimit: "Daily allowance is 5 images. Chat and search remain unlimited.",
-    localCount: "Estimated allowance remaining on this device", support: "Support",
+    changePlan: "Change plan",
+    support: "Support",
     invalidName: "Enter a name between 1 and 80 characters.", editError: "Could not change your name. Try again.",
   },
   es: {
     title: "Configuración de cuenta", editName: "Cambiar nombre", currentPlan: "Plan actual",
-    changePlan: "Cambiar plan", imageQuota: "Límite de generación de imágenes",
-    studioLimit: "El límite de estudio es de 4 imágenes por hora. Después, el modo estándar sigue disponible.",
-    studioUnknown: "El saldo exacto se comprueba al generar imágenes.",
-    dailyLimit: "El límite diario es de 5 imágenes. El chat y la búsqueda siguen siendo ilimitados.",
-    localCount: "Estimación del saldo en este dispositivo", support: "Soporte",
+    changePlan: "Cambiar plan",
+    support: "Soporte",
     invalidName: "Introduce un nombre de 1 a 80 caracteres.", editError: "No se pudo cambiar el nombre. Inténtalo otra vez.",
   },
   fr: {
     title: "Paramètres du compte", editName: "Modifier le nom", currentPlan: "Forfait actuel",
-    changePlan: "Changer de forfait", imageQuota: "Quota de génération d’images",
-    studioLimit: "Le mode Studio permet 4 images par heure. Le mode standard reste disponible une fois ce quota atteint.",
-    studioUnknown: "Le quota restant exact est vérifié lors de la génération.",
-    dailyLimit: "Le quota quotidien est de 5 images. Le chat et la recherche restent illimités.",
-    localCount: "Estimation du quota restant sur cet appareil", support: "Assistance",
+    changePlan: "Changer de forfait",
+    support: "Assistance",
     invalidName: "Saisissez un nom de 1 à 80 caractères.", editError: "Impossible de modifier le nom. Réessayez.",
   },
   ar: {
     title: "إعدادات الحساب", editName: "تغيير الاسم", currentPlan: "الخطة الحالية",
-    changePlan: "تغيير الخطة", imageQuota: "حد توليد الصور",
-    studioLimit: "حد وضع الاستوديو 4 صور في الساعة. يظل الوضع العادي متاحًا بعد بلوغ الحد.",
-    studioUnknown: "يُتحقق من العدد المتبقي عند التوليد.",
-    dailyLimit: "الحد اليومي 5 صور. تبقى المحادثة والبحث دون حدود.",
-    localCount: "تقدير الرصيد المتبقي على هذا الجهاز", support: "الدعم",
+    changePlan: "تغيير الخطة",
+    support: "الدعم",
     invalidName: "أدخل اسمًا من 1 إلى 80 حرفًا.", editError: "تعذر تغيير الاسم. حاول مجددًا.",
   },
 };
@@ -124,7 +107,7 @@ function Disclosure({ children, id }: { children: ReactNode; id: string }) {
 
 export function AccountSettingsScreen({
   user, isGuest, canEditName, photoUrl, subscription, isCloudAccount, sync, syncing,
-  imageUsage, imageLimit, lang, t, onClose, onSignOut, onLanguageChange,
+  lang, t, onClose, onSignOut, onLanguageChange,
   onChangeName, onSync, onOpenPlan, onOpenAppearance, onReset, onSignIn,
 }: AccountSettingsScreenProps) {
   const [copiedId,setCopiedId]=useState("");
@@ -140,10 +123,6 @@ export function AccountSettingsScreen({
   const id = useId();
   const isPaid = subscription.isPro || subscription.isUltra;
   const plan = subscription.isUltra ? "IGseek Ultra" : isPaid ? "IGseek Pro" : "IGseek Free";
-  // The actual paid-image usage is server-reserved per request and not exposed by
-  // a client entitlement endpoint. Never invent a remaining count for Pro/Ultra.
-  const limit = isPaid ? 4 : Math.max(0, Math.min(20, imageLimit));
-  const remaining = isPaid ? null : Math.max(0, limit - Math.max(0, Math.min(limit, imageUsage)));
   const memberSince = Number.isFinite(Date.parse(user.since)) && !isGuest
     ? new Date(user.since).toLocaleDateString(localeFor(lang), { year: "numeric", month: "long" })
     : null;
@@ -277,16 +256,7 @@ export function AccountSettingsScreen({
                     {c.changePlan}<ArrowUpRight size={19} aria-hidden="true" />
                   </button>
                 </div>
-                <section className="ig-account-ref-quota" aria-labelledby={id + "-quota"}>
-                  <h2 id={id + "-quota"}><ImageIcon size={28} aria-hidden="true" /><span>{c.imageQuota}</span></h2>
-                  <div className="ig-account-ref-meter" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${limit || 1},minmax(0,1fr))` }}>
-                    {Array.from({ length: limit }, (_, index) => <span key={index} data-filled={remaining !== null && index < remaining} />)}
-                  </div>
-                  <p>{isPaid ? c.studioLimit : c.dailyLimit}</p>
-                  <p className="ig-account-ref-quota-status">
-                    {remaining === null ? c.studioUnknown : `${c.localCount}: ${remaining}/${limit}`}
-                  </p>
-                </section>
+
               </section>
             </div>
             <footer className="ig-account-ref-footer">

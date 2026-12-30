@@ -1,3 +1,4 @@
+import {photoPolicyCopy} from "@/lib/photo-policy-copy";
 import { useRef, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertCircle, Check, Crown, KeyRound, Loader2, X } from "lucide-react";
@@ -30,7 +31,8 @@ export function RegistrationProOfferModal({
   onDismiss,
   onSubscriptionChange,
 }: RegistrationProOfferModalProps) {
-  const isRu = useLang() === "ru";
+  const lang=useLang(),isRu=lang==="ru";
+  const photoPolicy=photoPolicyCopy[lang];
   const [licenseKey, setLicenseKey] = useState("");
   const submitting = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -114,14 +116,16 @@ export function RegistrationProOfferModal({
 
         <div className="rounded-xl border border-brand/30 bg-brand/5 p-4 space-y-2.5">
           <span className="text-xs font-semibold text-foreground">
-            {isRu ? "В обоих тарифах" : "Included in both plans"}
+            {isRu ? "Возможности Pro и Ultra" : "Pro and Ultra features"}
           </span>
           <ul className="space-y-1.5 text-xs text-foreground/90">
             {[
               t("AI Council mode: 2 parallel experts synthesize a verified master answer"),
               t("1-click Magic Prompt Enhancer & AI Voice Read-Aloud on every reply"),
               t("Long-press Retry to switch back to past reply versions"),
-              isRu ? "Фото с часовым лимитом студийного режима, планы ассистента и Engine" : "Photos with hourly studio limits, Assistant plans and Engine",
+              "Pro: "+photoPolicy.pro,
+              "Ultra: "+photoPolicy.ultra,
+              isRu ? "Планы ассистента и Engine" : "Assistant plans and Engine",
               t("Reference photo editing, plan Autopilot, Pro Agents & .md export"),
             ].map((feature) => (
               <li key={feature} className="flex items-start gap-2">
