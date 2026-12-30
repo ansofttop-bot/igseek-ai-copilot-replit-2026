@@ -80,3 +80,16 @@ test("generation followed by publication still requires an explicit original sen
     "Как опубликовать пост о X?",
   ])assert.equal(creatorGeneratedSendIntent("post",text),false,text);
 });
+
+test("ambiguous recipients and time constraints are not immediate send authority; safe explicit compose and colon literal still work",()=>{
+  for(const [kind,text] of [
+    ["idea","Напиши сообщение моему другу и отправь"],
+    ["post","Опубликуй пост о проекте в канале партнёра"],
+    ["post","Опубликуй пост о проекте через час"],
+  ]){
+    assert.equal(creatorDirectCommand(kind,text),null,text);
+    assert.equal(creatorGeneratedSendIntent(kind,text),false,text);
+  }
+  assert.equal(creatorGeneratedSendIntent("post","Опубликуй пост о новой функции"),true);
+  assert.deepEqual(creatorDirectCommand("post","Опубликуй: Встреча через час"),{type:"telegram",kind:"post",text:"Встреча через час"});
+});
