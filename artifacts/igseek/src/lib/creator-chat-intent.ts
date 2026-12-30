@@ -18,7 +18,7 @@ const multi=/(?:\s(?:и|and|y|et|ثم|و)\s+|[;\n]\s*)(?:отправь|опуб
 const undesired=/(?:\b(?:don't|do not|never|example|perhaps|if|unless)\b|(?:^|\s)(?:не|если|пример|цитата|может быть)\s|\b(?:no envíes|no publiques|si|ejemplo|ne pas|ne publie pas|si vous|exemple)\b|(?:لا ترسل|لا تنشر|إذا|مثال))/iu;
 const unknownTarget=/(?:^|\s)(?:в(?:\s+\S+){0,2}\s+(?:канал|группу|чат)|пользователю|владельцу|(?:to|a|à) (?:the )?@?\S+|إلى)(?:$|\s)/iu;
 const heads={
- idea:/^(?:отправь(?:\s+(?:владельцу(?:\s+igseek)?|в личку))?|send(?:\s+(?:to (?:the )?owner(?: of igseek)?|privately))?|envía(?:\s+(?:al propietario|en privado))?|envoie(?:\s+(?:au propriétaire|en privé))?|أرسل(?:\s+(?:إلى المالك|بشكل خاص))?)\s*/iu,
+ idea:/^(?:отправь(?:\s+(?:владельцу(?:\s+igseek)?|в личку))?(?:\s+сообщение(?=\s*:))?|send(?:\s+(?:to (?:the )?owner(?: of igseek)?|privately))?|envía(?:\s+(?:al propietario|en privado))?|envoie(?:\s+(?:au propriétaire|en privé))?|أرسل(?:\s+(?:إلى المالك|بشكل خاص))?)\s*/iu,
  post:/^(?:опубликуй(?:\s+(?:в (?:официальный )?канал(?:\s+igseek)?|в канале(?:\s+igseek)?))?|отправь\s+в канал|publish(?:\s+(?:to (?:the )?channel|in (?:the )?channel))?|post|publica(?:\s+en el canal)?|publie(?:\s+sur le canal)?|انشر(?:\s+(?:في القناة|إلى القناة))?)\s*/iu,
 };
 function payloadAfterHead(text:string,head:RegExp):string|null{
@@ -29,11 +29,10 @@ function payloadAfterHead(text:string,head:RegExp):string|null{
  const boundary=/\s$/.test(m[0])||/^[:«“"「]/.test(rest);if(!boundary)return null;
  if(rest.startsWith(":")){const v=rest.slice(1).trim();return v&&!multi.test(v)?v:null;}
  const quote=rest.match(/^(?:«([\s\S]+)»|“([\s\S]+)”|"([\s\S]+)"|「([\s\S]+)」)$/u);if(quote)return quote.slice(1).find(Boolean)??null;
- // Common direct messages such as “Отправь привет”. More complex, unquoted
- // requests need a delimiter or a recognized explicit compose-and-send intent.
- if(!/^(?:это|его|её|ее|туда|в|к|на|для|кому|it|that|this|there|to|into|al|au|en|sur|إلى|في)(?:$|\s|[.!?])/iu.test(rest)&&!/[\n:@?;]/u.test(rest)&&!multi.test(rest)&&!undesired.test(rest)&&!unknownTarget.test(rest)&&rest.length<=160&&
-    !/^(?:пост|сообщени|текст|объявлени|новост|идею|напиши|подготов|post\b|message\b|text\b|draft\b|announcement\b|write\b|prepare\b|publicación|mensaje|texto|borrador|publication|message|texte|brouillon|منشور|رسالة|نص)/iu.test(rest)&&
-    !/(?:\s(?:владельцу|в канал|в канале|в группу|to\s+\S+|al propietario|au propriétaire|إلى المالك))$/iu.test(rest))return rest;
+ // The only undelimited direct messages are unambiguous short greetings.
+ // Everything else (a recipient, time, follow-up, or imperative) is a draft
+ // or clarification. The colon/quotes explicitly delimit exact literal text.
+ if(/^(?:привет|здравствуй|здравствуйте|спасибо|спасибо большое|доброе утро|добрый день|добрый вечер|пока|ок|хорошо|hello|hi|hey|thanks|thank you|good morning|good evening|ok|hola|gracias|buenos días|salut|bonjour|merci|bonsoir|مرحبا|مرحباً|شكرا|شكرًا|صباح الخير)[.!]?$/iu.test(rest))return rest;
  return null;
 }
 export function creatorDirectCommand(kind:CreatorChatKind,text:string):CreatorProposal|null{
@@ -53,7 +52,7 @@ export function creatorDirectCommand(kind:CreatorChatKind,text:string):CreatorPr
 // Compose AND dispatch only when the original user explicitly commands both.
 // A general "write a post" or “how to publish?” is never direct authority.
 export function creatorGeneratedSendIntent(kind:CreatorChatKind,text:string):boolean{
- const t=text.trim();if(!t||t.endsWith("?")||undesired.test(t)||/^[«“"'`「]/.test(t)||/(?:в\s+(?:другой|любой|чужой)\s+(?:чат|канал|группу)|(?:to|in)\s+(?:another|any|different|private)\s+(?:chat|channel|group)|в\s+личку|to\s+(?:me|someone)|@[a-z0-9_]+)/iu.test(t))return false;
+ const t=text.trim();if(!t||t.endsWith("?")||undesired.test(t)||/[«»“”"`「」]/.test(t)||/(?:^|\s)(?:завтра|позже|сначала|когда|после|только|при условии|tomorrow|later|after|when|only|once|before|mañana|después|cuando|solo|demain|ensuite|après|quand|seulement|غدًا|غدا|لاحقًا|لاحقا|عندما|بعد|فقط)(?:$|\s|[,.!?])/iu.test(t)||/(?:(?:в|для)\s+(?:другой|другого|любого|любой|чужого|чужой)\s+(?:чат|чата|канал|канала|группу|группы)|(?:to|in)\s+(?:another|any|different|private)\s+(?:chat|channel|group)|в\s+личку|to\s+(?:me|someone)|@[a-z0-9_]+)/iu.test(t))return false;
  if(kind==="post")return /^(?:опубликуй\s+(?:пост|объявление|новость)\s+(?:о|об|про)\s+[^;\n]+|publish\s+(?:a |an )?(?:post|announcement)\s+about\s+[^;\n]+|publica\s+(?:un |una )?(?:post|anuncio|publicación)\s+sobre\s+[^;\n]+|publie\s+(?:un |une )?(?:post|annonce|publication)\s+sur\s+[^;\n]+|انشر\s+(?:منشورًا|منشورا|منشور|إعلانًا|إعلانا)\s+عن\s+[^;\n]+)$/iu.test(t)&&!multi.test(t)||/^(?:напиши|составь|подготовь)\s+(?:пост|объявление)\s+[^;\n]+\s+и\s+опубликуй(?:\s+его)?[.!]?$/iu.test(t)&&!/(?:и\s+отправь|и\s+создай|в\s+группу|в\s+личку)/iu.test(t)||/^(?:write|draft)\s+(?:a |an )?(?:post|announcement)\s+[^;\n]+\s+and\s+publish(?:\s+it)?[.!]?$/iu.test(t)&&!/(?:and\s+send|and\s+create)/iu.test(t);
  if(kind==="idea")return /^(?:напиши|составь|подготовь)\s+(?:сообщение|идею)\s+[^;\n]+\s+и\s+отправь(?:\s+(?:его|её|ее))?(?:\s+владельцу)?[.!]?$/iu.test(t)&&!/(?:в\s+канал|в\s+группу|и\s+опубликуй|и\s+создай)/iu.test(t)||/^(?:write|draft)\s+(?:a )?(?:message|idea)\s+[^;\n]+\s+and\s+send(?:\s+it)?(?:\s+to (?:the )?owner)?[.!]?$/iu.test(t)&&!/(?:and\s+publish|and\s+create)/iu.test(t);
  return false;

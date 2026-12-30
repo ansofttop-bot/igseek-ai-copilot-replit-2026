@@ -96,6 +96,6 @@ export async function getCreatorPublicationDraft(ownerId:string,kind:"idea"|"pos
   return row?{id:draftId,kind,text:row.text,version:1,createdAt:new Date(row.created_at).toISOString()}:null;
  });
 }
-export function serveCreatorChats(request:Request,generate:CreatorChatDependencies["generate"],actions?:Pick<CreatorChatDependencies,"execute"|"status"|"validate">){
+export function serveCreatorChats(request:Request,generate:CreatorChatDependencies["generate"],actions?:Pick<CreatorChatDependencies,"execute"|"status"|"validate"|"recover">){
  return createCreatorChatHandler({authorize:async(req,capability)=>{try{const {user,access}=await requireCreatorCapability(req,capability);return {owner:user.id,user,capabilities:access.capabilities};}catch(e){if(e instanceof CreatorAccessError)throw new CreatorChatError(e.status,"Unavailable");throw e;}},thread,commit,saveDraft,generate,...actions})(request);
 }

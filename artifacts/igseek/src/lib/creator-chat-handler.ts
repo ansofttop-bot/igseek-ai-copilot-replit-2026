@@ -1,4 +1,4 @@
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import type {AuthedUser} from "./memory-server";
 import {appendCreatorTurn,creatorChatCapability,creatorMessageLimit,isCreatorChatKind,type CreatorChatKind,type CreatorPublicationDraft,type CreatorThread,type CreatorMessage,type CreatorProposal,type CreatorActionResult,isCreatorDraftId} from "./creator-chat-contract.ts";
 import {creatorDirectCommand,creatorGeneratedSendIntent,creatorStatusQuestion,decodeCreatorResponse} from "./creator-chat-intent.ts";
@@ -14,6 +14,7 @@ export type CreatorChatDependencies={
  execute?:(owner:string,kind:CreatorChatKind,proposal:CreatorProposal,request:Request,operationId:string)=>Promise<CreatorActionResult>;
  status?:(kind:CreatorChatKind,request:Request,source:string)=>Promise<string>;
  validate?:(kind:CreatorChatKind,proposal:CreatorProposal)=>boolean;
+ recover?:(kind:CreatorChatKind,request:Request,operationId:string)=>Promise<CreatorActionResult|null>;
 
 };
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"private,no-store","vary":"Authorization"}});
@@ -28,9 +29,16 @@ function actionText(kind:CreatorChatKind,result:CreatorActionResult,source:strin
  if(result.state==="sent")return russian?(kind==="idea"?"Личное сообщение отправлено владельцу IGseek в Telegram.":"Пост опубликован в IGseek Developer Channel."):kind==="idea"?"Private message sent to the IGseek owner.":"Post published to the IGseek Developer Channel.";
  if(result.state==="published")return russian?"Опубликовано. Пользователи увидят это при следующем входе.":"Published. Users will see it on their next sign-in.";
  if(result.state==="drafted")return russian?"Черновик сохранён, но публикация не подтверждена. Проверьте раздел опросов.":"Draft saved, but publication was not confirmed. Check the polls section.";
- if(result.state==="rejected")return russian?"Действие не выполнено. Проверьте доступ, подключение или данные и повторите новой явной командой.":"The action did not complete. Check access, connection or input before issuing a new explicit command.";
+ if(result.state==="rejected")return russian?"Действие не выполнено. Проверьте доступ, подключение и фактический статус.":"The action did not complete. Check access, connection and actual status.";
  if(result.state==="pending")return russian?"Проверяю разрешения и выполнение команды. Повторно её не отправляйте.":"Checking access and executing the command. Do not retry it.";
  return russian?"Результат не подтверждён. Не повторяйте команду, пока не проверите фактическую доставку или публикацию.":"Outcome unconfirmed. Do not retry until you verify actual delivery or publication.";
+}
+// The operation remains bound to the authenticated owner, lane and client
+// turn ID even after the bounded conversation history drops that turn.
+function stableOperationId(owner:string,kind:CreatorChatKind,userId:string){
+ const bytes=createHash("sha256").update(JSON.stringify(["igseek-creator-turn-v1",owner,kind,userId])).digest().subarray(0,16);
+ bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;
+ const hex=bytes.toString("hex");return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
 }
 const onlyKeys=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).every(key=>keys.includes(key));
 export function createCreatorChatHandler(deps:CreatorChatDependencies){
@@ -45,7 +53,24 @@ export function createCreatorChatHandler(deps:CreatorChatDependencies){
    }else return json({ok:false,error:"Method not allowed"},405);
    if(!isCreatorChatKind(body.kind))throw new CreatorChatError(400,"Invalid conversation");
    const kind=body.kind,capability=creatorChatCapability[kind],access=await deps.authorize(request,capability);
-   if(method==="GET")return json({ok:true,thread:await deps.thread(access.owner,kind,access.capabilities)});
+   if(method==="GET"){
+    const thread=await deps.thread(access.owner,kind,access.capabilities);
+    // Recover at most the latest uncertain operation on refresh. This is a
+    // read of the existing durable receipt only; it never re-executes.
+    const pending=thread.messages.findLast(m=>m.role==="assistant"&&m.action&&(m.action.state==="pending"||m.action.state==="unconfirmed"));
+    if(pending?.action&&deps.recover){
+     const result=await deps.recover(kind,request,pending.action.operationId).catch(()=>null);
+     if(result){const source=thread.messages[thread.messages.indexOf(pending)-1]?.content??"";
+      const final={...pending,content:actionText(kind,result,source),action:{kind,operationId:pending.action.operationId,...result}};
+      // Do not change the stored revision if this request still sees the same uncertain state.
+      if(final.content!==pending.content||final.action.state!==pending.action.state){
+       const updated={...thread,revision:thread.revision+1,messages:thread.messages.map(m=>m.id===pending.id?final:m)};
+       if(await deps.commit(access.owner,thread,updated))return json({ok:true,thread:updated});
+      }
+     }
+    }
+    return json({ok:true,thread});
+   }
    if(body.action==="saveDraft"){
     if((kind!=="idea"&&kind!=="post")||!onlyKeys(body,["action","kind","text"])||!validText(body.text))throw new CreatorChatError(400,"Invalid draft");
     return json({ok:true,draft:await deps.saveDraft(access.owner,kind,body.text.trim())});
@@ -69,7 +94,7 @@ export function createCreatorChatHandler(deps:CreatorChatDependencies){
    request.signal.throwIfAborted();
    const current=await deps.authorize(request,capability);
    if(current.owner!==access.owner)throw new CreatorChatError(403,"Unavailable");
-   const operationId=randomUUID();
+   const operationId=stableOperationId(access.owner,kind,user.id);
    const assistant:CreatorMessage=direct?{id:operationId,role:"assistant",content:actionText(kind,{state:"pending"},source),action:{kind,operationId,state:"pending"}}:
     {id:operationId,role:"assistant",content:reply||laneHelp(kind,source),...(proposal?{proposal}:{})};
    const next=appendCreatorTurn(previous,user,assistant);
