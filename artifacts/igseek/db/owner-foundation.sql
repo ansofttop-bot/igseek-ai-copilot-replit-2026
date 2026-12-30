@@ -74,9 +74,9 @@ BEGIN
       EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA igseek_owner_v1 FROM %I',role_name);
       EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA igseek_owner_v1 FROM %I',role_name);
       EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA igseek_owner_v1 REVOKE ALL ON TABLES FROM %I',role_name);
-      SELECT has_schema_privilege(role_name,'igseek_owner_v1','USAGE') OR
+      SELECT has_schema_privilege(role_name::name,'igseek_owner_v1','USAGE') OR
         EXISTS (SELECT 1 FROM unnest(ARRAY['igseek_owner_v1.owner_grant','igseek_owner_v1.owner_actions','igseek_owner_v1.owner_audit']) AS t(name)
-          WHERE has_table_privilege(role_name,t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+          WHERE has_table_privilege(role_name::name,t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
       INTO exposed;
       IF exposed THEN RAISE EXCEPTION 'owner schema client access is not isolated'; END IF;
     END IF;
