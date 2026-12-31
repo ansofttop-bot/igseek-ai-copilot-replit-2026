@@ -27,7 +27,7 @@ internal class PhoneRunProgress {
     var replyRow: Int? = null
         private set
     private var draftPath = ""
-    private var previousLabels = setOf<String>()
+    private var previousLabels = emptyMap<String,Int>()
     private var echoBefore = 0
     private var candidate = ""
     private var since = 0L
@@ -66,7 +66,7 @@ internal class PhoneRunProgress {
     fun dispatched(screen: PhoneScreen) {
         check(awaiting == "draft")
         awaiting = "echo"
-        previousLabels = screen.rows.map { it.label }.toSet()
+        previousLabels = screen.rows.filter(::isBubble).groupingBy { it.label }.eachCount()
         echoBefore = echoIds(screen).size
         candidate = ""; verifiedReply = ""; replyRow = null; waits = 0
     }
@@ -107,10 +107,14 @@ internal class PhoneRunProgress {
         // Prefer a message body identified by a response-role id or adjacent speaker label.
         // Unmarked chat UIs are accepted only with an adjacent per-response action (copy/read
         // aloud) *after* the new echoed message. Never treat arbitrary layout text as an answer.
+        // Two distinct questions can have the same answer. If the label was
+        // present before dispatch, require all old occurrences ABOVE the new
+        // echo as well as the new, independently evidenced body below it.
+        val beforeEcho = rows.take(echo).filter(::isBubble).groupingBy { it.label }.eachCount()
         val evidence = (echo + 1 until rows.size).filter { i ->
             val r = rows[i]
             val id = r.viewId.orEmpty().substringAfterLast('/')
-            isBubble(r) && r.label.length >= 2 && r.label !in previousLabels &&
+            isBubble(r) && r.label.any { it.isLetterOrDigit() } && (beforeEcho[r.label] ?: 0) >= (previousLabels[r.label] ?: 0) &&
                 r.label != draft && !role.matches(r.label) && !chrome.matches(r.label) &&
                 (responseId.containsMatchIn(id) || role.matches(rows.getOrNull(i - 1)?.label.orEmpty()) ||
                     (i + 1..minOf(i + 2, rows.lastIndex)).any { j ->
@@ -136,7 +140,7 @@ internal class PhoneRunProgress {
         if (candidate != key) { candidate = key; since = now; return }
         if (now - since < (if (hasReady) 850L else 1600L)) return
         replies++; verifiedEcho = draft; verifiedReply = rows[only].label; replyRow = only; awaiting = "idle"
-        draft = ""; draftPath = ""; previousLabels = emptySet(); waits = 0
+        draft = ""; draftPath = ""; previousLabels = emptyMap(); waits = 0
     }
 
     fun json(canCompose: Boolean, composerId: Int?, sendId: Int?) = JSONObject().put("v", 1)

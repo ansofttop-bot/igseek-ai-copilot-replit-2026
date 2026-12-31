@@ -18,6 +18,7 @@ export function deviceRequest(
   action: Action,
   data: Record<string, unknown> = {},
   onPartial?: (text: string) => void,
+  signal?: AbortSignal,
 ) {
   const bridge = port();
   const id = `${Date.now()}-${++sequence}`;
@@ -26,6 +27,7 @@ export function deviceRequest(
     const finish = (reply: Reply) => {
       clearTimeout(timer);
       bridge.removeEventListener("message", receive);
+      signal?.removeEventListener("abort", cancel);
       resolve(reply);
     };
     const receive = (event: MessageEvent) => {
@@ -35,12 +37,15 @@ export function deviceRequest(
       if (reply.status === "partial") onPartial?.(reply.text ?? "");
       else finish(reply);
     };
+    const cancel = () => finish({id,status:"cancelled"});
     const timer = setTimeout(() => {
       finish({ id, status: "timeout" });
       if (action === "listen") deviceRequest("stopListening", { target: id, abort: true });
       if (action === "speak") deviceRequest("stopSpeaking", { target: id });
     }, action === "phoneStart" ? 605_000 : action === "speak" || action === "listen" || action === "requestPermission" ? 120_000 : 5000);
     try {
+      if (signal?.aborted) return cancel();
+      signal?.addEventListener("abort", cancel, {once:true});
       bridge.addEventListener("message", receive);
       bridge.postMessage(JSON.stringify({ ...data, action, id }));
     } catch { finish({ id, status: "error" }); }

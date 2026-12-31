@@ -118,6 +118,13 @@ export function routePhoneIntent(input:string):PhoneRoute {
   // payload as text, not independent authorization to operate Android.
   if(/^(?:переведи|перефразируй|перепиши|процитируй|отредактируй|составь\s+(?:промпт|инструкцию)|напиши\s+(?:промпт|инструкцию|код)|translate|rewrite|rephrase|quote|summarize|write\s+(?:a |an )?(?:prompt|guide|code))(?:$|[\s:,.])/iu.test(stripConversationLead(text)))
     return {kind:"none",goal:text};
+  // A standalone request to converse with an app may omit a launch verb.
+  // Require a direct destination, never just an app name mentioned as a topic.
+  const request=stripConversationLead(text);
+  if (/^(?:в |in |(?:заведи|начни|проведи|поговори|пообщайся|start|have|continue)\s+)/iu.test(request) &&
+      /(?:^|\s)(?:с|в|with|in)\s+(?:(?:приложении|приложением|the app)\s+)?[«"]?(?:deep\s?seek|дипсик[а-яё]*|chat\s?gpt|чат\s?гпт|claude|клод[а-яё]*)(?=$|[\s.,:;!?»"])/iu.test(request) &&
+      ["DeepSeek","ChatGPT","Claude"].some(app=>authorizedDialogue(request,app)))
+    return {kind:"direct",goal:request};
   let lookup:PhoneRoute|null=null;
   for(const start of commandStarts(text)){
     const command=stripConversationLead(text.slice(start).trim());
@@ -220,7 +227,8 @@ export function phoneContinuation(input:string,ctx:PhoneTaskContext|null,now=Dat
   if(routePhoneIntent(raw).kind==="direct")return null;
   const head=command.match(messageAction)?.[0]??"";
   const rest=command.slice(head.length).trim();
-  const delegate=delegation.test(command);
+  const delegate=delegation.test(command) ||
+    /^(?:сам(?:а)?|самостоятельно|лично ты)\s+(?:заведи|продолжи|начни|веди)(?: с (?:ним|ней))?(?: (?:диалог|разговор|беседу))?[.!?]*$/iu.test(command);
   const compose=!!head && (messageBody.test(rest) ||
     /^(?:ему|ей|там|туда)(?=$|[\s:,])/iu.test(rest) || /^(?:[«"]|:)/u.test(rest));
   // An explicit new destination, even an unfamiliar installed app, belongs
@@ -234,6 +242,14 @@ export function phoneContinuation(input:string,ctx:PhoneTaskContext|null,now=Dat
   if(compose && !ai && !namedDestination.test(command) && !namedRecipientAndText.test(command))return {kind:"clarify",reason:"destination"};
   if(bareMessage && !authorized)return {kind:"clarify",reason:"task"};
   const inherit=delegate || bareMessage;
+  if (inherit && ctx.uncertain) return {kind:"clarify",reason:"unverified"};
+  // If the only previous operation was a launch, "start a conversation with it"
+  // supplies a new command. Never upgrade a generic retry, a draft or a veto.
+  if (delegate && ai && !authorized && /^(?:заведи|начни) (?:диалог |разговор )?с (?:ним|ней) сам(?:а)?[.!?]*$/iu.test(command) &&
+      /^(?:открой|запусти|open|launch)\s+(?:(?:приложение|app|the app)\s+)?[«"]?(?:deepseek|дипсик|chatgpt|чатгпт|claude|клод)[»"]?[.!?]*$/iu.test(ctx.task)) {
+    const task="В приложении "+ctx.app+": начни с ним диалог";
+    if(authorizedDialogue(task,ctx.app))return {kind:"resume",task,goal:phonePrefix()+task,inherited:false};
+  }
   if(delegate && !ai && /(?:заведи|пообщайся|поговори|веди).*(?:с ним|с ней)/iu.test(command) &&
     !namedDestination.test(ctx.task))return {kind:"clarify",reason:"destination"};
   if(inherit && !authorized && /(?:^|[\s,:;])(?:отправь|пошли|опубликуй|перешли|позвони|send|publish|forward)(?=$|[\s,:;])/iu.test(ctx.task))
@@ -253,7 +269,7 @@ export function phoneContinuation(input:string,ctx:PhoneTaskContext|null,now=Dat
   const remainingTask=inherit && authorized && ctx.replies>0
     ? rewriteDialogueCount(task,ctx.app,authorized.turns-ctx.replies) : task;
   if(remainingTask===null)return {kind:"clarify",reason:"quantity"};
-  const goal=phonePrefix()+(inherit && routePhoneIntent(remainingTask).kind==="direct"
+  const goal=phonePrefix()+(inherit && (routePhoneIntent(remainingTask).kind==="direct" || authorized)
     ? remainingTask+"\nПриложение: "+ctx.app+". Продолжай с текущего состояния."
     : "В приложении "+ctx.app+": "+remainingTask);
   return goal.length<=1600?{kind:"resume",goal,task,inherited:inherit}:{kind:"clarify",reason:"length"};
@@ -342,7 +358,9 @@ export function phoneProposal(value: unknown, frame: PhoneFrame, goal: string): 
       p.awaiting==="idle" && p.composerId===id && p.sent===p.replies && p.sent<task.turns &&
       safeComposedText(text) ? {op,id,text} : null;
   }
-  if (op === "type") return count === 3 && plain(text, 140) && goal.includes(text) ? { op, id, text } : null;
+  if (op === "type") return count === 3 && plain(text, 140) && text===text.trim() && !/\s{2,}/u.test(text) &&
+    !/(?:парол|пин[- ]?код|одноразов|код (?:из|входа|доступа|подтверждения)|\b(?:password|passcode|otp|pin|cvv|cvc|verification code|seed phrase)\b|\b(?:\d[ -]?){13,19}\b)/iu.test(text) &&
+    goal.includes(text) ? { op, id, text } : null;
   return count === 2 && (op === "tap" || op === "forward" || op === "backward") ? { op, id } : null;
 }
 

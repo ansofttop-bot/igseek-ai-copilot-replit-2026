@@ -44,6 +44,51 @@ test("a fast next screen may precede the previous receipt but is planned sequent
   assert.deepEqual(targets,["DeepSeek","DeepSeek"]);
 });
 
+test("auth refresh retries planning once with the same frame and never retries dispatch",async t=>{
+  let id="",attempts=0,steps=0;
+  const input=frame();
+  bridge(t,(msg,send)=>{
+    if(msg.action==="phoneStart"){id=msg.id;send(id,"partial",JSON.stringify(input));}
+    if(msg.action==="phoneStep"){steps++;send(msg.id,"ok");send(id,"answer","OK");}
+  });
+  const answer=await runPhoneTurn({...turn(),plan:async (s,_,trace,refresh)=>{
+    assert.equal(s.frame,input.frame);
+    assert.deepEqual(trace,{recent:[],questions:[]});
+    assert.equal(refresh,attempts===1);
+    if(++attempts===1)return new Response(null,{status:401});
+    return Response.json({op:"answer",text:"OK"});
+  }});
+  assert.equal(answer,"OK");assert.equal(attempts,2);assert.equal(steps,1);
+});
+
+test("lost native terminal callback does not hold the WebView open after planner failure",{timeout:1500},async t=>{
+  let steps=0,stops=0;
+  bridge(t,(msg,send)=>{
+    if(msg.action==="phoneStart")send(msg.id,"partial",JSON.stringify(frame()));
+    if(msg.action==="phoneStep")steps++;
+    if(msg.action==="phoneStop"){assert.equal(msg.notice,"timeout");stops++;send(msg.id,"ok");}
+  });
+  await assert.rejects(runPhoneTurn({...turn(),plan:async()=>Response.json({code:"action_step_timeout"},{status:504})}),/не успела/);
+  assert.equal(steps,0);assert.equal(stops,1);
+});
+
+test("a native interruption during planning aborts even a detached stalled body and preserves the reason",{timeout:1500},async t=>{
+  let stopped=false,ending="",steps=0;
+  bridge(t,(msg,send)=>{
+    if(msg.action==="phoneStart"){
+      assert.equal(msg.protocol,2);send(msg.id,"partial",JSON.stringify(frame()));
+      setImmediate(()=>send(msg.id,"interrupted"));
+    }
+    if(msg.action==="phoneStep")steps++;
+  });
+  const answer=await runPhoneTurn({...turn(),onNativeEnd:s=>{ending=s;},plan:async(_,signal)=>{
+    signal.addEventListener("abort",()=>{stopped=true;},{once:true});
+    return new Response(new ReadableStream({start(){}}));
+  }});
+  assert.match(answer,/Приложение сменилось/);
+  assert.equal(stopped,true);assert.equal(ending,"interrupted");assert.equal(steps,0);
+});
+
 test("launch-only reports the actual app label without creating a model call",async t=>{
   const targets:string[]=[];
   bridge(t,(msg,send)=>send(msg.id,"opened","DeepSeek"));

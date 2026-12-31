@@ -13,7 +13,7 @@ const uid = "fixture_action_composer", project = "fixture-action-composer";
 const base = "http://127.0.0.1:1/local-model", secret = "local-disposable-fixture-no-production-account";
 Object.assign(process.env, { FIREBASE_PROJECT_ID:project, SUBSCRIPTION_SIGNING_SECRET:secret,
   AIKEYS_API_KEY:"local-test-only", AIKEYS_BASE_URL:base });
-const { handleChatPost } = await import("../../server/_handlers.mjs");
+const { POST } = await import("../../api/index.mjs");
 const pack = x => Buffer.from(JSON.stringify(x)).toString("base64url");
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {modulusLength:2048});
 const now = Math.floor(Date.now()/1000);
@@ -117,10 +117,10 @@ function installDevice({ uid,proof,expiresAt }) {
         if(++echoConfirmations>=2&&fixture.mode!=="noReply"){progress.replies++;phase="ready";echoConfirmations=0;progress.waits=0;}
       } else {reject("unexpected action in "+phase);return;}
       reply(m.id,"ok");
-      if(fixture.mode==="appSwitch"&&phase==="draft"){
+      if((fixture.mode==="appSwitch" || fixture.mode==="interrupted")&&phase==="draft"){
         // Native detects foreground identity changed after typing. Never send text
         // to an unexpected recipient, nor treat the typed draft as a receipt.
-        setTimeout(()=>reply(started.id,"protected"),5);return;
+        setTimeout(()=>reply(started.id,fixture.mode==="interrupted"?"interrupted":"protected"),5);return;
       }
       setTimeout(frame,5);
     });
@@ -171,7 +171,7 @@ async function openAssistant(t) {
     if(u.pathname==="/__action_sign_in")return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Fixture</title>"});
     if(u.pathname==="/api/background-chat")return route.fulfill({status:req.method()==="POST"?503:404,json:{code:"background_unavailable"}});
     if(u.pathname==="/api/chat"&&u.searchParams.get("purpose")==="phone-apps"){
-      const body=req.postDataJSON(),h=req.headers(),response=await handleChatPost(new Request(req.url(),
+      const body=req.postDataJSON(),h=req.headers(),response=await POST(new Request(origin+"/api/index?__path=chat&purpose=phone-apps",
         {method:req.method(),headers:h,body:req.postData()}));
       const text=await response.text();
       plans.push({goal:body.goal,progress:body.screen?.progress,authenticated:h.authorization==="Bearer "+jwt,
@@ -221,11 +221,11 @@ function assertDialogue(events) {
 
 for (const follow of [null,"Заведи с ним сам","напиши сообщение"]) {
   test("Composer → authenticated Action → five verified turns: "+(follow??"direct request"),{timeout:100000},async t=>{
-    const {page,submit,until,plans,ordinary,errors}=await openAssistant(t);
+    const {page,submit,until,plans,model,ordinary,errors}=await openAssistant(t);
     if(follow){
-      await page.evaluate(()=>{window.actionFixture.mode="appSwitch";});
+      await page.evaluate(m=>{window.actionFixture.mode=m;},follow==="Заведи с ним сам"?"interrupted":"appSwitch");
       await submit(ask);
-      await until(()=>document.body.innerText.includes("недоступны для автоматического анализа"));
+      await until(()=>/недоступны для автоматического анализа|Приложение сменилось/.test(document.body.innerText));
       const events=await page.evaluate(()=>window.actionFixture.events);
       assert.equal(events.at(-1)?.op,"compose","Foreground changed after typing, before send");
       assert.ok(!events.some(e=>e.phase==="draft"||e.op==="answer"),"No send/success after app switch");
@@ -238,6 +238,8 @@ for (const follow of [null,"Заведи с ним сам","напиши соо�
     assert.equal(out.goals.length,follow?2:1);assert.equal(ordinary.length,0);
     assert.match(out.goals.at(-1),/дипсик|deepseek/iu);assert.match(out.goals.at(-1),/5/u);
     assertDialogue(out.events);
+    assert.deepEqual(model.at(-1).earlierQuestions,out.events.filter(e=>e.op==="compose").slice(0,4).map(e=>e.text));
+    assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>String(localStorage.getItem(k)).includes("Ответ приложения номер"))),false);
     assert.ok(plans.length>=27);
     assert.ok(plans.every(p=>p.authenticated&&p.tier==="ultra"&&p.status===200),"Planner API, identity and quota must actually be reached");
     assert.equal(plans.at(-1).progress.sent,5);assert.equal(plans.at(-1).progress.replies,5);

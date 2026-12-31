@@ -23,7 +23,7 @@ cp "$jar" offline/apksigner.jar
 cp "$sdk/NOTICE.txt" offline/NOTICE.txt
 cp android-wrapper/scripts/sign-release.sh offline/
 cp android-wrapper/app/build/outputs/apk/release/output-metadata.json offline/
-(cd offline && sha256sum IGseek.unsigned apksigner.jar sign-release.sh > SHA256SUMS)
+(cd offline && sha256sum IGseek.unsigned apksigner.jar sign-release.sh | tee SHA256SUMS)
 # A disposable test-only key exercises the same package on the emulator. Never distribute it.
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT

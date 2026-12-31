@@ -659,6 +659,7 @@ function AssistantThreadView({
           };
           const expected=followup?.kind==="resume"?prior?.app:explicitDialogueApp(phoneGoal);
           if(expected)remember(expected);
+          let externalPending=false;
           const content = await runPhoneTurn({
             goal: phoneGoal, en: isEn, signal: controller.signal, current, targetApp:remember,
             onNativeEnd:status=>{if(status==="cancelled"&&current())phoneMemo.current=null;},
@@ -670,19 +671,27 @@ function AssistantThreadView({
             budget: phoneBudget => {
               if (current()) setMessages(prev => prev.map(m => m.id === assistantId ? {...m, phoneBudget} : m));
             },
-            plan: async (screen, signal) => {
+            dispatching:kind=>{
+              const remembered=phoneMemo.current;
+              if(current() && remembered?.scope===scope && remembered.replyId===assistantId){
+                if(kind==="external")externalPending=true;
+                remembered.task.uncertain=true;
+              }
+            },
+            plan: async (screen, signal, trace, refresh) => {
               const receipt=screen.progress, remembered=phoneMemo.current;
               if(current() && receipt?.v===1 && remembered?.scope===scope && remembered.replyId===assistantId &&
                 remembered.task.app===screen.app && Number.isInteger(receipt.sent) && Number.isInteger(receipt.replies)){
                 remembered.task.sent=(carry?.sent??0)+receipt.sent;
                 remembered.task.replies=(carry?.replies??0)+receipt.replies;
-                // Before a send receipt returns, even an interrupted final frame
-                // with an actionable send button may have reached Android.
-                remembered.task.uncertain=receipt.awaiting==="echo"||receipt.awaiting==="reply"||
-                  (receipt.awaiting==="draft"&&receipt.sendId!==undefined)||receipt.sent>receipt.replies;
+                // A displayed button is not a dispatch. Mark uncertainty on
+                // dispatch and clear it only after the matching native receipt.
+                remembered.task.uncertain=externalPending || receipt.awaiting==="echo" ||
+                  receipt.awaiting==="reply" || receipt.sent>receipt.replies ||
+                  (remembered.task.uncertain && receipt.awaiting==="draft");
                 remembered.task.touched=Date.now();
               }
-              const token = await owner!.getIdToken();
+              const token = await owner!.getIdToken(refresh);
               signal.throwIfAborted();
               if (!current()) throw Error("Session changed");
               const proof = getStoredSubscriptionProof(uid!);
@@ -690,7 +699,7 @@ function AssistantThreadView({
                 method:"POST", cache:"no-store", credentials:"same-origin", redirect:"error", signal,
                 headers:{"content-type":"application/json", authorization:"Bearer " + token,
                   ...(proof ? {"x-igseek-sub-proof":proof} : {})},
-                body:JSON.stringify({workspace:"assistant", threadId, goal:phoneGoal, screen,
+                body:JSON.stringify({workspace:"assistant", threadId, goal:phoneGoal, screen, ...(screen.progress?{trace}:{}),
                   model:model === "chat" || model === "f1" ? model : "instinct", effort:isPro ? effort : "low",
                   ...(isUltra && ultraModel ? {ultraModel} : {})}),
               });

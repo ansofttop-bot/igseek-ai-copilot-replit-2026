@@ -281,7 +281,10 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     // an approval dialog, or execute a proposal. Bound rescans during animations.
     fun screenChanged() {
         val check = scheduled ?: return
-        if (SystemClock.elapsedRealtime() - lastScanAt < 120L) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastScanAt < 120L) return
+        // Continuous animations must not keep moving the same check into the future.
+        lastScanAt = now
         handler.removeCallbacks(check)
         handler.postDelayed(check, 45L)
     }

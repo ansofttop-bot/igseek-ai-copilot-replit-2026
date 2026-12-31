@@ -29,6 +29,7 @@ test("real route uses fast UI controls, compact no-reasoning planner and recover
     if(u.startsWith("https://identitytoolkit.googleapis.com/"))return Response.json({users:[]});
     if(u===base+"/chat/completions"){
       const body=JSON.parse(opts.body);calls.push(body);
+      if(calls.length===3)return new Response(null,{status:422});
       return Response.json({choices:[{finish_reason:"stop",message:{content:calls.length===1?'{"op":"tap","id":99}':'{"op":"answer","text":"Открыт ваш профиль."}'}}]});
     }
     throw Error("Unexpected fixture request");
@@ -50,4 +51,23 @@ test("real route uses fast UI controls, compact no-reasoning planner and recover
   assert.deepEqual(calls.map(c=>c.max_tokens),[640,1000]);
   assert.ok(calls.every(c=>c.messages.length===2&&c.messages[0].content.length<1800&&c.stream===false&&!c.tools));
   assert.ok(calls.every(c=>c.messages[0].content.startsWith("Android navigation planner.")));
+  // The API must not allow a fabricated prior label or sensitive draft in the trace.
+  const packet={...frame("Пример"),progress:{v:1,canCompose:false,awaiting:"idle",trail:[],waits:0,replies:0,sent:0,typed:0}};
+  for (const trace of [
+    {questions:[],recent:[{op:"tap",target:"other",match:"Чужой текст",changed:true,outcome:"accepted"}]},
+    {questions:["password: sensitive"],recent:[]},
+    {questions:["Диалог"],recent:[]},
+    {questions:[],recent:[],rawHistory:["bad"]},
+  ]){
+    const original=req(packet,goal);
+    const bad=new Request(original.url,{method:"POST",headers:original.headers,body:JSON.stringify({...await original.json(),trace})});
+    assert.equal((await handleChatPost(bad)).status,400);
+  }
+  assert.equal(calls.length,2);
+  const compatible=await handleChatPost(req(frame("Мой профиль",3,last,false),goal));
+  assert.equal(compatible.status,200);
+  assert.equal(calls.length,4);
+  assert.equal(calls[2].reasoning_effort,"none");
+  assert.ok(!("reasoning_effort" in calls[3]));
+  assert.equal(calls[2].model,calls[3].model);
 });

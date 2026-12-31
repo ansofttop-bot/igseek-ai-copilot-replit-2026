@@ -3,6 +3,7 @@ import { actionMeterRpc } from "./action-meter-store";
 import { z } from "zod";
 import { phoneFrame, phoneIntent } from "./phone-apps";
 import { planPhoneStep } from "./phone-planner";
+import { safeComposedText } from "./phone-dialogue";
 import { belongsToAssistant } from "./assistant-threads";
 import { bounded, readJson } from "./isolated-text-http";
 import { checkContent } from "./content-filters";
@@ -15,12 +16,20 @@ import { getAiKeysApiKey, isValidUltraModelId, SUPPORTED_REASONING_EFFORTS,
 const input = z.object({
   workspace: z.literal("assistant"), threadId: z.string().min(1).max(256),
   goal: z.string().min(1).max(1600), screen: z.unknown(),
+  trace: z.object({
+    recent:z.array(z.object({
+      op:z.enum(["tap","type","forward","backward"]),
+      target:z.enum(["back","menu","profile","search","submit","field","other"]),
+      match:z.string().min(1).max(100).optional(),outcome:z.enum(["accepted","stale","failed"]),changed:z.boolean(),
+    }).strict()).max(10),
+    questions:z.array(z.string().max(140).refine(safeComposedText)).max(5),
+  }).strict().optional(),
   model: z.enum(["instinct", "chat", "f1"]), effort: z.enum(SUPPORTED_REASONING_EFFORTS),
   ultraModel: z.string().min(1).max(80).refine(isValidUltraModelId).optional(),
 }).strict();
 
 type Dispatch = (key: string, messages: {role:"system"|"user"; content:string}[], model:UiModel,
-  override:string|undefined, tier:"free"|"pro"|"ultra", effort:ReasoningEffort, signal:AbortSignal) => Promise<Response>;
+  override:string|undefined, tier:"free"|"pro"|"ultra", effort:ReasoningEffort, signal:AbortSignal, compatibility:boolean) => Promise<Response>;
 
 const invalid = (status: number) => new Response(null, {status, headers:{"cache-control":"private, no-store"}});
 const blocked = (text: string) => checkContent(text).blocked || isChinaSensitive(text);
@@ -38,6 +47,10 @@ export async function servePhoneApp(req: Request, dispatch: Dispatch): Promise<R
   const body = parsed.data;
   const screen = phoneFrame(body.screen);
   if (!screen || !phoneIntent(body.goal) || blocked(body.goal)) return invalid(400);
+  const trace=body.trace;
+  if (trace && (!screen.progress || trace.recent.some(r=>r.match && !body.goal.includes(r.match)) ||
+      trace.questions.length>screen.progress.replies ||
+      (trace.questions.length && !screen.progress.canCompose))) return invalid(400);
   try {
     const user = await bounded(getUserFromToken(token), signal);
     if (!user?.isJwt || !user.signInProvider || user.signInProvider === "anonymous") return invalid(401);
@@ -51,11 +64,17 @@ export async function servePhoneApp(req: Request, dispatch: Dispatch): Promise<R
     // mixed into generic chat history. Even verified local transitions use the
     // same authenticated metering path as a provider-planned step.
     const metered = await meterAction(user.id, plan, signal, actionMeterRpc, active =>
-      planPhoneStep(screen,body.goal,active,(messages,effort,attempt)=>
-        dispatch(key,messages,body.model,body.ultraModel,plan,effort,attempt),
-        step=>!blocked(JSON.stringify(step))));
+      planPhoneStep(screen,body.goal,active,(messages,effort,attempt,compatibility)=>
+        dispatch(key,messages,body.model,body.ultraModel,plan,effort,attempt,compatibility),
+        step=>!blocked(JSON.stringify(step)),trace));
     for (const [k,v] of Object.entries(metered.headers)) metered.value.headers.set(k,v);
     metered.value.headers.set("x-igseek-action-protocol",screen.progress ? "verified-1" : "legacy");
     return metered.value;
-  } catch (err) { return actionMeterErrorResponse(err) ?? invalid(signal.aborted ? 504 : 502); }
+  } catch (err) {
+    const meter=actionMeterErrorResponse(err);
+    const status=meter?.status ?? (signal.aborted ? 504 : 502);
+    console.warn("[action] step_failed status="+status+" step="+screen.steps+" aborted="+signal.aborted);
+    return meter ?? Response.json({code:signal.aborted ? "action_step_timeout" : "action_service_unavailable"},
+      {status,headers:{"cache-control":"private, no-store"}});
+  }
 }

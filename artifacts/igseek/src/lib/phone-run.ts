@@ -1,0 +1,88 @@
+import type { PhoneFrame, PhoneProposal } from "./phone-apps.ts";
+import { safeComposedText } from "./phone-dialogue.ts";
+
+export type ActionRecord = {
+  op:"tap"|"type"|"forward"|"backward";
+  target:"back"|"menu"|"profile"|"search"|"submit"|"field"|"other";
+  match?:string;
+  outcome:"accepted"|"stale"|"failed";
+  changed:boolean;
+};
+export type PhoneTrace = {recent:ActionRecord[]; questions:string[]};
+
+const clean=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase().replace(/ё/gu,"е");
+export function controlKind(label:string):ActionRecord["target"] {
+  const s=clean(label);
+  if (/^(?:back|go back|navigate up|назад|вернуться|перейти назад)$/u.test(s))return "back";
+  if (/^(?:open (?:the )?(?:navigation |side |main )?menu|open drawer|navigation drawer|открыть (?:боковое |главное |навигационное )?меню(?: навигации)?|меню|menu)$/u.test(s))return "menu";
+  if (/^(?:my profile|your profile|мой профиль|свой профиль|мой аккаунт|my account)$/u.test(s))return "profile";
+  if (/^(?:search|поиск|найти|find)$/u.test(s))return "search";
+  if (/^(?:отправить|опубликовать|поделиться|позвонить|удалить|купить|оплатить|сохранить|подтвердить|подписаться|send|submit|post|publish|share|call|delete|buy|pay|save|confirm|subscribe)(?=$|[\s:,.])/u.test(s))return "submit";
+  return "other";
+}
+
+// Only the most recent pending frame exists locally for comparison. Historical
+// UI text/coordinates never enter the trace. A match must be a span of the goal.
+export class PhoneRun {
+  private pending?:{screen:PhoneFrame;step:PhoneProposal};
+  private recent:ActionRecord[]=[];
+  private questions:string[]=[];
+  private draft?:string;
+  private app?:string;
+  private replies=0;
+  private sent=0;
+  private steps=0;
+  private verified?:boolean;
+  private seen=new Set<string>();
+
+  private readonly goal:string;
+  constructor(goal:string) { this.goal=goal; }
+
+  observe(screen:PhoneFrame):PhoneTrace {
+    const p=screen.progress;
+    if ((this.app && this.app!==screen.app) || screen.steps<this.steps ||
+        (this.verified!==undefined && this.verified!==!!p) ||
+        (p && (p.replies<this.replies || p.sent<this.sent))) throw Error("Invalid session progress");
+    this.app=screen.app;
+    this.steps=screen.steps;
+    this.verified=!!p;
+    const prev=this.pending;
+    this.pending=undefined;
+    if (prev && p && "id" in prev.step) {
+      const {step,screen:before}=prev;
+      const last=p.trail.at(-1);
+      const accepted=screen.steps>before.steps;
+      const outcome=last && last.id===step.id &&
+        (last.op===step.op || (step.op==="compose" && last.op==="type")) ? last.outcome : undefined;
+      if (outcome==="accepted" && accepted) {
+        if (step.op==="compose") this.draft=step.text;
+        else {
+          const label=before.rows[step.id].label;
+          const match=step.op==="type" ? step.text : label;
+          const offset=this.goal.toLowerCase().indexOf(match.toLowerCase());
+          const record:ActionRecord={
+            op:step.op,target:step.op==="type"?"field":controlKind(label),
+            ...(offset>=0 && match.length<=100 ? {match:this.goal.slice(offset,offset+match.length)} : {}),
+            outcome,changed:JSON.stringify(before.rows)!==JSON.stringify(screen.rows)
+          };
+          this.recent=[...this.recent,record].slice(-10);
+        }
+      }
+    }
+    if (p && p.replies>this.replies && this.draft) {
+      if (safeComposedText(this.draft)) {
+        this.seen.add(clean(this.draft));
+        this.questions=[...this.questions,this.draft].slice(-5);
+      }
+      this.draft=undefined;
+    }
+    this.sent=p?.sent??0;
+    this.replies=p?.replies??0;
+    return {recent:this.recent,questions:this.questions};
+  }
+
+  sentStep(screen:PhoneFrame,step:PhoneProposal) {
+    if(step.op==="compose" && this.seen.has(clean(step.text)))throw Error("Duplicate draft");
+    this.pending={screen,step};
+  }
+}

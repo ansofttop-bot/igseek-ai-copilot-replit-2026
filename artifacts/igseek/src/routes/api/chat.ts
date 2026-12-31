@@ -1219,9 +1219,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
     return new Response(null, { status: ready ? 204 : 503 });
   }
   if (new URL(request.url).searchParams.get("purpose") === "phone-apps") {
-    return servePhoneApp(request, (key, messages, model, override, tier, effort, signal) =>
-      callKeyVault24DeepSeek(key, keyvault24BaseUrl, messages, null, model, false, 0, override, false, false,
-        {signal, headerTimeoutMs:12_000, tier, effort, plainText:true, nonStreaming:true, phoneGeneration:true}));
+    return servePhoneApp(request, (key, messages, model, override, tier, effort, signal, compatibility) =>
+      callKeyVault24DeepSeek(key, keyvault24BaseUrl, messages, null, model, false, 0, override, false, compatibility,
+        {signal, headerTimeoutMs:16_000, tier, effort, plainText:true, nonStreaming:true, phoneGeneration:true}));
   }
   const purpose = new URL(request.url).searchParams.get("purpose");
   const access = requestAccess(request, ["canon","guided","cast"].includes(purpose ?? ""));

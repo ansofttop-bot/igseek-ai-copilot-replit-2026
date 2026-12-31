@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
@@ -77,12 +76,14 @@ class PhoneBridgeEmulatorTest {
             }
             for (candidate in candidates.take(2)) {
                 val label = candidate.loadLabel(pm).toString()
-                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                    lateinit var host: MainActivity
+                // Re-entry through am start delivers a new intent. ActivityScenario
+                // cannot track this task during the transient STARTED state on API 34.
+                val host = inst.startActivitySync(Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+                try {
                     lateinit var view: WebView
-                    scenario.onActivity { activity ->
-                        host = activity
-                        view = requireNotNull(webView(activity.window.decorView))
+                    inst.runOnMainSync {
+                        view = requireNotNull(webView(host.window.decorView))
                         view.stopLoading()
                         view.webViewClient = object : WebViewClient() {
                             override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest) =
@@ -139,6 +140,13 @@ class PhoneBridgeEmulatorTest {
                     println("IGseek Action bridge verified wait and stop in " + candidate.activityInfo.packageName)
                     shell("am start -W -f 0x10020000 -n " + ComponentName(context,MainActivity::class.java).flattenToString())
                     until("return to Assistant") { ready() }
+                } finally {
+                    inst.runOnMainSync { host.finish() }
+                    until("activity cleanup") {
+                        var destroyed = false
+                        inst.runOnMainSync { destroyed = host.isDestroyed }
+                        destroyed
+                    }
                 }
             }
         } finally {
