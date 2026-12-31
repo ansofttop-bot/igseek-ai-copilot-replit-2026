@@ -53,6 +53,15 @@ function installDevice({ uid,proof,expiresAt }) {
   function frame() {
     frameId=crypto.randomUUID();
     rows=[];
+    if(fixture.mode==="visual"){
+      const x=phase==="RETRY"?300:540;
+      const color=({START:"blue",BLOCK:"red",RETRY:"blue",HOLD:"yellow",DUAL:"cyan",VICTORY:"green"})[phase];
+      rows=[{...row(0,phase,"VisualText",["gesture"]),box:[330,230,670,320]},
+        {...row(1,color+" rectangle","VisualShape",["gesture"]),box:[x-60,500,x+60,640]},
+        {...row(2,"Canvas","VisualCanvas",["gesture"]),box:[0,0,1000,1000]}];
+      return reply(started.id,"partial",JSON.stringify({frame:frameId,app:"Prism",steps,last,rows,
+        progress:{...progress,awaiting:"idle",canCompose:false},visual:{v:1,width:1080,height:1920,scanMs:80}}));
+    }
     if (phase==="readonly") rows.push(row(0,"Новый чат","TextView"));
     else if (phase==="placeholder") {
       rows.push(row(0,"Новый чат","TextView"),row(1,"Напишите или удерживайте, чтобы говорить","View",["tap"]));
@@ -84,6 +93,10 @@ function installDevice({ uid,proof,expiresAt }) {
         fixture.goals.push(m.goal);started=m;steps=0;last="";phase="placeholder";loop=0;echoConfirmations=0;
         if(fixture.mode==="noField")phase="readonly";
         draft="";progress={v:1,typed:0,sent:0,replies:0,waits:0,trail:[]};
+        if(fixture.mode==="visual"){
+          if(m.visual!==1||!m.goal.includes("Prism"))fixture.errors.push("Missing capability or target");
+          phase="START";frame();return;
+        }
         if(!/дипсик|deepseek/i.test(m.goal))fixture.errors.push("Wrong app in start goal: "+m.goal);
         if(fixture.mode==="protected"){reply(m.id,"protected");started=null;return;}
         frame();return;
@@ -93,6 +106,25 @@ function installDevice({ uid,proof,expiresAt }) {
       function reject(reason) {fixture.errors.push(reason+" "+JSON.stringify(p));reply(m.id,"invalid");}
       if(!started||m.session!==started.session||m.frame!==frameId){reject("wrong session/frame");return;}
       if(++loop>40){reject("never completed");return;}
+      if(fixture.mode==="visual"){
+        if(p.op==="answer"&&phase==="VICTORY"){
+          record(p);reply(m.id,"ok");fixture.finished.push(p.text);
+          setTimeout(()=>reply(started.id,"answer",p.text),5);return;
+        }
+        if(p.op==="wait"&&phase==="BLOCK"){progress.waits++;fixture.events.push({op:p.op,phase});}
+        else {
+          const expected=phase==="RETRY"?300:540;
+          const path=p.paths?.[0];
+          if(p.op!=="gesture"||p.id!==1||path?.[0]!==expected||path[1]!==570||"plan" in p||
+            (phase==="BLOCK"&&path[2]<760)||(phase==="HOLD"&&p.ms<450)||(phase==="DUAL"&&p.paths.length!==2)){
+            reject("Unsafe gesture or stale coordinates");return;
+          }
+          record(p);progress.waits=0;
+          phase=phase==="BLOCK"?(++echoConfirmations===2?"RETRY":"BLOCK"):
+            ({START:"BLOCK",RETRY:"HOLD",HOLD:"DUAL",DUAL:"VICTORY"})[phase];
+        }
+        reply(m.id,"ok");setTimeout(frame,5);return;
+      }
       if(p.op==="incomplete"){
         if(!["noField","noReply"].includes(fixture.mode)){reject("unwarranted incomplete");return;}
         record(p);reply(m.id,"ok");setTimeout(()=>reply(started.id,"incomplete",p.text),5);return;
@@ -144,7 +176,20 @@ async function openAssistant(t) {
     const request=JSON.parse(opts.body);
     const input=JSON.parse(request.messages[1].content);model.push(input);
     let proposal;
-    if(input.phase==="compose" || (Number.isInteger(input.turn)&&Number.isInteger(input.id))){
+    if(input.visual){
+      const phase=input.rows[0].label;
+      const plan=[
+        {target:"red rectangle",action:"swipe-right",after:[],expect:"RETRY"},
+        {target:"blue rectangle",action:"tap",after:[0],expect:"HOLD"},
+        {target:"yellow rectangle",action:"hold",after:[1],expect:"DUAL"},
+        {target:"cyan rectangle",action:"dual",after:[2],expect:"VICTORY"},
+      ];
+      if(phase==="START")proposal={op:"gesture",id:1,ms:90,paths:[[540,570,540,570]],
+        plan:[{target:"blue rectangle",action:"tap",after:[],expect:"HOLD"}]};
+      else if(phase==="BLOCK")proposal={op:"gesture",id:1,ms:210,paths:[[540,570,830,570]],plan};
+      else if(phase==="DUAL")proposal={op:"gesture",id:1,ms:90,paths:[[540,570,540,570],[750,570,750,570]]};
+      else throw Error("Unexpected provider call on "+phase);
+    }else if(input.phase==="compose" || (Number.isInteger(input.turn)&&Number.isInteger(input.id))){
       proposal={op:"compose",id:input.id,text:input.turn===1?"Привет! О чём поговорим сегодня?":
         "Ты сказал: "+input.lastReply+". Как это объяснить на примере?"};
     }else{
@@ -170,11 +215,13 @@ async function openAssistant(t) {
     if(u.origin!==origin)return route.abort();
     if(u.pathname==="/__action_sign_in")return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Fixture</title>"});
     if(u.pathname==="/api/background-chat")return route.fulfill({status:req.method()==="POST"?503:404,json:{code:"background_unavailable"}});
+    if(u.pathname==="/api/chat"&&u.searchParams.get("purpose")==="origin-lab"&&req.postDataJSON()?.action==="status")
+      return route.fulfill({json:{ok:false}});
     if(u.pathname==="/api/chat"&&u.searchParams.get("purpose")==="phone-apps"){
       const body=req.postDataJSON(),h=req.headers(),response=await POST(new Request(origin+"/api/index?__path=chat&purpose=phone-apps",
         {method:req.method(),headers:h,body:req.postData()}));
       const text=await response.text();
-      plans.push({goal:body.goal,progress:body.screen?.progress,authenticated:h.authorization==="Bearer "+jwt,
+      plans.push({mode:response.headers.get("x-igseek-action-planner"),goal:body.goal,progress:body.screen?.progress,authenticated:h.authorization==="Bearer "+jwt,
         tier:response.headers.get("x-igseek-action-tier"),status:response.status,step:text});
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:text});
     }
@@ -277,3 +324,21 @@ for(const [mode,sent] of [["noField",0],["noReply",1]]) {
     }
   });
 }
+
+test("Assistant adapts to an unexpected visual obstacle and stops on fresh evidence",{timeout:60000},async t=>{
+  const {page,submit,until,plans,model,ordinary,errors}=await openAssistant(t);
+  await page.evaluate(()=>{window.actionFixture.mode="visual";});
+  const start=Date.now();
+  await submit("Пожалуйста, открой приложение Prism и пройди уровень до надписи «VICTORY». Если путь перекроют, убери препятствие и продолжи с текущего места.");
+  await until(()=>window.actionFixture.finished.length===1&&document.body.innerText.includes(window.actionFixture.finished[0]));
+  const fixture=await page.evaluate(()=>window.actionFixture);
+  assert.deepEqual(fixture.errors,[]);assert.deepEqual(errors,[]);assert.equal(ordinary.length,0);
+  assert.deepEqual(fixture.events.map(e=>[e.phase,e.op]),[
+    ["START","gesture"],["BLOCK","gesture"],["BLOCK","wait"],["BLOCK","gesture"],
+    ["RETRY","gesture"],["HOLD","gesture"],["DUAL","gesture"],["VICTORY","answer"]]);
+  assert.deepEqual(plans.map(p=>p.mode),["model","model","verified","model","queue","queue","model","verified"]);
+  assert.ok(plans.every(p=>p.authenticated&&p.tier==="ultra"&&p.status===200));
+  assert.equal(model[1].agenda.misses,1);
+  assert.deepEqual(model.at(-1).agenda.done,[0,1,2]);
+  console.log("Assistant visual fixture: steps="+plans.length+" localModelCalls="+model.length+" elapsedMs="+(Date.now()-start));
+});

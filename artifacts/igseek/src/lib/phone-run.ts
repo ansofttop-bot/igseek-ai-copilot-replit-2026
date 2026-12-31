@@ -1,14 +1,15 @@
 import type { PhoneFrame, PhoneProposal } from "./phone-apps.ts";
+import { advance, startNode, type Agenda, type Forecast } from "./phone-agenda.ts";
 import { safeComposedText } from "./phone-dialogue.ts";
 
 export type ActionRecord = {
-  op:"tap"|"type"|"forward"|"backward";
+  op:"tap"|"type"|"forward"|"backward"|"gesture";
   target:"back"|"menu"|"profile"|"search"|"submit"|"field"|"other";
   match?:string;
   outcome:"accepted"|"stale"|"failed";
   changed:boolean;
 };
-export type PhoneTrace = {recent:ActionRecord[]; questions:string[]};
+export type PhoneTrace = {recent:ActionRecord[]; questions:string[];agenda?:Agenda};
 
 const clean=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase().replace(/ё/gu,"е");
 export function controlKind(label:string):ActionRecord["target"] {
@@ -24,6 +25,7 @@ export function controlKind(label:string):ActionRecord["target"] {
 // Only the most recent pending frame exists locally for comparison. Historical
 // UI text/coordinates never enter the trace. A match must be a span of the goal.
 export class PhoneRun {
+  private agenda?:Agenda;
   private pending?:{screen:PhoneFrame;step:PhoneProposal};
   private recent:ActionRecord[]=[];
   private questions:string[]=[];
@@ -48,6 +50,7 @@ export class PhoneRun {
     this.verified=!!p;
     const prev=this.pending;
     this.pending=undefined;
+    if(prev&&this.agenda)this.agenda=advance(this.agenda,prev.screen,prev.step,screen);
     // Delayed redraws after a wait belong to the preceding accepted action.
     const latest=this.recent.at(-1);
     if (prev?.step.op==="wait" && latest && !latest.changed &&
@@ -84,10 +87,14 @@ export class PhoneRun {
     }
     this.sent=p?.sent??0;
     this.replies=p?.replies??0;
-    return {recent:this.recent,questions:this.questions};
+    return {recent:this.recent,questions:this.questions,...(this.agenda?{agenda:this.agenda}:{})};
   }
 
-  sentStep(screen:PhoneFrame,step:PhoneProposal) {
+  sentStep(screen:PhoneFrame,step:PhoneProposal,nodes?:Forecast) {
+    if(nodes&&screen.progress&&!screen.progress.canCompose){
+      const revised:Agenda={nodes,done:[],pending:null,misses:0};
+      if(startNode(revised,screen,step)!==null)this.agenda=revised;
+    }
     if(step.op==="compose" && this.seen.has(clean(step.text)))throw Error("Duplicate draft");
     this.pending={screen,step};
   }

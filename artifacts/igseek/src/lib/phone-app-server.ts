@@ -2,6 +2,7 @@ import { actionMeterErrorResponse, meterAction } from "./action-meter";
 import { actionMeterRpc } from "./action-meter-store";
 import { z } from "zod";
 import { phoneFrame, phoneIntent } from "./phone-apps";
+import { isAgenda, type Agenda } from "./phone-agenda";
 import { planPhoneStep } from "./phone-planner";
 import { safeComposedText } from "./phone-dialogue";
 import { belongsToAssistant } from "./assistant-threads";
@@ -17,8 +18,9 @@ const input = z.object({
   workspace: z.literal("assistant"), threadId: z.string().min(1).max(256),
   goal: z.string().min(1).max(1600), screen: z.unknown(),
   trace: z.object({
+    agenda:z.custom<Agenda>(isAgenda).optional(),
     recent:z.array(z.object({
-      op:z.enum(["tap","type","forward","backward"]),
+      op:z.enum(["tap","type","forward","backward","gesture"]),
       target:z.enum(["back","menu","profile","search","submit","field","other"]),
       match:z.string().min(1).max(100).optional(),outcome:z.enum(["accepted","stale","failed"]),changed:z.boolean(),
     }).strict()).max(10),
@@ -49,6 +51,7 @@ export async function servePhoneApp(req: Request, dispatch: Dispatch): Promise<R
   if (!screen || !phoneIntent(body.goal) || blocked(body.goal)) return invalid(400);
   const trace=body.trace;
   if (trace && (!screen.progress || trace.recent.some(r=>r.match && !body.goal.includes(r.match)) ||
+      (trace.agenda && (screen.progress.canCompose || blocked(JSON.stringify(trace.agenda)))) ||
       trace.questions.length>screen.progress.replies ||
       (trace.questions.length && !screen.progress.canCompose))) return invalid(400);
   try {
@@ -68,7 +71,7 @@ export async function servePhoneApp(req: Request, dispatch: Dispatch): Promise<R
         dispatch(key,messages,body.model,body.ultraModel,plan,effort,attempt,compatibility),
         step=>!blocked(JSON.stringify(step)),trace));
     for (const [k,v] of Object.entries(metered.headers)) metered.value.headers.set(k,v);
-    metered.value.headers.set("x-igseek-action-protocol",screen.progress ? "verified-1" : "legacy");
+    metered.value.headers.set("x-igseek-action-protocol",screen.visual ? "visual-1" : screen.progress ? "verified-1" : "legacy");
     return metered.value;
   } catch (err) {
     const meter=actionMeterErrorResponse(err);

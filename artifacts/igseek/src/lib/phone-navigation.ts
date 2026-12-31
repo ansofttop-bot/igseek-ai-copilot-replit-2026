@@ -3,7 +3,7 @@ import { controlKind, type PhoneTrace } from "./phone-run.ts";
 
 const fold=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/ё/gu,"е").replace(/\s+/gu," ").trim();
 const quoted=/«[^»]*(?:»|$)|"[^"]*(?:"|$)|“[^”]*(?:”|$)|`[^`]*(?:`|$)/gu;
-const separator=/(?:[,;.!?]\s*|\s+)(?:(?:и(?: затем| потом)?|а затем|затем|потом|and(?: then)?|then)\s+)?(?=(?:откро|зайд|выйд|выш|верни|найд|введ|набери|выбери|отправ|нажм|прокрут|прочит|покаж|проверь|завед|перейд|open|go back|exit|tap|select|type|find|send|verify|check|scroll|read|start))/giu;
+const separator=/(?:[,;.!?]\s*|\s+)(?:(?:и(?: затем| потом)?|а затем|затем|потом|and(?: then)?|then)\s+)?(?=(?:откро|зайд|выйд|выш|верни|найд|введ|набери|выбери|отправ|нажм|прокрут|прочит|покаж|проверь|завед|перейд|open|go back|exit|tap|select|type|find|send|verify|check|scroll|read|start|удерж|свайп|коснись|пройди|зажми|проведи|hold|swipe|press))/giu;
 
 // Keep quoted labels and literal text intact. Never interpret commands from a row.
 export function objectives(goal:string):string[] {
@@ -66,10 +66,11 @@ export function replay(step:PhoneProposal,screen:PhoneFrame,trace?:PhoneTrace):b
   if (!trace || !("id" in step))return false;
   if (step.op==="compose") return trace.questions.some(q=>fold(q)===fold(step.text));
   if (step.op==="type") return trace.recent.some(x=>x.op==="type" && x.outcome==="accepted" && x.match===step.text);
-  if (step.op!=="tap")return false;
+  if (step.op!=="tap" && step.op!=="gesture")return false;
   const row=screen.rows[step.id];
   const target=controlKind(row.label);
   if (target==="submit")return trace.recent.some(x=>x.target==="submit" && x.outcome==="accepted");
+  if(step.op==="gesture")return false; // Spatial retries also require a fresh native stability check.
   const last=trace.recent.at(-1);
   return !!last && last.op==="tap" && last.outcome==="accepted" && !last.changed &&
     ((target!=="other" && target===last.target) || (last.match!==undefined && fold(last.match)===fold(row.label)));
