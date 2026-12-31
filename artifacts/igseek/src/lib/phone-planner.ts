@@ -64,7 +64,7 @@ const queueInstructions = [
 const visualInstructions = [
   "This is a visual window. VisualText is on-device OCR, VisualShape is approximate geometry, VisualCanvas is a coordinate surface. Each box is [left,top,right,bottom] in thousandths of window width/height (y down). No pixels are available.",
   'Use only {"op":"gesture","id":0,"ms":90,"paths":[[x,y,x,y]]}, wait, incomplete, or answer with current VisualText evidence. Use integers 25..975, first contact inside the target box. Use its center. For a swipe give [startX,startY,endX,endY], for hold keep x,y for 650ms, for two simultaneous fingers give two paths with different starts. Duration 45..1500ms.',
-  "Re-localize targets on each frame. Do not guess hidden controls from color alone or act on payment, permission, purchase, send or login screens. If the goal or final state cannot be seen, report incomplete. Require an actual completion label for victory.",
+  "motion lists current ids of new and moved objects and a disappearance count. These are hints, never proof of success. Re-localize targets on each frame. Do not guess hidden controls from color alone or act on payment, permission, purchase, send or login screens. If the goal or final state cannot be seen, report incomplete. Require an actual completion label for victory.",
 ].join(" ");
 
 function validatedOutput(output:unknown,screen:PhoneFrame,goal:string,trace?:PhoneTrace):PhoneProposal|null {
@@ -207,7 +207,7 @@ export async function planPhoneStep(screen:PhoneFrame,goal:string,signal:AbortSi
       {role:"system",content:ACTION_INSTRUCTIONS+(v1
         ? "\nWork through objective in order. recent describes actual steps; old ids are invalid. A click alone proves no result. If loading, use {\"op\":\"wait\"}. Completion requires current visible row ids, e.g. {\"op\":\"answer\",\"text\":\"...\",\"evidence\":[0]}. For a real blocker use {\"op\":\"incomplete\",\"text\":\"reason\"}. Do not hand routine steps to the user or repeat a submit."
         : "")+(v1&&trace&&!dialogue?"\n"+queueInstructions:"")+(screen.visual?"\n"+visualInstructions:"")+(dialogue?" The user requested an ongoing AI dialogue. Navigate only to the scoped chat input. Do not choose an answer, type arbitrary text, or send during navigation.":"")+(n?"\nPrevious proposal was invalid or premature. Re-plan; choose a different supported step on the current rows, or state the actual blocker.":"")},
-      {role:"user",content:JSON.stringify({goal,app:screen.app,last:progress?.trail.at(-1)?.op==="compose"||progress?.trail.at(-1)?.op==="type"?"Text entry attempted":screen.last,steps:screen.steps,rows:screen.rows,...(screen.visual?{visual:screen.visual}:{}),...(trace?.agenda?{agenda:trace.agenda}:{}),...(v1?{progress,objective,...(trace?.recent.length?{recent:trace.recent}:{})}:{})})}
+      {role:"user",content:JSON.stringify({goal,app:screen.app,last:progress?.trail.at(-1)?.op==="compose"||progress?.trail.at(-1)?.op==="type"?"Text entry attempted":screen.last,steps:screen.steps,rows:screen.rows,...(screen.visual?{visual:screen.visual,motion:trace?.motion}:{}),...(trace?.agenda?{agenda:trace.agenda}:{}),...(v1?{progress,objective,...(trace?.recent.length?{recent:trace.recent}:{})}:{})})}
     ];
     try{
       const work=Promise.resolve().then(()=>{attempt.throwIfAborted();return dispatch(messages,n===0?"none":"low",attempt,compatibility);});

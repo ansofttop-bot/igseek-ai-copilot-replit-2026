@@ -46,6 +46,7 @@ class PhoneVisionTest {
     /** The foreground test app draws a canvas with no accessible labels.
      * Only the deltas from real MotionEvents change the level. */
     private class Board(activity:VisualProbeActivity):View(activity) {
+        var position:Float?=null
         var level=0
         var swipes=0
         var fingers=0
@@ -54,6 +55,11 @@ class PhoneVisionTest {
         init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
         override fun onDraw(canvas:Canvas) {
             canvas.drawColor(Color.BLACK)
+            position?.let { x ->
+                paint.color=Color.BLUE
+                canvas.drawRect(width*x,height*.4f,width*(x+.17f),height*.55f,paint)
+                return
+            }
             paint.textSize=width*0.095f
             paint.textAlign=Paint.Align.CENTER
             paint.color=Color.WHITE
@@ -125,6 +131,21 @@ class PhoneVisionTest {
                         times.add(SystemClock.elapsedRealtime()-start)
                         return frame
                     }
+                    // Observe a moving opaque control with no text, then
+                    // require normal OCR again when the heading appears.
+                    val shapes=mutableListOf<Int>()
+                    for(position in listOf(0.19f,0.46f,0.70f)){
+                        test.onActivity { board.position=position; board.invalidate() }
+                        Thread.sleep(150)
+                        val moved=requireNotNull(scan())
+                        assertFalse(moved.rows.any { it.role=="VisualText" })
+                        shapes.add(moved.rows.first { it.role=="VisualShape" }.bounds.centerX())
+                    }
+                    assertTrue(shapes.zipWithNext().all { (left,right)->right-left>120 })
+                    android.util.Log.i("IGseekVisionTest","movingControlMs=$times")
+                    times.clear()
+                    test.onActivity { board.position=null;board.invalidate() }
+                    Thread.sleep(200)
                     val sequence=mutableListOf<String>()
                     val started=SystemClock.elapsedRealtime()
                     for(n in 0..6) {

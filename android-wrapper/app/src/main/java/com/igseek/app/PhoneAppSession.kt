@@ -217,7 +217,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
 
     private fun explain() {
         show(AlertDialog.Builder(activity).setTitle("IGseek Action · Доступ к экрану")
-            .setMessage("В разделе «Специальные возможности» включите «IGseek Action», затем вернитесь и повторите запрос. Служба может читать содержимое окон и нажимать кнопки. IGseek Action использует её в выбранном приложении. После вашего запроса IGseek анализирует доступные элементы выбранного приложения и выполняет обычные шаги автоматически. Вы можете остановить работу в любой момент. Защищённые и значимые действия требуют подтверждения. Не передавайте секретные данные. Отключить службу можно там же.")
+            .setMessage("В разделе «Специальные возможности» включите «IGseek Action», затем вернитесь и повторите запрос. Служба может читать содержимое окон и нажимать кнопки. На Android 14 и новее после отдельного согласия она может распознать изображение выбранного окна и выполнить жесты. IGseek Action использует её в выбранном приложении. После вашего запроса IGseek анализирует доступные элементы выбранного приложения и выполняет обычные шаги автоматически. Вы можете остановить работу в любой момент. Защищённые и значимые действия требуют подтверждения. Не передавайте секретные данные. Отключить службу можно там же.")
             .setNegativeButton("Отмена") { _, _ -> close() }
             .setPositiveButton("В настройки") { _, _ ->
                 runCatching { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -384,7 +384,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 if(!alive())return@capture
                 if(fresh==null) { close("protected");return@capture }
                 if(!PhoneVision.agrees(screen,fresh) || (gesture!=null && !gesture.stable(screen,fresh))) {
-                    lastAction="Видимая цель изменилась, жест не отправлен."
+                    lastAction="Содержимое окна изменилось. Нужна повторная проверка."
                     gesture?.let { progress.record("gesture",it.id,"stale") }
                     if(++stalled>=5) close("incomplete",lastAction) else scheduleScreen()
                     return@capture
@@ -395,8 +395,11 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                     return@capture
                 }
                 // An unchanged scene never authorizes a blind third attempt.
-                if(lastVisual==gesture && visualRepeats>=1) {
-                    close("incomplete","Два одинаковых жеста не дали подтверждённого результата.")
+                val prior=lastVisual
+                val repeat=prior!=null && prior.id==gesture.id
+                val swipe=gesture.paths.singleOrNull()?.let { it.x!=it.u || it.y!=it.v }==true
+                if(repeat && (visualRepeats>=1 || !swipe || progress.waits==0)) {
+                    close("incomplete","Предыдущий жест не дал подтверждённого результата. Повтор остановлен.")
                     return@capture
                 }
                 val timeout=Runnable { if(alive()) close("incomplete","Android не подтвердил жест. Он не повторён.") }
@@ -409,7 +412,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                         close("incomplete","Жест отменён или область перекрыта. Повторной отправки не было.")
                         return@dispatch
                     }
-                    visualRepeats=if(lastVisual==gesture) visualRepeats+1 else 0
+                    visualRepeats=if(repeat) visualRepeats+1 else 0
                     lastVisual=gesture
                     steps++
                     progress.record("gesture",gesture.id,"accepted")

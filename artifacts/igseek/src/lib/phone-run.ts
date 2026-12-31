@@ -9,7 +9,7 @@ export type ActionRecord = {
   outcome:"accepted"|"stale"|"failed";
   changed:boolean;
 };
-export type PhoneTrace = {recent:ActionRecord[]; questions:string[];agenda?:Agenda};
+export type PhoneTrace = {recent:ActionRecord[]; questions:string[];agenda?:Agenda;motion?:{appeared:number[];moved:number[];gone:number}};
 
 const clean=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase().replace(/ё/gu,"е");
 export function controlKind(label:string):ActionRecord["target"] {
@@ -87,7 +87,25 @@ export class PhoneRun {
     }
     this.sent=p?.sent??0;
     this.replies=p?.replies??0;
-    return {recent:this.recent,questions:this.questions,...(this.agenda?{agenda:this.agenda}:{})};
+    const trace:PhoneTrace={recent:this.recent,questions:this.questions,...(this.agenda?{agenda:this.agenda}:{})};
+    if(prev?.screen.visual&&screen.visual){
+      // Give the model current ids for changes only. A repeated shape or
+      // ambiguous OCR label has no reliable identity across snapshots.
+      const appeared:number[]=[],moved:number[]=[];
+      const old=prev.screen.rows;
+      const same=(a:PhoneFrame["rows"][number],b:PhoneFrame["rows"][number])=>a.label===b.label&&a.role===b.role;
+      for(const r of screen.rows){
+        if(!r.box||r.role==="VisualCanvas")continue;
+        const matches=old.filter(o=>same(o,r));
+        if(!matches.length)appeared.push(r.id);
+        else if(matches.length===1&&screen.rows.filter(o=>same(o,r)).length===1){
+          const [l,t,u,v]=matches[0].box!;
+          if(Math.abs(l+u-r.box[0]-r.box[2])>=40||Math.abs(t+v-r.box[1]-r.box[3])>=40)moved.push(r.id);
+        }
+      }
+      trace.motion={appeared,moved,gone:old.filter(o=>!screen.rows.some(r=>same(o,r))).length};
+    }
+    return trace;
   }
 
   sentStep(screen:PhoneFrame,step:PhoneProposal,nodes?:Forecast) {

@@ -79,6 +79,17 @@ test("Receipts distinguish stale actions from delayed redraws, preserving the qu
   assert.deepEqual(run.observe(next).agenda?.done,[0]);
 });
 
+test("Motion feedback describes current controls without retaining old ids or UI text",()=>{
+  const run=new PhoneRun(goal);
+  const a=visual("TARGET","Previous text"),b=visual("BLOCK","TARGET");
+  run.observe(a);
+  run.sentStep(a,{op:"wait"});
+  b.rows[1].box=[400,200,800,400];
+  const trace=run.observe(b);
+  assert.deepEqual(trace.motion,{appeared:[0],moved:[1],gone:1});
+  assert.equal(JSON.stringify(trace).includes("Previous text"),false);
+});
+
 test("Stop cancels an in-flight visual plan and suppresses late retries",async()=>{
   const c=new AbortController();let calls=0;
   const planned=planPhoneStep(visual("START"),goal,c.signal,async()=>{

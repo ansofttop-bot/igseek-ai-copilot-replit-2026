@@ -17,8 +17,8 @@ export function phoneCapabilityAnswer(en: boolean, android: boolean): string {
     : "Да. IGseek Action умеет открывать установленные Android-приложения, анализировать их видимый интерфейс и по вашему запросу нажимать кнопки, вводить текст и прокручивать экран.";
   if (!android) return overview + "\n\n" + phoneOnly(en);
   return overview + (en
-    ? "\n\nTry «Open Telegram» or choose IGseek Action in the Assistant tools. Enable IGseek Action in Android Accessibility once if requested. In the updated APK, routine navigation is performed automatically; protected or consequential actions may require confirmation."
-    : "\n\nПопробуйте «Открой Telegram» или выберите IGseek Action в инструментах Ассистента. При необходимости один раз включите IGseek Action в специальных возможностях Android. В обновлённом APK обычные переходы выполняются автоматически; защищённые и значимые действия могут требовать подтверждения.");
+    ? "\n\nTry «Open Telegram» or choose IGseek Action in the Assistant tools. Enable IGseek Action in Android Accessibility once if requested. Routine navigation runs automatically. With APK 2.5 and Android 14 or later, you can also request visual mode and gestures. The app asks before analyzing that window. Important actions require confirmation."
+    : "\n\nПопробуйте «Открой Telegram» или выберите IGseek Action в инструментах Ассистента. При необходимости один раз включите IGseek Action в специальных возможностях Android. Обычные переходы выполняются автоматически. В APK 2.5 на Android 14 и новее можно попросить визуальный режим и жесты. Для распознавания окна нужно отдельное согласие. Важные действия требуют подтверждения.");
 }
 
 // A capability question isn't a request to start a session. Concrete commands

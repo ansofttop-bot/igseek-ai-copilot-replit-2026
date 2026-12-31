@@ -104,8 +104,50 @@ internal object PhoneVision {
         return boxes.sortedByDescending { it.first }.take(22).map { it.second }
     }
 
+    // On flat graphical surfaces a new frame often contains only moving
+    // solid objects. Prove that all foreground pixels form large, filled
+    // spans with no interior detail. Any fine edge, glyph, texture or gradient
+    // uses OCR. This path exports geometry only, never text or automatic taps.
+    fun plainGraphics(image:Bitmap):Boolean {
+        val w=image.width
+        val h=image.height
+        if(minOf(w,h)<100)return false
+        val a=IntArray(w*h)
+        image.getPixels(a,0,w,0,0,w,h)
+        val background=a[0]
+        val minSize=minOf(w,h)/10
+        var bands=0
+        var height=0
+        for(y in 0 until h) {
+            val end=(y+1)*w
+            var x=y*w
+            var spans=0
+            while(x<end) {
+                if(a[x]==background) { x++;continue }
+                val first=x
+                while(x<end&&a[x]!=background)x++
+                if(x-first<minSize||++spans>8)return false
+                // Allow a one-pixel blended edge after bitmap scaling.
+                val fill=a[first+1]
+                for(j in first+2 until x-1)if(a[j]!=fill)return false
+            }
+            if(spans>0)height++
+            else if(height!=0) {
+                if(height<minSize||++bands>8)return false
+                height=0
+            }
+        }
+        return height==0&&bands>0
+    }
+
     private fun analyze(bitmap: Bitmap, window:Int, bounds:Rect, done:(PhoneScreen?)->Unit) {
         val spots=regions(bitmap)
+        if(spots.isNotEmpty()&&plainGraphics(bitmap)){
+            bitmap.recycle()
+            val surface=zone("Canvas","VisualCanvas",Rect(0,0,1000,1000))
+            main.post { done(PhoneScreen(window,spots+surface,bounds)) }
+            return
+        }
         val w=bitmap.width
         val h=bitmap.height
         reader.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener(worker) { task ->

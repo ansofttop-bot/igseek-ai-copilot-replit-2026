@@ -12,7 +12,7 @@ internal fun Node.isAccessibilitySensitive() =
     (Build.VERSION.SDK_INT >= 34 && isAccessibilityDataSensitive) ||
         PhoneScreen.sensitive(inputType, PhoneScreen.clean(viewIdResourceName) + " " + PhoneScreen.clean(contentDescription))
 
-/** A node id has meaning in exactly one reviewed window. No coordinates or arbitrary Intents. */
+/** A row id belongs to one window observation. Only visual rows export normalized boxes. */
 internal data class PhoneRow(
     val label: String, val role: String, val actions: List<String>,
     val bounds: Rect, val viewId: String?, val path: String, val checked: Boolean?

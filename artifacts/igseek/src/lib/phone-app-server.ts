@@ -18,6 +18,11 @@ const input = z.object({
   workspace: z.literal("assistant"), threadId: z.string().min(1).max(256),
   goal: z.string().min(1).max(1600), screen: z.unknown(),
   trace: z.object({
+    motion:z.object({
+      appeared:z.array(z.number().int().min(0).max(63)).max(63),
+      moved:z.array(z.number().int().min(0).max(63)).max(63),
+      gone:z.number().int().min(0).max(63),
+    }).strict().optional(),
     agenda:z.custom<Agenda>(isAgenda).optional(),
     recent:z.array(z.object({
       op:z.enum(["tap","type","forward","backward","gesture"]),
@@ -51,6 +56,7 @@ export async function servePhoneApp(req: Request, dispatch: Dispatch): Promise<R
   if (!screen || !phoneIntent(body.goal) || blocked(body.goal)) return invalid(400);
   const trace=body.trace;
   if (trace && (!screen.progress || trace.recent.some(r=>r.match && !body.goal.includes(r.match)) ||
+      (trace.motion && (!screen.visual || [...trace.motion.appeared,...trace.motion.moved].some(id=>!screen.rows[id]))) ||
       (trace.agenda && (screen.progress.canCompose || blocked(JSON.stringify(trace.agenda)))) ||
       trace.questions.length>screen.progress.replies ||
       (trace.questions.length && !screen.progress.canCompose))) return invalid(400);
