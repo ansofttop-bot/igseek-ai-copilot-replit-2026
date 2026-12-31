@@ -75,8 +75,10 @@ class PhoneBridgeEmulatorTest {
             for (candidate in candidates.take(2)) {
                 val label = candidate.loadLabel(pm).toString()
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    lateinit var host: MainActivity
                     lateinit var view: WebView
                     scenario.onActivity { activity ->
+                        host = activity
                         view = requireNotNull(webView(activity.window.decorView))
                         view.stopLoading()
                         view.webViewClient = object : WebViewClient() {
@@ -92,9 +94,16 @@ class PhoneBridgeEmulatorTest {
                         assertTrue("WebView stalled in background", done.await(8, TimeUnit.SECONDS))
                         return result
                     }
-                    until("bridge and focus") {
-                        evaluate("document.title==='Action test' && !!window.IGseekDevice && document.hasFocus()") == "true"
+                    fun ready(): Boolean {
+                        var allowed = false
+                        inst.runOnMainSync { allowed = host.canStartPhoneTask() }
+                        return allowed
                     }
+                    // Android requires window focus. An embedded document need not
+                    // hold input focus (notably while the splash view is present).
+                    until("isolated document") { evaluate("document.title==='Action test'") == "true" }
+                    until("origin-bound bridge") { evaluate("!!window.IGseekDevice") == "true" }
+                    until("unlocked IGseek window") { ready() }
                     val goal = JSONObject.quote("IGseek Action: Open $label and inspect the current screen")
                     evaluate("""
                         (() => {
@@ -119,9 +128,8 @@ class PhoneBridgeEmulatorTest {
                     until("two frames in $label") { evaluate("window.outcome!=='starting'") == "true" }
                     assertEquals(label, "\"cancelled\"", evaluate("window.outcome"))
                     assertEquals(label, "2", evaluate("window.count"))
-                    inst.runOnMainSync { context.startActivity(Intent(context, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
-                    until("return to Assistant") { evaluate("document.hasFocus()") == "true" }
+                    shell("am start -W -f 0x10020000 -n " + ComponentName(context,MainActivity::class.java).flattenToString())
+                    until("return to Assistant") { ready() }
                 }
             }
         } finally {

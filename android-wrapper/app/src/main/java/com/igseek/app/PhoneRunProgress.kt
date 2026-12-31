@@ -164,7 +164,7 @@ internal class PhoneRunProgress {
             "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15,
             "sixteen" to 16, "seventeen" to 17, "eighteen" to 18, "nineteen" to 19, "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "тридцать" to 30, "сорок" to 40, "пятьдесят" to 50, "сто" to 100,
             "one" to 1,"two" to 2,"three" to 3,"four" to 4,"five" to 5,"six" to 6,"seven" to 7,"eight" to 8,"nine" to 9,"ten" to 10)
-        private val unit = """(?:фраз[а-яё]*|сообщени[а-яё]*|реплик[а-яё]*|ответ[а-яё]*|обмен[а-яё]*|ход(?:а|ов)?|turns?|phrases?|messages?|exchanges?|rounds?)"""
+        private val unit = """(?:фраз[а-яё]*|сообщени[а-яё]*|реплик[а-яё]*|ответ[а-яё]*|обмен[а-яё]*|ход(?:а|ов)?|вопрос[а-яё]*|раз(?:а|ов)?|questions?|times?|turns?|phrases?|messages?|exchanges?|rounds?)"""
         private val number = """(?:\d+|""" + words.keys.sortedByDescending { it.length }.joinToString("|") + ")"
         private val count = Regex("""(?:^|[\s,:;-])(""" + number + """(?:[ -]+""" + number +
             """){0,3})[\s-]+""" + unit + """(?=$|[\s,.!?;-])""", RegexOption.IGNORE_CASE)
