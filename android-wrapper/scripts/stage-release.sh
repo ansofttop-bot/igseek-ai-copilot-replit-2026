@@ -7,23 +7,41 @@ sdk="$ANDROID_HOME/build-tools/34.0.0"
 mkdir -p offline upgrade-test
 jar="$sdk/lib/apksigner.jar"
 java -jar "$jar" version
-apk=android-wrapper/app/build/outputs/apk/release/app-release-unsigned.apk
 build() {
-  gradle -p android-wrapper -PigseekVersionCode="$1" assembleRelease
+  local project="$3"
+  local apk="$project/app/build/outputs/apk/release/app-release-unsigned.apk"
+  gradle -p "$project" -PigseekVersionCode="$1" assembleRelease
   "$sdk/aapt" dump badging "$apk" > upgrade-test/badging.txt
   grep -F "package: name='com.igseek.app.stable' versionCode='$1'" upgrade-test/badging.txt
   if grep -q '^application-debuggable' upgrade-test/badging.txt; then exit 1; fi
   "$sdk/zipalign" -c 4 "$apk"
   cp "$apk" "$2"
 }
-build "$((version - 1))" upgrade-test/before.unsigned
-build "$version" offline/IGseek.unsigned
+# Exercise the actual last published host instead of rebuilding this
+# checkout twice with two version codes. Both test APKs still use only
+# the same ephemeral emulator key. Never import a published private key.
+before="$((version - 1))"
+before_project=android-wrapper
+if [[ "$version" -gt 100042 ]] && grep -Fq 'versionName "2.4.4"' android-wrapper/app/build.gradle; then
+  baseline=08f61524723ad578d9adfc9886df6998e8fab5c6
+  before=100042
+  if ! git cat-file -e "$baseline^{commit}" 2>/dev/null; then
+    git fetch --no-tags --depth=1 origin "$baseline"
+  fi
+  before_project=upgrade-test/prior/android-wrapper
+  mkdir -p upgrade-test/prior
+  git archive "$baseline" android-wrapper | tar -x -C upgrade-test/prior
+fi
+build "$before" upgrade-test/before.unsigned "$before_project"
+if [[ "$before" == 100042 ]]; then grep -F "versionName='2.4.3'" upgrade-test/badging.txt; fi
+echo "$before" > upgrade-test/before.version
+build "$version" offline/IGseek.unsigned android-wrapper
 # Bundle the command-line signer and its notices for offline signing without Android Studio.
 cp "$jar" offline/apksigner.jar
 cp "$sdk/NOTICE.txt" offline/NOTICE.txt
 cp android-wrapper/scripts/sign-release.sh offline/
 cp android-wrapper/app/build/outputs/apk/release/output-metadata.json offline/
-(cd offline && sha256sum IGseek.unsigned apksigner.jar sign-release.sh > SHA256SUMS)
+(cd offline && sha256sum IGseek.unsigned apksigner.jar sign-release.sh | tee SHA256SUMS)
 # A disposable test-only key exercises the same package on the emulator. Never distribute it.
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT

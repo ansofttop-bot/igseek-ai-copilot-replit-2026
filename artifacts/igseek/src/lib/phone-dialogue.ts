@@ -5,9 +5,9 @@ const aliases = [
   /(?:^|[^\p{L}\p{N}])(?:chat\s?gpt|чат[\s-]?(?:гпт|джипити))(?=$|[^\p{L}\p{N}])/iu,
   /(?:^|[^\p{L}\p{N}])(?:claude|кл[оа]у?д[а-яё]*)(?=$|[^\p{L}\p{N}])/iu,
 ];
-const names:Record<string,number>={один:1,одну:1,одна:1,одно:1,одной:1,два:2,две:2,двух:2,три:3,трех:3,четыре:4,четырех:4,пять:5,пяти:5,шесть:6,шести:6,семь:7,семи:7,восемь:8,восьми:8,девять:9,девяти:9,десять:10,десяти:10,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,сто:100,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
+const names:Record<string,number>={один:1,одну:1,одна:1,одно:1,одной:1,два:2,две:2,двух:2,три:3,трех:3,четыре:4,четырех:4,пять:5,пяти:5,пятью:5,шесть:6,шести:6,семь:7,семи:7,восемь:8,восьми:8,девять:9,девяти:9,десять:10,десяти:10,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,сто:100,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
 const quoted=/```[\s\S]*?(?:```|$)|«[^»]*(?:»|$)|"[^"]*(?:"|$)|“[^”]*(?:”|$)|`[^`]*(?:`|$)|‘[^’]*(?:’|$)|(?:^|[\s:=(,])'[^']*(?:'|$)/gu;
-const units="(?:фраз[а-яё]*|сообщени[а-яё]*|реплик[а-яё]*|ответ[а-яё]*|обмен[а-яё]*|ход(?:а|ов)?|turns?|phrases?|messages?|exchanges?|rounds?)";
+const units="(?:фраз[а-яё]*|сообщени[а-яё]*|реплик[а-яё]*|ответ[а-яё]*|обмен[а-яё]*|ход(?:а|ов)?|вопрос[а-яё]*|раз(?:а|ов)?|questions?|times?|turns?|phrases?|messages?|exchanges?|rounds?)";
 const atom="(?:\\d+|"+Object.keys(names).join("|").replace(/трех|четырех/gu, x=>x.replace("е","[её]"))+")";
 function firstLine(raw:string){return raw.split(/\r?\n/u,1)[0];}
 function quantities(goal:string){
@@ -38,10 +38,10 @@ export function dialogueRequest(goal:string,app:string):{turns:number}|null{
   if(!target||!target.test(s))return null;
   if (/(?:^|[\s,:;])(?:не\s+(?:(?:надо|нужно|стоит|можно|хочу|смей)\s+)?(?:начин|начни|завод|заведи|веди|вест|говор|обща|отправ|пиш|писа|посыл|ввод|введ|делай|делать|трог|запуск|открыва)|нельзя|запрещаю|черновик|без отправки|don['’]t\s+(?:send|start|have|write|type|talk|chat|open)|do not\s+(?:send|start|have|write|type|talk|chat|open)|never send|draft(?:s)?(?=\W|$)|without sending|before sending)/iu.test(vetoText))return null;
   if(/(?:^|[\s,:;])(?:объясни|переведи|процитируй|перефразируй|инструкци[яию]|пример|промпт|скажи как|explain|translate|quote|example|tutorial|how to)(?=$|[\s,:;.!?])/iu.test(s))return null;
-  const clause=/(?:^|[.;!?]\s*|(?:,\s*|\s+)(?:и|а затем|потом|затем|and(?: then)?|then)\s+|:\s*)(?:(?:ты|сам[аи]?|самостоятельно|лично|там|пожалуйста|please|yourself)\s+)*(?:(?:заведи|начни|веди|проведи|поддержи|продолжи|устро[йи])\s+(?:(?:с (?:ним|ней|нею)|со? [\p{L}.-]+|короткий|небольшой|сам[аи]?)\s+){0,4}(?:диалог|разговор|беседу|общение)|(?:поговори|пообщайся)\s+с\s+(?:ним|ней|[\p{L}.-]+)|(?:start|have|continue|hold|carry on)\s+(?:(?:a|an|the|short|brief|five[- ]turn|\d+[- ]turn|new)\s+){0,4}(?:dialogue|dialog|conversation|chat)|chat\s+with\s+(?:it|him|her|[\p{L}.-]+))(?=$|[\s,.!?;])/iu;
+  const clause=/(?:^|[.;!?]\s*|(?:,\s*|\s+)(?:и(?: потом| затем)?|а затем|потом|затем|and(?: then)?|then)\s+|:\s*)(?:(?:ты|сам[аи]?|самостоятельно|лично|там|пожалуйста|please|yourself)\s+)*(?:(?:заведи|начни|веди|проведи|поддержи|продолжи|устро[йи]|завести|начать|вести|провести|зав[её]л[аи]?|начал[аи]?|пров[её]л[аи]?)\s+(?:(?:с (?:ним|ней|нею)|со? [\p{L}.-]+|коротк(?:ий|ую)|нов(?:ый|ую)|небольш(?:ой|ую)|сам[аи]?|самостоятельно|лично ты|там)\s+){0,4}(?:диалог|разговор|беседу|общение|чат)|(?:поговори|пообщайся|поговорить|пообщаться)\s+с\s+(?:ним|ней|[\p{L}.-]+)|(?:start|have|continue|hold|carry on)\s+(?:(?:a|an|the|short|brief|(?:two|three|four|five|six|seven|eight|nine|ten|\d+)[- ](?:turn|message)|new)\s+){0,4}(?:dialogue|dialog|conversation|chat)|chat\s+with\s+(?:it|him|her|[\p{L}.-]+))(?=$|[\s,.!?;])/iu;
   // Do not extract consent out of a story, text to translate, or other payload.
-  const direct=/^(?:(?:открой(?:те)?|запусти(?:те)?|open|launch|в|in)\s+|(?:заведи|начни|веди|проведи|поддержи|продолжи|устро[йи]|поговори|пообщайся|start|have|continue|hold|carry on|chat)\s+)/iu;
-  const appFirst=s.replace(/^(?:в (?:приложении )?|in (?:the app )?)([^,:]{2,28}?)[\s,:]+(?=(?:заведи|начни|продолжи|веди|поговори|пообщайся|start|have|continue|chat)\s+)/iu,(raw,name:string)=>target.test(name)?"":raw);
+  const direct=/^(?:(?:открой(?:те)?|запусти(?:те)?|зайди в|перейди в|open|launch|в|in)\s+|(?:заведи|начни|веди|проведи|поддержи|продолжи|устро[йи]|поговори|пообщайся|start|have|continue|hold|carry on|chat)\s+)/iu;
+  const appFirst=s.replace(/^(?:в (?:приложении )?|in (?:the app )?)([^,:]{2,28}?)[\s,:]+(?=(?:(?:там|сам[аи]?|самостоятельно|ты|лично ты)\s+)*(?:заведи|начни|продолжи|веди|проведи|поговори|пообщайся|start|have|continue|chat)\s+)/iu,(raw,name:string)=>target.test(name)?"":raw);
   if(!direct.test(s)||!clause.test(appFirst))return null;
   const counts=quantities(goal);
   if(counts.length)return {turns:counts.length===1?counts[0].turns:0};
@@ -64,7 +64,19 @@ export function rewriteDialogueCount(goal:string,app:string,want:number):string|
   return dialogueRequest(updated,app)?.turns===want?updated:null;
 }
 
+// Navigation is already complete. The writer only needs the subject and
+// conversational constraints. Including a launch command (especially on
+// resume) can produce a capability disclaimer addressed to the phone owner.
+export function conversationBrief(goal:string):string {
+  const original=goal.replace(/\nПриложение: [^\n]+\. Продолжай с текущего состояния\.$/u,"").trim();
+  const lead=original.match(/^(?:.*?\s)?(?:диалог|беседу|общение|разговор|чат|dialogue|conversation|chat|пообщайся с ним|поговори с ним)(?=$|[\s,.!?;:])/iu);
+  if(!lead)return original.replace(/^(?:igseek action|\/phone)\s*:?\s*/iu,"");
+  const context=original.slice(lead[0].length).trim();
+  return (/[а-яё]/iu.test(original)?"Беседа":"Conversation")+(context?" "+context:"");
+}
+
+const handoff=/(?:igseek\s*action|специальн[а-яё]* возможност|(?:не (?:могу|умею|имею возможности)|нет доступа).{0,60}(?:откр|ввод|приложен|отправ|управля|телефон|диалог|экран)|(?:открыть|запустить|вести диалог|отправить).{0,60}не могу|(?:cannot|can't|can’t|unable to|no access to).{0,45}(?:open|app|send|device|screen|phone)|(?:откройте|запустите|перейдите в) (?:приложение|ассистент)|open the (?:app|assistant))/iu;
 export function safeComposedText(value:unknown):value is string {
-  return typeof value==="string" && value===value.trim() && value.length>0 && value.length<=140 &&
-    !/[\p{C}\r\n]/u.test(value) && !/(?:(?:https?|ftp):|www\.|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?:^|\s)@[\w.]+|(?:\d[\s()+-]*){7}|\b(?:password|passcode|otp|api.?key|access.?token|private key|secret|bearer|cvv)\b|токен|ключ доступа|парол[а-я]*|одноразов[а-я]* код|пин[- ]код)/iu.test(value);
+  return typeof value==="string" && value===value.trim() && value.length>0 && value.length<=140 && !handoff.test(value) &&
+    !/[\p{C}\r\n]|\s{2,}/u.test(value) && !/(?:(?:https?|ftp|mailto|tel):|www\.|\b[\p{L}\d-]+\.(?:[\p{L}]{2,24})(?:\/|\b)|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?:^|\s)@[\w.]+|(?:\d[\s()+-]*){7}|\b(?:password|passcode|otp|api.?key|access.?token|private key|secret|bearer|cvv)\b|токен|ключ доступа|парол[а-я]*|одноразов[а-я]* код|пин[- ]код)/iu.test(value);
 }

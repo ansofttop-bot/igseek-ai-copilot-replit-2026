@@ -27,9 +27,13 @@ internal data class PhoneRow(
 
 internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
     fun json() = JSONArray().also { out -> rows.forEachIndexed { id, row -> out.put(row.json(id)) } }
+    fun loading(): Boolean = rows.any { it.role == "ProgressBar" || loadingLabel.matches(it.label) } &&
+        rows.none { "type" in it.actions || (it.actions.contains("tap") && !navigation.matches(it.label)) }
     fun preview() = rows.mapIndexed { i, row -> "${i + 1}. ${row.describe()}" }.joinToString("\n")
 
     companion object {
+        private val loadingLabel = Regex("""(?:loading|please wait|загрузка|загружаю|подождите|обновление)[.… ]*""", RegexOption.IGNORE_CASE)
+        private val navigation = Regex("""(?:back|navigate up|назад|вернуться|cancel|отмена)""", RegexOption.IGNORE_CASE)
         private val privateText = Regex(
             """password|passcode|парол|пин[- ]?код|\bpin\b|\botp\b|verification code|one.time code|код (из|входа|доступа|подтверждения)|одноразов|cvv|cvc|seed phrase|секретн.{0,6}ключ|\b(?:\d[ -]?){13,19}\b""",
             RegexOption.IGNORE_CASE
@@ -55,11 +59,12 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
         // Treat Android's advertised accessibility actions as capabilities. Compose/WebView can
         // expose ACTION_SET_TEXT without isEditable, or ACTION_CLICK only on a wrapper.
         internal val promptHint = Regex(
-            """(?iu)^(?:message(?: (?:deepseek|chatgpt|claude))?|(?:ask|message) (?:anything|deepseek|chatgpt|claude)|(?:type|write|enter|send) (?:a |your )?(?:message|prompt)|type (?:or hold(?: to (?:talk|speak))?|to chat)|(?:напишите|написать|введите|отправьте) (?:или удерживайте(?:,? чтобы говорить)?|сообщение|запрос)|спроси(?:те|ть)? (?:что угодно|deepseek|chatgpt|claude)|сообщение|reply|ответить)[\s.!?…:]*$"""
+            """(?iu)^(?:message(?: (?:deepseek|chatgpt|claude))?|(?:ask|message) (?:anything|deepseek|chatgpt|claude)|(?:type|write|enter|send) (?:a |your )?(?:message|prompt)|type (?:or hold(?: to (?:talk|speak))?|to chat)|(?:напишите|написать|введите|отправьте) (?:или удерживайте(?:,? чтобы говорить)?|сообщение|запрос)|спроси(?:те|ть)? (?:что угодно|deepseek|chatgpt|claude)|(?:напишите|введите) (?:сво[её] )?сообщение(?: или удерживайте,? чтобы говорить)?|напиши(?:те)? (?:вопрос|что-нибудь)|(?:write|type|enter) (?:a |your )?message or hold(?: to (?:talk|speak))?|сообщение|reply|ответить)[\s.!?…:]*$"""
         )
         internal val composerId = Regex(
             """(?i)(?:^|[/._-])(?:chat[_-]?(?:input|composer|edit(?:or|text)?)|message[_-]?(?:input|composer|edit(?:or|text)?)|(?:input|edit)[_-]?message|prompt[_-]?(?:text(?:area)?|input|editor)|composer)(?=$|[/._-])"""
         )
+        private val explicitSend = Regex("""(?i)^(?:(?:chat|message|prompt)[_-]?)?(?:btn[_-]?)?send(?:[_-]?(?:message|prompt|button|btn|icon)){0,2}$""")
         private val otherField = Regex(
             """(?iu)search|поиск|найти|получател|адресат|recipient|e-?mail|почт|телефон|username|имя пользовател|заголов|переимен|rename|title|feedback|отзыв|названи|account|аккаунт|профил|profile|настройк|settings|login|sign.?in|log.?in"""
         )
@@ -116,7 +121,12 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                                 .ifBlank { if (composerContext > 0 || composerLabel("", rawId)) "Message" else "" }
                         }
                         else -> listOf(desc, clean(node.text)).filter { it.isNotBlank() }.distinct()
-                            .joinToString(" · ").take(140)
+                            .joinToString(" · ").take(140).ifBlank {
+                                // Expose an otherwise unlabelled icon only when the app itself
+                                // names a leaf send button. Never infer it from its position.
+                                if (node.childCount == 0 && Node.ACTION_CLICK in supported &&
+                                    explicitSend.matches(rawId.orEmpty().substringAfterLast('/'))) "Send" else ""
+                            }
                     }
                     if (sensitive(node.inputType, label + " " + rawId.orEmpty())) {
                         blocked = true
@@ -130,7 +140,7 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                         if (Node.ACTION_SCROLL_FORWARD in supported) actions.add("forward")
                         if (Node.ACTION_SCROLL_BACKWARD in supported) actions.add("backward")
                     }
-                    if (label.isNotBlank() || actions.isNotEmpty()) {
+                    if (label.isNotBlank() || actions.isNotEmpty() || role == "ProgressBar") {
                         val index = rows.size
                         val rect = Rect().also { node.getBoundsInScreen(it) }
                         rows.add(PhoneRow(label, role, actions, rect, rawId, path,
@@ -157,6 +167,18 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
             }
             visit(root, "", 0, null, false, 0)
             if (blocked || rows.isEmpty()) return null
+            // Some toolkits expose the placeholder as a sibling of an unnamed text
+            // field, then remove it on input. Require one matching, overlapping hint
+            // inside the same wrapper. Never adopt a search or unrelated form field.
+            val fields = rows.indices.filter { "type" in rows[it].actions }
+            if (fields.size == 1) {
+                val i = fields.single()
+                val row = rows[i]
+                if (row.label.isEmpty() && !otherFieldMetadata(row.viewId.orEmpty()) &&
+                    rows.singleOrNull { r -> r.path.substringBeforeLast('/') == row.path.substringBeforeLast('/') &&
+                        r.actions.isEmpty() && promptHint.matches(r.label) && Rect.intersects(r.bounds, row.bounds)
+                    } != null) rows[i] = row.copy(label = "Message")
+            }
             val safeRows = rows.mapIndexed { i, row ->
                 val actions = when {
                     manual.containsMatchIn(row.label) -> emptyList()
@@ -190,9 +212,22 @@ internal data class PhoneAction(val op: String, val id: Int, val text: String) {
             }
             "forward" -> Node.ACTION_SCROLL_FORWARD in supported && node.performAction(Node.ACTION_SCROLL_FORWARD)
             "backward" -> Node.ACTION_SCROLL_BACKWARD in supported && node.performAction(Node.ACTION_SCROLL_BACKWARD)
-            "type", "compose" -> Node.ACTION_SET_TEXT in supported && node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-            })
+            "type", "compose" -> {
+                if (Node.ACTION_SET_TEXT !in supported) return false
+                // Some virtual editors only implement SET_TEXT while focused.
+                // Focus is local to this node. Never fall back to typing into a
+                // global/current field or pasting through the system clipboard.
+                if (!node.isFocused && node.isFocusable && Node.ACTION_FOCUS in supported) {
+                    val old = node.text?.toString()
+                    val hint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
+                    if (node.performAction(Node.ACTION_FOCUS) && (!node.refresh() ||
+                        !node.isEnabled || !node.isVisibleToUser || node.isPassword || node.isAccessibilitySensitive() ||
+                        (old != node.text?.toString() && !(hint && node.text.isNullOrEmpty())))) return false
+                }
+                node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                })
+            }
             else -> false
         }
     }
@@ -230,9 +265,9 @@ internal data class PhoneAction(val op: String, val id: Int, val text: String) {
             val g = command.replace(Regex("""«[^«»]*»|"[^"]*"|“[^“”]*”"""), " [topic] ")
             if (g.any { it in "«»\"“”" }) return false
             val prep = """(?:в\s+|с\s+|with\s+|in\s+)(?:(?:приложении|приложением|the app)\s+)?$app"""
-            val actor = """(?:с\s+(?:ним|ней|$app)|там|сам[аи]?|лично\s+ты)"""
-            val dialogue = """(?:(?:заведи|начни|веди|проведи|поддержи|продолжи)\s+(?:$actor\s+){0,4}(?:(?:коротк(?:ий|ую)|небольш(?:ой|ую)|кратк(?:ий|ую)|нов(?:ый|ую)|непринужд[её]нн(?:ый|ую))\s+)?(?:диалог|разговор|беседу|чат)|(?:поговори|пообщайся)\s+с\s+(?:ним|ней|$app)|(?:start|have|continue|hold|carry on)\s+(?:(?:a|the|our)\s+)?(?:(?:short|brief|new|casual|simple|(?:[1-9]|two|three|four|five|six|seven|eight|nine|ten)[- ](?:turn|message))\s+)?(?:conversation|dialogue|chat))(?=$|[^\p{L}])"""
-            val launch = """(?:открой|запусти|open|launch)\s+(?:(?:приложение|the|app)\s+)*$app(?:\s+(?:и|затем|and|then)\s+|\s*[,.;]\s*(?:(?:и|затем|and|then)\s+)?)"""
+            val actor = """(?:с\s+(?:ним|ней|$app)|там|сам[аи]?|самостоятельно|лично\s+ты|ты)"""
+            val dialogue = """(?:(?:сам[аи]?|самостоятельно|лично\s+ты|там|please|пожалуйста|ты)\s+){0,3}(?:(?:заведи|начни|веди|проведи|поддержи|продолжи|завести|начать|вести|провести|зав[её]л[аи]?|начал[аи]?|пров[её]л[аи]?)\s+(?:$actor\s+){0,4}(?:(?:коротк(?:ий|ую)|небольш(?:ой|ую)|кратк(?:ий|ую)|нов(?:ый|ую)|непринужд[её]нн(?:ый|ую))\s+)?(?:диалог|разговор|беседу|чат|общение)|(?:поговори|пообщайся|поговорить|пообщаться)\s+с\s+(?:ним|ней|$app)|(?:start|have|continue|hold|carry on)\s+(?:(?:a|the|our)\s+)?(?:(?:short|brief|new|casual|simple|(?:[1-9]|two|three|four|five|six|seven|eight|nine|ten)[- ](?:turn|message))\s+)?(?:conversation|dialogue|chat))(?=$|[^\p{L}])"""
+            val launch = """(?:открой(?:те)?|запусти(?:те)?|зайди\s+в|перейди\s+в|open|launch)\s+(?:(?:приложение|the|app)\s+)*$app(?:\s+(?:и(?:\s+(?:затем|потом))?|а\s+затем|затем|потом|and(?:\s+then)?|then)\s+|\s*[,.;]\s*(?:(?:и(?:\s+(?:затем|потом))?|а\s+затем|затем|потом|and(?:\s+then)?|then)\s+)?)"""
             return Regex("""(?iu)^(?:$launch|$prep\s*[:,]?\s+)$dialogue""").containsMatchIn(g) ||
                 (Regex("""(?iu)^$dialogue""").containsMatchIn(g) && Regex("""(?iu)$prep(?![\p{L}\p{N}])""").containsMatchIn(g))
         }
@@ -244,13 +279,19 @@ internal data class PhoneAction(val op: String, val id: Int, val text: String) {
         // Return null for an opaque value (not evidence that a draft is empty). Readback is
         // local-only, bounded and exact: a hint is empty, whitespace/private drafts are not.
         fun composerValue(node: Node, row: PhoneRow): String? {
-            if (!isComposer(row) || !node.isEnabled || !node.isVisibleToUser || node.isPassword ||
+            if (!isComposer(row)) return null
+            return fieldValue(node, row)
+        }
+
+        // Only for local comparison before/after a write. Never serialize this value.
+        fun fieldValue(node: Node, row: PhoneRow): String? {
+            if ("type" !in row.actions || !node.isEnabled || !node.isVisibleToUser || node.isPassword ||
                 node.isAccessibilitySensitive() || node.viewIdResourceName != row.viewId ||
                 node.actionList.none { it.id == Node.ACTION_SET_TEXT }) return null
             val hint = if (Build.VERSION.SDK_INT >= 26) PhoneScreen.clean(node.hintText) else ""
             val metadata = "${PhoneScreen.clean(node.contentDescription)} $hint"
             if (PhoneScreen.sensitive(node.inputType, metadata) ||
-                PhoneScreen.otherFieldMetadata(metadata)) return null
+                (isComposer(row) && PhoneScreen.otherFieldMetadata(metadata))) return null
             if (Build.VERSION.SDK_INT >= 26 && node.isShowingHintText) return ""
             val value = node.text ?: return null
             return if (value.length > 200) null else value.toString()

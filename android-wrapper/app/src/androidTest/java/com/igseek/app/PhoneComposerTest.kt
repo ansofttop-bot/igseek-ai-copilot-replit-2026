@@ -27,6 +27,13 @@ class PhoneComposerTest {
 
     @Test fun dialogueGrantIsOriginalUserGoalAndActualAndroidPackage() {
         assertTrue(PhoneAction.canCompose(goal, pkg))
+        for (phrase in listOf("Открой DeepSeek и самостоятельно веди диалог из пяти обменов",
+            "Открой приложение DeepSeek, а затем сам начни с ним разговор на пять реплик",
+            "Зайди в DeepSeek и проведи с ним короткий диалог из пяти сообщений",
+            "Открой DeepSeek и сам заведи с ним диалог в 5 фраз лично ты")) {
+            assertTrue(phrase, PhoneAction.canCompose(phrase, pkg))
+            assertEquals(5, PhoneRunProgress.target(phrase))
+        }
         assertTrue(PhoneAction.canCompose("Открой DeepSeek и заведи диалог в 5 фраз на тему \"космос\"", pkg))
         assertFalse(PhoneAction.canCompose("Открой DeepSeek и «заведи диалог в 5 фраз»", pkg))
         assertTrue(PhoneAction.canCompose("IGseek Action: $goal\nПриложение: DeepSeek. Продолжай с текущего состояния; не повторяй выполненные шаги.", pkg))
@@ -105,6 +112,21 @@ class PhoneComposerTest {
     }
 
     @Suppress("DEPRECATION")
+    @Test fun iconNeedsAnExplicitSemanticSendId() {
+        val icon = Node.obtain().apply {
+            packageName = pkg
+            className = "android.widget.ImageButton"
+            isEnabled = true
+            isVisibleToUser = true
+            viewIdResourceName = "$pkg:id/btn_send"
+            addAction(Node.ACTION_CLICK)
+        }
+        assertEquals("Send", PhoneScreen.read(icon, pkg)!!.first.rows.single().label)
+        icon.viewIdResourceName = "$pkg:id/resend_invitation"
+        assertFalse("tap" in PhoneScreen.read(icon, pkg)!!.first.rows.single().actions)
+    }
+
+    @Suppress("DEPRECATION")
     @Test fun exactReadbackFromVirtualComposerDoesNotConfuseOpaqueValuesWithEmpty() {
         val id = "$pkg:id/chat_input"
         val editor = Node.obtain().apply {
@@ -132,6 +154,78 @@ class PhoneComposerTest {
         }
         editor.isPassword = true
         assertNull(PhoneAction.composerValue(editor, descriptor))
+    }
+
+    // Exercise real widgets in our own disposable activity. This tests Android
+    // input, echo and completion semantics without impersonating an AI package.
+    @Test fun fiveEditsAndDelayedVisibleReceiptsOnAndroidWidgets() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val automation = inst.uiAutomation
+        val progress = PhoneRunProgress()
+        val delivered = mutableListOf<String>()
+        ActivityScenario.launch<AssistOverlayActivity>(AssistOverlayActivity.intent(ctx)).use { scenario ->
+            scenario.onActivity { activity ->
+                val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                val editor = EditText(activity).apply { hint = "Message"; showSoftInputOnFocus = false }
+                val echo = TextView(activity)
+                val role = TextView(activity).apply { text = "Assistant" }
+                val answer = TextView(activity)
+                val send = android.widget.Button(activity).apply {
+                    text = "Send"; isAllCaps = false
+                    setOnClickListener {
+                        val message = editor.text.toString()
+                        delivered.add(message)
+                        echo.text = message
+                        editor.setText("")
+                        answer.text = "Thinking…"
+                        answer.postDelayed({ answer.text = "Observed reply " + delivered.size }, 300L)
+                    }
+                }
+                listOf(echo, role, answer, editor, send).forEach { root.addView(it) }
+                activity.setContentView(root)
+            }
+            fun snapshot(): PhoneScreen? = automation.rootInActiveWindow?.let { PhoneScreen.read(it, ctx.packageName)?.first }
+            fun waitScreen(check: (PhoneScreen) -> Boolean): PhoneScreen {
+                val end = SystemClock.elapsedRealtime() + 6000
+                while (SystemClock.elapsedRealtime() < end) {
+                    val f = snapshot()
+                    if (f != null && check(f)) return f
+                    Thread.sleep(100)
+                }
+                error("No verified widget transition at turn " + progress.replies + " phase " + progress.awaiting)
+            }
+            fun node(id: Int) = requireNotNull(PhoneScreen.read(requireNotNull(automation.rootInActiveWindow), ctx.packageName, id)?.second)
+            repeat(5) { n ->
+                val expected = "Question number " + (n + 1)
+                val before = waitScreen { s -> s.rows.any { PhoneAction.isComposer(it) } }
+                val id = before.rows.indexOfFirst { PhoneAction.isComposer(it) }
+                val field = node(id)
+                assertEquals("", PhoneAction.composerValue(field, before.rows[id]))
+                val type = requireNotNull(PhoneAction.parse(op("type", expected).put("id", id), before,
+                    "Type $expected", ctx.packageName))
+                assertTrue(type.execute(field))
+                val after = waitScreen { s ->
+                    val i = s.rows.indexOfFirst { PhoneAction.isComposer(it) }
+                    i >= 0 && PhoneAction.composerValue(node(i), s.rows[i]) == expected
+                }
+                val inputId = after.rows.indexOfFirst { PhoneAction.isComposer(it) }
+                assertFalse(after.json().toString().contains(expected))
+                progress.composed(after, after.rows[inputId].path, expected)
+                assertTrue(progress.owns(after, inputId, PhoneAction.composerValue(node(inputId), after.rows[inputId])))
+                val button = after.rows.indexOfFirst { it.label.equals("Send", true) && "tap" in it.actions }
+                assertTrue(button >= 0)
+                assertTrue(PhoneAction("tap", button, "").execute(node(button)))
+                progress.dispatched(after)
+                waitScreen { s ->
+                    progress.observe(s, SystemClock.elapsedRealtime())
+                    progress.replies == n + 1
+                }
+                assertEquals(n+1, progress.sent)
+                assertEquals("idle",progress.awaiting)
+            }
+            scenario.onActivity { assertEquals((1..5).map { "Question number $it" },delivered) }
+        }
     }
 
     // Exercise a real two-state control: collapsed parent owns click, child owns hint; once open,

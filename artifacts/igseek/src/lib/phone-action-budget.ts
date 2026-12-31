@@ -30,8 +30,8 @@ export function actionBudgetText(budget: ActionBudget, en: boolean): string {
 }
 
 export class PhonePlanError extends Error {
-  notice: "daily" | "unavailable";
-  constructor(notice: "daily" | "unavailable", message: string) {
+  notice: "daily" | "unavailable" | "auth" | "timeout" | "connection" | "provider";
+  constructor(notice: PhonePlanError["notice"], message: string) {
     super(message);
     this.notice = notice;
   }
@@ -52,10 +52,19 @@ export async function phonePlanError(response: Response, en: boolean): Promise<P
     : "IGseek Action не удалось проверить остаток времени. Попробуйте позже.";
   else if (response.status === 429) message = en
     ? "The model is busy. Try again shortly." : "Модель сейчас перегружена. Попробуйте чуть позже.";
+  else if(response.status===400) message=en
+    ? "IGseek couldn't validate the task or this Android screen. No step was sent."
+    : "Не удалось проверить запрос или данные экрана Android. Шаг не отправлен.";
+  else if(response.status===403) message=en
+    ? "Check access to this Assistant conversation and selected model."
+    : "Проверьте доступ к этому диалогу Ассистента и выбранной модели.";
+  else if(code==="action_provider_unavailable" || (response.status===503 && !code)) message=en
+    ? "The model service is unavailable. No new Android action was sent."
+    : "Сервис модели недоступен. Новый шаг в Android не отправлен.";
   else if(code==="action_invalid_step")message=en
     ? "The model returned invalid screen steps twice. No unverified step was executed."
     : "Модель дважды вернула неверный шаг для этого экрана. Непроверенное действие не выполнено.";
-  else if(code==="action_step_timeout")message=en
+  else if(code==="action_step_timeout" || response.status===504)message=en
     ? "The screen model timed out. No unverified step was executed."
     : "Модель не успела проанализировать экран. Непроверенный шаг не выполнен.";
   else if(response.status===409)message=en
@@ -65,5 +74,6 @@ export async function phonePlanError(response: Response, en: boolean): Promise<P
     ? "Sign in again to use IGseek Action." : "Войдите снова, чтобы пользоваться IGseek Action.";
   else message = en ? "IGseek Action couldn’t analyze this screen. No new step was sent to Android."
     : "IGseek Action не удалось проанализировать экран. Новый шаг в Android не отправлен.";
-  return new PhonePlanError("unavailable", message);
+  return new PhonePlanError(response.status===401?"auth":response.status===504?"timeout":
+    code==="action_provider_unavailable"?"provider":"unavailable", message);
 }

@@ -27,7 +27,7 @@ internal class PhoneRunProgress {
     var replyRow: Int? = null
         private set
     private var draftPath = ""
-    private var previousLabels = setOf<String>()
+    private var previousLabels = emptyMap<String,Int>()
     private var echoBefore = 0
     private var candidate = ""
     private var since = 0L
@@ -66,22 +66,29 @@ internal class PhoneRunProgress {
     fun dispatched(screen: PhoneScreen) {
         check(awaiting == "draft")
         awaiting = "echo"
-        previousLabels = screen.rows.map { it.label }.toSet()
+        previousLabels = screen.rows.filter(::isBubble).groupingBy { it.label }.eachCount()
         echoBefore = echoIds(screen).size
         candidate = ""; verifiedReply = ""; replyRow = null; waits = 0
     }
 
     private fun echoIds(screen: PhoneScreen) = screen.rows.indices.filter { i ->
         val r = screen.rows[i]
-        r.label == draft && r.actions.isEmpty() && !PhoneAction.isComposer(r)
+        r.label == draft && isBubble(r)
     }
+
+    // Selectable text often advertises CLICK. Allow it only for a message
+    // body, never an editor, button, list or toolbar action.
+    private fun isBubble(row: PhoneRow): Boolean =
+        (row.actions.isEmpty() || (row.actions == listOf("tap") &&
+            (row.role == "TextView" || row.role == "View"))) && row.checked == null &&
+            row.role !in setOf("Button", "ImageButton", "EditText", "ImageView") && !PhoneAction.isComposer(row)
 
     fun observe(screen: PhoneScreen, now: Long) {
         replyRow = null
-        if (screen.window != window) return
+        if (screen.window != window) { candidate = ""; return }
         if (awaiting == "idle") {
             if (verifiedReply.isNotEmpty()) {
-                val anchor = screen.rows.indexOfLast { it.label == verifiedEcho && it.actions.isEmpty() }
+                val anchor = screen.rows.indexOfLast { it.label == verifiedEcho && isBubble(it) }
                 if (anchor >= 0) replyRow = screen.rows.indices.singleOrNull { it > anchor && screen.rows[it].label == verifiedReply }
             }
             return
@@ -94,18 +101,21 @@ internal class PhoneRunProgress {
         }
         // Keep the new echo as an anchor. A switched thread, a receipt icon, a duplicate old
         // reply, a typing placeholder or an unrelated changed toolbar cannot acknowledge a turn.
-        val echo = echoes.lastOrNull() ?: return
+        val echo = echoes.lastOrNull() ?: run { candidate = ""; return }
         val rows = screen.rows
         if (rows.any { streaming.matches(it.label) }) { candidate = ""; return }
         // Prefer a message body identified by a response-role id or adjacent speaker label.
         // Unmarked chat UIs are accepted only with an adjacent per-response action (copy/read
         // aloud) *after* the new echoed message. Never treat arbitrary layout text as an answer.
+        // Two distinct questions can have the same answer. If the label was
+        // present before dispatch, require all old occurrences ABOVE the new
+        // echo as well as the new, independently evidenced body below it.
+        val beforeEcho = rows.take(echo).filter(::isBubble).groupingBy { it.label }.eachCount()
         val evidence = (echo + 1 until rows.size).filter { i ->
             val r = rows[i]
             val id = r.viewId.orEmpty().substringAfterLast('/')
-            r.actions.isEmpty() && r.label.length >= 2 && r.label !in previousLabels &&
-                r.label != draft && r.role !in setOf("Button", "ImageButton", "EditText", "ImageView") &&
-                !PhoneAction.isComposer(r) && !role.matches(r.label) && !chrome.matches(r.label) &&
+            isBubble(r) && r.label.any { it.isLetterOrDigit() } && (beforeEcho[r.label] ?: 0) >= (previousLabels[r.label] ?: 0) &&
+                r.label != draft && !role.matches(r.label) && !chrome.matches(r.label) &&
                 (responseId.containsMatchIn(id) || role.matches(rows.getOrNull(i - 1)?.label.orEmpty()) ||
                     (i + 1..minOf(i + 2, rows.lastIndex)).any { j ->
                         rows[j].actions.contains("tap") && responseAction.matches(rows[j].label)
@@ -128,9 +138,9 @@ internal class PhoneRunProgress {
         // a long reply could still be changing beyond that cut; do not infer completion then.
         if (bodies.any { rows[it].label.length >= 140 } && !hasReady) { candidate = ""; return }
         if (candidate != key) { candidate = key; since = now; return }
-        if (now - since < 1500L) return
+        if (now - since < (if (hasReady) 850L else 1600L)) return
         replies++; verifiedEcho = draft; verifiedReply = rows[only].label; replyRow = only; awaiting = "idle"
-        draft = ""; draftPath = ""; previousLabels = emptySet(); waits = 0
+        draft = ""; draftPath = ""; previousLabels = emptyMap(); waits = 0
     }
 
     fun json(canCompose: Boolean, composerId: Int?, sendId: Int?) = JSONObject().put("v", 1)
@@ -158,7 +168,7 @@ internal class PhoneRunProgress {
             "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15,
             "sixteen" to 16, "seventeen" to 17, "eighteen" to 18, "nineteen" to 19, "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "тридцать" to 30, "сорок" to 40, "пятьдесят" to 50, "сто" to 100,
             "one" to 1,"two" to 2,"three" to 3,"four" to 4,"five" to 5,"six" to 6,"seven" to 7,"eight" to 8,"nine" to 9,"ten" to 10)
-        private val unit = """(?:фраз[а-яё]*|сообщени[а-яё]*|реплик[а-яё]*|ответ[а-яё]*|обмен[а-яё]*|ход(?:а|ов)?|turns?|phrases?|messages?|exchanges?|rounds?)"""
+        private val unit = """(?:фраз[а-яё]*|сообщени[а-яё]*|реплик[а-яё]*|ответ[а-яё]*|обмен[а-яё]*|ход(?:а|ов)?|вопрос[а-яё]*|раз(?:а|ов)?|questions?|times?|turns?|phrases?|messages?|exchanges?|rounds?)"""
         private val number = """(?:\d+|""" + words.keys.sortedByDescending { it.length }.joinToString("|") + ")"
         private val count = Regex("""(?:^|[\s,:;-])(""" + number + """(?:[ -]+""" + number +
             """){0,3})[\s-]+""" + unit + """(?=$|[\s,.!?;-])""", RegexOption.IGNORE_CASE)
