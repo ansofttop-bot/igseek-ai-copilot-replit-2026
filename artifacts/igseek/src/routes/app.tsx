@@ -95,6 +95,8 @@ import { useVoiceInput } from "@/hooks/useVoiceInput";
 
 import { firebaseClient as supabase, readLocalCollection, getDeletedDocIds, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
 import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
+import { creatorRequest, CreatorRequestError, isCurrentCreatorOwner } from "@/components/creator/creator-request";
+import { originHistory, ORIGIN_MODEL_ID } from "@/lib/origin-chat-history";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
 import { AuthCard } from "@/components/auth/AuthCard";
@@ -820,6 +822,24 @@ function Index() {
   });
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
+  const [originAccess,setOriginAccess]=useState<string|null>(null);
+  const [originAccount,setOriginAccount]=useState<string|null>(null);
+  const originAvailable=!!user && originAccess===user.id && !isGuest && tab==="chat";
+  const originSelected=originAvailable && originAccount===user?.id;
+  useEffect(()=>{
+    const uid=user?.id;
+    setOriginAccess(prev=>prev===uid?prev:null);
+    setOriginAccount(prev=>prev===uid?prev:null);
+    if(!uid||isGuest)return;
+    const abort=new AbortController();
+    const stop=subscriptionFirebaseAuth.onAuthStateChanged(account=>{
+      if(account?.uid!==uid||account.isAnonymous){setOriginAccess(null);setOriginAccount(null);return;}
+      void creatorRequest(uid,"/api/chat?purpose=origin-lab",{method:"POST",body:{action:"status"},signal:abort.signal})
+        .then(raw=>{const r=raw as {ok?:boolean;model?:string;configured?:boolean};if(!abort.signal.aborted&&isCurrentCreatorOwner(uid)){setOriginAccess(r.ok&&r.model===ORIGIN_MODEL_ID&&r.configured?uid:null);}})
+        .catch(()=>{if(!abort.signal.aborted){setOriginAccess(null);setOriginAccount(null);}});
+    });
+    return()=>{abort.abort();stop();};
+  },[user?.id,isGuest]);
   const [modelChoice, setModelChoice] = useState(() => {
     try { return localStorage.getItem("igseek:ultra_model") ?? ""; } catch { return ""; }
   });
@@ -836,9 +856,10 @@ function Index() {
     }).catch(() => console.warn("[freedom] initialization offline"));
   }, [freedomSelected]);
   const modelName = MODELS.find(item => item.id === model)?.name ?? "IGseek";
-  const modelLabel = freedomSelected ? FREEDOM_PROFILE.name : modelName;
+  const modelLabel = originSelected ? "IGseek Origin 9B" : freedomSelected ? FREEDOM_PROFILE.name : modelName;
   const selectModelChoice = (next: string) => {
     if (!canSelectModelChoice(next, subscriptionState.isUltra)) return;
+    setOriginAccount(null);
     setModelChoice(next);
     try { localStorage.setItem("igseek:ultra_model", next); } catch {}
   };
@@ -2722,6 +2743,17 @@ function Index() {
 
     try {
       const currentPrompt=baseMessages.findLast(m=>m.role==="user")?.content??"";
+      if(originSelected){
+        if(!user||!isCurrentCreatorOwner(user.id))throw Error(lang==="ru"?"Войдите в аккаунт разработчика.":"Sign in to your developer account.");
+        if(sentAttachments.length)throw Error(lang==="ru"?"Origin пока поддерживает только текст.":"Origin currently supports text only.");
+        const history=originHistory(baseMessages);
+        try{
+          const answer=await creatorRequest(user.id,"/api/chat?purpose=origin-lab",{method:"POST",body:{action:"chat",messages:history},signal:controller.signal}) as {ok?:boolean;model?:string;text?:string};
+          if(controller.signal.aborted||ownerRef.current!==user.id||discardedMsgIdsRef.current.has(assistantMsg.id)||backgroundJobsRef.current.get(jobKey)?.controller!==controller)return;
+          if(!answer.ok||answer.model!==ORIGIN_MODEL_ID||!answer.text?.trim())throw Error(lang==="ru"?"Origin не вернула подтверждённый ответ.":"Origin did not return a verified response.");
+          currentAssistantMsg.content=answer.text;updateLiveUi(true);return;
+        }catch(e){if(e instanceof CreatorRequestError){if(e.status===401||e.status===403){setOriginAccess(null);setOriginAccount(null);}throw Error(lang==="ru"?`Origin: ${e.status===429?"модель занята":"не удалось получить ответ"} (${e.code})`:`Origin: ${e.code}`);}throw e;}
+      }
       if(!sentAttachments.length && isGuidedRequest(currentPrompt)){
         // Enforce the capture, including regenerated turns. A root is never a generic tool or background job.
         const captured={...castContext,scopeId:chatId};
@@ -3538,7 +3570,7 @@ function Index() {
   const sendChat = async (text: string) => {
     if (chatVoice.isRecording) chatVoice.stop();
     const localIntent=localFeatureIntent(text);
-    if(localIntent){openChatTool(localIntent,text.trim());return;}
+    if(localIntent&&!originSelected){openChatTool(localIntent,text.trim());return;}
     if(localChatTool)return;
     if(historySelection===activeChatId&&activeChatId&&(loadingChatId===activeChatId||historyUnavailable)&&!messages.length){
       toast.info(lang==="ru"?"Подождите восстановления истории или повторите загрузку.":"Wait for chat history or try loading it again.");
@@ -3549,18 +3581,19 @@ function Index() {
     if (attachments.some((a) => a.parsing)) return;
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
+    if(originSelected && attachments.length){toast.info(lang==="ru"?"Origin пока поддерживает только текст.":"Origin currently supports text only.");return;}
 
-    const guided=isGuidedRequest(trimmed);
+    const guided=!originSelected&&isGuidedRequest(trimmed);
     if(guided && !requireTool("guided"))return;
-    if(interactiveFeatureIntent(trimmed)==="audit" && !requireTool("audit_document"))return;
+    if(!originSelected&&interactiveFeatureIntent(trimmed)==="audit" && !requireTool("audit_document"))return;
     if(guided && (attachments.length || webSearch || (displayPlan!=="free" && researchEnabled()) || (councilMode && subscriptionState.isPro))){
       toast.info(lang==="ru"?"Для развилки отправьте цель без вложений и других режимов.":"Start a decision rewind without attachments or other modes.");return;
     }
     if(guided && guidedGoal(trimmed) && !verifiedOwner){requireSpaceAuth();return;}
-    const setupCast = !attachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
+    const setupCast = !originSelected && !attachments.length && !webSearch && !(councilMode && subscriptionState.isPro) &&
       !(displayPlan!=="free" && researchEnabled()) && isCastText(trimmed, CAST_LIMITS.topic) && castIntent(trimmed) === "explicit";
     if(setupCast && !requireTool("cast"))return;
-    if (!guided && !setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
+    if (!originSelected && !guided && !setupCast && !attachments.length && !getGitHubConnection() && githubLookup(trimmed)) {
       if (!user || isGuest) { setAuthOpen(true); return; }
       dismissChatKeyboard(composerRef.current);
       setGithubRequest(trimmed);
@@ -5298,7 +5331,7 @@ function Index() {
                     ) : null
                   }
                   model={
-                    modelLabel.replace("IGseek ", "") +
+                    originSelected ? "Origin 9B" : modelLabel.replace("IGseek ", "") +
                     " · " +
                     (agent === "universal"
                       ? (() => {
@@ -5374,12 +5407,15 @@ function Index() {
         model={model}
         ultraModel={ultraModel}
         freedomSelected={freedomSelected}
+        originAvailable={originAvailable}
+        originSelected={originSelected}
+        onSelectOrigin={()=>{if(originAvailable&&user){setOriginAccount(user.id);setModelChoice("");try{localStorage.setItem("igseek:ultra_model","");}catch{}}}}
         effort={subscriptionState.isPro ? effort : "low"}
         agent={agent}
         models={MODELS}
         agents={AGENTS}
         onClose={() => setModelSheetOpen(false)}
-        onSelectModel={(next) => setModel(next as ModelId)}
+        onSelectModel={(next) => {setOriginAccount(null);setModel(next as ModelId);}}
         onSelectModelChoice={selectModelChoice}
         onSelectEffort={setEffort}
         onSelectAgent={(next) => setAgent(next as AgentId)}
