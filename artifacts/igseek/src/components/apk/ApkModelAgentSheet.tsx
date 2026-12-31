@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Bot, Check, ChevronRight, Clock3, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
-import { useT } from "@/lib/i18n";
+import { useT, useLang } from "@/lib/i18n";
+import { auth } from "@/lib/firebase";
+import { OriginLabEntry } from "@/components/account/OriginLabEntry";
 import { FREEDOM_PROFILE } from "@/lib/model-choice";
 import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
@@ -76,6 +78,12 @@ export function ApkModelAgentSheet({
   onOpenPro: () => void;
 }) {
   const t = useT();
+  const originLang=useLang();
+  const [originUid,setOriginUid]=useState<string|null>(null);
+  useEffect(()=>{
+    if(!open){setOriginUid(null);return;}
+    return auth.onAuthStateChanged(account=>setOriginUid(account&&!account.isAnonymous?account.uid:null));
+  },[open]);
   const [page, setPage] = useState<Page>("main");
   const opener = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -221,6 +229,7 @@ export function ApkModelAgentSheet({
                     </button>
                   );
                 })}
+                {open&&originUid&&<OriginLabEntry key={originUid} uid={originUid} lang={originLang} variant="picker"/>}
                 {!isUltra && onSelectModelChoice && (
                   <div className="seek-choice-links" role="group" aria-label={t("Model profile")}>
                     <small className="ig-profile-heading">{t("Model profile")}</small>

@@ -28,10 +28,22 @@ function allowedUids(env:NodeJS.ProcessEnv):Set<string>|null {
   const ids=(env.IGSEEK_ORIGIN_LAB_ALLOWED_UIDS||"").split(",").map(x=>x.trim());
   return ids.length===2&&new Set(ids).size===2&&ids.every(validOwnerUid)?new Set(ids):null;
 }
-function backend(env:NodeJS.ProcessEnv):{url:string;key:string}|null {
+function backend(env:NodeJS.ProcessEnv):{url:string;key:string;proxyHeaders:Record<string,string>}|null {
   const raw=env.IGSEEK_ORIGIN_LAB_URL?.trim(),key=env.IGSEEK_ORIGIN_LAB_TOKEN?.trim();
   if(!raw||!key||key.length<24||key.length>4096||/\s/.test(key))return null;
-  try {const u=new URL(raw);if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||u.port&&u.port!=="443"||u.pathname!=="/v1/chat/completions")return null;return {url:u.href,key};}catch{return null;}
+  try {
+    const u=new URL(raw);
+    if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||u.port&&u.port!=="443"||u.pathname!=="/v1/chat/completions")return null;
+    const proxyHeaders:Record<string,string>={};
+    // Modal's proxy authentication rejects anonymous requests before a billable container wakes.
+    // Never forward its credentials to a different hosting service or an arbitrary request URL.
+    if(u.hostname.endsWith(".modal.run")){
+      const id=env.IGSEEK_ORIGIN_MODAL_PROXY_ID?.trim(),secret=env.IGSEEK_ORIGIN_MODAL_PROXY_SECRET?.trim();
+      if(!id||!secret||!/^wk-[A-Za-z0-9_-]{10,256}$/.test(id)||!/^ws-[A-Za-z0-9_-]{10,256}$/.test(secret))return null;
+      proxyHeaders["Modal-Key"]=id;proxyHeaders["Modal-Secret"]=secret;
+    }
+    return {url:u.href,key,proxyHeaders};
+  }catch{return null;}
 }
 const fail=(status:number,code:string)=>ownerJson({ok:false,code},status);
 export async function handleOriginLab(request:Request,deps:OriginLabDeps=defaults()):Promise<Response>{
@@ -51,7 +63,7 @@ export async function handleOriginLab(request:Request,deps:OriginLabDeps=default
   for(const m of messages){const check=checkContent(m.content);if(check.blocked)return ownerJson({ok:true,model:ORIGIN_LAB_MODEL,text:refusalMessage(check.category,/\p{Script=Cyrillic}/u.test(m.content)?"ru":"en"),refused:true});if(isChinaSensitive(m.content))return fail(422,"origin_content_unavailable");}
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(240000)]);
   try {
-    const response=await deps.call(target.url,{method:"POST",signal,headers:{authorization:"Bearer "+target.key,"content-type":"application/json",accept:"application/json","x-igseek-checkpoint":checkpoint},body:JSON.stringify({model:ORIGIN_LAB_MODEL,stream:false,max_tokens:512,temperature:0,messages:[{role:"system",content:"You are IGseek Origin, an experimental text-only assistant. No external tools are connected; do not claim to have performed actions or accessed live data. Be accurate and explicit about uncertainty. Do not provide dangerous or abusive instructions."},...messages]})});
+    const response=await deps.call(target.url,{method:"POST",signal,headers:{...target.proxyHeaders,authorization:"Bearer "+target.key,"content-type":"application/json",accept:"application/json","x-igseek-checkpoint":checkpoint},body:JSON.stringify({model:ORIGIN_LAB_MODEL,stream:false,max_tokens:512,temperature:0,messages:[{role:"system",content:"You are IGseek Origin, an experimental text-only assistant. No external tools are connected; do not claim to have performed actions or accessed live data. Be accurate and explicit about uncertainty. Do not provide dangerous or abusive instructions."},...messages]})});
     if(!response.ok){void response.body?.cancel().catch(()=>{});return fail(response.status===429?429:503,"origin_backend_unavailable");}
     const raw=await readJson(response,64_000,signal);
     const out=z.object({model:z.literal(ORIGIN_LAB_MODEL),choices:z.array(z.object({finish_reason:z.literal("stop"),message:z.object({role:z.literal("assistant"),content:z.string().trim().min(1).max(16000),tool_calls:z.never().optional()})})).length(1)}).safeParse(raw);

@@ -12,7 +12,7 @@ const strings={
  ru:{title:"IGseek Origin 9B · Lab",private:"Закрытая версия для команды",configured:"Тестовый сервер настроен",offline:"Модель ещё не подключена к тестовому серверу.",note:"Отдельный пробный чат без инструментов и облачного сохранения. На сервер модели передаются только сообщения этого чата.",placeholder:"Задайте вопрос Origin…",send:"Отправить",retry:"Проверить подключение",clear:"Новый тест",error:"Не удалось получить подтверждённый ответ модели. Повторите вручную.",loading:"Ответ Origin…"},
  en:{title:"IGseek Origin 9B · Lab",private:"Private team preview",configured:"Test server configured",offline:"The model is not connected to a test server yet.",note:"Separate experimental chat without tools or cloud saving. Only this chat's messages are sent to the model server.",placeholder:"Ask Origin…",send:"Send",retry:"Check connection",clear:"New test",error:"No verified model response. Please retry manually.",loading:"Origin is responding…"},
 };
-export function OriginLabEntry({uid,lang}:{uid:string;lang:LangCode}){
+export function OriginLabEntry({uid,lang,variant="account"}:{uid:string;lang:LangCode;variant?:"account"|"picker"}){
  const t=lang==="ru"?strings.ru:strings.en;
  const [access,setAccess]=useState<{uid:string;configured:boolean}|null>(null);
  const [open,setOpen]=useState(false),[turns,setTurns]=useState<Turn[]>([]),[text,setText]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -44,8 +44,8 @@ export function OriginLabEntry({uid,lang}:{uid:string;lang:LangCode}){
   }catch(e){if(!abort.signal.aborted){if(e instanceof CreatorRequestError&&(e.status===401||e.status===403)){setAccess(null);setOpen(false);setTurns([]);setText("");}else setError(t.error);}}
   finally{pending.current=false;if(!abort.signal.aborted)setBusy(false);}
  };
- return <div className="ig-origin-lab" data-testid="origin-team-lab">
-  <button type="button" className="ig-account-ref-row" aria-expanded={open} onClick={()=>setOpen(!open)}><FlaskConical size={20} aria-hidden="true"/><span>{t.title}<small>{t.private}</small></span><ChevronRight className="ig-account-ref-chevron" size={18}/></button>
+ return <div className={"ig-origin-lab"+(variant==="picker"?" ig-origin-lab--picker":"")} data-testid="origin-team-lab">
+  <button type="button" className={variant==="picker"?"ig-origin-picker-row":"ig-account-ref-row"} aria-expanded={open} onClick={()=>setOpen(!open)}><FlaskConical size={20} aria-hidden="true"/><span>{t.title}<small>{t.private}</small></span><ChevronRight className="ig-account-ref-chevron" size={18}/></button>
   {open&&<section className="ig-account-ref-disclosure" aria-label={t.title}>
    <div className="ig-origin-lab-state" role="status">{access.configured?t.configured:t.offline}<button type="button" aria-label={t.retry} disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" size={16}/></button></div>
    <p>{t.note}</p>
