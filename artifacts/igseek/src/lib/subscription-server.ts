@@ -1,5 +1,6 @@
 import { OWNER_MANAGED_TXN_PREFIX, isManagedSubscriptionTxn, readManagedSubscription } from "./owner-management-store";
 import crypto from "node:crypto";
+import { NEWYEAR_KEY_HASH, NEWYEAR_TXN_PREFIX, NEWYEAR_LIMIT, PromoSoldOutError, calculateNewYearReward, newYearStore } from "./newyear-promo";
 import { TEN_YEAR_TERM, LIFETIME_TERM, addSubscriptionTerm, isLifetimeTerm } from "./subscription-term";
 import fs from "node:fs";
 import path from "node:path";
@@ -133,6 +134,7 @@ const TIER_CACHE = new Map<
   }
 >();
 const TIER_CACHE_TTL_MS = 120_000;
+const PROMO_CACHE=new Map<string,{checkedAt:number;proof:SignedProofPayload|null}>();
 const SELF_HEAL_COOLDOWN = new Map<string, number>();
 const SELF_HEAL_COOLDOWN_MS = 15 * 60 * 1000;
 
@@ -1417,6 +1419,7 @@ function buildSubscriptionState(params: {
 
 export function invalidateUserTierCache(uid: string): void {
   TIER_CACHE.delete(uid);
+  PROMO_CACHE.delete(uid);
 }
 
 /**
@@ -1433,17 +1436,56 @@ async function onlineManagedProof(authed:AuthedUser|null):Promise<SignedProofPay
     return proof;
   }catch{return null;} // Missing/unavailable online authority never grants an owner-managed tier.
 }
+async function onlineNewYearProof(authed:AuthedUser|null):Promise<SignedProofPayload|null>{
+  if(!authed?.isJwt||!authed.signInProvider||authed.signInProvider==="anonymous")return null;
+  const now=Date.now(),cached=PROMO_CACHE.get(authed.id);
+  if(cached&&now-cached.checkedAt<30_000)return cached.proof&&cached.proof.expiresAt>now?cached.proof:null;
+  try{const row=await newYearStore.read(authed.id);const p=row?verifySubscriptionProof(row.proof,authed.id):null;
+    const proof=p&&row&&p.txnId===NEWYEAR_TXN_PREFIX+row.slot&&p.expiresAt>now?p:null;
+    if(PROMO_CACHE.size>=2048)PROMO_CACHE.delete(PROMO_CACHE.keys().next().value!);
+    PROMO_CACHE.set(authed.id,{checkedAt:now,proof});return proof;
+  }catch{return null;}
+}
+// Public count only; no key, user ID, proof or user data is exposed.
+export async function newYearPromoAvailability(){return {active:true,limit:NEWYEAR_LIMIT,remaining:await newYearStore.remaining()};}
+function stateFromPromo(p:SignedProofPayload){return buildSubscriptionState({isPro:true,plan:p.plan,startedAt:new Date(p.startedAt).toISOString(),expiresAt:new Date(p.expiresAt).toISOString(),lastKeyId:p.txnId,durationDays:p.durationDays,proof:signSubscriptionProof(p)});}
+async function redeemNewYearKey(authed:AuthedUser,options?:{skipFirestore?:boolean;fallbackProof?:string|null}){
+  if(!authed.isJwt||!authed.signInProvider||authed.signInProvider==="anonymous"||options?.skipFirestore)throw new LicenseKeyError("Войдите в зарегистрированный аккаунт IGseek.",401);
+  // Signing is explicitly configured for the production promotion.
+  if(Buffer.byteLength((process.env.SUBSCRIPTION_SIGNING_SECRET||"").trim())<32)throw new LicenseKeyError("Активация временно недоступна.",503);
+  const now=Date.now();
+  const current=await getUserSubscriptionStatus(authed,options?.fallbackProof);
+  const reward=calculateNewYearReward(current.plan,current.expiresAt,now);
+  let result:Awaited<ReturnType<typeof newYearStore.claim>>;
+  try{result=await newYearStore.claim(authed.id,slot=>{
+    // Lifetime starts remain lifetime; other terms display the awarded bonus.
+    const durationDays=isLifetimeTerm(current)?Math.max(LIFETIME_TERM,current.durationDays)+reward.bonusDays:reward.bonusDays;
+    const startedAt=current.isPro&&current.startedAt&&Number.isFinite(Date.parse(current.startedAt))?Date.parse(current.startedAt):now;
+    return {bonusDays:reward.bonusDays,proof:signSubscriptionProof({uid:authed.id,plan:reward.plan,txnId:NEWYEAR_TXN_PREFIX+slot,startedAt,expiresAt:reward.expiresAt,durationDays})};
+  });}catch(e){if(e instanceof PromoSoldOutError)throw new LicenseKeyError("Все 300 активаций промокода использованы.",409);throw new LicenseKeyError("Хранилище активации временно недоступно. Повторите попытку позднее.",503);}
+  const p=verifySubscriptionProof(result.receipt.proof,authed.id);
+  if(!p||p.txnId!==NEWYEAR_TXN_PREFIX+result.receipt.slot)throw new LicenseKeyError("Не удалось подтвердить активацию.",503);
+  if(p.expiresAt<=Date.now())throw new LicenseKeyError("Этот аккаунт уже использовал промокод.",409);
+  invalidateUserTierCache(authed.id);
+  // Receipt is the durable source. A retry never extends it a second time.
+  let subscription=stateFromPromo(p);
+  if(result.recovered){const latest=await getUserSubscriptionStatus(authed,options?.fallbackProof);if(latest.proof&&latest.isPro)subscription=latest;else throw new LicenseKeyError("Этот аккаунт уже использовал промокод.",409);}
+  // Mirror through the usual signed profile flow only after the claim commits.
+  const effective=verifySubscriptionProof(subscription.proof,authed.id);
+  const profileSynced=effective?await healUserProfileIfNeeded(authed,effective,subscription.proof!,{force:!result.recovered}).catch(()=>false):false;
+  return {redeemed:true as const,recovered:result.recovered,profileSynced,subscription,bonusDays:result.receipt.bonus_days};
+}
 export async function resolveEffectiveUserTier(
   authed:AuthedUser|null,
   fallbackProofHeader?:string|null,
   options?:{readOnly?:boolean},
 ):ReturnType<typeof resolveLegacyEffectiveUserTier>{
-  const managed=await onlineManagedProof(authed);
-  const legacy=await resolveLegacyEffectiveUserTier(authed,fallbackProofHeader,options);
-  if(!managed)return legacy;
-  const rank=planRank(managed.plan),legacyRank=planRank(legacy.tier);
-  if(rank<legacyRank||(rank===legacyRank&&Date.parse(legacy.expiresAt||"")>=managed.expiresAt))return legacy;
-  return {tier:managed.plan,isPro:true,isUltra:managed.plan==="ultra",expiresAt:new Date(managed.expiresAt).toISOString()};
+  const [managed,promo,legacy]=await Promise.all([onlineManagedProof(authed),onlineNewYearProof(authed),resolveLegacyEffectiveUserTier(authed,fallbackProofHeader,options)]);
+  const active=pickBestActivePayload([managed,promo]);
+  if(!active)return legacy;
+  const rank=planRank(active.plan),legacyRank=planRank(legacy.tier);
+  if(rank<legacyRank||(rank===legacyRank&&Date.parse(legacy.expiresAt||"")>=active.expiresAt))return legacy;
+  return {tier:active.plan,isPro:true,isUltra:active.plan==="ultra",expiresAt:new Date(active.expiresAt).toISOString()};
 }
 
 async function resolveLegacyEffectiveUserTier(
@@ -1650,6 +1692,7 @@ export async function redeemLicenseKey(
   recovered?: boolean;
   profileSynced: boolean;
   subscription: SubscriptionState;
+  bonusDays?:number;
 }> {
   const actorKey = `uid:${authed.id}`;
   checkRateLimit(actorKey);
@@ -1664,6 +1707,7 @@ export async function redeemLicenseKey(
   }
 
   const keyHash = hashLicenseKey(normalized);
+  if(keyHash===NEWYEAR_KEY_HASH)return redeemNewYearKey(authed,options);
   const ownerBoundLifetime = isOwnerBoundLifetimeUltraKey(keyHash);
   if (ownerBoundLifetime && (!authed.isJwt || !authed.signInProvider || authed.signInProvider === "anonymous" ||
       !matchesOwnerBoundLifetimeUltraUid(authed.id, keyHash))) {
@@ -1705,7 +1749,7 @@ export async function redeemLicenseKey(
   const redeemedAtIso = new Date(now).toISOString();
 
   try {
-    const verifiedFallbackProof = verifySubscriptionProof(options?.fallbackProof, authed.id);
+    const verifiedFallbackProof = pickBestActivePayload([verifySubscriptionProof(options?.fallbackProof, authed.id),options?.skipFirestore?null:await onlineNewYearProof(authed.id?authed:null)],now);
 
     // Path 1: Postgres or Supabase PostgREST is configured (reliable atomic lock & cross-device sync immune to Firestore 429)
     if (!options?.skipFirestore && (isPostgresConfigured() || isSupabaseRestConfigured())) {
@@ -1975,16 +2019,16 @@ export async function redeemLicenseKey(
 export async function getUserSubscriptionStatus(
   authed:AuthedUser,fallbackProofHeader?:string|null,
 ):Promise<SubscriptionState>{
-  const managed=await onlineManagedProof(authed);
-  const legacy=await getLegacyUserSubscriptionStatus(authed,fallbackProofHeader);
-  if(!managed)return legacy;
-  const rank=planRank(managed.plan),legacyRank=planRank(legacy.plan);
-  if(rank<legacyRank||(rank===legacyRank&&Date.parse(legacy.expiresAt||"")>=managed.expiresAt))return legacy;
-  // Do not place an owner-managed proof in the client or ordinary Firestore/Auth
-  // fallback. Every protected operation separately checks current SQL authority.
-  return buildSubscriptionState({isPro:true,plan:managed.plan,
-    startedAt:new Date(managed.startedAt).toISOString(),expiresAt:new Date(managed.expiresAt).toISOString(),
-    lastKeyId:managed.txnId,durationDays:managed.durationDays});
+  const [managed,promo,legacy]=await Promise.all([onlineManagedProof(authed),onlineNewYearProof(authed),getLegacyUserSubscriptionStatus(authed,fallbackProofHeader)]);
+  const active=pickBestActivePayload([managed,promo]);
+  if(!active)return legacy;
+  const rank=planRank(active.plan),legacyRank=planRank(legacy.plan);
+  if(rank<legacyRank||(rank===legacyRank&&Date.parse(legacy.expiresAt||"")>=active.expiresAt))return legacy;
+  if(active===promo)return stateFromPromo(active);
+  // Owner-managed proofs are never exposed to ordinary client storage.
+  return buildSubscriptionState({isPro:true,plan:active.plan,
+    startedAt:new Date(active.startedAt).toISOString(),expiresAt:new Date(active.expiresAt).toISOString(),
+    lastKeyId:active.txnId,durationDays:active.durationDays});
 }
 
 async function getLegacyUserSubscriptionStatus(

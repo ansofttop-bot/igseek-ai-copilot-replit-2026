@@ -264,7 +264,7 @@ export async function fetchSubscriptionStatus(
 }
 
 export function redemptionMessage(
-  { subscription, recovered }: { subscription: ClientSubscriptionState; recovered?: boolean },
+  { subscription, recovered, bonusDays }: { subscription: ClientSubscriptionState; recovered?: boolean; bonusDays?:number },
   isRu: boolean,
 ): string {
   const tier = subscription.isUltra || subscription.plan === "ultra" ? "IGseek Ultra" : "IGseek Pro";
@@ -272,6 +272,7 @@ export function redemptionMessage(
   if (recovered) {
     return isRu ? `Подписка ${tier} по этому ключу восстановлена` : `${tier} subscription restored`;
   }
+  if(bonusDays===7||bonusDays===10)return isRu?`Ключ активирован — ${tier} +${bonusDays} дн.`:`Key activated — ${tier} +${bonusDays} days`;
   return isRu
     ? `Ключ активирован — ${tier} на ${formatSubscriptionTerm(days, true)}`
     : `Key activated — ${tier} for ${formatSubscriptionTerm(days, false)}`;
@@ -285,6 +286,7 @@ export async function redeemLicenseKey(
   redeemed: boolean;
   recovered?: boolean;
   profileSynced?: boolean;
+  bonusDays?:number;
   subscription: ClientSubscriptionState;
 }> {
   const cachedProof = getStoredSubscriptionProof(uid);
@@ -338,6 +340,7 @@ export async function redeemLicenseKey(
     redeemed: Boolean(data.redeemed),
     recovered: Boolean(data.recovered),
     profileSynced: data.profileSynced !== false,
+    ...(data.bonusDays===7||data.bonusDays===10?{bonusDays:data.bonusDays}:{}),
     subscription: sub,
   };
 }
