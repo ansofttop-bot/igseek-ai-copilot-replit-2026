@@ -73,15 +73,22 @@ internal class PhoneRunProgress {
 
     private fun echoIds(screen: PhoneScreen) = screen.rows.indices.filter { i ->
         val r = screen.rows[i]
-        r.label == draft && r.actions.isEmpty() && !PhoneAction.isComposer(r)
+        r.label == draft && isBubble(r)
     }
+
+    // Selectable text often advertises CLICK. Allow it only for a message
+    // body, never an editor, button, list or toolbar action.
+    private fun isBubble(row: PhoneRow): Boolean =
+        (row.actions.isEmpty() || (row.actions == listOf("tap") &&
+            (row.role == "TextView" || row.role == "View"))) && row.checked == null &&
+            row.role !in setOf("Button", "ImageButton", "EditText", "ImageView") && !PhoneAction.isComposer(row)
 
     fun observe(screen: PhoneScreen, now: Long) {
         replyRow = null
-        if (screen.window != window) return
+        if (screen.window != window) { candidate = ""; return }
         if (awaiting == "idle") {
             if (verifiedReply.isNotEmpty()) {
-                val anchor = screen.rows.indexOfLast { it.label == verifiedEcho && it.actions.isEmpty() }
+                val anchor = screen.rows.indexOfLast { it.label == verifiedEcho && isBubble(it) }
                 if (anchor >= 0) replyRow = screen.rows.indices.singleOrNull { it > anchor && screen.rows[it].label == verifiedReply }
             }
             return
@@ -94,7 +101,7 @@ internal class PhoneRunProgress {
         }
         // Keep the new echo as an anchor. A switched thread, a receipt icon, a duplicate old
         // reply, a typing placeholder or an unrelated changed toolbar cannot acknowledge a turn.
-        val echo = echoes.lastOrNull() ?: return
+        val echo = echoes.lastOrNull() ?: run { candidate = ""; return }
         val rows = screen.rows
         if (rows.any { streaming.matches(it.label) }) { candidate = ""; return }
         // Prefer a message body identified by a response-role id or adjacent speaker label.
@@ -103,9 +110,8 @@ internal class PhoneRunProgress {
         val evidence = (echo + 1 until rows.size).filter { i ->
             val r = rows[i]
             val id = r.viewId.orEmpty().substringAfterLast('/')
-            r.actions.isEmpty() && r.label.length >= 2 && r.label !in previousLabels &&
-                r.label != draft && r.role !in setOf("Button", "ImageButton", "EditText", "ImageView") &&
-                !PhoneAction.isComposer(r) && !role.matches(r.label) && !chrome.matches(r.label) &&
+            isBubble(r) && r.label.length >= 2 && r.label !in previousLabels &&
+                r.label != draft && !role.matches(r.label) && !chrome.matches(r.label) &&
                 (responseId.containsMatchIn(id) || role.matches(rows.getOrNull(i - 1)?.label.orEmpty()) ||
                     (i + 1..minOf(i + 2, rows.lastIndex)).any { j ->
                         rows[j].actions.contains("tap") && responseAction.matches(rows[j].label)
@@ -128,7 +134,7 @@ internal class PhoneRunProgress {
         // a long reply could still be changing beyond that cut; do not infer completion then.
         if (bodies.any { rows[it].label.length >= 140 } && !hasReady) { candidate = ""; return }
         if (candidate != key) { candidate = key; since = now; return }
-        if (now - since < 1500L) return
+        if (now - since < (if (hasReady) 850L else 1600L)) return
         replies++; verifiedEcho = draft; verifiedReply = rows[only].label; replyRow = only; awaiting = "idle"
         draft = ""; draftPath = ""; previousLabels = emptySet(); waits = 0
     }

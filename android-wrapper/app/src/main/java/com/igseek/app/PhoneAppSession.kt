@@ -66,12 +66,19 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         targetPackage = ""
         progress = PhoneRunProgress()
         previous = null
+        scheduled = null
+        detailedStatus = false
+        ownedField = null
+        ownedWindow = -1
+        confirmedActions.clear()
+        recentAttempts.clear()
+        receiptSince = 0
         stalled = 0
         runCatching { notify?.invoke(status, text) }
     }
 
     fun returnedToApp() {
-        if (service != null) close()
+        interrupted()
     }
 
     fun receive(data: JSONObject, respond: (String, String) -> Unit) {
@@ -84,6 +91,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 val request = data.optString("goal").trim()
                 if (request.length !in 1..1600) return respond("invalid", "")
                 goal = request
+                detailedStatus = data.optInt("protocol") == 2
                 session = key
                 reply = respond
                 handler.postDelayed(expire, 600_000)
@@ -100,13 +108,21 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                     val notice = when (data.optString("notice")) {
                         "daily" -> "Время на сегодня закончилось. Лимит обновится в 00:00 UTC."
                         "unavailable" -> "Анализ экрана недоступен. Подробнее в IGseek."
+                        "timeout" -> "Сервис не ответил вовремя. Повторной отправки не было."
+                        "connection" -> "Прервалось соединение с IGseek. Непроверенный шаг не выполнен."
+                        "auth" -> "Войдите в IGseek снова, чтобы продолжить."
+                        "provider" -> "Модель временно недоступна. Непроверенный шаг не выполнен."
                         else -> null
                     }
                     val access = service
                     if (notice != null && pending != null && access != null) {
                         pending = null
                         frame = ""
+                        val stopped = session
                         access.show(this, "IGseek Action", notice, "В IGseek") { finish("cancelled", "") }
+                        // A lost connection should not keep the requesting document blocked
+                        // until the ten-minute session expiry.
+                        handler.postDelayed({ if (session == stopped && pending == null) close() }, 4200)
                     } else close()
                 }
                 respond("ok", "")
@@ -221,14 +237,23 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         val (fresh, node) = access.screen(this, id) ?: return null
         val row = screen.rows.getOrNull(id) ?: return null
         if (fresh.window != screen.window || fresh.rows.getOrNull(id) != row || node == null ||
-            !PhoneAction.isComposer(row) || !node.refresh() || node.windowId != fresh.window ||
+            (!PhoneAction.isComposer(row) && !boundEditor(screen, row)) || !node.refresh() || node.windowId != fresh.window ||
             node.packageName?.toString() != targetPackage || !node.isEnabled || !node.isVisibleToUser ||
             node.isPassword || node.isAccessibilitySensitive()) return null
-        return PhoneAction.composerValue(node, row)
+        return if (PhoneAction.isComposer(row)) PhoneAction.composerValue(node, row) else PhoneAction.fieldValue(node, row)
     }
 
     private fun dialogue() = PhoneAction.canCompose(goal, targetPackage) && PhoneRunProgress.target(goal) in 1..100
-    private fun editor(screen: PhoneScreen) = screen.rows.indices.singleOrNull { PhoneAction.isComposer(screen.rows[it]) }
+    // Some widgets remove the hint on focus/write. Keep the exact local binding
+    // for readback of our draft only, never for obtaining write permission.
+    private fun boundEditor(screen: PhoneScreen, row: PhoneRow): Boolean {
+        val binding = ownedField ?: return false
+        return screen.window == ownedWindow && "type" in row.actions && row.path == binding.path &&
+            row.role == binding.role && row.viewId == binding.viewId && !PhoneScreen.otherFieldMetadata(row.label)
+    }
+    private fun editor(screen: PhoneScreen) = screen.rows.indices.singleOrNull {
+        PhoneAction.isComposer(screen.rows[it]) || boundEditor(screen, screen.rows[it])
+    }
     private fun sendControl(screen: PhoneScreen): Int? {
         // Sharing sheets, feedback/support/recipient forms and group chats are NOT an AI thread.
         if (screen.rows.any { outsideChat.containsMatchIn(it.label) }) return null
@@ -239,44 +264,94 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         }
     }
 
-    private fun scheduleScreen(attempt: Int = 0, waiting: Boolean = false) {
+    private var scheduled: Runnable? = null
+    private var lastScanAt = 0L
+    private var receiptSince = 0L
+    private var detailedStatus = false
+    private var ownedField: PhoneRow? = null
+    private var ownedWindow = -1
+    private val confirmedActions = mutableSetOf<String>()
+    private val recentAttempts = ArrayDeque<String>()
+
+    fun interrupted() {
+        if (service != null) close(if (detailedStatus) "interrupted" else "cancelled")
+    }
+
+    // A view change can shorten a poll. It can never create a concurrent frame, wake
+    // an approval dialog, or execute a proposal. Bound rescans during animations.
+    fun screenChanged() {
+        val check = scheduled ?: return
+        if (SystemClock.elapsedRealtime() - lastScanAt < 120L) return
+        handler.removeCallbacks(check)
+        handler.postDelayed(check, 45L)
+    }
+
+    private fun scheduleScreen(waiting: Boolean = false) {
         val current = session
         val access = service ?: return
-        if (attempt == 0) access.showProgress(this)
-        handler.postDelayed({
-            if (session != current || reply == null || pending != null) return@postDelayed
-            val screen = access.screen(this)?.first
-            if (screen == null) {
-                if (attempt < 12) scheduleScreen(attempt + 1, waiting) else close("protected")
-                return@postDelayed
+        val started = SystemClock.elapsedRealtime()
+        val before = previous
+        fun expecting() = progress.awaiting == "echo" || progress.awaiting == "reply"
+        access.showProgress(this, waiting = waiting || expecting())
+        var firstLoading = false
+        val scan = object : Runnable {
+            override fun run() {
+                if (scheduled !== this) return
+                scheduled = null
+                if (current != session || reply == null || pending != null) return
+                val now = SystemClock.elapsedRealtime()
+                lastScanAt = now
+                val elapsed = now - started
+                fun poll(ms: Long) {
+                    scheduled = this
+                    handler.postDelayed(this, ms)
+                }
+                val screen = access.screen(this@PhoneAppSession)?.first
+                if (screen == null) {
+                    if (elapsed < 6000) poll(300) else close("protected")
+                    return
+                }
+                val phase = progress.awaiting
+                progress.observe(screen, now)
+                val same = before != null && screen == before
+                val loading = screen.loading()
+                if (loading && !firstLoading) {
+                    access.showProgress(this@PhoneAppSession, waiting = true)
+                    firstLoading = true
+                }
+                // Report the first confirmed echo promptly, then poll locally while the
+                // other app streams. The server meters active work only, never this wait.
+                if (expecting() && now - receiptSince > 75_000) {
+                    close("incomplete", "Приложение не подтвердило обмен. Отправлено: ${progress.sent}, получено ответов: ${progress.replies}. Повторной отправки не было.")
+                    return
+                }
+                if ((expecting() && progress.awaiting == phase && elapsed < 10_000) ||
+                    (!expecting() && loading && elapsed < 6500) ||
+                    (!expecting() && same && elapsed < (if (waiting) 2000 else 750))) {
+                    poll(if (elapsed < 1800) 240 else 550)
+                    return
+                }
+                if (same && lastAction.isNotEmpty())
+                    lastAction = lastAction.take(290) + " Видимые элементы пока не изменились."
+                previous = screen
+                pending = screen
+                frame = UUID.randomUUID().toString()
+                val canCompose = dialogue()
+                val field = if (canCompose) editor(screen) else null
+                val value = field?.let { valueAt(access, screen, it) }
+                val composeId = field?.takeIf { value == "" && progress.awaiting == "idle" &&
+                    !screen.rows.any { r -> outsideChat.containsMatchIn(r.label) } }
+                val sendId = field?.takeIf { progress.owns(screen, it, value) }?.let { sendControl(screen) }
+                val packet = JSONObject().put("frame", frame).put("app", label).put("rows", screen.json())
+                    .put("steps", steps).put("last", lastAction).put("progress", progress.json(canCompose, composeId, sendId))
+                if (expecting() || (waiting && !loading)) access.showProgress(this@PhoneAppSession, waiting = expecting())
+                runCatching { reply?.invoke("partial", packet.toString()) }.onFailure { close("error") }
             }
-            progress.observe(screen, SystemClock.elapsedRealtime())
-            val before = previous
-            // Wait locally on redraw/streaming: no model calls during this window. A late screen
-            // is not a failed step, and an unchanged screen is never proof a side effect happened.
-            val same = before != null && screen == before
-            val needReply = progress.awaiting == "echo" || progress.awaiting == "reply"
-            if ((needReply && attempt < 8) || (waiting && same && attempt < 4) ||
-                (!waiting && same && attempt < 2)) {
-                scheduleScreen(attempt + 1, waiting)
-                return@postDelayed
-            }
-            if (same && lastAction.isNotEmpty()) {
-                lastAction = lastAction.take(290) + " Видимые элементы пока не изменились."
-            }
-            previous = screen
-            pending = screen
-            frame = UUID.randomUUID().toString()
-            val canCompose = dialogue()
-            val field = if (canCompose) editor(screen) else null
-            val value = field?.let { valueAt(access, screen, it) }
-            val composeId = field?.takeIf { value == "" && progress.awaiting == "idle" &&
-                !screen.rows.any { r -> outsideChat.containsMatchIn(r.label) } }
-            val sendId = field?.takeIf { progress.owns(screen, it, value) }?.let { sendControl(screen) }
-            val packet = JSONObject().put("frame", frame).put("app", label).put("rows", screen.json())
-                .put("steps", steps).put("last", lastAction).put("progress", progress.json(canCompose, composeId, sendId))
-            reply?.invoke("partial", packet.toString())
-        }, if (attempt == 0) 230L else 300L)
+        }
+        scheduled?.let { handler.removeCallbacks(it) }
+        scheduled = scan
+        lastScanAt = started
+        handler.postDelayed(scan, if (expecting()) 180L else 155L)
     }
 
     private fun propose(json: JSONObject, screen: PhoneScreen): Boolean {
@@ -288,6 +363,16 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
             if (answer.isBlank() || answer.length > 2000 || json.length() != 2) return false
             // Leave the user in the requested app. The completed reply is available
             // on return to IGseek, without a compulsory final confirmation.
+            if (op == "answer") {
+                // The model may have been away for seconds while the screen changed.
+                // Verify the visible evidence before accepting a terminal response, too.
+                val live = access.screen(this)?.first
+                if (live == null || live.window != screen.window || live.json().toString() != screen.json().toString()) {
+                    lastAction = "Экран изменился во время проверки результата."
+                    if (++stalled >= 4) close("incomplete", lastAction) else scheduleScreen()
+                    return true
+                }
+            }
             if (op == "answer" && dialogue() &&
                 (progress.awaiting != "idle" || progress.replies < PhoneRunProgress.target(goal))) {
                 close("incomplete", "Не весь диалог подтверждён: отправлено сообщений: ${progress.sent}, получено ответов: ${progress.replies}.")
@@ -315,7 +400,13 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         } + " «" + row.describe() + "» (№ " + (step.id + 1) + ")"
         val current = session
         val inDialogue = dialogue()
-        if (step.op == "compose" && !inDialogue) return false
+        if ((step.op == "compose" && !inDialogue) || (inDialogue && step.op == "type")) return false
+        // Replacing an existing or opaque value needs review, even when the new
+        // literal occurs in the user's request. Never put the old value in the panel.
+        val original = if (step.op == "type") access.screen(this, step.id)?.second?.let {
+            PhoneAction.fieldValue(it, row)
+        } else ""
+        val consequential = requiresConfirmation(step, row) || step.op == "type" && original != ""
         val composer = if (inDialogue) editor(screen) else null
         val trustedSend = inDialogue && step.op == "tap" && progress.awaiting == "draft" &&
             composer != null && sendControl(screen) == step.id && progress.owns(screen, composer,
@@ -362,16 +453,40 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 return
             }
             val signature = step.op + "|" + row.path + "|" + screen.hashCode()
+            val effect = step.op + "|" + row.viewId + "|" + row.label
+            if (consequential && !trustedSend && effect in confirmedActions) {
+                close("incomplete", "Действие уже выполнялось. Повторять его без подтверждения результата небезопасно.")
+                return
+            }
+            if (!inDialogue && recentAttempts.count { it == signature } >= 2) {
+                close("incomplete", "Возвращаюсь на тот же экран без результата. Повторные действия остановлены.")
+                return
+            }
+            if (!inDialogue) {
+                recentAttempts.addLast(signature)
+                if (recentAttempts.size > 10) recentAttempts.removeFirst()
+            }
             repeats = if (signature == lastAttempt) repeats + 1 else 0
             lastAttempt = signature
             if (repeats >= 2) {
                 close("incomplete", "Не удалось продвинуться: приложение не изменило экран после повторных действий.")
                 return
             }
+            if (step.op == "type" && PhoneAction.fieldValue(node, row) != original) {
+                close("incomplete", "Содержимое поля изменилось. Текст не заменён.")
+                return
+            }
+            if (step.op == "type" && PhoneAction.fieldValue(node, row) == step.text) {
+                close("incomplete", "Этот текст уже находится в поле. Повторный ввод остановлен.")
+                return
+            }
             if (step.execute(node)) {
+                if (consequential && !trustedSend) confirmedActions.add(effect)
                 progress.changed()
                 steps++
                 if (step.op == "compose") {
+                    ownedField = row
+                    ownedWindow = screen.window
                     progress.record("compose", step.id, "accepted")
                     // ACTION_SET_TEXT can acknowledge before the editor actually renders it.
                     // Retry readback locally, not the write. Never expose a send before it matches.
@@ -391,13 +506,43 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                     readback(0)
                     return
                 }
+                if (step.op == "type") {
+                    fun verifyInput(n: Int) {
+                        if (session != current || reply == null) return
+                        val latest = access.screen(this)?.first
+                        val index = latest?.rows?.indexOfFirst {
+                            it.path == row.path && it.viewId == row.viewId && it.role == row.role && "type" in it.actions
+                        } ?: -1
+                        val freshField = if (latest?.window == screen.window && index >= 0) access.screen(this, index) else null
+                        val value = freshField?.second
+                        if (freshField != null && value != null && freshField.first == latest && value.refresh() &&
+                            value.windowId == screen.window && value.packageName?.toString() == targetPackage &&
+                            PhoneAction.fieldValue(value, latest!!.rows[index]) == step.text) {
+                            progress.record("type", step.id, "accepted")
+                            lastAction = "Введённый текст проверен в поле."
+                            stalled = 0
+                            scheduleScreen()
+                        } else if (n < 6) handler.postDelayed({ verifyInput(n + 1) }, 165L)
+                        else close("incomplete", "Приложение не подтвердило текст в поле. Повторный ввод и отправка остановлены.")
+                    }
+                    verifyInput(0)
+                    return
+                }
                 progress.record(step.op, step.id, "accepted")
                 if (trustedSend) {
+                    receiptSince = SystemClock.elapsedRealtime()
+                    ownedField = null
                     progress.dispatched(fresh.first)
                     lastAction = "Нажата кнопка отправки. Ожидаю сообщение в переписке."
-                } else lastAction = if (step.op == "type") "Ввод текста принят приложением." else detail.take(300)
+                } else lastAction = detail.take(300)
                 stalled = 0
             } else {
+                // A provider can return false despite scheduling an action. Do not
+                // automatically resend a message, commit a form or rewrite a field.
+                if (trustedSend || consequential || step.op == "type" || step.op == "compose") {
+                    close("incomplete", "Приложение не подтвердило действие. Я не повторял ввод или отправку.")
+                    return
+                }
                 progress.record(step.op, step.id, "failed")
                 lastAction = "Приложение отклонило действие."
                 if (++stalled >= 4) { close("incomplete", lastAction); return }
@@ -407,7 +552,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
 
         // Navigation, scrolling and text explicitly supplied by the user are
         // routine steps. Preserve confirmation before external or irreversible actions.
-        if (requiresConfirmation(step, row) && !trustedSend) {
+        if (consequential && !trustedSend) {
             access.show(this, "IGseek Action · Подтвердите действие в $label", detail + quotaNote,
                 "Выполнить") { execute() }
         } else {

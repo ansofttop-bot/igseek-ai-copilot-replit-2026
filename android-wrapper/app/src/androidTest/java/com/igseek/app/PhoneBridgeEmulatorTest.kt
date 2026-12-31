@@ -1,0 +1,134 @@
+package com.igseek.app
+
+import android.app.UiAutomation
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Disposable AOSP emulator only. No internet, vendor chat accounts, or outgoing messages.
+ * Exercise the actual origin-scoped bridge + session + accessibility service in the background.
+ * The test document can only wait, inspect metadata and stop. It never clicks in an external app.
+ */
+@RunWith(AndroidJUnit4::class)
+class PhoneBridgeEmulatorTest {
+    private fun webView(node: View): WebView? {
+        if (node is WebView) return node
+        if (node is ViewGroup) for (index in 0 until node.childCount)
+            webView(node.getChildAt(index))?.let { return it }
+        return null
+    }
+
+    private fun until(name: String, assertReady: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (assertReady()) return
+            Thread.sleep(150)
+        }
+        fail("Timed out waiting for $name")
+    }
+
+    @Test fun twoInstalledAppsThroughBackgroundWebViewAndStop() {
+        assumeTrue(Build.VERSION.SDK_INT >= 30 && (Build.FINGERPRINT.contains("generic") ||
+            Build.MODEL.contains("sdk") || Build.HARDWARE in setOf("ranchu", "goldfish")))
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val automation = inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
+        assumeTrue(shell("getprop ro.kernel.qemu") == "1")
+        val context = inst.targetContext
+        val pm = context.packageManager
+        val candidates = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .filter { it.activityInfo.exported && it.activityInfo.packageName in listOf(
+                "com.android.deskclock", "com.android.contacts", "com.android.documentsui",
+                "com.android.calendar", "com.android.calculator2", "com.android.gallery3d",
+                "com.android.music", "com.android.quicksearchbox", "com.android.htmlviewer") }
+            .distinctBy { it.activityInfo.packageName }
+        assertTrue("Need two stock AOSP apps. Found " + candidates.map { it.activityInfo.packageName }, candidates.size >= 2)
+        val old = shell("settings get secure enabled_accessibility_services")
+        assumeTrue(old.isEmpty() || old == "null")
+        val oldEnabled = shell("settings get secure accessibility_enabled")
+        val service = ComponentName(context, PhoneAppService::class.java).flattenToString()
+        try {
+            shell("settings put secure enabled_accessibility_services $service")
+            shell("settings put secure accessibility_enabled 1")
+            until("accessibility connection") {
+                var connected = false
+                inst.runOnMainSync { connected = PhoneAppService.connected != null }
+                connected
+            }
+            for (candidate in candidates.take(2)) {
+                val label = candidate.loadLabel(pm).toString()
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    lateinit var view: WebView
+                    scenario.onActivity { activity ->
+                        view = requireNotNull(webView(activity.window.decorView))
+                        view.stopLoading()
+                        view.webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest) =
+                                android.webkit.WebResourceResponse("text/html", "utf-8", "<title>Action test</title>".byteInputStream())
+                        }
+                        view.loadUrl("https://igseekai.vercel.app/app?actionBridgeTest=1")
+                    }
+                    fun evaluate(js: String): String {
+                        val done = CountDownLatch(1)
+                        var result = ""
+                        inst.runOnMainSync { view.evaluateJavascript(js) { result = it.orEmpty(); done.countDown() } }
+                        assertTrue("WebView stalled in background", done.await(8, TimeUnit.SECONDS))
+                        return result
+                    }
+                    until("bridge and focus") {
+                        evaluate("document.title==='Action test' && !!window.IGseekDevice && document.hasFocus()") == "true"
+                    }
+                    val goal = JSONObject.quote("IGseek Action: Open $label and inspect the current screen")
+                    evaluate("""
+                        (() => {
+                          const session = crypto.randomUUID(), frames = new Set();
+                          window.outcome = "starting";
+                          const send = data => IGseekDevice.postMessage(JSON.stringify({...data,session}));
+                          IGseekDevice.addEventListener("message", e => {
+                            const r=JSON.parse(e.data);
+                            if (r.id!=="start") return;
+                            if (r.status!=="partial") { window.outcome=r.status; return; }
+                            const f=JSON.parse(r.text);
+                            if (f.app!==${JSONObject.quote(label)} || !f.rows.length || f.progress.v!==1 ||
+                                frames.has(f.frame)) { window.outcome="bad frame"; return; }
+                            frames.add(f.frame);
+                            window.count=frames.size;
+                            if(frames.size===1) send({id:"wait",action:"phoneStep",frame:f.frame,proposal:{op:"wait"}});
+                            else send({id:"stop",action:"phoneStop"});
+                          });
+                          send({id:"start",action:"phoneStart",goal:$goal,protocol:2});
+                        })()
+                    """.trimIndent())
+                    until("two frames in $label") { evaluate("window.outcome!=='starting'") == "true" }
+                    assertEquals(label, "\"cancelled\"", evaluate("window.outcome"))
+                    assertEquals(label, "2", evaluate("window.count"))
+                    inst.runOnMainSync { context.startActivity(Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+                    until("return to Assistant") { evaluate("document.hasFocus()") == "true" }
+                }
+            }
+        } finally {
+            shell("settings delete secure enabled_accessibility_services")
+            if (oldEnabled == "1" || oldEnabled == "0") shell("settings put secure accessibility_enabled $oldEnabled")
+            else shell("settings delete secure accessibility_enabled")
+            inst.uiAutomation
+        }
+    }
+}

@@ -70,6 +70,24 @@ class PhoneRunProgressTest {
         assertNull(p.replyRow)
     }
 
+    @Test fun selectableMessagesNeedAnEchoAndStableReplyAcrossPolls() {
+        val p = PhoneRunProgress()
+        val start = screen(input, send)
+        p.composed(start, input.path, prompt)
+        p.dispatched(start)
+        val message = echo.copy(actions = listOf("tap"))
+        val ready = screen(message, response.copy(actions = listOf("tap")), copy, input)
+        p.observe(ready, 100)
+        p.observe(screen(input, response, copy), 1000)
+        p.observe(ready, 1600)
+        assertEquals(0, p.replies)
+        p.observe(ready, 2600)
+        assertEquals(1, p.sent)
+        assertEquals(1, p.replies)
+        assertTrue(screen(row("Загрузка…", "/p")).loading())
+        assertFalse(screen(row("Loading", "/p"), input).loading())
+    }
+
     @Test fun nativePacketIsBoundedAndNeverSendsOldText() {
         val p = PhoneRunProgress()
         val start = screen(input,send)

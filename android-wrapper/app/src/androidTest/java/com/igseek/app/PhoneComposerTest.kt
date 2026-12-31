@@ -27,6 +27,13 @@ class PhoneComposerTest {
 
     @Test fun dialogueGrantIsOriginalUserGoalAndActualAndroidPackage() {
         assertTrue(PhoneAction.canCompose(goal, pkg))
+        for (phrase in listOf("Открой DeepSeek и самостоятельно веди диалог из пяти обменов",
+            "Открой приложение DeepSeek, а затем сам начни с ним разговор на пять реплик",
+            "Зайди в DeepSeek и проведи с ним короткий диалог из пяти сообщений",
+            "Открой DeepSeek и сам заведи с ним диалог в 5 фраз лично ты")) {
+            assertTrue(phrase, PhoneAction.canCompose(phrase, pkg))
+            assertEquals(5, PhoneRunProgress.target(phrase))
+        }
         assertTrue(PhoneAction.canCompose("Открой DeepSeek и заведи диалог в 5 фраз на тему \"космос\"", pkg))
         assertFalse(PhoneAction.canCompose("Открой DeepSeek и «заведи диалог в 5 фраз»", pkg))
         assertTrue(PhoneAction.canCompose("IGseek Action: $goal\nПриложение: DeepSeek. Продолжай с текущего состояния; не повторяй выполненные шаги.", pkg))
@@ -102,6 +109,21 @@ class PhoneComposerTest {
         assertEquals(listOf("tap"), PhoneScreen.read(wrapper, pkg)!!.first.rows.single().actions)
         wrapper.isEnabled = false
         assertTrue(PhoneScreen.read(wrapper, pkg)!!.first.rows.single().actions.isEmpty())
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun iconNeedsAnExplicitSemanticSendId() {
+        val icon = Node.obtain().apply {
+            packageName = pkg
+            className = "android.widget.ImageButton"
+            isEnabled = true
+            isVisibleToUser = true
+            viewIdResourceName = "$pkg:id/btn_send"
+            addAction(Node.ACTION_CLICK)
+        }
+        assertEquals("Send", PhoneScreen.read(icon, pkg)!!.first.rows.single().label)
+        icon.viewIdResourceName = "$pkg:id/resend_invitation"
+        assertFalse("tap" in PhoneScreen.read(icon, pkg)!!.first.rows.single().actions)
     }
 
     @Suppress("DEPRECATION")

@@ -53,7 +53,9 @@ class PhoneAppService : AccessibilityService() {
         imePackage = runCatching { Settings.Secure.getString(contentResolver,
             Settings.Secure.DEFAULT_INPUT_METHOD)?.let { ComponentName.unflattenFromString(it)?.packageName } }.getOrNull()
         serviceInfo = serviceInfo.apply {
-            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or AccessibilityEvent.TYPE_VIEW_FOCUSED
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
     }
@@ -71,14 +73,19 @@ class PhoneAppService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val owner = session ?: return
         val pkg = event?.packageName?.toString() ?: return
-        if (pkg == target) entered = true
+        if (pkg == target) {
+            entered = true
+            // Use the event only as a wakeup. Reading its source could leak text and
+            // a stale event must never become the target of an action.
+            owner.screenChanged()
+        }
         // Ignore the panel itself. A foreground switch invalidates all pending approvals.
         else if (entered && pkg != packageName && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() != target) {
             // A real keyboard may transiently own focus. Never inspect it, and do not treat
             // another active application/permission dialog as a keyboard transition.
             val active = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-            if (pkg != imePackage || (active != null && active != imePackage)) owner.close()
+            if (pkg != imePackage || (active != null && active != imePackage)) owner.interrupted()
         }
     }
 
@@ -112,8 +119,12 @@ class PhoneAppService : AccessibilityService() {
      * entered text, or account details. It can therefore appear in a user recording
      * instead of letting Android render the entire secure window as a black rectangle.
      */
-    internal fun showProgress(owner: PhoneAppSession, executing: Boolean = false) =
-        showPanel(owner, "IGseek Action", if (executing) "Выполняю действие…" else "Анализирую экран…",
+    internal fun showProgress(owner: PhoneAppSession, executing: Boolean = false, waiting: Boolean = false) =
+        showPanel(owner, "IGseek Action", when {
+            executing -> "Выполняю действие…"
+            waiting -> "Жду изменения на экране…"
+            else -> "Анализирую экран…"
+        },
             privateContent = false)
 
     /** Approval/notice panels stay secure. Screen-derived details are never recordable here. */
