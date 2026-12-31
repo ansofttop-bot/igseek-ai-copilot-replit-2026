@@ -336,7 +336,7 @@ async function dispatch(request) {
     if (path === '/api/chat' && request.method.toUpperCase() === 'POST') {
       // Preserve the bounded standalone Cast body. Generic chat video
       // detection and payload normalization must not consume this request.
-      if(['cast','guided','canon','freedom-init','phone-apps'].includes(url.searchParams.get('purpose')))return await handlers.handleChatPost(buildForwarded());
+      if(['cast','guided','canon','freedom-init','phone-apps','origin-lab'].includes(url.searchParams.get('purpose')))return await handlers.handleChatPost(buildForwarded());
       const pristine = request.clone();
       let parsedBody = null;
       let chatReq;

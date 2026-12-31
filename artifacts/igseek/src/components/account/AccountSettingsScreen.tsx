@@ -15,6 +15,7 @@ import {CreatorAccountEntry} from "@/components/creator/CreatorAccountEntry";
 import {OwnerAccountEntry} from "@/components/owner/OwnerAccountEntry";
 import {useOwnerIdentity} from "@/components/owner/owner-identity";
 import {OwnerMainProfile} from "./OwnerMainProfile";
+import {OriginLabEntry} from "./OriginLabEntry";
 
 interface AccountSettingsScreenProps {
   user: { id: string; name: string; email: string; since: string };
@@ -188,6 +189,7 @@ export function AccountSettingsScreen({
                 {!ownerProfile&&!isGuest&&isCloudAccount&&<OwnerAccountEntry key={user.id} ownerId={user.id} identity={ownerIdentity} fallback={<CreatorAccountEntry ownerId={user.id}/>}/>}
                 <Dialog.Title id={id + "-title"}>{c.title}</Dialog.Title>
                 <div className="ig-account-ref-rows">
+                  {!isGuest&&isCloudAccount&&<OriginLabEntry key={user.id} uid={user.id} lang={lang}/>}
                   {canEditName && onChangeName && <>
                     <AccountRow icon={UserRound} label={c.editName} expanded={expanded === "name"} controls={id + "-name"}
                       onClick={() => {

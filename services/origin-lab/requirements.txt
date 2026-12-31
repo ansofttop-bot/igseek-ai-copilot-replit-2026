@@ -1,0 +1,8 @@
+# The CUDA-compatible PyTorch wheel supplied by the GPU host must be installed first.
+transformers==5.24.1
+accelerate==1.16.0
+peft==0.22.0
+bitsandbytes==0.51.0
+huggingface_hub==1.33.0
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
