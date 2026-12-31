@@ -48,6 +48,39 @@ test("verified navigation reaches a personal profile from a chat without any mod
   }
 });
 
+test("a delayed profile view can use account evidence, never a generic contact card",async()=>{
+  const goal="Открой Telegram и открой мой профиль";
+  const run=new PhoneRun(goal);
+  const a=frame([["Мой профиль",["tap"]]],0,{},"Telegram");
+  run.sentStep(a,await local(a,goal,run.observe(a)));
+  const b=frame([["Мой профиль",["tap"]]],1,{trail:[{op:"tap",id:0,outcome:"accepted"}]},"Telegram");
+  const wait=await local(b,goal,run.observe(b));
+  assert.equal(wait.op,"wait");run.sentStep(b,wait);
+  const c=frame([["Изменить профиль",["tap"]],["Имя пользователя"]],1,{waits:1},"Telegram");
+  const trace=run.observe(c);
+  assert.equal((await local(c,goal,trace)).op,"answer");
+  const contact=frame([["Изменить",["tap"]],["Имя пользователя"]],1,{waits:1},"Telegram");
+  const result=await planPhoneStep(contact,goal,signal,async()=>ok({op:"answer",text:"Открыт профиль",evidence:[1]}),()=>true,trace);
+  assert.equal(result.status,502);
+});
+
+test("the writer receives the topic only and retries a valid JSON handoff before typing",async()=>{
+  const goal="Открой DeepSeek и самостоятельно веди с ним диалог из пяти обменов о планетах.\nПриложение: DeepSeek. Продолжай с текущего состояния.";
+  const s=frame([["Сообщение",["type"]]],0,{canCompose:true,composerId:0},"DeepSeek");
+  const attempt=(text:string)=>({op:"compose",id:0,text});
+  const refusal="Сам открыть DeepSeek и вести диалог о планетах не могу — это делает IGseek Action в Assistant.";
+  assert.equal(phoneProposal(attempt(refusal),s,goal),null);
+  const question="Какая планета ближе всего к Солнцу?";
+  const seen:string[]=[];
+  const result=await planPhoneStep(s,goal,signal,async msgs=>{
+    seen.push(msgs[1].content);
+    return ok(attempt(seen.length===1?refusal:question));
+  });
+  assert.deepEqual(await result.json(),attempt(question));
+  assert.equal(seen.length,2);
+  for(const brief of seen){assert.match(brief,/планетах/iu);assert.doesNotMatch(brief,/DeepSeek|открой|продолжай/iu);}
+});
+
 test("ordered literal tasks work in arbitrary apps, quotes stay intact, stale targets cannot advance",async()=>{
   const goal="IGseek Action: В приложении Notes нажми «Новая заметка», затем введи «Выбери, открой и нажми» и нажми «Готово»";
   assert.deepEqual(objectives(goal),["В приложении Notes","нажми «Новая заметка»","введи «Выбери, открой и нажми»","нажми «Готово»"]);

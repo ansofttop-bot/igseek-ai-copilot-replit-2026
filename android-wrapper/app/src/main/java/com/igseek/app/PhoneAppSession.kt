@@ -138,7 +138,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 val quota = data.optJSONObject("quota")
                 quotaLabel = when (quota?.optString("tier")) {
                     "ultra" -> "Ultra · без суточного лимита"
-                    "free", "pro" -> quota?.optInt("remainingSeconds", -1)?.takeIf { it in 0..86400 }?.let {
+                    "free", "pro" -> quota.optInt("remainingSeconds", -1)?.takeIf { it in 0..86400 }?.let {
                         "Осталось на сегодня: ${it / 60} мин ${it % 60} с"
                     }.orEmpty()
                     else -> ""
@@ -520,7 +520,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                         val value = freshField?.second
                         if (freshField != null && value != null && freshField.first == latest && value.refresh() &&
                             value.windowId == screen.window && value.packageName?.toString() == targetPackage &&
-                            PhoneAction.fieldValue(value, latest!!.rows[index]) == step.text) {
+                            PhoneAction.fieldValue(value, latest.rows[index]) == step.text) {
                             progress.record("type", step.id, "accepted")
                             lastAction = "Введённый текст проверен в поле."
                             stalled = 0

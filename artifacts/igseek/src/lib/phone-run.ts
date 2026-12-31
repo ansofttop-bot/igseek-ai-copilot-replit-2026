@@ -15,7 +15,7 @@ export function controlKind(label:string):ActionRecord["target"] {
   const s=clean(label);
   if (/^(?:back|go back|navigate up|назад|вернуться|перейти назад)$/u.test(s))return "back";
   if (/^(?:open (?:the )?(?:navigation |side |main )?menu|open drawer|navigation drawer|открыть (?:боковое |главное |навигационное )?меню(?: навигации)?|меню|menu)$/u.test(s))return "menu";
-  if (/^(?:my profile|your profile|мой профиль|свой профиль|мой аккаунт|my account)$/u.test(s))return "profile";
+  if (/^(?:my profile|your profile|мой профиль|свой профиль|личный профиль|мой аккаунт|my account)$/u.test(s))return "profile";
   if (/^(?:search|поиск|найти|find)$/u.test(s))return "search";
   if (/^(?:отправить|опубликовать|поделиться|позвонить|удалить|купить|оплатить|сохранить|подтвердить|подписаться|send|submit|post|publish|share|call|delete|buy|pay|save|confirm|subscribe)(?=$|[\s:,.])/u.test(s))return "submit";
   return "other";
@@ -48,6 +48,12 @@ export class PhoneRun {
     this.verified=!!p;
     const prev=this.pending;
     this.pending=undefined;
+    // Delayed redraws after a wait belong to the preceding accepted action.
+    const latest=this.recent.at(-1);
+    if (prev?.step.op==="wait" && latest && !latest.changed &&
+        JSON.stringify(prev.screen.rows)!==JSON.stringify(screen.rows)) {
+      this.recent=[...this.recent.slice(0,-1),{...latest,changed:true}];
+    }
     if (prev && p && "id" in prev.step) {
       const {step,screen:before}=prev;
       const last=p.trail.at(-1);

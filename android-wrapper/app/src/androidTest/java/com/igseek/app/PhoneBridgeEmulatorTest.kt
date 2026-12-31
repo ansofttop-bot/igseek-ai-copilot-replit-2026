@@ -52,15 +52,14 @@ class PhoneBridgeEmulatorTest {
         assumeTrue(shell("getprop ro.kernel.qemu") == "1")
         val context = inst.targetContext
         val pm = context.packageManager
+        val stock = listOf("com.android.deskclock", "com.android.calculator2", "com.android.documentsui",
+            "com.android.webview.shell", "com.android.quicksearchbox", "com.android.gallery3d",
+            "com.android.music", "com.android.calendar", "com.android.contacts",
+            "com.android.email", "com.android.dialer", "com.android.messaging")
         val candidates = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .filter { it.activityInfo.exported && it.activityInfo.packageName in listOf(
-                "com.android.deskclock", "com.android.contacts", "com.android.documentsui",
-                "com.android.calendar", "com.android.calculator2", "com.android.gallery3d",
-                "com.android.music", "com.android.quicksearchbox", "com.android.htmlviewer") }
+            .filter { it.activityInfo.exported && it.activityInfo.packageName in stock }
             .distinctBy { it.activityInfo.packageName }
-            .sortedBy { listOf("com.android.deskclock", "com.android.calculator2", "com.android.contacts",
-                "com.android.documentsui", "com.android.calendar", "com.android.music").indexOf(it.activityInfo.packageName)
-                .let { index -> if (index < 0) 99 else index } }
+            .sortedBy { stock.indexOf(it.activityInfo.packageName) }
         assertTrue("Need two stock AOSP apps. Found " + candidates.map { it.activityInfo.packageName }, candidates.size >= 2)
         val old = shell("settings get secure enabled_accessibility_services")
         assumeTrue(old.isEmpty() || old == "null")
@@ -74,7 +73,10 @@ class PhoneBridgeEmulatorTest {
                 inst.runOnMainSync { connected = PhoneAppService.connected != null }
                 connected
             }
-            for (candidate in candidates.take(2)) {
+            val verified = mutableListOf<String>()
+            val observed = mutableListOf<String>()
+            for (candidate in candidates) {
+                if (verified.size == 2) break
                 val label = candidate.loadLabel(pm).toString()
                 // Re-entry through am start delivers a new intent. ActivityScenario
                 // cannot track this task during the transient STARTED state on API 34.
@@ -135,9 +137,22 @@ class PhoneBridgeEmulatorTest {
                         })()
                     """.trimIndent())
                     until("two frames in $label") { evaluate("window.outcome!=='starting'") == "true" }
-                    assertEquals(label, "\"cancelled\"", evaluate("window.outcome"))
-                    assertEquals(label, "2", evaluate("window.count"))
-                    println("IGseek Action bridge verified wait and stop in " + candidate.activityInfo.packageName)
+                    val result = evaluate("window.outcome")
+                    val frames = evaluate("window.count || 0")
+                    val pkg = candidate.activityInfo.packageName
+                    val active = automation.rootInActiveWindow?.packageName
+                    observed.add("$pkg $result $frames active=$active")
+                    android.util.Log.i("IGseekTestApps", observed.last())
+                    if (result == "\"protected\"") {
+                        // First-run permission gates are common on clean AOSP images.
+                        // Do not grant permissions or count this app among the successes.
+                        assertEquals("No frames from protected app: $observed", "0", frames)
+                    } else {
+                        assertEquals(observed.toString(), "\"cancelled\"", result)
+                        assertEquals(observed.toString(), "2", frames)
+                        assertEquals(observed.toString(), pkg, active?.toString())
+                        verified.add(pkg)
+                    }
                     shell("am start -W -f 0x10020000 -n " + ComponentName(context,MainActivity::class.java).flattenToString())
                     until("return to Assistant") { ready() }
                 } finally {
@@ -149,6 +164,7 @@ class PhoneBridgeEmulatorTest {
                     }
                 }
             }
+            assertEquals("Need two verified stock apps: $observed", 2, verified.distinct().size)
         } finally {
             shell("settings delete secure enabled_accessibility_services")
             if (oldEnabled == "1" || oldEnabled == "0") shell("settings put secure accessibility_enabled $oldEnabled")

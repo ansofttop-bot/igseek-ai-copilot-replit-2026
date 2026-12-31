@@ -64,7 +64,19 @@ export function rewriteDialogueCount(goal:string,app:string,want:number):string|
   return dialogueRequest(updated,app)?.turns===want?updated:null;
 }
 
+// Navigation is already complete. The writer only needs the subject and
+// conversational constraints. Including a launch command (especially on
+// resume) can produce a capability disclaimer addressed to the phone owner.
+export function conversationBrief(goal:string):string {
+  const original=goal.replace(/\nПриложение: [^\n]+\. Продолжай с текущего состояния\.$/u,"").trim();
+  const lead=original.match(/^(?:.*?\s)?(?:диалог|беседу|общение|разговор|чат|dialogue|conversation|chat|пообщайся с ним|поговори с ним)(?=$|[\s,.!?;:])/iu);
+  if(!lead)return original.replace(/^(?:igseek action|\/phone)\s*:?\s*/iu,"");
+  const context=original.slice(lead[0].length).trim();
+  return (/[а-яё]/iu.test(original)?"Беседа":"Conversation")+(context?" "+context:"");
+}
+
+const handoff=/(?:igseek\s*action|специальн[а-яё]* возможност|(?:не (?:могу|умею|имею возможности)|нет доступа).{0,60}(?:откр|ввод|приложен|отправ|управля|телефон|диалог|экран)|(?:открыть|запустить|вести диалог|отправить).{0,60}не могу|(?:cannot|can't|can’t|unable to|no access to).{0,45}(?:open|app|send|device|screen|phone)|(?:откройте|запустите|перейдите в) (?:приложение|ассистент)|open the (?:app|assistant))/iu;
 export function safeComposedText(value:unknown):value is string {
-  return typeof value==="string" && value===value.trim() && value.length>0 && value.length<=140 &&
+  return typeof value==="string" && value===value.trim() && value.length>0 && value.length<=140 && !handoff.test(value) &&
     !/[\p{C}\r\n]|\s{2,}/u.test(value) && !/(?:(?:https?|ftp|mailto|tel):|www\.|\b[\p{L}\d-]+\.(?:[\p{L}]{2,24})(?:\/|\b)|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?:^|\s)@[\w.]+|(?:\d[\s()+-]*){7}|\b(?:password|passcode|otp|api.?key|access.?token|private key|secret|bearer|cvv)\b|токен|ключ доступа|парол[а-я]*|одноразов[а-я]* код|пин[- ]код)/iu.test(value);
 }
