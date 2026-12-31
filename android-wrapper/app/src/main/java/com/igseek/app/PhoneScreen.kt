@@ -25,8 +25,10 @@ internal data class PhoneRow(
     fun describe() = label + if (checked == null) "" else if (checked) " [✓]" else " [ ]"
 }
 
-internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
-    fun json() = JSONArray().also { out -> rows.forEachIndexed { id, row -> out.put(row.json(id)) } }
+internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>, val visual: Rect? = null) {
+    fun json() = JSONArray().also { out -> rows.forEachIndexed { id, row -> out.put(row.json(id).apply {
+        if (visual != null) put("box",JSONArray(listOf(row.bounds.left,row.bounds.top,row.bounds.right,row.bounds.bottom)))
+    }) } }
     fun loading(): Boolean = rows.any { it.role == "ProgressBar" || loadingLabel.matches(it.label) } &&
         rows.none { "type" in it.actions || (it.actions.contains("tap") && !navigation.matches(it.label)) }
     fun preview() = rows.mapIndexed { i, row -> "${i + 1}. ${row.describe()}" }.joinToString("\n")
@@ -75,7 +77,7 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
 
         // Only called locally on review, on sharing, and immediately before each step. Work on
         // node references and safe labels only. Never copy a field's value to a row or ancestor.
-        fun read(root: Node, pkg: String, target: Int = -1): Pair<PhoneScreen, Node?>? {
+        fun read(root: Node, pkg: String, target: Int = -1, allowEmpty:Boolean = false): Pair<PhoneScreen, Node?>? {
             if (root.packageName?.toString() != pkg) return null
             val rows = mutableListOf<PhoneRow>()
             val nodes = mutableListOf<Node>()
@@ -166,7 +168,9 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                 }
             }
             visit(root, "", 0, null, false, 0)
-            if (blocked || rows.isEmpty()) return null
+            if (blocked || (rows.isEmpty() && !allowEmpty)) return null
+            // Never use the visual path to recover an incomplete or private tree.
+            if (allowEmpty && (visited >= 480 || rows.any { "type" in it.actions })) return null
             // Some toolkits expose the placeholder as a sibling of an unnamed text
             // field, then remove it on input. Require one matching, overlapping hint
             // inside the same wrapper. Never adopt a search or unrelated form field.
