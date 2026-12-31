@@ -4,6 +4,7 @@ import {
   PRO_DURATION_DAYS,
   getUserSubscriptionStatus,
   redeemLicenseKey,
+  newYearPromoAvailability,
 } from "../../lib/subscription-server";
 import { sanitizeErrorForUser } from "../../lib/error-sanitizer";
 
@@ -30,6 +31,9 @@ async function handleSubscription(request: Request): Promise<Response> {
     const subProofHeader = request.headers.get("x-igseek-sub-proof") || null;
 
     if (request.method === "GET") {
+      if(new URL(request.url).searchParams.get("campaign")==="newyear2027"){
+        try{return Response.json(await newYearPromoAvailability());}catch{return Response.json({active:false,error:"Promotion temporarily unavailable"},{status:503});}
+      }
       if (!authed || !authed.isJwt) {
         if (token) {
           return Response.json(
