@@ -120,8 +120,11 @@ export async function resolveSafePublicUrl(rawUrl: string): Promise<{url:URL;add
 export async function assertSafePublicUrl(rawUrl:string):Promise<URL>{return (await resolveSafePublicUrl(rawUrl)).url;}
 
 /** Connect directly to the vetted address while preserving Host and TLS SNI. */
-async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl>>,init:RequestInit,headers:Headers):Promise<Response>{
-  if(init.body || !["GET","HEAD"].includes((init.method||"GET").toUpperCase()))throw new Error("Only GET/HEAD are supported for external fetches");
+async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl>>,init:RequestInit,headers:Headers,originPost=false):Promise<Response>{
+  const method=(init.method||"GET").toUpperCase();
+  if(!originPost&&(init.body || !["GET","HEAD"].includes(method)))throw new Error("Only GET/HEAD are supported for external fetches");
+  if(originPost&&(method!=="POST"||typeof init.body!=="string"||Buffer.byteLength(init.body)>48_000))throw new Error("Invalid Origin request");
+  if(originPost)headers.set("content-length",String(Buffer.byteLength(init.body as string)));
   const {url,address,family}=target;
   headers.delete("host");headers.set("accept-encoding","identity");
   return new Promise((resolve,reject)=>{
@@ -131,8 +134,8 @@ async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl
       if(empty)response.resume();
       try{resolve(new Response(empty?null:Readable.toWeb(response) as ReadableStream<Uint8Array>,{status,headers:h}));}catch(e){response.destroy();reject(e);}
     });
-    request.setTimeout(15000,()=>request.destroy(new Error("External request timed out")));
-    request.on("error",reject);request.end();
+    request.setTimeout(originPost?140_000:15_000,()=>request.destroy(new Error("External request timed out")));
+    request.on("error",reject);request.end(originPost?init.body as string:undefined);
   });
 }
 
@@ -188,4 +191,15 @@ export async function safeFetchPublicUrl(
   }
 
   throw new Error("Too many redirects");
+}
+
+// This fixed first-party model endpoint is the only external POST permitted here.
+// No URL is accepted from a chat or other caller; DNS is pinned and redirects are never followed.
+export const ORIGIN_MODAL_URL="https://ansofttop-bot--igseek-origin-v5-private-origin-api.us-east.modal.run/v1/chat/completions";
+export async function postToOriginModal(url:string,init:RequestInit):Promise<Response>{
+  if(url!==ORIGIN_MODAL_URL||init.method!=="POST")throw new Error("Unexpected Origin endpoint");
+  const target=await resolveSafePublicUrl(url);
+  const response=await pinnedFetch(target,init,new Headers(init.headers),true);
+  if(response.status>=300&&response.status<400){void response.body?.cancel().catch(()=>{});throw new Error("Unexpected Origin redirect");}
+  return response;
 }

@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeft, Bot, Check, ChevronRight, Clock3, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronRight, Clock3, FlaskConical, Layers, Lock, MessageCircle, Orbit, SlidersHorizontal, X, Zap } from "lucide-react";
 import { useT, useLang } from "@/lib/i18n";
-import { auth } from "@/lib/firebase";
-import { OriginLabEntry } from "@/components/account/OriginLabEntry";
 import { FREEDOM_PROFILE } from "@/lib/model-choice";
 import { ULTRA_FLAGSHIP_MODELS } from "@/lib/deepseek-models";
 
@@ -49,6 +47,9 @@ export function ApkModelAgentSheet({
   model,
   ultraModel = "",
   freedomSelected = false,
+  originAvailable = false,
+  originSelected = false,
+  onSelectOrigin,
   effort = "low",
   agent,
   models,
@@ -66,6 +67,9 @@ export function ApkModelAgentSheet({
   model: string;
   ultraModel?: string;
   freedomSelected?: boolean;
+  originAvailable?: boolean;
+  originSelected?: boolean;
+  onSelectOrigin?: () => void;
   effort?: EffortLevel;
   agent: string;
   models: Option[];
@@ -79,11 +83,7 @@ export function ApkModelAgentSheet({
 }) {
   const t = useT();
   const originLang=useLang();
-  const [originUid,setOriginUid]=useState<string|null>(null);
-  useEffect(()=>{
-    if(!open){setOriginUid(null);return;}
-    return auth.onAuthStateChanged(account=>setOriginUid(account&&!account.isAnonymous?account.uid:null));
-  },[open]);
+
   const [page, setPage] = useState<Page>("main");
   const opener = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -124,7 +124,7 @@ export function ApkModelAgentSheet({
     back();
   };
   const currentModel = isUltra && ULTRA_FLAGSHIP_MODELS.find((item) => item.id === ultraModel);
-  const autoSelected = !currentModel && !freedomSelected;
+  const autoSelected = !currentModel && !freedomSelected && !originSelected;
   const choiceName = freedomSelected ? FREEDOM_PROFILE.name : currentModel ? currentModel.name : t("Auto");
   const chooseProfile = (id: "" | typeof FREEDOM_PROFILE.id) => {
     onSelectModelChoice?.(id);
@@ -219,17 +219,21 @@ export function ApkModelAgentSheet({
                 {models.map((item) => {
                   const Icon = modelIcons[item.id] ?? Layers;
                   return (
-                    <button key={item.id} aria-pressed={model === item.id} onClick={() => onSelectModel(item.id)}>
+                    <button key={item.id} aria-pressed={!originSelected && model === item.id} onClick={() => onSelectModel(item.id)}>
                       <Icon className="seek-choice-icon" aria-hidden="true" />
                       <span>
                         {item.name}
                         <small>{t(hints[item.id] ?? item.tag)}</small>
                       </span>
-                      {model === item.id && <Check aria-hidden="true" />}
+                      {!originSelected && model === item.id && <Check aria-hidden="true" />}
                     </button>
                   );
                 })}
-                {open&&originUid&&<OriginLabEntry key={originUid} uid={originUid} lang={originLang} variant="picker"/>}
+                {originAvailable && onSelectOrigin && <button type="button" aria-pressed={originSelected} data-testid="origin-model-choice" onClick={()=>{onSelectOrigin();close();}}>
+                  <FlaskConical className="seek-choice-icon" aria-hidden="true" />
+                  <span>IGseek Origin 9B<small>{originLang==="ru"?"Собственная модель · тест команды":"Our model · team preview"}</small></span>
+                  {originSelected && <Check aria-hidden="true" />}
+                </button>}
                 {!isUltra && onSelectModelChoice && (
                   <div className="seek-choice-links" role="group" aria-label={t("Model profile")}>
                     <small className="ig-profile-heading">{t("Model profile")}</small>
