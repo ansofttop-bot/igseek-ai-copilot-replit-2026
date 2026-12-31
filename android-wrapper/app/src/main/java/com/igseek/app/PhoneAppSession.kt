@@ -67,6 +67,13 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         progress = PhoneRunProgress()
         previous = null
         scheduled = null
+        visualBridge=false
+        approvedWindow=-1
+        approvedBounds=null
+        gameControls=false
+        dispatchSerial++
+        visualRepeats=0
+        lastVisual=null
         detailedStatus = false
         ownedField = null
         ownedWindow = -1
@@ -92,6 +99,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 if (request.length !in 1..1600) return respond("invalid", "")
                 goal = request
                 detailedStatus = data.optInt("protocol") == 2
+                visualBridge = detailedStatus && data.opt("visual")==1
                 session = key
                 reply = respond
                 handler.postDelayed(expire, 600_000)
@@ -138,7 +146,7 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                 val quota = data.optJSONObject("quota")
                 quotaLabel = when (quota?.optString("tier")) {
                     "ultra" -> "Ultra · без суточного лимита"
-                    "free", "pro" -> quota.optInt("remainingSeconds", -1)?.takeIf { it in 0..86400 }?.let {
+                    "free", "pro" -> quota.optInt("remainingSeconds", -1).takeIf { it in 0..86400 }?.let {
                         "Осталось на сегодня: ${it / 60} мин ${it % 60} с"
                     }.orEmpty()
                     else -> ""
@@ -289,13 +297,154 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         handler.postDelayed(check, 45L)
     }
 
+    private var visualBridge=false
+    private var approvedWindow=-1
+    private var approvedBounds:android.graphics.Rect?=null
+    private var gameControls=false
+    private var dispatchSerial=0
+    private var visionAt=0L
+    private var lastVisual:PhoneGesture?=null
+    private var visualRepeats=0
+
+    private fun wantsCanvas(screen:PhoneScreen?):Boolean {
+        if(!visualBridge || dialogue() || progress.awaiting!="idle" || screen?.loading()==true) return false
+        if(screen==null) return true
+        if(screen.rows.any { "type" in it.actions })return false
+        return approvedWindow==screen.window || canvasTask.containsMatchIn(goal) ||
+            screen.rows.all { it.actions.isEmpty() && it.role in setOf("View","SurfaceView","TextureView","GLSurfaceView") }
+    }
+
+    // One explicit grant for a single foreground app window in this run.
+    // The bridge receives only the bounded observations, never the screenshot.
+    private fun startVisual(access:PhoneAppService, window:Int) {
+        if(Build.VERSION.SDK_INT<34) {
+            close("incomplete","Для распознавания содержимого окна нужен Android 14 или новее.")
+            return
+        }
+        val bounds=access.visualWindow(this,window) ?: return close("protected")
+        val current=session
+        if(approvedWindow!=-1 && (approvedWindow!=window || approvedBounds!=bounds)) {
+            interrupted()
+            return
+        }
+        fun observe() {
+            if(session!=current || reply==null || service!==access) return
+            access.compact(this)
+            visionAt=SystemClock.elapsedRealtime()
+            PhoneVision.capture(access,this,window,bounds) { result ->
+                if(session!=current || reply==null || service!==access) return@capture
+                if(result==null) {
+                    close("incomplete","Не удалось безопасно распознать окно. Экран защищён, сменился или недоступен для анализа.")
+                    return@capture
+                }
+                if(previous?.rows!=result.rows) { lastVisual=null;visualRepeats=0 }
+                previous=result
+                pending=result
+                frame=UUID.randomUUID().toString()
+                val packet=JSONObject().put("frame",frame).put("app",label).put("rows",result.json())
+                    .put("steps",steps).put("last",lastAction)
+                    .put("progress",progress.json(false,null,null))
+                    .put("visual",JSONObject().put("v",1).put("width",bounds.width()).put("height",bounds.height())
+                        .put("scanMs",(SystemClock.elapsedRealtime()-visionAt).coerceIn(0,60000)))
+                runCatching { reply?.invoke("partial",packet.toString()) }.onFailure { close("error") }
+            }
+        }
+        if(approvedWindow==window) return observe()
+        val game=runCatching {
+            activity.packageManager.getApplicationInfo(targetPackage,0).category==android.content.pm.ApplicationInfo.CATEGORY_GAME
+        }.getOrDefault(false) && gameTask.containsMatchIn(goal)
+        access.show(this,"IGseek Action · $label",
+            "Разрешить распознавание только этого окна до конца задачи? Снимки обрабатываются на телефоне. Распознанные надписи и расположение объектов получит модель IGseek. Не открывайте личные данные."+
+                (if(game) " Движение и распознанные игровые кнопки будут выполняться автоматически." else "")+
+                " Непонятные и важные касания требуют подтверждения. Кнопка «Стоп» завершает задачу.",
+            "Разрешить на сеанс") {
+            if(session==current && reply!=null && service===access) {
+                approvedWindow=window
+                approvedBounds=bounds
+                gameControls=game
+                observe()
+            }
+        }
+    }
+
+    private fun visualStep(json:JSONObject,screen:PhoneScreen,access:PhoneAppService):Boolean {
+        val bounds=screen.visual ?: return false
+        if(Build.VERSION.SDK_INT<34 || approvedWindow!=screen.window || bounds!=approvedBounds || !visualBridge)return false
+        val current=session
+        val answer=if(json.opt("op")=="answer") json.opt("text") as? String else null
+        if(answer!=null && (json.length()!=2 || answer.isBlank() || answer.length>2000))return false
+        val gesture=if(answer==null) PhoneGesture.parse(json,screen) ?: return false else null
+        val serial=++dispatchSerial
+        fun alive()=session==current && reply!=null && service===access && serial==dispatchSerial
+        fun verify() {
+            if (!alive())return
+            val bottom=gesture?.paths?.any { it.y<350 || it.v<350 }==true
+            access.compact(this,bottom)
+            PhoneVision.capture(access,this,screen.window,bounds) { fresh ->
+                if(!alive())return@capture
+                if(fresh==null) { close("protected");return@capture }
+                if(!PhoneVision.agrees(screen,fresh) || (gesture!=null && !gesture.stable(screen,fresh))) {
+                    lastAction="Видимая цель изменилась, жест не отправлен."
+                    gesture?.let { progress.record("gesture",it.id,"stale") }
+                    if(++stalled>=5) close("incomplete",lastAction) else scheduleScreen()
+                    return@capture
+                }
+                if(gesture==null) {
+                    if(fresh.rows.none { it.role=="VisualText" }) close("incomplete","Не вижу подтверждения результата.")
+                    else close("answer",answer.orEmpty())
+                    return@capture
+                }
+                // An unchanged scene never authorizes a blind third attempt.
+                if(lastVisual==gesture && visualRepeats>=1) {
+                    close("incomplete","Два одинаковых жеста не дали подтверждённого результата.")
+                    return@capture
+                }
+                val timeout=Runnable { if(alive()) close("incomplete","Android не подтвердил жест. Он не повторён.") }
+                handler.postDelayed(timeout,gesture.ms+2200L)
+                access.dispatch(this,screen,gesture) { delivered ->
+                    if(!alive())return@dispatch
+                    handler.removeCallbacks(timeout)
+                    dispatchSerial++
+                    if(!delivered) {
+                        close("incomplete","Жест отменён или область перекрыта. Повторной отправки не было.")
+                        return@dispatch
+                    }
+                    visualRepeats=if(lastVisual==gesture) visualRepeats+1 else 0
+                    lastVisual=gesture
+                    steps++
+                    progress.record("gesture",gesture.id,"accepted")
+                    progress.changed()
+                    stalled=0
+                    lastAction="Android выполнил жест. Результат нужно проверить на новом экране."
+                    scheduleScreen()
+                }
+            }
+        }
+        if (gesture==null) { verify();return true }
+        val row=screen.rows[gesture.id]
+        val danger=screen.rows.any { risk.containsMatchIn(it.label) }
+        val path=gesture.paths.first()
+        val single=gesture.paths.size==1 && path.x==path.u && path.y==path.v && gesture.ms<=250
+        val basic=single && row.role=="VisualText" && safeNavigation.matches(row.label) &&
+            goal.contains(row.label,ignoreCase=true)
+        val movement=gameControls && gesture.paths.size==1 && row.role=="VisualText" &&
+            gameButton.matches(row.label) && gesture.ms<=850 &&
+            (path.x==path.u && path.y==path.v || joystick.matches(row.label))
+        if (!danger && (basic || movement)) verify()
+        else access.show(this,"IGseek Action · Подтвердите жест в $label",
+            "Цель «"+row.label+"». Начало и конец в тысячных долях окна от левого верхнего угла.\n"+
+                gesture.description+"\nПроверьте цель на экране. При сомнении нажмите «Стоп».",
+            "Выполнить один раз") { verify() }
+        return true
+    }
+
     private fun scheduleScreen(waiting: Boolean = false) {
         val current = session
         val access = service ?: return
         val started = SystemClock.elapsedRealtime()
         val before = previous
         fun expecting() = progress.awaiting == "echo" || progress.awaiting == "reply"
-        access.showProgress(this, waiting = waiting || expecting())
+        if(approvedWindow!=-1) access.compact(this) else access.showProgress(this, waiting = waiting || expecting())
         var firstLoading = false
         val scan = object : Runnable {
             override fun run() {
@@ -310,6 +459,18 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
                     handler.postDelayed(this, ms)
                 }
                 val screen = access.screen(this@PhoneAppSession)?.first
+                if (wantsCanvas(screen) && (screen!=null || approvedWindow!=-1 || elapsed>=650)) {
+                    val canvas=access.candidate(this@PhoneAppSession)
+                    if(canvas!=null) {
+                        startVisual(access,canvas.window)
+                        return
+                    }
+                    if(approvedWindow!=-1) { close("protected"); return }
+                    if(Build.VERSION.SDK_INT<34 && screen==null) {
+                        close("incomplete","Нет доступных элементов. Визуальное управление требует Android 14.")
+                        return
+                    }
+                }
                 if (screen == null) {
                     if (elapsed < 6000) poll(300) else close("protected")
                     return
@@ -354,13 +515,14 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
         scheduled?.let { handler.removeCallbacks(it) }
         scheduled = scan
         lastScanAt = started
-        handler.postDelayed(scan, if (expecting()) 180L else 155L)
+        handler.postDelayed(scan, if (approvedWindow!=-1) { if (waiting) 420L else 105L } else if (expecting()) 180L else 155L)
     }
 
     private fun propose(json: JSONObject, screen: PhoneScreen): Boolean {
         val access = service ?: return false
         val quotaNote = if (quotaLabel.isEmpty()) "" else "\n\n$quotaLabel"
         val op = json.optString("op")
+        if(screen.visual!=null && op!="wait" && op!="incomplete") return visualStep(json,screen,access)
         if (op == "answer" || op == "incomplete") {
             val answer = json.opt("text") as? String ?: return false
             if (answer.isBlank() || answer.length > 2000 || json.length() != 2) return false
@@ -572,6 +734,12 @@ internal class PhoneAppSession(private val activity: AppCompatActivity) {
     }
 
     companion object {
+        private val canvasTask=Regex("""(?iu)визуальн|по координат|свайп|проведи пальц|удерживай|двумя пальц|зажми|игров|пройди уров|данж|подземель|swipe|long press|pinch|two fingers|visual mode|dungeon""")
+        private val gameTask=Regex("""(?iu)сыграй|поиграй|пройди|игр[аеуой]|данж|подземель|зачист|уровень|dungeon|play|level|battle""")
+        private val gameButton=Regex("""(?iu)jump|move|run|dodge|attack|block|defend|left|right|прыжок|движение|бег|уклонение|атака|защита|влево|вправо""")
+        private val joystick=Regex("""(?iu)move|движение""")
+        private val safeNavigation=Regex("""(?iu)назад|поиск|меню|профиль|back|search|menu|profile|map|карта""")
+        private val risk=Regex("""(?iu)buy|send|currency|price|continue|submit|confirm|remove|delete|purchase|order|pay|share|post|agree|accept|install|allow|log.?in|sign|subscribe|подпис|отправ|плат|подтверд|купить|удал|согла|разреш|[$€₽¥£]""")
         private val sendLabel = Regex("""(?:send|send message|send prompt|отправить|отправить сообщение|отправить запрос)""", RegexOption.IGNORE_CASE)
         private val outsideChat = Regex("""(?:^|\s)(?:recipient|addressee|send to|share with|feedback|support chat|group chat|group members|получатель|кому отправить|поделиться с|обратная связь|чат поддержки|участники группы)(?:$|[\s:])""", RegexOption.IGNORE_CASE)
         // A tool prefix is not an app name ("Phone" / "Телефон"). Avoid substring matches.

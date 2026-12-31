@@ -86,6 +86,8 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>, val v
             var blocked = false
             fun visit(node: Node, path: String, depth: Int, parentButton: Int?, insideEditor: Boolean,
                       composerParent: Int) {
+                if (allowEmpty && (depth>32 || node.childCount>100 || node.packageName?.toString()!=pkg ||
+                        node.windowId!=root.windowId)) blocked=true
                 if (blocked || depth > 32 || ++visited > 480 ||
                     node.packageName?.toString() != pkg || node.windowId != root.windowId) return
                 var button = parentButton
@@ -100,6 +102,7 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>, val v
                     val supported = node.actionList.map { it.id }
                     val editor = node.isEditable || Node.ACTION_SET_TEXT in supported ||
                         role.endsWith("EditText", true) || role.endsWith("TextField", true)
+                    if (allowEmpty && editor) { blocked=true;return }
                     val hint = if (Build.VERSION.SDK_INT >= 26) clean(node.hintText) else ""
                     val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
                     val desc = clean(node.contentDescription)
@@ -164,7 +167,9 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>, val v
                 }
                 for (i in 0 until minOf(100, node.childCount)) {
                     if (blocked || visited >= 480) break
-                    node.getChild(i)?.let { visit(it, "$path/$i", depth + 1, button, protectDescendants, composerContext) }
+                    val child=node.getChild(i)
+                    if (child!=null) visit(child, "$path/$i", depth + 1, button, protectDescendants, composerContext)
+                    else if (allowEmpty) blocked=true
                 }
             }
             visit(root, "", 0, null, false, 0)

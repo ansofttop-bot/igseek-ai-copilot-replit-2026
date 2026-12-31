@@ -26,6 +26,16 @@ internal object PhoneVision {
     private val worker by lazy { Executors.newSingleThreadExecutor() }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val reader by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    // A single in-memory fingerprint allows a new capture of identical pixels to
+    // reuse local OCR. Never cache a bitmap or share a result between sessions.
+    internal class Cache {
+        private var key:ByteArray?=null
+        private var scene:PhoneScreen?=null
+        fun match(bytes:ByteArray,id:Int,rect:Rect):PhoneScreen? =
+            scene?.takeIf { it.window==id && it.visual==rect && bytes.contentEquals(key) }
+        fun set(bytes:ByteArray,value:PhoneScreen?) { key=bytes;scene=value }
+    }
+
     private val colors = listOf("", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink")
     private val privateLabel = Regex("""(?iu)pass.?word|passcode|логин|войти|sign.?in|log.?in|email|@|(?:\d[ -]?){6,}|токен|security code|код доступа|billing|checkout|bank|wallet|payment|оплат|кошел[её]к|баланс карты|credit card|двухфактор|captcha|секрет|private key|разрешени|permission|allow access""")
     fun restricted(s:String) = PhoneScreen.sensitive(0,s) || privateLabel.containsMatchIn(s)
@@ -101,8 +111,10 @@ internal object PhoneVision {
         reader.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener(worker) { task ->
             val scene=runCatching {
                 if (!task.isSuccessful) return@runCatching null
-                val lines=task.result.textBlocks.flatMap { it.lines }
-                if (restricted(task.result.text)) return@runCatching null
+                val lines=task.result.textBlocks.flatMap { it.lines }.filterNot {
+                    it.text.trim().matches(Regex("""(?i)UID[ :#-]*[0-9]{6,16}"""))
+                }
+                if (restricted(lines.joinToString("\n") { it.text })) return@runCatching null
                 val labels=lines.mapNotNull { line ->
                     val box=line.boundingBox ?: return@mapNotNull null
                     val text=PhoneScreen.clean(line.text)
@@ -129,8 +141,9 @@ internal object PhoneVision {
             completed=true
             done(value?.takeIf { service.visualWindow(owner,window)==bounds })
         }
+        val cache=service.visionCache
         val limit=Runnable { finish(null) }
-        main.postDelayed(limit,6000)
+        main.postDelayed(limit,9000)
         fun attempt() {
             if (completed || service.visualWindow(owner,window)!=bounds) { finish(null);return }
             runCatching {
@@ -149,7 +162,7 @@ internal object PhoneVision {
                                 try {
                                     // Never assume offsets for a cropped, inset or rotated buffer.
                                     if (hw.width!=bounds.width() || hw.height!=bounds.height()) return@use null
-                                    val scale=minOf(1f,960f/maxOf(hw.width,hw.height))
+                                    val scale=minOf(1f,640f/maxOf(hw.width,hw.height))
                                     val resized=Bitmap.createScaledBitmap(hw,(hw.width*scale).roundToInt(),
                                         (hw.height*scale).roundToInt(),true)
                                     try { resized.copy(Bitmap.Config.ARGB_8888,false) }
@@ -158,8 +171,29 @@ internal object PhoneVision {
                             }
                         }.getOrNull()
                         if (image==null) { main.post { finish(null) };return }
-                        runCatching { analyze(image,window,bounds) { main.removeCallbacks(limit);finish(it) } }
-                            .onFailure { image.recycle(); main.post { finish(null) } }
+                        runCatching {
+                            val data=java.nio.ByteBuffer.allocate(image.byteCount)
+                            image.copyPixelsToBuffer(data)
+                            val bytes=java.security.MessageDigest.getInstance("SHA-256").digest(data.array())
+                            val acquired=SystemClock.elapsedRealtime()-start
+                            main.post {
+                                if(completed) { image.recycle();return@post }
+                                fun complete(scene:PhoneScreen?,hit:Boolean) {
+                                    if(completed)return
+                                    main.removeCallbacks(limit)
+                                    if((service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0) android.util.Log.i("IGseekVisionTest",
+                                        "captureMs=$acquired totalScanMs="+(SystemClock.elapsedRealtime()-start)+" cache=$hit")
+                                    if(scene!=null)cache.set(bytes,scene)
+                                    finish(scene)
+                                }
+                                val same=cache.match(bytes,window,bounds)
+                                if(same!=null) { image.recycle();complete(same,true) }
+                                else worker.execute {
+                                    runCatching { analyze(image,window,bounds) { complete(it,false) } }
+                                        .onFailure { image.recycle();main.post { finish(null) } }
+                                }
+                            }
+                        }.onFailure { image.recycle();main.post { finish(null) } }
                     }
                 })
             }.onFailure { finish(null) }

@@ -121,7 +121,7 @@ class PhoneVisionTest {
                             if(bounds==null) done.countDown()
                             else PhoneVision.capture(access,owner,window,bounds) { frame=it;done.countDown() }
                         }
-                        assertTrue(done.await(8,TimeUnit.SECONDS))
+                        assertTrue(done.await(11,TimeUnit.SECONDS))
                         times.add(SystemClock.elapsedRealtime()-start)
                         return frame
                     }

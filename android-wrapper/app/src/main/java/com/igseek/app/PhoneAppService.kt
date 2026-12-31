@@ -49,6 +49,9 @@ class PhoneAppService : AccessibilityService() {
         connected = this
     }
 
+    internal var visionCache=PhoneVision.Cache()
+        private set
+
     internal fun begin(owner: PhoneAppSession, pkg: String) {
         check(session == null)
         session = owner
@@ -68,6 +71,7 @@ class PhoneAppService : AccessibilityService() {
         if (session !== owner) return
         session = null
         target = ""
+        visionCache=PhoneVision.Cache()
         imePackage = null
         panel?.let { runCatching { overlayManager.removeViewImmediate(it) } }
         panel = null
