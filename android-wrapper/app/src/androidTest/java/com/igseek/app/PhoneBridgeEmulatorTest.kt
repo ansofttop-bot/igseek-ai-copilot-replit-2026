@@ -59,6 +59,9 @@ class PhoneBridgeEmulatorTest {
                 "com.android.calendar", "com.android.calculator2", "com.android.gallery3d",
                 "com.android.music", "com.android.quicksearchbox", "com.android.htmlviewer") }
             .distinctBy { it.activityInfo.packageName }
+            .sortedBy { listOf("com.android.deskclock", "com.android.calculator2", "com.android.contacts",
+                "com.android.documentsui", "com.android.calendar", "com.android.music").indexOf(it.activityInfo.packageName)
+                .let { index -> if (index < 0) 99 else index } }
         assertTrue("Need two stock AOSP apps. Found " + candidates.map { it.activityInfo.packageName }, candidates.size >= 2)
         val old = shell("settings get secure enabled_accessibility_services")
         assumeTrue(old.isEmpty() || old == "null")
@@ -85,7 +88,11 @@ class PhoneBridgeEmulatorTest {
                             override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest) =
                                 android.webkit.WebResourceResponse("text/html", "utf-8", "<title>Action test</title>".byteInputStream())
                         }
-                        view.loadUrl("https://igseekai.vercel.app/app?actionBridgeTest=1")
+                        // Do not use /app here. A service worker installed by a previous
+                        // frontend test can serve the production shell at that URL.
+                        view.loadDataWithBaseURL("https://igseekai.vercel.app/",
+                            "<!doctype html><html><head><script>window.actionDocument=true</script></head><body>Local test</body></html>",
+                            "text/html", "utf-8", null)
                     }
                     fun evaluate(js: String): String {
                         val done = CountDownLatch(1)
@@ -101,13 +108,14 @@ class PhoneBridgeEmulatorTest {
                     }
                     // Android requires window focus. An embedded document need not
                     // hold input focus (notably while the splash view is present).
-                    until("isolated document") { evaluate("document.title==='Action test'") == "true" }
+                    until("isolated document") { evaluate("window.actionDocument===true") == "true" }
                     until("origin-bound bridge") { evaluate("!!window.IGseekDevice") == "true" }
                     until("unlocked IGseek window") { ready() }
                     val goal = JSONObject.quote("IGseek Action: Open $label and inspect the current screen")
+                    val sessionId = JSONObject.quote(java.util.UUID.randomUUID().toString())
                     evaluate("""
                         (() => {
-                          const session = crypto.randomUUID(), frames = new Set();
+                          const session = $sessionId, frames = new Set();
                           window.outcome = "starting";
                           const send = data => IGseekDevice.postMessage(JSON.stringify({...data,session}));
                           IGseekDevice.addEventListener("message", e => {
@@ -128,6 +136,7 @@ class PhoneBridgeEmulatorTest {
                     until("two frames in $label") { evaluate("window.outcome!=='starting'") == "true" }
                     assertEquals(label, "\"cancelled\"", evaluate("window.outcome"))
                     assertEquals(label, "2", evaluate("window.count"))
+                    println("IGseek Action bridge verified wait and stop in " + candidate.activityInfo.packageName)
                     shell("am start -W -f 0x10020000 -n " + ComponentName(context,MainActivity::class.java).flattenToString())
                     until("return to Assistant") { ready() }
                 }

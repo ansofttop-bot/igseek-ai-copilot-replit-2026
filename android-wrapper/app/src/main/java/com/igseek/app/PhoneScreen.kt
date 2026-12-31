@@ -212,9 +212,22 @@ internal data class PhoneAction(val op: String, val id: Int, val text: String) {
             }
             "forward" -> Node.ACTION_SCROLL_FORWARD in supported && node.performAction(Node.ACTION_SCROLL_FORWARD)
             "backward" -> Node.ACTION_SCROLL_BACKWARD in supported && node.performAction(Node.ACTION_SCROLL_BACKWARD)
-            "type", "compose" -> Node.ACTION_SET_TEXT in supported && node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-            })
+            "type", "compose" -> {
+                if (Node.ACTION_SET_TEXT !in supported) return false
+                // Some virtual editors only implement SET_TEXT while focused.
+                // Focus is local to this node. Never fall back to typing into a
+                // global/current field or pasting through the system clipboard.
+                if (!node.isFocused && node.isFocusable && Node.ACTION_FOCUS in supported) {
+                    val old = node.text?.toString()
+                    val hint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
+                    if (node.performAction(Node.ACTION_FOCUS) && (!node.refresh() ||
+                        !node.isEnabled || !node.isVisibleToUser || node.isPassword || node.isAccessibilitySensitive() ||
+                        (old != node.text?.toString() && !(hint && node.text.isNullOrEmpty())))) return false
+                }
+                node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                })
+            }
             else -> false
         }
     }
