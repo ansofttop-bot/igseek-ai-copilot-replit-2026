@@ -80,6 +80,9 @@ for (const [name,width,height,theme,accent,layout] of configs) test('Tool menus:
     if (screenshots) await page.screenshot({path:join(screenshots,name+'-screen.png'),animations:'disabled'});
     await menu.locator('.seek-option button').first().focus();await page.keyboard.press('End');
     assert.ok(await menu.locator('button:enabled').last().evaluate(e=>e===document.activeElement));
+    assert.equal(await menu.locator('.seek-option > button').count(),4);
+    assert.equal(await menu.getByText('IGseek Canon').count(),0);
+    await page.locator('.seek-plugins [data-more-plugins]').click();
     await menu.getByRole('button',{name:'IGseek Canon',exact:true}).click();
     const canon=page.locator('[data-igseek-local-tool="canon"] > section');await canon.waitFor();
     assert.equal(await bg(canon),expected);await fits(canon);
@@ -91,6 +94,7 @@ for (const [name,width,height,theme,accent,layout] of configs) test('Tool menus:
     if(name!=='custom'){
       await page.locator('.seek-plus').click();
       await page.locator('.seek-attach [data-disclosure]').click();
+      await page.locator('.seek-plugins [data-more-plugins]').click();
       await page.locator('.seek-plugins').getByRole('button',{name:'IGseek Playbook',exact:true}).click();
       const studio=page.locator('[data-testid=playbook-studio]');await studio.waitFor();await fits(studio);
       assert.equal(await bg(studio),expected);await page.keyboard.press('Escape');

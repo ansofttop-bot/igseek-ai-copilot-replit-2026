@@ -3642,6 +3642,22 @@ function Index() {
     if(origin9MilanSelected&&!origin9MilanAvailable){toast.info(lang==="ru"?"Origin 9B V5 недоступна. Выберите другую модель явно.":"Origin 9B V5 is unavailable. Select another model explicitly.");return;}
     if(originSelected && attachments.length){toast.info(lang==="ru"?"Origin пока поддерживает только текст.":"Origin currently supports text only.");return;}
 
+    // These are local editors, not model tools. Only an explicit launch opens
+    // one. Do not send drafts or attachments to it automatically.
+    if (!originSelected && user && !attachments.length) {
+      const studio = trimmed.match(/^(?:(?:открой|запусти|open|launch)\s+(?:igseek\s+)?|igseek\s+|\/)(ученик|teachback|playbook|плейбук)[.!]?$/iu)?.[1];
+      if (studio) {
+        const play = /^(playbook|плейбук)$/iu.test(studio);
+        if (play && !requireTool("playbook")) return;
+        dismissChatKeyboard(composerRef.current);
+        setInput("");
+        const scope = { owner: user.id, chat: activeChatId };
+        if (play) setPlaybook(scope);
+        else setTeachback(scope);
+        return;
+      }
+    }
+
     const guided=!originSelected&&isGuidedRequest(trimmed);
     if(guided && !requireTool("guided"))return;
     if(!originSelected&&interactiveFeatureIntent(trimmed)==="audit" && !requireTool("audit_document"))return;
@@ -4962,6 +4978,7 @@ function Index() {
                           <MessageBubble
                             key={m.id}
                             message={m}
+                            isLatest={idx === messages.length - 1}
                             originalRequest={m.tabTransitions?.length && messages[idx-1]?.role==="user" && !messages[idx-1].images?.length ? messages[idx-1].content : undefined}
                             arrivalTickets={chatArrivalTickets}
                             onRevision={!isSending && !isLocked && activeChatId && isRevisionMessage(m,"assistant") && isRevisionMessage(messages[idx-1],"user") ? openRevision:undefined}
@@ -5416,7 +5433,6 @@ function Index() {
                   plugins={originToolPreviewSelected?[
                     ...origin14ToolActions(lang==="ru",setInput,()=>composerRef.current?.focus()),
                     {icon:Bot,label:t("AI Model"),run:showModel}]:[
-                    { icon: GitBranch, label: "GitHub", chip: true, run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
                     {
                       icon: ImageIcon,
                       label: t("Create image"),
@@ -5427,11 +5443,6 @@ function Index() {
                       },
                     },
                     {
-                      icon: Film,
-                      feature:"create_vector_animation", label: lang==="ru"?"Векторная анимация":"Vector animation",
-                      run: () => { setInput(prev=>(lang==="ru"?"Создай интерактивную векторную анимацию: ":"Create an interactive vector animation: ")+prev.trim());composerRef.current?.focus(); },
-                    },
-                    {
                       icon: Globe,
                       label: t("Web search"),
                       chip: t("Search"),
@@ -5439,15 +5450,22 @@ function Index() {
                       run: () => setWebSearch((v) => !v),
                     },
                     { icon: Library, divider: true, label: t("Library"), chip: true, run: chooseFromLibrary },
-                    { icon: BookOpen, label: t("Skills"), chip: true, run: () => go("skills") },
+                  ]}
+                  extraPlugins={originToolPreviewSelected ? undefined : [
+                    { icon: GitBranch, label: "GitHub", run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
+                    {
+                      icon: Film,
+                      feature:"create_vector_animation", label: lang==="ru"?"Векторная анимация":"Vector animation",
+                      run: () => { setInput(prev=>(lang==="ru"?"Создай интерактивную векторную анимацию: ":"Create an interactive vector animation: ")+prev.trim());composerRef.current?.focus(); },
+                    },
+                    { icon: BookOpen, label: t("Skills"), run: () => go("skills") },
                     { icon: BookOpen, label: lang==="ru"?"IGseek Ученик":"IGseek Teachback", disabled: isSending || isLocked, run: () => setTeachback({owner:user.id,chat:activeChatId}) },
                     { icon: BookOpen, feature:"canon", label: "IGseek Canon", disabled:isSending||isLocked, run:()=>openChatTool("canon") },
                     { icon: Layers, feature:"twin", label: "IGseek Twin", disabled:isSending||isLocked, run:()=>openChatTool("twin") },
                     { icon: Layers, feature:"playbook", label: "IGseek Playbook", disabled: isSending || isLocked, run: () => setPlaybook({owner:user.id,chat:activeChatId}) },
                     { icon: Brain, divider: true, feature:"council", label: t("Deep Reasoning"), selected: thinking, run: toggleThinking },
                     { icon: Users, feature:"council", label: t("AI Council"), selected: councilMode, run: toggleCouncil },
-                    { icon: Film, feature:"video", label: t("Video Studio"), chip: true, run: () => go("video") },
-                    { icon: Bot, divider: true, label: t("AI Model"), run: showModel },
+                    { icon: Film, feature:"video", label: t("Video Studio"), run: () => go("video") },
                     {
                       icon: Sparkles,
                       feature:"enhance_prompt", label: t("Enhance prompt"),
@@ -7181,7 +7199,7 @@ function toggleSpeechForMessage(msgId: string, rawText: string) {
 }
 
 const MessageBubble = memo(function MessageBubble({
-  message, originalRequest,
+  message, isLatest, originalRequest,
   arrivalTickets,
   onRevision,
   archiveOwner,
@@ -7199,6 +7217,7 @@ const MessageBubble = memo(function MessageBubble({
   onStopBackground,
 }: {
   message: ChatMessage;
+  isLatest: boolean;
   originalRequest?: string;
   arrivalTickets: { current: Set<string> };
   onRevision?: (id:string,trigger:HTMLButtonElement)=>void;
@@ -7282,6 +7301,38 @@ const MessageBubble = memo(function MessageBubble({
   };
 
   const isUser = message.role === "user";
+  const historicalMessage = !isLatest && !isStreamingLast;
+  const historicalReply = !isUser && historicalMessage;
+  const [actionsRevealed, setActionsRevealed] = useState(false);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (actionsRevealed) footerRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [actionsRevealed]);
+  useEffect(() => {
+    if (!actionsRevealed) return;
+    if (!historicalReply) {
+      setActionsRevealed(false);
+      return;
+    }
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !bubbleRef.current?.contains(event.target) && !menuOpen) {
+        setActionsRevealed(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Enter" && (event.target as Element)?.closest?.(".seek-compose")) setActionsRevealed(false);
+      if (event.key === "Escape" && !menuOpen && !longTextOpen && !variantPickerOpen && !document.querySelector('[role="dialog"]')) {
+        setActionsRevealed(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [actionsRevealed, historicalReply, menuOpen, longTextOpen, variantPickerOpen]);
   const displayTextForCount = isUser ? stripAttachmentsForLineCount(message.content) : message.content;
   const [draft, setDraft] = useState(displayTextForCount);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -7322,13 +7373,17 @@ const MessageBubble = memo(function MessageBubble({
 
   const openActionMenu = (x: number, y: number) => {
     if (isEditing || (!isUser && isStreamingLast && !message.content)) return;
-    setMenuAnchor({ current: { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) } });
+    if (historicalReply) {
+      setActionsRevealed(true);
+    } else {
+      setMenuAnchor({ current: { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) } });
+    }
     window.getSelection()?.removeAllRanges();
     try { navigator.vibrate?.(12); } catch { /* Optional in embedded webviews. */ }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isEditing || menuOpen) return;
+    if (isEditing || menuOpen || !e.isPrimary) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, a, input, textarea, [data-no-longpress]")) return;
@@ -7341,7 +7396,8 @@ const MessageBubble = memo(function MessageBubble({
       holdTimerRef.current = null;
       holdOriginRef.current = null;
       setIsHolding(false);
-      suppressClickRef.current = true;
+      if (historicalReply && e.pointerType === "mouse" && window.getSelection()?.toString()) return;
+      suppressClickRef.current = !historicalReply;
       suppressContextMenuUntilRef.current = Date.now() + 900;
       window.setTimeout(() => {
         suppressClickRef.current = false;
@@ -7360,7 +7416,11 @@ const MessageBubble = memo(function MessageBubble({
   };
 
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (isEditing) return;
+    if (historicalReply && Date.now() < suppressContextMenuUntilRef.current) {
+      e.preventDefault();
+      return;
+    }
+    if (isEditing || (historicalReply && window.getSelection()?.toString() && !isHolding)) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, a, input, textarea, [data-no-longpress]")) return;
     e.preventDefault();
@@ -7394,6 +7454,7 @@ const MessageBubble = memo(function MessageBubble({
 
   const messageActions = () => {
     const actions: WorkspaceAction[] = [];
+    if (isUser && showLongTextBtn && !isLatest) actions.push({ label: t("Full text"), icon: Maximize2, run: () => setLongTextOpen(true) });
     if (isUser && onEdit) actions.push({ label: t("Edit message"), icon: Pencil, run: handleEditAction });
     if (copyableText.trim()) actions.push({ label: t("Copy"), icon: Copy, run: handleCopyAction });
     if (!isUser && !isStreamingLast) {
@@ -7443,7 +7504,7 @@ const MessageBubble = memo(function MessageBubble({
     isStreamingLast ||
     !hasAnyCards
   );
-  const showFooterRow = !isEditing && !isStreamingLast && Boolean(
+  const showFooterRow = (isLatest || actionsRevealed) && !isEditing && !isStreamingLast && Boolean(
     message.timestamp || copyableText.trim().length > 0 || showLongTextBtn || (isUser && onEdit) || (!isUser && onRegenerate) || onDelete
   );
 
@@ -7579,6 +7640,23 @@ const MessageBubble = memo(function MessageBubble({
       />
 
       <div
+        ref={bubbleRef}
+        tabIndex={historicalMessage && !isEditing ? 0 : undefined}
+        aria-label={historicalMessage ? t(isUser ? "User message" : "Assistant reply") : undefined}
+        role={historicalMessage ? "group" : undefined}
+        aria-expanded={historicalReply ? actionsRevealed : undefined}
+        onKeyDown={event => {
+          if (historicalMessage && !isEditing && event.target === event.currentTarget &&
+              (event.key === "Enter" || event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+            event.preventDefault();
+            if (isUser) {
+              const rect = event.currentTarget.getBoundingClientRect();
+              openActionMenu(rect.right, rect.top);
+            } else {
+              setActionsRevealed(true);
+            }
+          }
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={clearHoldTimer}
@@ -7794,7 +7872,7 @@ const MessageBubble = memo(function MessageBubble({
                     </div>
                   )}
                   {message.content ? (
-                    <div data-no-longpress="" className="min-w-0 max-w-full select-text">
+                    <div data-no-longpress={historicalReply && !actionsRevealed ? undefined : ""} className="min-w-0 max-w-full select-text">
                       <div className="prose prose-sm dark:prose-invert max-w-none min-w-0 text-[15px] leading-[1.6] break-words [overflow-wrap:anywhere] [word-break:break-word] prose-p:my-2 prose-p:leading-[1.6] prose-headings:mt-3 prose-headings:mb-1.5 prose-headings:font-semibold prose-headings:tracking-tight prose-headings:break-words prose-h1:text-lg prose-h2:text-base prose-h3:text-[15px] prose-a:text-brand">
                         {isGuidedHistoryText(message.content) ? <span className="whitespace-pre-wrap">{message.content}</span> : <MemoMarkdown content={message.content} streaming={isStreamingLast} />}
                         {isStreamingLast && !message.activities?.some(item => item.state === "running") && (
@@ -7900,7 +7978,7 @@ const MessageBubble = memo(function MessageBubble({
               ) : null}
 
               {showFooterRow && (
-                <div className="seek-reply-options">
+                <div ref={footerRef} className="seek-reply-options">
                   {showLongTextBtn && (
                     <button
                       type="button"
@@ -8065,6 +8143,7 @@ const MessageBubble = memo(function MessageBubble({
   );
 }, (prev, next) =>
   prev.message === next.message &&
+  prev.isLatest === next.isLatest &&
   prev.originalRequest === next.originalRequest &&
   prev.onRevision === next.onRevision &&
   prev.isStreamingLast === next.isStreamingLast &&

@@ -327,6 +327,7 @@ type ComposerProps = {
   model: string;
   choose: () => void;
   plugins: Action[];
+  extraPlugins?: Action[];
   admit?: (feature:string)=>boolean;
   shortcuts?: Action[];
   compactShortcuts?: boolean;
@@ -352,6 +353,7 @@ export function Composer({
   model,
   choose,
   plugins,
+  extraPlugins,
   admit,
   shortcuts,
   compactShortcuts,
@@ -416,13 +418,21 @@ export function Composer({
     return () => window.removeEventListener("igseek:research-change", update);
   }, [research]);
   const typed = value.startsWith("@");
+  const [showExtras, setShowExtras] = useState(false);
+  useEffect(() => {
+    if (menu !== "plugins") setShowExtras(false);
+  }, [menu]);
+  const allPlugins = extraPlugins ? [...plugins, ...extraPlugins] : plugins;
+  // Keep enabled modes in reach so they can be switched off with one tap.
+  const visiblePlugins = !extraPlugins || showExtras || typed ? allPlugins
+    : [...plugins, ...extraPlugins.filter(item => item.selected)];
   const expanded = !!(
     value ||
     tray ||
     focus ||
     deep ||
     menu === "plugins" ||
-    plugins.some((p) => p.selected)
+    allPlugins.some((p) => p.selected)
   );
   const sync = useAutoResizeTextarea(field, value, {
     maxHeightPx: 164,
@@ -484,7 +494,7 @@ export function Composer({
   const allChips = [...(shortcuts ?? []), ...plugins.filter((item) => item.chip)];
   const compact = !!compactShortcuts && narrow;
   const visibleChips = compact ? allChips.slice(0, 3) : allChips;
-  const activeTools = [deep && researchAllowed && t("Deep Research"), ...plugins.filter((item) => item.selected).map((item) => item.label)]
+  const activeTools = [deep && researchAllowed && t("Deep Research"), ...allPlugins.filter((item) => item.selected).map((item) => item.label)]
     .filter(Boolean).join(" · ");
   const chips = shortcuts && !busy && !value && !tray && !focus && !menu && (
     <ToolRail compact={compact} label={t("Tools")}>
@@ -561,7 +571,7 @@ export function Composer({
               </header>
             )}
             <div className="seek-picker-items" key={visibleMenu}>
-              {(visibleMenu === "attach" ? options : plugins).map(
+              {(visibleMenu === "attach" ? options : visiblePlugins).map(
                 ({ icon: Icon, label, run: action, selected, disabled, divider, feature }, i) => (
                   <div className="seek-option" key={label}>
                     {menu === "plugins" && i === 1 && research && (
@@ -591,6 +601,22 @@ export function Composer({
                     </button>
                   </div>
                 ),
+              )}
+              {visibleMenu === "plugins" && visiblePlugins.length < allPlugins.length && (
+                <div className="seek-option">
+                  <button type="button" data-more-plugins="" onClick={() => {
+                    setShowExtras(true);
+                    requestAnimationFrame(() => {
+                      const first = picker.current?.querySelectorAll<HTMLButtonElement>(".seek-option > button")[plugins.length];
+                      first?.focus({ preventScroll: true });
+                      first?.scrollIntoView({ block: "nearest" });
+                    });
+                  }}>
+                    <EllipsisVertical aria-hidden="true" />
+                    <span>{t("More")}</span>
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                </div>
               )}
             </div>
           </div>

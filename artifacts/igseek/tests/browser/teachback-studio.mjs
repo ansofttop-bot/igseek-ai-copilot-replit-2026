@@ -32,6 +32,7 @@ for(const mobile of [false,true])test('Chat → Plugins → local Teachback: '+(
   const plus=page.locator('form.seek-compose button.seek-plus'),dialog=page.getByTestId('tb-studio'),get=id=>dialog.getByTestId(id);
   async function open(keyboard=false){
     if(keyboard){await plus.focus();await plus.press('Enter');}else await plus.click();await page.locator('.seek-attach').getByRole('button',{name:mobile?'Плагины':'Plugins',exact:true}).click();
+    await page.locator('.seek-plugins [data-more-plugins]').click();
     await page.getByRole('button',{name:mobile?'IGseek Ученик':'IGseek Teachback',exact:true}).click();await dialog.waitFor();
   }
   await open();assert.ok(await get('tb-heading').evaluate(e=>e===document.activeElement));

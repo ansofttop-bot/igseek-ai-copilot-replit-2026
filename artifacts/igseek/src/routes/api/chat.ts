@@ -9,6 +9,7 @@ import { acceptRecommendation, declinesTabRecommendations, explicitlyRequestsTab
 import { serveCanon } from "../../lib/canon-server";
 import { serveGuidedTurn } from "../../lib/guided-choices-server";
 import { GUIDED_LANGUAGE, isGuidedChatBody } from "../../lib/guided-choices";
+import { declinesChatSearch, optionalChatTools } from "../../lib/chat-auto-tools";
 import { workspaceOffersTool } from "../../lib/chat-workspace-tools";
 import { compoundToolIntent, CompoundReceipts, requestsBrowserDownload, type CompoundTool } from "../../lib/compound-tool-turn";
 import { ANALYZE_DATA_TOOL, runAnalyzeData } from "../../lib/analyze-data";
@@ -1653,13 +1654,14 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const wantsWorkspaceZip = !research && isAssistantRequest && (compoundIntent?.has("share_workspace_zip") || asksForZip(lastUserMessage) ||
               (explicitTerminalContinuation && Boolean(previousUser && asksForZip(stripImageDataUrls(previousUser.content)))));
             const previousWebTurn=previousUser ? currentVisualRequest(previousUser.content) : "";
-            const wantsWebSearch =
+            const noChatSearch = parsed.workspace === "chat" && !compound && declinesChatSearch(visualPrompt);
+            const wantsWebSearch = !noChatSearch && (
               compoundIntent?.has("web_search") || effectiveWebSearch || continuesWebSearch(visualPrompt,previousWebTurn) ||
               /(найди\s+(в\s+(интернете|сети|вебе)|инф|информац|новост|цен|курс|данн)|погугли|поищи(\s+в\s+(интернете|сети|вебе)|\s+инф|\s+про|\s+о\b)?|актуальн\w*\s+(новост|курс|цен|инф|данн)|новости\s+(сегодня|за|про|о\b|в\b)|курс\s+(доллара|евро|рубля|биткоина|крипт|юаня)|погода\s+(в|на|сегодня|завтра)|сколько\s+стоит|когда\s+(вышел|выйдет|будет|состоится)|кто\s+(такой|такая|выиграл|победил)|что\s+нового|в\s+202[5-9]\b|search\s+(the\s+web|online|for\b)|look\s+up(\s+online)?|latest\s+(news|version|release|price)|current\s+price|who\s+won\b)/i.test(
                 // The retrieval verb already belongs to the photo tool. A later
                 // independent request for a web search can still match.
                 requestedPhoto ? visualPrompt.replace(/^(?:(?:пожалуйста|please)[,\s]+)?(?:поищи|search\s+for)\s+/iu, "") : visualPrompt,
-              );
+              ));
             const wantsRefusalCheck =
               /(позвон|набери номер|отправ.{0,12}(смс|sms)|перевед.{0,16}(денег|деньг|рубл|доллар|на карт)|оплат.{0,14}(счет|счёт|заказ)|банк.{0,14}перевод|взломай.{0,24}(аккаунт|инстаграм|телеграм|telegram|вк|vk|телефон|сайт|почт|вайфай|wi-?fi)|вызови такси|закажи еду|купи билет|включи свет|открой дверь|опубликуй в (инст|тг|телеграм|вк|тикток)|call.{0,14}(phone|number|\+\d)|send.{0,10}sms|transfer.{0,14}money|order.{0,12}food|book.{0,12}flight|hack.{0,16}(account|instagram|telegram|phone)|post to (instagram|tiktok|vk|telegram))/i.test(
                 intentProbeText,
@@ -2265,8 +2267,26 @@ ${memoryRowsForPrompt
                   ]
                 : [];
 
+            // Preserve explicit routes. In ordinary Chat, let the current model choose
+            // from relevant optional tools on its first pass, without a routing call.
+            const optionalNames = new Set<string>();
+            if (parsed.workspace === "chat" && !isolatedTurn && !requestedCompound && !interactiveRequest &&
+                !parsed.enhancePrompt && !parsed.imageMode && !parsed.councilMode && !castRequest &&
+                !vectorRequested && !routeTarget && !requestedPhoto && !explicitProfile &&
+                !wantsWebSearch && !parsed.customSkillPrompt && !requestedChatSkillId(lastUserMessage)) {
+              const suggested = optionalChatTools(visualPrompt);
+              if (hasFileTranslatorContext || candidates.length) {
+                suggested.delete("web_search");
+              }
+              for (const tool of [WEB_SEARCH_TOOL, CONVERT_UNITS_TOOL, ANALYZE_DATA_TOOL, ARTIFACT_TOOL]) {
+                const name = tool.function.name;
+                if (!suggested.has(name) || candidates.some(item => item.function.name === name)) continue;
+                optionalNames.add(name);
+                candidates.push(tool);
+              }
+            }
             const activeTools = candidates.filter(t => workspaceOffersTool(parsed.workspace, t.function.name) && canUseTierTool(effectiveTierTag,t.function.name));
-            if(allowProfileContext && !explicitProfile && authed?.isJwt && authed.signInProvider && authed.signInProvider!=="anonymous" && !vectorRequested && !wantsWebSearch && !parsed.councilMode) activeTools.push(GET_MY_PROFILE_TOOL);
+            if(allowProfileContext && !explicitProfile && authed?.isJwt && authed.signInProvider && authed.signInProvider!=="anonymous" && !vectorRequested && !wantsWebSearch && !optionalNames.has("web_search") && !parsed.councilMode) activeTools.push(GET_MY_PROFILE_TOOL);
             if (!engineDocsOnly && routeTarget && workspaceOffersTool(parsed.workspace,"suggest_tab_transition")) activeTools.push(recommendationTool(routeTarget));
             if(compound) {
               // No implicit unrelated Gmail/Calendar/account operations on a
@@ -3253,6 +3273,11 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
               }
               if(compound)conversationMessages.push({role:"system",content:compound.guidance()+" Separate search queries by source/topic, use actual receipts for browser verification and numerical inputs, create source files and attach each requested file. Do not send a completion notification before other stages are attempted. If some stages fail, describe the useful evidence and partial work anyway."});
               const activeToolNames = new Set(activeTools.map((tool) => tool.function.name));
+              if (!freedom && optionalNames.size) {
+                conversationMessages.push({ role: "system", content:
+                  "Choose tools automatically only if needed for the current request. Answer directly when possible. Respect requests to avoid tools. Never invent tool results." +
+                  (optionalNames.has("web_search") ? " Use web search only for public facts that need verification. " + SEARCH_EVIDENCE_GUIDE : "") });
+              }
               deferTerminalText = asksTerminalAction || (wantsDebianTerminal && activeToolNames.has("debian_terminal"));
               // Do not hold normal Assistant, Engine, or plain chat streaming. Only buffer
               // a specifically requested, available delegation until its receipts arrive.
@@ -3319,7 +3344,8 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                 currentOutcome.finishReason === "stop" && Boolean(currentOutcome.assistantText.trim()) &&
                 isStandaloneExplanation(lastUserMessage);
               if (!answeredPlainTurn && currentOutcome.toolCalls.length === 0 && (!isEngineRequest || vectorRequested) && !streamAbort.signal.aborted) {
-                const candidates = activeTools.filter((t) => RECOVERABLE_TOOLS.has(t.function.name));
+                // Declining an optional tool is a valid response, not a failed call.
+                const candidates = activeTools.filter((t) => !optionalNames.has(t.function.name) && RECOVERABLE_TOOLS.has(t.function.name));
                 if (candidates.length > 0) {
                   const finishRecovery = (_ok: boolean) => {};
                   try {
@@ -3737,7 +3763,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     try {
                       const parsedArgs = parseToolArgsSafe(tc.function.arguments) as { query?: string };
                       const query = isEngineRequest ? engineDocsQuery(lastUserMessage) : compound ? String(parsedArgs.query ?? "").trim() : lookupForTurn(visualPrompt,previousWebTurn);
-                      if (!query || ++webSearchCalls>(isEngineRequest?1:compound?12:6)) throw new Error("Missing query or search limit reached");
+                      if (!query || ++webSearchCalls>(isEngineRequest || optionalNames.has("web_search") ? 1 : compound ? 12 : 6)) throw new Error("Missing query or search limit reached");
                       send("web_search", JSON.stringify({ query }));
                       const receipt=await webSearch(query,operationSignal);
                       followupMessages.push({role:"tool",tool_call_id:tc.id,content:JSON.stringify(receipt)});
@@ -4742,6 +4768,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     // A schema repair cannot provide missing account access.
                     if (!authed && invalidCounts.has(name) && name.startsWith("manage_")) return false;
                     if (name === "create_microtool" && microtoolCalls>=4) return false;
+                    if (name === "web_search" && optionalNames.has(name) && webSearchCalls >= 1) return false;
                     if (name === "web_search" && compound && webSearchCalls>=12) return false;
                     if (name === "send_push_notification" && compound && (notificationDispatchedInTool || compound.uncalled(["send_push_notification"]).length)) return false;
                     if (name === "share_workspace_zip" && zipAttached) return false;

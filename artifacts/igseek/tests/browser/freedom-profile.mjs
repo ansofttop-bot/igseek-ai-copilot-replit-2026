@@ -171,6 +171,7 @@ for (const [layout, width, height, theme, lang] of [
   if (lang === "ru") {
     await page.locator("form.seek-compose button.seek-plus").click();
     await page.locator(".seek-attach [data-disclosure]").click();
+    await page.locator('.seek-plugins [data-more-plugins]').click();
     await page.locator(".seek-plugins").getByRole("button", { name: "IGseek Playbook" }).click();
     const studio = page.getByTestId("playbook-studio");
     assert.match(await studio.innerText(), /IGseek Freedom/);

@@ -97,3 +97,26 @@ test('protected hosting: AIR revision requires both the same-origin hosting sess
  assert.equal(got,true);
  assert.match(await dialog.getByTestId('revision-candidate').innerText(),/24 декабря/);
 });
+
+test('older reply actions require a hold and dismiss outside the reply', async t => {
+  const {page} = await open(t, {ru:true, mobile:true});
+  const replies = page.locator('.seek-feed [data-role="assistant"]');
+  const footers = replies.locator('.seek-reply-options');
+  const old = replies.first(), target = old.getByText('Attachment answer', {exact:true});
+  assert.equal(await footers.count(), 1);
+  await replies.last().locator('.seek-reply-options').waitFor();
+  await target.tap();
+  assert.equal(await footers.count(), 1);
+  await target.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+  const box = await target.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x:box.x+12,y:box.y+box.height/2}]});
+    await old.locator('.seek-reply-options').waitFor({timeout:2500});
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+  } finally { await cdp.detach(); }
+  assert.equal(await footers.count(), 2);
+  await page.locator('.seek-compose textarea').first().tap();
+  await old.locator('.seek-reply-options').waitFor({state:'detached'});
+  assert.equal(await footers.count(), 1);
+});

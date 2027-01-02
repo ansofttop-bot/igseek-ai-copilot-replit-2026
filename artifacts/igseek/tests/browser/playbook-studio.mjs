@@ -68,6 +68,7 @@ async function fixture(t,{ru=false,mobile=false,signed=true,protectedHost=false}
   async function open(){
     await page.locator('form.seek-compose button.seek-plus').click();
     await page.locator('.seek-attach').getByRole('button',{name:ru?'Плагины':'Plugins',exact:true}).click();
+    await page.locator('.seek-plugins [data-more-plugins]').click();
     await page.getByRole('button',{name:'IGseek Playbook',exact:true}).click();await dialog.waitFor();
   }
   await open();
