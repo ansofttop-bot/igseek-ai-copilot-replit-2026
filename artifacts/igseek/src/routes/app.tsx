@@ -11934,7 +11934,8 @@ function ProfileModal({
   const isFirebaseCloudAccount = !isGuest && user.id !== GUEST_ID && !user.id.startsWith("local_");
 
   useEffect(() => {
-    if (activeTab === "account") return subscribeCloudSyncState(setCloudSync);
+    if (activeTab !== "account") return;
+    return subscribeCloudSyncState(setCloudSync);
   }, [activeTab]);
 
   const handleManualCloudSync = async () => {
