@@ -50,6 +50,10 @@ export function ApkModelAgentSheet({
   originAvailable = false,
   originSelected = false,
   onSelectOrigin,
+  origin14Authorized=false,
+  origin14Available=false,
+  origin14Selected=false,
+  onSelectOrigin14,
   effort = "low",
   agent,
   models,
@@ -70,6 +74,10 @@ export function ApkModelAgentSheet({
   originAvailable?: boolean;
   originSelected?: boolean;
   onSelectOrigin?: () => void;
+  origin14Authorized?: boolean;
+  origin14Available?: boolean;
+  origin14Selected?: boolean;
+  onSelectOrigin14?: () => void;
   effort?: EffortLevel;
   agent: string;
   models: Option[];
@@ -124,7 +132,7 @@ export function ApkModelAgentSheet({
     back();
   };
   const currentModel = isUltra && ULTRA_FLAGSHIP_MODELS.find((item) => item.id === ultraModel);
-  const autoSelected = !currentModel && !freedomSelected && !originSelected;
+  const autoSelected = !currentModel && !freedomSelected && !originSelected&&!origin14Selected;
   const choiceName = freedomSelected ? FREEDOM_PROFILE.name : currentModel ? currentModel.name : t("Auto");
   const chooseProfile = (id: "" | typeof FREEDOM_PROFILE.id) => {
     onSelectModelChoice?.(id);
@@ -219,13 +227,13 @@ export function ApkModelAgentSheet({
                 {models.map((item) => {
                   const Icon = modelIcons[item.id] ?? Layers;
                   return (
-                    <button key={item.id} aria-pressed={!originSelected && model === item.id} onClick={() => onSelectModel(item.id)}>
+                    <button key={item.id} aria-pressed={!originSelected&&!origin14Selected && model === item.id} onClick={() => onSelectModel(item.id)}>
                       <Icon className="seek-choice-icon" aria-hidden="true" />
                       <span>
                         {item.name}
                         <small>{t(hints[item.id] ?? item.tag)}</small>
                       </span>
-                      {!originSelected && model === item.id && <Check aria-hidden="true" />}
+                      {!originSelected&&!origin14Selected && model === item.id && <Check aria-hidden="true" />}
                     </button>
                   );
                 })}
@@ -233,6 +241,11 @@ export function ApkModelAgentSheet({
                   <FlaskConical className="seek-choice-icon" aria-hidden="true" />
                   <span>IGseek Origin 9B<small>{originLang==="ru"?"Собственная модель · тест команды":"Our model · team preview"}</small></span>
                   {originSelected && <Check aria-hidden="true" />}
+                </button>}
+                {(origin14Authorized||origin14Selected) && onSelectOrigin14 && <button type="button" disabled={!origin14Available} aria-pressed={origin14Selected} data-testid="origin14-model-choice" onClick={()=>{onSelectOrigin14();close();}}>
+                  <FlaskConical className="seek-choice-icon" aria-hidden="true" />
+                  <span>IGseek Origin 14B · Base Preview<small>{origin14Available?(originLang==="ru"?"Базовая версия · тест команды":"Base model · team preview"):(originLang==="ru"?"Сервер недоступен":"Server unavailable")}</small></span>
+                  {origin14Selected && <Check aria-hidden="true" />}
                 </button>}
                 {!isUltra && onSelectModelChoice && (
                   <div className="seek-choice-links" role="group" aria-label={t("Model profile")}>
@@ -242,8 +255,8 @@ export function ApkModelAgentSheet({
                 )}
                 <div className="seek-choice-links">
                   {onSelectModelChoice && link("models", isUltra ? choiceName : "")}
-                  {onSelectEffort && link("effort", t(levels[activeLevel]))}
-                  {link("agent", agents.find((item) => item.id === agent)?.name ?? agent)}
+                  {!origin14Selected&&onSelectEffort && link("effort", t(levels[activeLevel]))}
+                  {!origin14Selected&&link("agent", agents.find((item) => item.id === agent)?.name ?? agent)}
                 </div>
               </>
             )}

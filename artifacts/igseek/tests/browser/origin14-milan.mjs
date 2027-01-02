@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {before,after,test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+import {createServer} from 'vite';
+import react from '@vitejs/plugin-react';
+import {chromium} from 'playwright-core';
+const root=fileURLToPath(new URL('../../',import.meta.url));let server,browser,origin;
+before(async()=>{server=await createServer({root,configFile:false,logLevel:'error',plugins:[react()],resolve:{alias:[{find:'@/lib/firebase',replacement:resolve(root,'tests/browser/creator-cabinet-test-auth.ts')},{find:'@',replacement:resolve(root,'src')}]},server:{host:'127.0.0.1',port:0}});await server.listen();origin='http://127.0.0.1:'+server.httpServer.address().port;browser=await chromium.launch({executablePath:process.env.IGSEEK_TEST_CHROMIUM,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']})});
+after(async()=>{await browser?.close();await server?.close()});
+async function setup(t,allowed,configured){const ctx=await browser.newContext({viewport:{width:360,height:800},serviceWorkers:'block'});t.after(()=>ctx.close());let calls=[];await ctx.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!==origin)return r.abort();if(u.pathname==='/api/chat'){assert.equal(u.searchParams.get('purpose'),'origin14-milan');assert.equal(r.request().headers().authorization,'Bearer fixture-token');const body=r.request().postDataJSON();calls.push(body);if(!allowed)return r.fulfill({status:403,json:{ok:false,code:'origin_forbidden'}});if(body.action==='status')return r.fulfill({json:{ok:true,model:'igseek-origin-14b-base',experimental:true,configured}});assert.equal(configured,true);assert.equal(body.messages.at(-1).role,'user');return r.fulfill({json:{ok:true,model:'igseek-origin-14b-base',text:'4'}});}return r.continue()});const page=await ctx.newPage();await page.goto(origin+'/tests/browser/origin14-fixture.html');return {page,calls};}
+
+test("unauthorized model never appears in picker",async t=>{const {page,calls}=await setup(t,false,false);await page.waitForFunction(()=>window.setCreatorTestOwner);await page.waitForTimeout(300);assert.equal(calls.length,1);assert.equal(await page.getByTestId("origin14-model-choice").count(),0)});
+test("authorized offline model is disabled",async t=>{const {page,calls}=await setup(t,true,false);const row=page.getByTestId("origin14-model-choice");await row.waitFor();assert.equal(await row.isEnabled(),false);assert.equal(calls.length,1)});
+test("normal picker selects model and actual client sends verified text",async t=>{const {page,calls}=await setup(t,true,true);await page.getByTestId("origin14-model-choice").click();await page.getByRole("textbox",{name:"Message"}).fill("2+2");await page.getByRole("button",{name:"Send",exact:true}).click();await page.getByRole("log").getByText("4",{exact:true}).waitFor();assert.deepEqual(calls.at(-1),{action:"chat",messages:[{role:"user",content:"2+2"}]});await page.getByRole("button",{name:"Choose model"}).click();assert.equal(await page.getByTestId("origin14-model-choice").getAttribute("aria-pressed"),"true")});

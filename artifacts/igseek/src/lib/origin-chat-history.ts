@@ -9,3 +9,13 @@ export function originHistory(messages:readonly Entry[]){
   }
   if(out.at(-1)?.role==="assistant")out.pop();return out.reverse();
 }
+
+export const ORIGIN14_MODEL_ID="igseek-origin-14b-base";
+export function origin14History(messages:readonly Entry[]){
+  const prompt=messages.findLast(m=>m.role==="user")?.content?.trim();
+  if(!prompt||prompt.length>4000)throw Error("Origin 14B: prompt must be 1–4000 characters");
+  const history=originHistory(messages);
+  if(history.at(-1)?.content!==prompt)throw Error("Origin 14B: only plain text is supported");
+  while(history.length>1&&history.reduce((n,m)=>n+m.content.length,0)>6000)history.splice(0,2);
+  return history;
+}

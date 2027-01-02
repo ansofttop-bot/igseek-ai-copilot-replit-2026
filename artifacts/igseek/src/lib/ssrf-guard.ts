@@ -120,7 +120,7 @@ export async function resolveSafePublicUrl(rawUrl: string): Promise<{url:URL;add
 export async function assertSafePublicUrl(rawUrl:string):Promise<URL>{return (await resolveSafePublicUrl(rawUrl)).url;}
 
 /** Connect directly to the vetted address while preserving Host and TLS SNI. */
-async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl>>,init:RequestInit,headers:Headers,originPost=false):Promise<Response>{
+async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl>>,init:RequestInit,headers:Headers,originPost=false,originIdleTimeoutMs=140_000):Promise<Response>{
   const method=(init.method||"GET").toUpperCase();
   if(!originPost&&(init.body || !["GET","HEAD"].includes(method)))throw new Error("Only GET/HEAD are supported for external fetches");
   if(originPost&&(method!=="POST"||typeof init.body!=="string"||Buffer.byteLength(init.body)>48_000))throw new Error("Invalid Origin request");
@@ -134,7 +134,7 @@ async function pinnedFetch(target:Awaited<ReturnType<typeof resolveSafePublicUrl
       if(empty)response.resume();
       try{resolve(new Response(empty?null:Readable.toWeb(response) as ReadableStream<Uint8Array>,{status,headers:h}));}catch(e){response.destroy();reject(e);}
     });
-    request.setTimeout(originPost?140_000:15_000,()=>request.destroy(new Error("External request timed out")));
+    request.setTimeout(originPost?originIdleTimeoutMs:15_000,()=>request.destroy(new Error("External request timed out")));
     request.on("error",reject);request.end(originPost?init.body as string:undefined);
   });
 }
@@ -201,5 +201,25 @@ export async function postToOriginModal(url:string,init:RequestInit):Promise<Res
   const target=await resolveSafePublicUrl(url);
   const response=await pinnedFetch(target,init,new Headers(init.headers),true);
   if(response.status>=300&&response.status<400){void response.body?.cancel().catch(()=>{});throw new Error("Unexpected Origin redirect");}
+  return response;
+}
+
+
+// The Milan endpoint is independently configured by the operator. Canonical exact
+// host + path matching is required, including for publicly routed IPv4 literals.
+export function validateOrigin14Endpoint(raw:string,host:string):boolean{
+  if(!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host)||!host.includes(".")||host.includes("..")||isForbiddenHostname(host))return false;
+  try {
+    const u=new URL(raw);
+    return u.hostname===host&&raw===`https://${host}/v1/chat/completions`;
+  }catch{return false;}
+}
+export async function postToOrigin14Milan(url:string,init:RequestInit,allowedHost:string):Promise<Response>{
+  if(!validateOrigin14Endpoint(url,allowedHost)||init.method!=="POST")throw Error("Unexpected Milan endpoint");
+  const {bounded}=await import("./isolated-text-http");
+  const target=await bounded(resolveSafePublicUrl(url),init.signal??AbortSignal.timeout(260_000));
+  init.signal?.throwIfAborted();
+  const response=await pinnedFetch(target,init,new Headers(init.headers),true,260_000);
+  if(response.status>=300&&response.status<400){void response.body?.cancel().catch(()=>{});throw Error("Unexpected Milan redirect");}
   return response;
 }
