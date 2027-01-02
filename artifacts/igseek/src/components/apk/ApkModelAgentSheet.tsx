@@ -244,7 +244,7 @@ export function ApkModelAgentSheet({
                 </button>}
                 {(origin14Authorized||origin14Selected) && onSelectOrigin14 && <button type="button" disabled={!origin14Available} aria-pressed={origin14Selected} data-testid="origin14-model-choice" onClick={()=>{onSelectOrigin14();close();}}>
                   <FlaskConical className="seek-choice-icon" aria-hidden="true" />
-                  <span>IGseek Origin 14B · Base Preview<small>{origin14Available?(originLang==="ru"?"Базовая версия · тест команды":"Base model · team preview"):(originLang==="ru"?"Сервер недоступен":"Server unavailable")}</small></span>
+                  <span>IGseek Origin 14B · V1<small>{origin14Available?(originLang==="ru"?"Дообученная V1 · тест команды":"Fine-tuned V1 · team preview"):(originLang==="ru"?"Сервер недоступен":"Server unavailable")}</small></span>
                   {origin14Selected && <Check aria-hidden="true" />}
                 </button>}
                 {!isUltra && onSelectModelChoice && (

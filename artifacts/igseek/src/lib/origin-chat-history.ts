@@ -10,7 +10,7 @@ export function originHistory(messages:readonly Entry[]){
   if(out.at(-1)?.role==="assistant")out.pop();return out.reverse();
 }
 
-export const ORIGIN14_MODEL_ID="igseek-origin-14b-base";
+export const ORIGIN14_MODEL_ID="igseek-origin-14b-v1";
 export function origin14History(messages:readonly Entry[]){
   const prompt=messages.findLast(m=>m.role==="user")?.content?.trim();
   if(!prompt||prompt.length>4000)throw Error("Origin 14B: prompt must be 1–4000 characters");

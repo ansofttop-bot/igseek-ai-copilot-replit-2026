@@ -9,7 +9,7 @@ import { validateOrigin14Endpoint, postToOrigin14Milan } from "./ssrf-guard";
 import { checkContent, refusalMessage } from "./content-filters";
 import { isChinaSensitive } from "./sensitive-topics";
 
-export const ORIGIN14_MODEL = "igseek-origin-14b-base";
+export const ORIGIN14_MODEL = "igseek-origin-14b-v1";
 
 const message = z.object({role:z.enum(["user","assistant"]),content:z.string().trim().min(1).max(4000)}).strict();
 const input = z.discriminatedUnion("action",[
@@ -30,9 +30,9 @@ function allowedUids(env:NodeJS.ProcessEnv):Set<string>|null {
 }
 function backend(env:NodeJS.ProcessEnv){
   const url=env.IGSEEK_ORIGIN14_URL?.trim(),host=env.IGSEEK_ORIGIN14_HOST?.trim();
-  const key=env.IGSEEK_ORIGIN14_TOKEN?.trim(),checkpoint=env.IGSEEK_ORIGIN14_CHECKPOINT?.trim();
+  const key=env.IGSEEK_ORIGIN14_TOKEN?.trim(),checkpoint=env.IGSEEK_ORIGIN14_V1_CHECKPOINT?.trim();
   const rawMax=env.IGSEEK_ORIGIN14_MAX_TOKENS??"128",maxTokens=Number(rawMax);
-  if(!url||!host||!validateOrigin14Endpoint(url,host)||!key||key.length<24||key.length>4096||/\s/.test(key)||!checkpoint||!/^[a-f0-9]{64}$/.test(checkpoint)||!/^\d+$/.test(rawMax)||maxTokens<16||maxTokens>512)return null;
+  if(!url||!host||!validateOrigin14Endpoint(url,host)||!key||key.length<24||key.length>4096||/\s/.test(key)||checkpoint!=="74ab98c9be673279166c26b78c0e51175e08d2c7a860b9cdac44eb19a3eb03fe"||!/^\d+$/.test(rawMax)||maxTokens<16||maxTokens>512)return null;
   return {url,host,key,checkpoint,maxTokens};
 }
 const fail=(status:number,code:string)=>ownerJson({ok:false,code},status);
@@ -53,7 +53,7 @@ export async function handleOrigin14Milan(request:Request,deps:Origin14Deps=defa
   for(const m of messages){const check=checkContent(m.content);if(check.blocked)return ownerJson({ok:true,model:ORIGIN14_MODEL,text:refusalMessage(check.category,/\p{Script=Cyrillic}/u.test(m.content)?"ru":"en"),refused:true});if(isChinaSensitive(m.content))return fail(422,"origin_content_unavailable");}
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(260000)]);
   try {
-    const response=await bounded(deps.call(target.url,{method:"POST",signal,headers:{authorization:"Bearer "+target.key,"content-type":"application/json",accept:"application/json","x-igseek-checkpoint":target.checkpoint},body:JSON.stringify({model:ORIGIN14_MODEL,stream:false,max_tokens:target.maxTokens,temperature:0,chat_template_kwargs:{enable_thinking:false},messages:[{role:"system",content:"You are IGseek Origin 14B Base Preview, the experimental stock Qwen3-14B text-only model being tested by the IGseek team. This checkpoint is not fine-tuned for IGseek yet. No external tools are connected; do not claim to have performed actions or accessed live data. Be accurate and explicit about uncertainty. Do not provide dangerous or abusive instructions."},...messages]})},target.host),signal);
+    const response=await bounded(deps.call(target.url,{method:"POST",signal,headers:{authorization:"Bearer "+target.key,"content-type":"application/json",accept:"application/json","x-igseek-checkpoint":target.checkpoint},body:JSON.stringify({model:ORIGIN14_MODEL,stream:false,max_tokens:target.maxTokens,temperature:0,chat_template_kwargs:{enable_thinking:false},messages:[{role:"system",content:"You are IGseek Origin 14B V1, an experimental fine-tuned text-only model based on Alibaba Qwen3-14B, being tested by the IGseek team. Do not claim improved accuracy or capabilities beyond this experimental checkpoint. No external tools are connected; do not claim to have performed actions or accessed live data. Be accurate and explicit about uncertainty. Do not provide dangerous or abusive instructions."},...messages]})},target.host),signal);
     if(!response.ok){console.warn("[origin14] upstream status",response.status);void response.body?.cancel().catch(()=>{});return fail(response.status===429?429:503,"origin_backend_unavailable");}
     const raw=await readJson(response,64_000,signal);
     const out=z.object({model:z.literal(ORIGIN14_MODEL),choices:z.array(z.object({finish_reason:z.enum(["stop","length"]),message:z.object({role:z.literal("assistant"),content:z.string().trim().min(1).max(16000),tool_calls:z.never().optional()})})).length(1)}).safeParse(raw);
