@@ -46,7 +46,7 @@
 .ig-account-ref button:enabled { cursor: pointer; }
 .ig-account-ref button:disabled { opacity: .5; cursor: not-allowed; }
 .ig-account-ref-container {
-  width: min(86.2%, 1324px);
+  width: min(86.2%, 820px);
   margin-inline: auto;
   min-height: 100%;
   display: flex;
@@ -98,7 +98,7 @@
 .ig-account-ref-primary:enabled:active { transform: scale(.99); }
 .ig-account-ref-grid {
   display: grid;
-  grid-template-columns: minmax(0, .802fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin-top: clamp(50px, 10.1vh, 97px);
   align-items: start;

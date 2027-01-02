@@ -715,26 +715,33 @@ export type Setting = {
   icon: LucideIcon;
   detail?: string;
   hint?: string;
+  keywords?: string;
   run: () => void;
   accent?: boolean;
 };
 export function SettingsView({
   open,
   section = "settings",
+  title,
+  suspended = false,
   groups,
   close,
   info,
 }: {
   open: boolean;
   section?: string;
+  title?: string;
+  suspended?: boolean;
   groups: Setting[][];
   close: () => void;
   info: () => void;
 }) {
   const t = useT();
+  const [query, setQuery] = useState("");
+  useEffect(() => { if (!open) setQuery(""); }, [open]);
   const opener = useRef<HTMLElement | null>(null);
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) close(); }}>
+    <Dialog.Root open={open && !suspended} onOpenChange={(next) => { if (!next) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="seek-shade seek-settings-shade" />
         <Dialog.Content
@@ -753,24 +760,25 @@ export function SettingsView({
             target?.focus({ preventScroll: true });
           }}
         >
-          <Dialog.Title className="sr-only">{t("Settings")}</Dialog.Title>
-          <Header title={t("Settings")} back={close}>
+          <Dialog.Title className="sr-only">{title ?? t("Settings")}</Dialog.Title>
+          <Header title={title ?? t("Settings")} back={close}>
             <button aria-label={t("Help")} onClick={info}><CircleHelp /></button>
           </Header>
-          <SettingsRows key={section} groups={groups} />
+          <SettingsRows key={section} groups={groups} search={section === "settings" ? [query, setQuery] : undefined} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function SettingsRows({ groups }: { groups: Setting[][] }) {
+function SettingsRows({ groups, search }: { groups: Setting[][]; search?: [string, (value: string) => void] }) {
   const t = useT();
-  const [q, setQ] = useState("");
+  const localSearch = useState("");
+  const [q, setQ] = search ?? localSearch;
   const filtered = groups
     .map((group) =>
       group.filter((item) =>
-        [item.label, item.hint, item.detail].join(" ").toLowerCase().includes(q.trim().toLowerCase()),
+        [item.label, item.hint, item.detail, item.keywords].join(" ").toLowerCase().includes(q.trim().toLowerCase()),
       ),
     )
     .filter((g) => g.length);

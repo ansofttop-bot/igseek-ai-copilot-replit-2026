@@ -1,20 +1,12 @@
 import { Switch } from "@/components/ui/switch";
-import { isLifetimeTerm } from "@/lib/subscription-term";
 import { AssistantAppearanceSetting } from "@/components/assistant/AssistantAppearanceSetting";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Check, Cloud, Crown, LogOut, Menu, Moon, Palette, RefreshCw, RotateCcw, Sun, UserRound,
+  Check, Moon, Palette, RotateCcw, Sun,
 } from "lucide-react";
 import { ACCENT_PRESETS, applyAccent, applyCustomAccentHex, getStoredCustomAccentHex, type AccentId, type Theme } from "@/lib/theme";
 
 type ThemeMode = "dark" | "light";
-type UserInfo = { id: string; name: string; email: string; since?: string };
-type SyncInfo = {
-  status?: "idle" | "syncing" | "synced" | "offline" | "error";
-  lastSyncedAt?: string | null;
-  error?: string | null;
-  counts?: { projects?: number; chats?: number; library?: number; memories?: number };
-};
 type PreferenceKey = "compactDensity" | "welcomeCards" | "haptics" | "biometricLock";
 
 const readPreference = (key: PreferenceKey, fallback: boolean) => {
@@ -55,32 +47,19 @@ function ThemePreview({ mode, selected, onClick, title }: {
 }
 
 export function ApkSettingsScreen({
-  t, lang, onLanguageChange, user, isGuest, subscription, sync, onSync, onSignOut,
-  onOpenPro, theme, onThemeChange, accent, onAccentChange, onOpenDrawer, onClose, children, newChatSetting,
+  t, lang, ownerId, theme, onThemeChange, accent, onAccentChange, newChatSetting,
 }: {
   t: (key: string) => string;
   lang: string;
-  onLanguageChange: (lang: "ru" | "en") => void;
-  user: UserInfo;
-  isGuest: boolean;
-  subscription: { isPro?: boolean; isUltra?: boolean; daysLeft?: number; lastKeyId?: string | null; durationDays?: number };
-  sync: SyncInfo;
-  onSync: () => void;
-  onSignOut: () => void;
-  onOpenPro: () => void;
+  ownerId: string | null;
   theme: string;
   onThemeChange: (theme: ThemeMode) => void;
   accent: string;
   onAccentChange: (accent: string) => void;
-  onOpenDrawer: () => void;
-  onClose: () => void;
-  children?: ReactNode;
   newChatSetting?: ReactNode;
 }) {
   const isEn = lang === "en";
   const isDark = theme === "dark";
-  const isPro = Boolean(subscription.isPro);
-  const planLabel = subscription.isUltra ? "IGseek Ultra" : isPro ? "IGseek Pro" : "IGseek Free";
   const [compactDensity, setCompactDensity] = useState(() => readPreference("compactDensity", false));
   const [welcomeCards, setWelcomeCards] = useState(() => readPreference("welcomeCards", true));
   const [haptics, setHaptics] = useState(() => readPreference("haptics", true));
@@ -95,10 +74,6 @@ export function ApkSettingsScreen({
       return false;
     }
   }, []);
-  const initials = useMemo(
-    () => (user.name || user.email || "I").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(),
-    [user.name, user.email],
-  );
 
   const updatePreference = (key: PreferenceKey, value: boolean) => {
     try {
@@ -115,65 +90,8 @@ export function ApkSettingsScreen({
     document.documentElement.classList.toggle("apk-compact-messages", compactDensity);
   }, [compactDensity]);
 
-  const syncLabel = sync.status === "syncing"
-    ? (isEn ? "Syncing cloud…" : "Синхронизация…")
-    : sync.status === "synced"
-      ? (isEn ? "Cloud synced" : "Облако синхронизировано")
-      : sync.status === "offline"
-        ? (isEn ? "Offline mode" : "Нет сети")
-        : sync.status === "error"
-          ? (isEn ? "Sync paused" : "Ошибка синхронизации")
-          : isGuest
-            ? (isEn ? "Local guest mode" : "Локальный гостевой режим")
-            : (isEn ? "Account connected" : "Аккаунт подключён");
-
   return (
-    <main className="apk-settings-screen ig-settings-mobile">
-      <header className="apk-settings-header">
-        <button type="button" onClick={onOpenDrawer} aria-label={t("Toggle sidebar")} className="apk-settings-back">
-          <Menu className="h-5 w-5" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h1>{isEn ? "Settings" : "Настройки"}</h1>
-          <p>{planLabel}</p>
-        </div>
-        <button type="button" onClick={onClose} aria-label={t("Close")} className="apk-settings-close">×</button>
-      </header>
-
-      <div className="apk-settings-scroll">
-        <section className="apk-settings-section">
-          <div className="apk-settings-account">
-            <div className="apk-settings-account-top">
-              <div className="apk-settings-avatar">{initials || <UserRound className="h-5 w-5" />}</div>
-              <div className="min-w-0 flex-1">
-                <div className="apk-settings-account-name">{user.name || "IGseek"}</div>
-                <div className="apk-settings-account-email">{user.email || (isEn ? "Guest account" : "Гостевой аккаунт")}</div>
-                <div className={`apk-settings-sync ${sync.status === "synced" ? "is-synced" : ""}`}>
-                  <Cloud className="h-3.5 w-3.5" /><span>{syncLabel}</span>
-                </div>
-                {sync.error && <p role="alert" className="mt-1 text-xs text-destructive">{sync.error}</p>}
-              </div>
-              {!isGuest && (
-                <button type="button" onClick={onSync} disabled={sync.status === "syncing"}
-                  className="apk-settings-icon-action" title={isEn ? "Sync now" : "Синхронизировать"}>
-                  <RefreshCw className={`h-4 w-4 ${sync.status === "syncing" ? "animate-spin" : ""}`} />
-                </button>
-              )}
-            </div>
-            <div className="apk-settings-account-actions">
-              <button type="button" onClick={onSignOut} className="apk-settings-secondary">
-                <LogOut className="h-4 w-4" />{t("Sign out")}
-              </button>
-              <button type="button" onClick={onOpenPro} className={`apk-settings-pro ${isPro ? "is-active" : ""}`}>
-                <Crown className="h-4 w-4" />
-                {isPro
-                  ? (isLifetimeTerm(subscription) ? `${planLabel} ∞` : `${planLabel} · ${subscription.daysLeft ?? 0} ${isEn ? "d" : "дн."}`)
-                  : "IGseek Pro"}
-              </button>
-            </div>
-          </div>
-        </section>
-
+    <>
         <section className="apk-settings-section">
           <div className="apk-settings-section-heading">
             <h2>{isEn ? "Appearance" : "Оформление"}</h2>
@@ -186,7 +104,7 @@ export function ApkSettingsScreen({
             </div>
             <div className="mt-3.5 pt-3.5 border-t border-border/60">{newChatSetting}</div>
             <div className="mt-3.5 pt-3.5 border-t border-border/60">
-              <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
+              <AssistantAppearanceSetting ownerId={ownerId} lang={lang} />
             </div>
             <div className="mt-3.5 pt-3.5 border-t border-border/60 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -267,13 +185,6 @@ export function ApkSettingsScreen({
                 </label>
               </div>
             </div>
-            <div className="apk-settings-language">
-              <div className="apk-settings-subheading">{isEn ? "Interface language" : "Язык интерфейса"}</div>
-              <div className="apk-settings-language-toggle">
-                <button type="button" onClick={() => onLanguageChange("ru")} aria-pressed={!isEn} className={!isEn ? "is-selected" : ""}>Русский</button>
-                <button type="button" onClick={() => onLanguageChange("en")} aria-pressed={isEn} className={isEn ? "is-selected" : ""}>English</button>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -289,7 +200,6 @@ export function ApkSettingsScreen({
             <PreferenceSwitch title={isEn ? "Haptic feedback" : "Тактильный отклик"}
               subtitle={isEn ? "Subtle vibration on key actions" : "Мягкая вибрация при нажатиях"}
               checked={haptics} onChange={(value) => updatePreference("haptics", value)} />
-            {children}
             <PreferenceSwitch title={isEn ? "Biometric app lock" : "Защита биометрией"}
               subtitle={biometricAvailable
                 ? (isEn ? "Fingerprint, face or device PIN at launch and when returning to the app" : "Отпечаток, лицо или PIN при запуске и возвращении в приложение")
@@ -306,7 +216,6 @@ export function ApkSettingsScreen({
           {" · Goop.so & Jordy Arnoldussen · "}
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
         </footer>
-      </div>
-    </main>
+    </>
   );
 }

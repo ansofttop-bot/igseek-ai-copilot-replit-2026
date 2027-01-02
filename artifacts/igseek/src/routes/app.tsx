@@ -34,7 +34,7 @@ import { downloadBrowserFile } from "@/lib/download-browser-file";
 import { generatedPictureFile, saveChatFile } from "@/lib/save-chat-file";
 import * as MessagePopover from "@radix-ui/react-popover";
 import { ActionMenuContent, type WorkspaceAction } from "@/components/workspace/ActionMenu";
-import * as MemoryDialog from "@radix-ui/react-dialog";
+import * as AppDialog from "@radix-ui/react-dialog";
 import { AssistantWorkspace } from "@/components/assistant/AssistantWorkspace";
 import { AssistantFoxMascot, type FoxActivityState } from "@/components/assistant/AssistantFoxMascot";
 import { FoxTasksDialog } from "@/components/assistant/FoxTasksDialog";
@@ -666,6 +666,8 @@ function writeGuestProjects(projects: Array<{ id: string; name: string; updated_
   }
 }
 
+type SettingsPage = "account" | "subscription" | "responses" | "personalization" | "notifications";
+
 function Index() {
   const [input, setInput] = useState("");
   // Keep the pairing code in this route's memory across sign-in, never in storage
@@ -694,7 +696,7 @@ function Index() {
   const { value: chatLayout, select: chooseLayout, fromProfile: readChatLayout } = useNewChatLayout(user?.id);
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const [videoStudioOpen, setVideoStudioOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -708,16 +710,8 @@ function Index() {
     window.addEventListener("igseek:open-assistant", openAssistant);
     return () => window.removeEventListener("igseek:open-assistant", openAssistant);
   }, [user, isGuest]);
-  const [profileInitialTab, setProfileInitialTab] = useState<"settings" | "personalization" | "subscription" | "account">("settings");
-  const openProfileTab = (nextTab: "settings" | "personalization" | "subscription" | "account" = "settings") => {
-    setProfileInitialTab(nextTab);
-    setProfileOpen(true);
-  };
   useEffect(() => {
-    const onOpenSub = () => {
-      setProfileInitialTab("subscription");
-      setProfileOpen(true);
-    };
+    const onOpenSub = () => setSettingsPage("subscription");
     window.addEventListener("igseek:open-subscription", onOpenSub);
     return () => window.removeEventListener("igseek:open-subscription", onOpenSub);
   }, []);
@@ -772,6 +766,7 @@ function Index() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [railHidden, setRailHidden] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [welcomeCards, setWelcomeCards] = useState(() => {
     try { return localStorage.getItem("igseek:apk:welcomeCards") !== "0"; } catch { return true; }
   });
@@ -822,7 +817,7 @@ function Index() {
   const [lang, setLang] = useState<LangCode>(readStoredLang);
   const displayPlan=displayToolPlan(!user || isGuest,subscriptionState.isPro,Boolean(subscriptionState.isUltra));
   const requireTool=(feature:string)=>admitTool(displayPlan,feature,lang,notice=>{
-    toast.info(notice);openProfileTab("subscription");
+    toast.info(notice);setSettingsPage("subscription");
   });
   const [langOpen, setLangOpen] = useState(false);
   const [model, setModel] = useState<ModelId>("instinct");
@@ -2235,6 +2230,7 @@ function Index() {
   };
 
   const signOut = async () => {
+    setSettingsOpen(false);
     if (isGuest) {
       window.localStorage.removeItem(GUEST_KEY);
       setUser(null);
@@ -2242,7 +2238,7 @@ function Index() {
       setProjects([]);
       setActiveChatId(null);
       setMessages([]);
-      setProfileOpen(false);
+      setSettingsPage(null);
       return;
     }
     await supabase.auth.signOut();
@@ -2253,7 +2249,7 @@ function Index() {
     setEngineChatIds(new Set());
     setActiveEngineChatId(null);
     setUser(null);
-    setProfileOpen(false);
+    setSettingsPage(null);
   };
 
   const updateUser = async (patch: Partial<NonNullable<User>>) => {
@@ -2283,7 +2279,7 @@ function Index() {
     t,
     onBeforeStart: () => {
       if (!isAuthed) { setAuthOpen(true); return false; }
-      if (isLocked) { setProfileOpen(true); return false; }
+      if (isLocked) { setSettingsPage("subscription"); return false; }
       return true;
     },
   });
@@ -2341,7 +2337,7 @@ function Index() {
   const attachFiles = async (files: File[]) => {
     if (!files.length || localChatTool || document.querySelector('[data-igseek-local-tool="twin"]')) return;
     if (!isAuthed) { setAuthOpen(true); return; }
-    if (isLocked) { setProfileOpen(true); return; }
+    if (isLocked) { setSettingsPage("subscription"); return; }
     const MAX = 200 * 1024 * 1024;
     const IMG_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "heif", "ico"]);
     for (const file of files.slice(0, 8)) {
@@ -3639,7 +3635,7 @@ function Index() {
     if (typeof navigator !== "undefined" && navigator.onLine === false) { toast.error(t("You are offline. Your draft is still here.")); return; }
     if (attachments.some((a) => a.parsing)) return;
     if ((!trimmed && !attachments.length) || isSending) return;
-    if (isLocked) { setProfileOpen(true); return; }
+    if (isLocked) { setSettingsPage("subscription"); return; }
     if(origin9MilanSelected&&!origin9MilanAvailable){toast.info(lang==="ru"?"Origin 9B V5 недоступна. Выберите другую модель явно.":"Origin 9B V5 is unavailable. Select another model explicitly.");return;}
     if(originSelected && attachments.length){toast.info(lang==="ru"?"Origin пока поддерживает только текст.":"Origin currently supports text only.");return;}
 
@@ -3976,7 +3972,7 @@ function Index() {
       setEditChoice(null);
       toast.error(lang==="ru"?"Чат изменился. Откройте редактирование заново.":"The chat changed. Reopen the editor."); return;
     }
-    if (isLocked) {setEditChoice(null);setProfileOpen(true);return;}
+    if (isLocked) {setEditChoice(null);setSettingsPage("subscription");return;}
     if (!fork) {setEditChoice(null); await editMessage(id,draft); return;}
     if (input.trim() || attachments.length) {
       setForkError(lang==="ru"?"В поле ввода уже есть черновик. Сохраните или отправьте его перед созданием нового чата.":"There is already a composer draft. Save or send it before creating a new chat.");return;
@@ -4016,7 +4012,7 @@ function Index() {
 
   const regenerateMessage = async (msgId: string) => {
     if (!isAuthed) { setAuthOpen(true); return; }
-    if (isLocked) { setProfileOpen(true); return; }
+    if (isLocked) { setSettingsPage("subscription"); return; }
     if (isSending) return;
     const idx = messages.findIndex((m) => m.id === msgId);
     if (idx < 0 || messages[idx].role !== "assistant") return;
@@ -4085,7 +4081,7 @@ function Index() {
   const selectMessageVariant = async (msgId: string, variantIdx: number) => {
     if (!subscriptionState.isPro) {
       toast.info(lang === "ru" ? "Возврат к прошлым вариантам при зажатии доступен в IGseek Pro" : "Long-press reply history is available in IGseek Pro");
-      openProfileTab("subscription");
+      setSettingsPage("subscription");
       return;
     }
     const target = messages.find((m) => m.id === msgId);
@@ -4275,6 +4271,24 @@ function Index() {
     openSpaceDraft({title:lang === "ru" ? "Изображение IGseek" : "IGseek image", snapshot});
   }, [verifiedOwner, requireSpaceAuth, activeChatId, chatHistoryOwner, lang, openSpaceDraft]);
 
+  // Android Back follows the same nested dialog path as a keyboard Escape.
+  // Leave native WebView history untouched when no settings surface is active.
+  useEffect(() => {
+    if (!settingsOpen && !settingsPage && !modelSheetOpen && !memoryOpen && !shortcutsOpen) return;
+    const back = (event: Event) => {
+      event.preventDefault();
+      if (confirmConfig) {
+        setConfirmConfig(null);
+        return;
+      }
+      document.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", code: "Escape", bubbles: true, cancelable: true,
+      }));
+    };
+    window.addEventListener("igseek:settings-back", back);
+    return () => window.removeEventListener("igseek:settings-back", back);
+  }, [settingsOpen, settingsPage, modelSheetOpen, memoryOpen, shortcutsOpen, confirmConfig]);
+
   if (!hydrated || !authReady) {
     return (
       <TContext.Provider value={t}>
@@ -4367,7 +4381,7 @@ function Index() {
           ? "Экспорт чата в Markdown (.md) доступен в IGseek Pro"
           : "1-click Markdown (.md) chat export is an IGseek Pro feature",
       );
-      openProfileTab("subscription");
+      setSettingsPage("subscription");
       return;
     }
     const title = activeChatTitle || "IGseek Chat";
@@ -4478,7 +4492,7 @@ function Index() {
       return;
     }
     if (isLocked) {
-      setProfileOpen(true);
+      setSettingsPage("subscription");
       return;
     }
     if (!thinking && !subscriptionState.isPro) {
@@ -4487,7 +4501,7 @@ function Index() {
           ? "Глубокое мышление (Deep Reasoning) доступно в IGseek Pro"
           : "Deep Reasoning mode is an IGseek Pro feature",
       );
-      openProfileTab("subscription");
+      setSettingsPage("subscription");
       return;
     }
     setThinking((v) => !v);
@@ -4498,7 +4512,7 @@ function Index() {
       return;
     }
     if (isLocked) {
-      setProfileOpen(true);
+      setSettingsPage("subscription");
       return;
     }
     if (!councilMode && !subscriptionState.isPro) {
@@ -4507,7 +4521,7 @@ function Index() {
           ? "⚔️ Совет ИИ (2 эксперта + синтез) доступен в IGseek Pro"
           : "⚔️ AI Council (2 parallel experts + synthesis) is an IGseek Pro feature",
       );
-      openProfileTab("subscription");
+      setSettingsPage("subscription");
       return;
     }
     setCouncilMode((v) => !v);
@@ -4518,7 +4532,7 @@ function Index() {
       return;
     }
     if (isLocked) {
-      setProfileOpen(true);
+      setSettingsPage("subscription");
       return;
     }
     const draft = input.trim();
@@ -4529,7 +4543,7 @@ function Index() {
           ? "✨ Усиление промпта в 1 клик доступно в IGseek Pro"
           : "✨ 1-Click Magic Prompt Enhancer is an IGseek Pro feature",
       );
-      openProfileTab("subscription");
+      setSettingsPage("subscription");
       return;
     }
     setIsEnhancingPrompt(true);
@@ -4555,7 +4569,7 @@ function Index() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        if (res.status === 403) openProfileTab("subscription");
+        if (res.status === 403) setSettingsPage("subscription");
         toast.error(
           data?.error || (lang === "ru" ? "Не удалось усилить промпт" : "Failed to enhance prompt"),
         );
@@ -4589,10 +4603,6 @@ function Index() {
     if (source === "camera") field.setAttribute("capture", "environment");
     else field.removeAttribute("capture");
     field.click();
-  };
-  const detail = (section: typeof profileInitialTab) => {
-    setSettingsOpen(false);
-    openProfileTab(section);
   };
   const changeChatLayout = (value: NewChatLayout) => {
     setRailHidden(false);
@@ -4739,7 +4749,9 @@ function Index() {
       />
       <SettingsView
           open={settingsOpen}
-          section={String(langOpen)}
+          section={langOpen ? "language" : "settings"}
+          title={t(langOpen ? "Language" : "Settings")}
+          suspended={!!settingsPage || modelSheetOpen || memoryOpen || shortcutsOpen}
           close={() => (langOpen ? setLangOpen(false) : setSettingsOpen(false))}
           info={() => go("docs")}
           groups={
@@ -4758,71 +4770,60 @@ function Index() {
               : [
                   [
                     {
-                      icon: CircleUserRound,
-                      label: t("Account"),
-                      detail: user.name,
-                      run: () => detail("account"),
+                      icon: CircleUserRound, label: t("Account"), detail: user.name,
+                      keywords: [user.email, "ID", t("Cloud sync"), t("Reset app data"), t("Sign out"), t("Name")].join(" "),
+                      run: () => setSettingsPage("account"),
                     },
                     {
-                      icon: Sparkles,
-                      label: subscriptionState.isPro ? "IGseek Pro" : t("Upgrade to IGseek Pro"),
-                      accent: true,
-                      run: () => detail("subscription"),
-                    },
-                  ],
-                  [
-                    {
-                      icon: SlidersHorizontal,
-                      label: t("Customize IGseek"),
-                      hint: t("Agents, style and response length"),
-                      run: () => detail("settings"),
+                      icon: Sparkles, label: t("Subscription"), accent: true,
+                      detail: subscriptionState.isUltra ? "IGseek Ultra" : subscriptionState.isPro ? "IGseek Pro" : "IGseek Free",
+                      keywords: "Pro Ultra Free тариф plan",
+                      run: () => setSettingsPage("subscription"),
                     },
                   ],
                   [
                     {
-                      icon: theme === "dark" ? Moon : Sun,
-                      label: t("Interface"),
+                      icon: Bot, label: t("AI Model"), keywords: [t("Agent"), t("Reasoning level"), "Instinct Freedom"].join(" "),
+                      run: showModel,
+                    },
+                    {
+                      icon: SlidersHorizontal, label: t("Customize IGseek"),
+                      hint: t("AI settings & style"), keywords: [t("Creativity"), t("Response length"), t("Personality / communication style")].join(" "),
+                      run: () => setSettingsPage("responses"),
+                    },
+                    {
+                      icon: NotebookText, label: t("Memory"), detail: memoryPulse ? "+" + memoryPulse : undefined,
+                      run: () => { setMemoryOpen(true); setMemoryPulse(0); },
+                    },
+                  ],
+                  [
+                    {
+                      icon: theme === "dark" ? Moon : Sun, label: t("Interface"),
                       detail: t(theme === "dark" ? "Dark" : "Light"),
-                      run: () => detail("personalization"),
+                      keywords: [t("Interface theme"), t("New chat"), t("Accent color"), apkRuntime ? "биометрия защита вибрация biometrics haptics" : ""].join(" "),
+                      run: () => setSettingsPage("personalization"),
                     },
                     {
-                      icon: Languages,
-                      label: t("Language"),
+                      icon: Languages, label: t("Language"),
                       detail: LANGUAGES.find((l) => l.code === lang)?.native,
-                      run: () => setLangOpen((v) => !v),
+                      keywords: LANGUAGES.map(l => l.native).join(" "),
+                      run: () => setLangOpen(true),
                     },
                     {
-                      icon: Bot,
-                      label: t("AI Model"),
-                      run: () => {
-                        setSettingsOpen(false);
-                        showModel();
-                      },
+                      icon: Bell, label: t("Notifications"), keywords: "push",
+                      run: () => setSettingsPage("notifications"),
                     },
-                    {
-                      icon: NotebookText,
-                      label: t("Memory"),
-                      detail: memoryPulse ? "+" + memoryPulse : undefined,
-                      run: () => go("memory"),
-                    },
-                    {
-                      icon: Bell,
-                      label: t("Notifications"),
-                      run: () => {
-                        detail("settings");
-                        requestAnimationFrame(() =>
-                          document.querySelector("[data-push-settings]")?.scrollIntoView(),
-                        );
-                      },
-                    },
+                  ],
+                  [
                     { icon: AudioLines, label: "Wave", run: () => go("wave") },
+                    ...(apkRuntime ? [{
+                      icon: Sparkles, label: lang === "ru" ? "Помощник Pro" : "Pro Assistant",
+                      keywords: "Briefing Inbox Zero Autopilot Брифинг Автопилот",
+                      run: () => { setSettingsOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); },
+                    }] : []),
                     {
-                      icon: Search,
-                      label: t("Quick actions"),
-                      run: () => {
-                        setSettingsOpen(false);
-                        window.dispatchEvent(new Event("igseek:open-quick-actions"));
-                      },
+                      icon: Search, label: t("Quick actions"),
+                      run: () => setShortcutsOpen(true),
                     },
                   ],
                 ]
@@ -4831,12 +4832,14 @@ function Index() {
       <main className="seek-shell" data-page={tab} data-new-chat={newChatVisible ? "true" : undefined}
         data-chat-layout={newChatVisible && !localChatTool ? chatLayout : undefined}>
         <WorkspaceShortcuts
+          open={shortcutsOpen}
+          setOpen={setShortcutsOpen}
           key={user.id}
           uid={user.id}
           t={t}
           actions={[
             ...navPrimary.map(({ id, label, icon }) => ({ id, icon, label: t(label), run: () => go(id) })),
-            { id: "flow", icon: List, label: t("Assistant: Plans"), run: () => setTab("assistant", "plans") },
+            { id: "flow", icon: List, label: t("Assistant: Plans"), run: () => { setSettingsOpen(false); setTab("assistant", "plans"); } },
             ...(["projects", "skills", "assistant", "video", "memory", "settings"] as const).map((id, i) => ({
               id,
               icon: [FolderClosed, BookOpen, Bot, Film, Brain, SlidersHorizontal][i],
@@ -4988,7 +4991,7 @@ function Index() {
                             onPublishImage={onPublishImage}
                             isStreamingLast={streamingMsgIds.has(m.id)}
                             isPro={subscriptionState.isPro}
-                            onOpenSubscription={() => openProfileTab("subscription")}
+                            onOpenSubscription={() => setSettingsPage("subscription")}
                             onEdit={chooseEditDestination}
                             onUpdateText={updateMessageText}
                             onDelete={deleteMessage}
@@ -5044,7 +5047,7 @@ function Index() {
                               ultraModel={ultraModel}
                               freedomSelected={freedomSelected}
                               effort={subscriptionState.isPro ? effort : "low"}
-                              onOpenPro={() => openProfileTab("subscription")}
+                              onOpenPro={() => setSettingsPage("subscription")}
                               controlsHost={foxControlsHost}
                               onFoxActivity={setFoxActivity}
                               onCloseFoxMenu={() => setFoxTasksOpen(false)}
@@ -5508,12 +5511,12 @@ function Index() {
         onSelectModelChoice={selectModelChoice}
         onSelectEffort={setEffort}
         onSelectAgent={(next) => setAgent(next as AgentId)}
-        onOpenPro={() => openProfileTab("subscription")}
+        onOpenPro={() => setSettingsPage("subscription")}
       />
       <AnimatePresence>{authOpen && <AuthModal onClose={() => setAuthOpen(false)} onAuthed={handleAuthed} />}</AnimatePresence>
       {camera && <CameraCapture initial={camera} close={() => setCamera(null)}
         nativeCapture={() => pickFiles("camera", true)} attach={file => void attachFiles([file])} />}
-      {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !profileOpen && !authOpen && <NotificationPermissionPrompt />}
+      {user && !isGuest && tab === "chat" && !camera && !assistantOpen && !settingsPage && !settingsOpen && !authOpen && <NotificationPermissionPrompt />}
       {showAssistantFox && <FoxTasksDialog
         key={`fox-tasks:${foxUid ?? "guest"}`}
         open={foxTasksOpen}
@@ -5559,30 +5562,25 @@ function Index() {
         </Suspense>
       )}
       <AnimatePresence>
-        {profileOpen && user && (
+        {settingsPage && user && (
           <ProfileModal
             user={user}
             isGuest={isGuest}
             usageUid={usageUid}
-            initialTab={profileInitialTab}
+            initialTab={settingsPage}
             newChatSetting={<NewChatSetting value={chatLayout} onChange={changeChatLayout} />}
             subscription={subscriptionState}
             getToken={getSubscriptionAuthToken}
             onSubscriptionChange={(next) => applySubscriptionState(next, user.id)}
             onRequestAuth={() => {
-              setProfileOpen(false);
+              setSettingsOpen(false);
+              setSettingsPage(null);
               setAuthOpen(true);
             }}
-            onClose={() => setProfileOpen(false)}
-            onOpenDrawer={() => { setProfileOpen(false); setMobileNavOpen(true); }}
-            onOpenAssistant={() => { setProfileOpen(false); if (isGuest) setAuthOpen(true); else setAssistantOpen(true); }}
+            onClose={() => setSettingsPage(null)}
             nativeLayout={apkRuntime}
-            onLanguageChange={setLang}
             onSignOut={signOut}
             onUpdate={updateUser}
-            model={model}
-            onModelChange={setModel}
-            onAgentChange={(nextAgent) => setAgent(nextAgent as AgentId)}
             onSaveCloudPrefs={(patch) => {
               if (!isGuest && user.id !== GUEST_ID) {
                 void supabase.from("profiles").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", user.id);
@@ -11794,8 +11792,8 @@ function AccentOnboardingModal({
   };
 
   return (
-    <MemoryDialog.Root open>
-    <MemoryDialog.Content asChild aria-describedby={undefined}>
+    <AppDialog.Root open>
+    <AppDialog.Content asChild aria-describedby={undefined}>
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -11816,9 +11814,9 @@ function AccentOnboardingModal({
             <Palette className="h-5 w-5" />
           </div>
           <div>
-            <MemoryDialog.Title className="text-base font-bold text-foreground">
+            <AppDialog.Title className="text-base font-bold text-foreground">
               {t("Choose interface accent color")}
-            </MemoryDialog.Title>
+            </AppDialog.Title>
             <p className="text-xs text-muted-foreground">
               {t("Required once during account registration")}
             </p>
@@ -11872,8 +11870,8 @@ function AccentOnboardingModal({
         </button>
       </motion.form>
     </motion.div>
-    </MemoryDialog.Content>
-    </MemoryDialog.Root>
+    </AppDialog.Content>
+    </AppDialog.Root>
   );
 }
 
@@ -11881,7 +11879,7 @@ function ProfileModal({
   user,
   isGuest = false,
   usageUid = "guest",
-  initialTab = "settings",
+  initialTab,
   subscription = DEFAULT_FREE_SUBSCRIPTION,
   getToken,
   onSubscriptionChange,
@@ -11889,13 +11887,7 @@ function ProfileModal({
   onClose,
   onSignOut,
   nativeLayout = false,
-  onOpenDrawer,
-  onOpenAssistant,
-  onLanguageChange,
   onUpdate,
-  model,
-  onModelChange,
-  onAgentChange,
   onSaveCloudPrefs,
   newChatSetting,
   onRequestConfirm,
@@ -11903,7 +11895,7 @@ function ProfileModal({
   user: NonNullable<User>;
   isGuest?: boolean;
   usageUid?: string;
-  initialTab?: "settings" | "personalization" | "subscription" | "account";
+  initialTab: SettingsPage;
   subscription?: ClientSubscriptionState;
   getToken?: (forceRefresh?: boolean) => Promise<string>;
   onSubscriptionChange?: (next: ClientSubscriptionState) => void;
@@ -11911,13 +11903,7 @@ function ProfileModal({
   onClose: () => void;
   onSignOut: () => void;
   nativeLayout?: boolean;
-  onOpenDrawer?: () => void;
-  onOpenAssistant?: () => void;
-  onLanguageChange?: (lang: LangCode) => void;
   onUpdate?: (patch: Partial<NonNullable<User>>) => void;
-  model?: ModelId;
-  onModelChange?: (m: ModelId) => void;
-  onAgentChange?: (a: AgentId) => void;
   newChatSetting: React.ReactNode;
   onSaveCloudPrefs?: (patch: Record<string, any>) => void;
   onRequestConfirm?: (cfg: ConfirmDialogConfig) => void;
@@ -11925,21 +11911,17 @@ function ProfileModal({
   const t = useT();
   const lang = useLang();
   const { isPro: isProLimits } = usePromptLimits(usageUid);
-  const isProPlan = Boolean(subscription?.isPro || isProLimits);
-  const [activeTab, setActiveTab] = useState<"settings" | "personalization" | "subscription" | "account">(initialTab);
+  const isProPlan = Boolean(subscription.isPro || subscription.isUltra || isProLimits);
+  const [activeTab, setActiveTab] = useState<SettingsPage>(initialTab);
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
   const [accent, setAccent] = useAccent();
   const [customAccentHex, setCustomAccentHex] = useState(() => getStoredCustomAccentHex());
   const [theme, setTheme] = useTheme();
-  const [selectedModel, setSelectedModel] = useState<ModelId>(() => {
-    return (window.localStorage.getItem("igseek:model") as ModelId | null) ?? model ?? "instinct";
-  });
   const [styleInput, setStyleInput] = useState(() => window.localStorage.getItem("igseek:ai_style") || "");
   const [creativity, setCreativity] = useState(() => window.localStorage.getItem("igseek:ai_creativity") || "balance");
   const [lengthOpt, setLengthOpt] = useState(() => window.localStorage.getItem("igseek:ai_length") || "medium");
-  const [currentAgent, setCurrentAgent] = useState(() => window.localStorage.getItem("igseek:agent") || "universal");
   const [cloudSync, setCloudSync] = useState<CloudSyncState>(() => ({
     uid: null,
     status: "idle",
@@ -11952,10 +11934,8 @@ function ProfileModal({
   const isFirebaseCloudAccount = !isGuest && user.id !== GUEST_ID && !user.id.startsWith("local_");
 
   useEffect(() => {
-    return subscribeCloudSyncState((state) => {
-      setCloudSync(state);
-    });
-  }, []);
+    if (activeTab === "account") return subscribeCloudSyncState(setCloudSync);
+  }, [activeTab]);
 
   const handleManualCloudSync = async () => {
     if (!isFirebaseCloudAccount || manualSyncing) return;
@@ -11977,53 +11957,23 @@ function ProfileModal({
     }
   };
 
-  const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  const back = () => {
+    if (activeTab !== initialTab) setActiveTab(initialTab);
+    else onClose();
+  };
 
   const handleSave = () => {
-    window.localStorage.setItem("igseek:model", selectedModel);
-    onModelChange?.(selectedModel);
-    window.localStorage.setItem("igseek:ai_style", styleInput);
-    window.localStorage.setItem("igseek:ai_creativity", creativity);
-    window.localStorage.setItem("igseek:ai_length", lengthOpt);
-    window.localStorage.setItem("igseek:agent", currentAgent);
-    onAgentChange?.(currentAgent as AgentId);
-    if (!isGuest) {
-      onSaveCloudPrefs?.({
-        model: selectedModel,
-        agent: currentAgent,
-        ai_style: styleInput,
-        ai_creativity: creativity,
-        ai_length: lengthOpt,
-        theme,
-        accent,
-      });
-    }
+    const patch = { ai_style: styleInput, ai_creativity: creativity, ai_length: lengthOpt };
+    for (const [key, value] of Object.entries(patch)) window.localStorage.setItem("igseek:" + key, value);
+    if (!isGuest) onSaveCloudPrefs?.(patch);
     window.dispatchEvent(new Event("igseek:settings-save"));
     onClose();
   };
 
   const handleReset = () => {
-    setSelectedModel("instinct");
-    window.localStorage.setItem("igseek:model", "instinct");
-    onModelChange?.("instinct");
     setStyleInput("");
     setCreativity("balance");
     setLengthOpt("medium");
-    setCurrentAgent("universal");
-    onAgentChange?.("universal");
-    window.localStorage.removeItem("igseek:ai_style");
-    window.localStorage.removeItem("igseek:ai_creativity");
-    window.localStorage.removeItem("igseek:ai_length");
-    window.localStorage.setItem("igseek:agent", "universal");
-    if (!isGuest) {
-      onSaveCloudPrefs?.({
-        model: "instinct",
-        agent: "universal",
-        ai_style: "",
-        ai_creativity: "balance",
-        ai_length: "medium",
-      });
-    }
   };
 
   const handleAccountReset = () => {
@@ -12067,7 +12017,6 @@ function ProfileModal({
         canEditName={!isGuest && (!isFirebaseCloudAccount ||
           (verifiedUser?.uid === user.id && !verifiedUser.isAnonymous))}
         photoUrl={verifiedPhoto}
-        subscription={subscription}
         isCloudAccount={isFirebaseCloudAccount}
         sync={cloudSync}
         syncing={manualSyncing}
@@ -12075,7 +12024,6 @@ function ProfileModal({
         t={t}
         onClose={onClose}
         onSignOut={onSignOut}
-        onLanguageChange={onLanguageChange}
         onChangeName={onUpdate ? async (name) => {
           if (isFirebaseCloudAccount && subscriptionFirebaseAuth.currentUser?.uid !== user.id) {
             throw new Error(t("Sign in"));
@@ -12083,549 +12031,353 @@ function ProfileModal({
           await onUpdate({ name });
         } : undefined}
         onSync={() => void handleManualCloudSync()}
-        onOpenPlan={() => setActiveTab("subscription")}
-        onOpenAppearance={() => setActiveTab("personalization")}
         onReset={handleAccountReset}
         onSignIn={onRequestAuth}
       />
     );
   }
 
-  if (nativeLayout) {
-    if (activeTab === "subscription") {
-      return (
-        <main className="apk-settings-screen apk-settings-subscription">
-          <header className="apk-settings-header">
-            <button type="button" onClick={() => setActiveTab("settings")} aria-label={t("Back")} className="apk-settings-back"><ChevronLeft className="h-5 w-5" /></button>
-            <div className="min-w-0 flex-1"><h1>{t("Subscription")}</h1><p>IGseek Pro</p></div>
-          </header>
-          <div className="apk-settings-scroll">
-            <SubscriptionPanel
-              uid={user.id}
-              email={user.email}
-              isGuest={Boolean(isGuest)}
-              lang={lang}
-              t={t}
-              subscription={subscription}
-              getToken={getToken ?? (async () => "")}
-              onSubscriptionChange={(next) => onSubscriptionChange?.(next)}
-              onRequestAuth={onRequestAuth}
-            />
-          </div>
-        </main>
-      );
-    }
-
-    return (
-      <ApkSettingsScreen
-        newChatSetting={newChatSetting}
-        t={t}
-        lang={lang}
-        onLanguageChange={(next) => onLanguageChange?.(next)}
-        user={user}
-        isGuest={Boolean(isGuest)}
-        subscription={subscription ?? DEFAULT_FREE_SUBSCRIPTION}
-        sync={{
-          status: cloudSync.status,
-          lastSyncedAt: cloudSync.lastSyncedAt,
-          error: cloudSync.error,
-          counts: cloudSync.counts,
-        }}
-        onSync={() => void handleManualCloudSync()}
-        onSignOut={onSignOut}
-        onOpenPro={() => setActiveTab("subscription")}
-        theme={theme}
-        onThemeChange={(next) => setTheme(next)}
-        accent={accent}
-        onAccentChange={(next) => setAccent(next as AccentId)}
-        onOpenDrawer={() => onOpenDrawer?.()}
-        onClose={onClose}
-      >
-        <button type="button" onClick={onOpenAssistant} className="flex w-full items-center gap-3 rounded-xl border border-border p-3 text-left" data-testid="apk-open-assistant">
-          <Sparkles className="h-5 w-5 shrink-0 text-brand" />
-          <span><span className="block text-sm font-medium">{lang === "ru" ? "Помощник Pro" : "Pro Assistant"}</span><span className="block text-xs text-muted-foreground">{lang === "ru" ? "Брифинг · Inbox Zero · Автопилот" : "Briefing · Inbox Zero · Autopilot"}</span></span>
-        </button>
-        <div data-push-settings><PushNotificationSettingsSection /></div>
-      </ApkSettingsScreen>
-    );
-  }
-
+  const title = t({
+    responses: "Customize IGseek",
+    personalization: "Interface",
+    subscription: "Subscription",
+    notifications: "Notifications",
+  }[activeTab]);
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-4 overflow-y-auto"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 8 }}
-        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog" aria-label={t("Settings")}
-        className="ig-profile-panel glass-card relative w-full max-w-lg rounded-2xl border border-white/15 bg-surface/95 p-6 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto max-h-[90vh] flex flex-col"
-      >
-        <button
-          onClick={onClose}
-          className="glass-button absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground cursor-pointer z-10"
-          aria-label={t("Close")}
-        >
-          <X className="h-4 w-4" />
-        </button>
-
-        <div className="flex items-center gap-3 border-b border-border/70 pb-4 shrink-0 pr-8">
-          <div className="relative h-10 w-10 shrink-0 rounded-full bg-brand flex items-center justify-center text-xs font-bold text-primary-foreground shadow-md">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold truncate text-foreground">{user.name}</div>
-            <div className="text-[11px] text-muted-foreground truncate">{user.email || t("Guest")}</div>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-center border-b border-border/70 py-3 shrink-0">
-          <div className="ig-profile-modes">
-            <button
-              aria-pressed={activeTab === "settings"}
-              onClick={() => setActiveTab("settings")}
-              className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
-                activeTab === "settings" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t("AI Model")}
+    <AppDialog.Root open onOpenChange={open => { if (!open) back(); }}>
+      <AppDialog.Portal>
+        <AppDialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-md" />
+        <AppDialog.Content aria-describedby={undefined} data-settings-page={activeTab}
+          className={nativeLayout
+            ? "apk-settings-screen " + (activeTab === "subscription" ? "apk-settings-subscription" : "ig-settings-mobile")
+            : "ig-profile-panel glass-card fixed z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-white/15 bg-surface/95 p-6 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] max-h-[90dvh] flex flex-col"}>
+          <header className={nativeLayout ? "apk-settings-header" : "flex items-center gap-3 border-b border-border/70 pb-4 shrink-0"}>
+            <button type="button" onClick={back} aria-label={t("Back")}
+              className={nativeLayout ? "apk-settings-close" : "glass-button flex h-9 w-9 items-center justify-center rounded-xl"}>
+              <ChevronLeft className="h-5 w-5" />
             </button>
-            <button
-              aria-pressed={activeTab === "personalization"}
-              onClick={() => setActiveTab("personalization")}
-              className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
-                activeTab === "personalization" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t("Interface")}
-            </button>
-            <button
-              aria-pressed={activeTab === "subscription"}
-              onClick={() => setActiveTab("subscription")}
-              className={`flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate ${
-                activeTab === "subscription" ? "bg-foreground text-background font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t("Subscription")}
-            </button>
-            <button
-              aria-pressed={false}
-              onClick={() => setActiveTab("account")}
-              className="flex-1 rounded-lg py-1.5 px-1 text-center font-medium transition-colors cursor-pointer truncate text-muted-foreground hover:text-foreground"
-            >
-              {t("Account")}
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 flex-1 overflow-y-auto space-y-5 pr-1 text-xs">
-          {activeTab === "settings" ? (
-            <>
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-foreground flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-brand" />
-                  {t("AI settings & style")}
-                </span>
-                <button
-                  onClick={handleReset}
-                  className="text-xs text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
-                >
-                  {t("Reset")}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                <label className="font-medium text-foreground flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-brand" />
-                  {t("Language model")}
-                </label>
-                <p className="text-[11px] text-muted-foreground">
-                  {t("Choose the base language model for chatting and generation")}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {MODELS.map((m) => {
-                    const isSelected = selectedModel === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setSelectedModel(m.id)}
-                        className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between ${
-                          isSelected
-                            ? "border-brand bg-brand/15 text-brand shadow-sm ring-1 ring-brand/50 font-semibold"
-                            : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1 w-full">
-                          <span className="font-medium text-xs text-foreground truncate">{m.name}</span>
-                          {isSelected && <Check className="h-3.5 w-3.5 text-brand shrink-0" />}
-                        </div>
-                        <div className="flex items-center justify-between gap-1.5 mt-1.5">
-                          <span className="text-[10px] text-muted-foreground">{t(m.tag)}</span>
-                          <span
-                            className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${
-                              isProPlan
-                                ? "bg-brand/20 text-brand border border-brand/40"
-                                : "bg-foreground/10 text-muted-foreground"
-                            }`}
-                          >
-                            {isProPlan ? "Pro" : "Free"}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-medium text-foreground flex items-center justify-between gap-1.5">
-                  <span className="flex items-center gap-1.5">✍️ {t("Personality / communication style")}</span>
-                  {!isProPlan && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-brand/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand">
-                      <Crown className="h-2.5 w-2.5" /> PRO
-                    </span>
-                  )}
-                </label>
-                <p className="text-[11px] text-muted-foreground">
-                  {t("Describe how the AI should communicate — tone, manner, persona")}
-                </p>
-                <textarea
-                  value={styleInput}
-                  readOnly={!isProPlan}
-                  onClick={() => {
-                    if (!isProPlan) {
-                      toast.info(
-                        lang === "ru"
-                          ? "Свой стиль и системная роль ИИ доступны в IGseek Pro"
-                          : "Custom AI personality & style is an IGseek Pro feature",
-                      );
-                      setActiveTab("subscription");
-                    }
-                  }}
-                  onChange={(e) => {
-                    if (isProPlan) setStyleInput(e.target.value);
-                  }}
-                  placeholder={t("E.g.: reply like a cynical noir detective, always brief and sarcastic")}
-                  rows={3}
-                  className={`w-full rounded-xl border border-border/80 bg-surface-elevated/50 p-3 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-brand transition-colors resize-none ${!isProPlan ? "opacity-75 cursor-pointer" : ""}`}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="font-medium text-foreground flex items-center justify-between gap-1.5">
-                  <span className="flex items-center gap-1.5">{t("Creativity")}</span>
-                  {!isProPlan && (
-                    <span className="text-[10px] font-semibold text-brand">PRO</span>
-                  )}
-                </label>
-                <p className="text-[11px] text-muted-foreground">{t("Precision vs. unpredictability of answers")}</p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: "exact", label: t("Exact"), pro: true },
-                    { id: "balance", label: `⚖️ ${t("Balance")}`, pro: false },
-                    { id: "vivid", label: t("Vivid"), pro: true },
-                    { id: "chaos", label: t("Chaos"), pro: true },
-                  ].map((item) => {
-                    const locked = item.pro && !isProPlan;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          if (locked) {
-                            toast.info(
-                              lang === "ru"
-                                ? "Тонкая настройка креативности ИИ доступна в IGseek Pro"
-                                : "Custom AI creativity presets are available in IGseek Pro",
-                            );
-                            setActiveTab("subscription");
-                            return;
-                          }
-                          setCreativity(item.id);
-                        }}
-                        className={`rounded-xl border p-2.5 text-center font-medium transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                          creativity === item.id
-                            ? "border-brand bg-brand/15 text-brand shadow-sm"
-                            : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        {locked && <Lock className="h-3 w-3 opacity-60 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="font-medium text-foreground flex items-center justify-between gap-1.5">
-                  <span className="flex items-center gap-1.5">{t("Response length")}</span>
-                  {!isProPlan && (
-                    <span className="text-[10px] font-semibold text-brand">PRO</span>
-                  )}
-                </label>
-                <p className="text-[11px] text-muted-foreground">{t("How much the AI writes per message")}</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { id: "short", label: `⚡ ${t("Short")}`, hint: t("~1-3 sentences"), pro: true },
-                    { id: "medium", label: t("Medium"), hint: t("~1 paragraph"), pro: false },
-                    { id: "long", label: t("Long"), hint: t("detailed"), pro: true },
-                    { id: "unlimited", label: `∞ ${t("Unlimited")}`, hint: t("full longform"), pro: true },
-                  ].map((item) => {
-                    const locked = item.pro && !isProPlan;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          if (locked) {
-                            toast.info(
-                              lang === "ru"
-                                ? "Выбор длины ответов доступен в IGseek Pro"
-                                : "Custom response length modes are available in IGseek Pro",
-                            );
-                            setActiveTab("subscription");
-                            return;
-                          }
-                          setLengthOpt(item.id);
-                        }}
-                        className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-                          lengthOpt === item.id
-                            ? "border-brand bg-brand/15 text-brand shadow-sm"
-                            : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <div className="font-medium flex items-center justify-between gap-1">
-                          <span>{item.label}</span>
-                          {locked && <Lock className="h-3 w-3 opacity-60 shrink-0" />}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground mt-0.5">{item.hint}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="font-medium text-foreground flex items-center gap-1.5">
-                  {t("Mode / Agent")}
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {[
-                    { id: "universal", name: t("Universal"), desc: t("Direct, witty, versatile"), pro: false },
-                    { id: "mentor", name: t("Learning"), desc: t("Explains & takes structured notes"), pro: false },
-                    { id: "psy", name: t("Psychologist"), desc: t("Brutal honesty, no sugarcoating"), pro: false },
-                    { id: "coder", name: t("Code"), desc: t("Programming, debugging"), pro: true },
-                    { id: "hacker", name: t("Hacker"), desc: t("Cybersecurity, OSINT, deeply technical"), pro: true },
-                  ].map((agentItem) => {
-                    const locked = agentItem.pro && !isProPlan;
-                    return (
-                      <button
-                        key={agentItem.id}
-                        type="button"
-                        onClick={() => {
-                          if (locked) {
-                            toast.info(
-                              lang === "ru"
-                                ? `Спецагент «${agentItem.name}» доступен в IGseek Pro`
-                                : `${agentItem.name} Pro agent is available in IGseek Pro`,
-                            );
-                            setActiveTab("subscription");
-                            return;
-                          }
-                          setCurrentAgent(agentItem.id as any);
-                        }}
-                        className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-                          currentAgent === agentItem.id
-                            ? "border-brand bg-brand/15 text-brand shadow-sm"
-                            : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <div className="font-medium flex items-center justify-between gap-1">
-                          <span>{agentItem.name}</span>
-                          {locked && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-brand/15 px-1.5 py-0.5 text-[9px] font-bold text-brand">
-                              <Lock className="h-2.5 w-2.5" /> PRO
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground truncate">{agentItem.desc}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div data-push-settings><PushNotificationSettingsSection /></div>
-            </>
-          ) : activeTab === "personalization" ? (
-            <div className="rounded-2xl border border-border/70 bg-surface-elevated/40 p-4 sm:p-5 space-y-5 shadow-sm">
-              <div className="flex items-center justify-between pb-1 border-b border-border/50">
-                <span className="font-semibold text-sm text-foreground flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-brand" />
-                  {t("Interface & appearance")}
-                </span>
-                <button
-                  onClick={() => setAccent("default")}
-                  className="text-xs text-muted-foreground hover:text-destructive transition-colors cursor-pointer px-2 py-1 rounded-md hover:bg-destructive/10"
-                >
-                  {t("Reset accent")}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                <label className="font-medium text-foreground flex items-center gap-1.5">
-                  {t("Interface theme")}
-                </label>
-                <div className="grid grid-cols-2 gap-2.5">
+            <AppDialog.Title asChild><h1 className="min-w-0 flex-1 text-base font-semibold">{title}</h1></AppDialog.Title>
+          </header>
+          <div key={activeTab} className={nativeLayout ? "apk-settings-scroll text-xs space-y-5" : "mt-4 flex-1 overflow-y-auto space-y-5 pr-1 text-xs"}>
+            {activeTab === "responses" ? (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-sm text-foreground flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-brand" />
+                    {t("AI settings & style")}
+                  </span>
                   <button
-                    type="button"
-                    onClick={() => setTheme("dark")}
-                    className={`rounded-xl border p-2.5 flex items-center justify-center gap-2 font-medium transition-all cursor-pointer ${
-                      theme === "dark"
-                        ? "border-brand bg-brand/15 text-brand shadow-sm"
-                        : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                    }`}
+                    onClick={handleReset}
+                    className="text-xs text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
                   >
-                    <Moon className="h-4 w-4" /> {t("Dark")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTheme("light")}
-                    className={`rounded-xl border p-2.5 flex items-center justify-center gap-2 font-medium transition-all cursor-pointer ${
-                      theme === "light"
-                        ? "border-[#18181b] bg-[#18181b]/15 text-[#18181b] dark:border-white dark:bg-white/15 dark:text-white shadow-sm"
-                        : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <Sun className="h-4 w-4" /> {t("Light")}
+                    {t("Reset")}
                   </button>
                 </div>
-              </div>
 
-              {newChatSetting}
-
-              <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
-
-              <div className="rounded-2xl border border-border/80 bg-surface-elevated/50 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Palette className="h-3.5 w-3.5 text-brand" />
-                    <span className="text-xs font-semibold text-foreground">
-                      {lang === "ru" ? "Акцентный цвет" : "Accent color"}
-                    </span>
-                  </div>
-                  <span
-                    className="h-3.5 w-3.5 rounded-full border border-border shadow-sm"
-                    style={{ background: "var(--brand)" }}
+                <div className="space-y-1.5">
+                  <label className="font-medium text-foreground flex items-center justify-between gap-1.5">
+                    <span className="flex items-center gap-1.5">✍️ {t("Personality / communication style")}</span>
+                    {!isProPlan && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-brand/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand">
+                        <Crown className="h-2.5 w-2.5" /> PRO
+                      </span>
+                    )}
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("Describe how the AI should communicate — tone, manner, persona")}
+                  </p>
+                  <textarea
+                    value={styleInput}
+                    readOnly={!isProPlan}
+                    onClick={() => {
+                      if (!isProPlan) {
+                        toast.info(
+                          lang === "ru"
+                            ? "Свой стиль и системная роль ИИ доступны в IGseek Pro"
+                            : "Custom AI personality & style is an IGseek Pro feature",
+                        );
+                        setActiveTab("subscription");
+                      }
+                    }}
+                    onChange={(e) => {
+                      if (isProPlan) setStyleInput(e.target.value);
+                    }}
+                    placeholder={t("E.g.: reply like a cynical noir detective, always brief and sarcastic")}
+                    rows={3}
+                    className={`w-full rounded-xl border border-border/80 bg-surface-elevated/50 p-3 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-brand transition-colors resize-none ${!isProPlan ? "opacity-75 cursor-pointer" : ""}`}
                   />
                 </div>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  {lang === "ru"
-                    ? "Сама тема остаётся чисто белой или чёрной — меняется только акцентный цвет элементов и шейдера."
-                    : "The base theme stays pure white or black — only UI accents and shader tint change."}
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {ACCENT_PRESETS.map((preset) => {
-                    const isSelected = accent === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          setAccent(preset.id);
-                          applyAccent(preset.id, theme);
-                        }}
-                        className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 text-left transition-all cursor-pointer ${
-                          isSelected
-                            ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground font-semibold ring-1 ring-[var(--brand-border)]"
-                            : "border-border/70 bg-surface hover:bg-surface-elevated text-muted-foreground hover:text-foreground"
+
+                <div className="space-y-2">
+                  <label className="font-medium text-foreground flex items-center justify-between gap-1.5">
+                    <span className="flex items-center gap-1.5">{t("Creativity")}</span>
+                    {!isProPlan && (
+                      <span className="text-[10px] font-semibold text-brand">PRO</span>
+                    )}
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">{t("Precision vs. unpredictability of answers")}</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { id: "exact", label: t("Exact"), pro: true },
+                      { id: "balance", label: `⚖️ ${t("Balance")}`, pro: false },
+                      { id: "vivid", label: t("Vivid"), pro: true },
+                      { id: "chaos", label: t("Chaos"), pro: true },
+                    ].map((item) => {
+                      const locked = item.pro && !isProPlan;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (locked) {
+                              toast.info(
+                                lang === "ru"
+                                  ? "Тонкая настройка креативности ИИ доступна в IGseek Pro"
+                                  : "Custom AI creativity presets are available in IGseek Pro",
+                              );
+                              setActiveTab("subscription");
+                              return;
+                            }
+                            setCreativity(item.id);
+                          }}
+                          className={`rounded-xl border p-2.5 text-center font-medium transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                            creativity === item.id
+                              ? "border-brand bg-brand/15 text-brand shadow-sm"
+                              : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <span>{item.label}</span>
+                          {locked && <Lock className="h-3 w-3 opacity-60 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="font-medium text-foreground flex items-center justify-between gap-1.5">
+                    <span className="flex items-center gap-1.5">{t("Response length")}</span>
+                    {!isProPlan && (
+                      <span className="text-[10px] font-semibold text-brand">PRO</span>
+                    )}
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">{t("How much the AI writes per message")}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: "short", label: `⚡ ${t("Short")}`, hint: t("~1-3 sentences"), pro: true },
+                      { id: "medium", label: t("Medium"), hint: t("~1 paragraph"), pro: false },
+                      { id: "long", label: t("Long"), hint: t("detailed"), pro: true },
+                      { id: "unlimited", label: `∞ ${t("Unlimited")}`, hint: t("full longform"), pro: true },
+                    ].map((item) => {
+                      const locked = item.pro && !isProPlan;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (locked) {
+                              toast.info(
+                                lang === "ru"
+                                  ? "Выбор длины ответов доступен в IGseek Pro"
+                                  : "Custom response length modes are available in IGseek Pro",
+                              );
+                              setActiveTab("subscription");
+                              return;
+                            }
+                            setLengthOpt(item.id);
+                          }}
+                          className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                            lengthOpt === item.id
+                              ? "border-brand bg-brand/15 text-brand shadow-sm"
+                              : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <div className="font-medium flex items-center justify-between gap-1">
+                            <span>{item.label}</span>
+                            {locked && <Lock className="h-3 w-3 opacity-60 shrink-0" />}
+                          </div>
+                          <div className="text-[10px] text-muted-foreground mt-0.5">{item.hint}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            ) : activeTab === "notifications" ? (
+              <div data-push-settings><PushNotificationSettingsSection /></div>
+            ) : activeTab === "personalization" && nativeLayout ? (
+              <ApkSettingsScreen
+                newChatSetting={newChatSetting}
+                t={t}
+                lang={lang}
+                ownerId={isGuest ? null : user.id}
+                theme={theme}
+                onThemeChange={setTheme}
+                accent={accent}
+                onAccentChange={(next) => setAccent(next as AccentId)}
+              />
+            ) : activeTab === "personalization" ? (
+              <div className="rounded-2xl border border-border/70 bg-surface-elevated/40 p-4 sm:p-5 space-y-5 shadow-sm">
+                <div className="flex items-center justify-between pb-1 border-b border-border/50">
+                  <span className="font-semibold text-sm text-foreground flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-brand" />
+                    {t("Interface & appearance")}
+                  </span>
+                  <button
+                    onClick={() => setAccent("default")}
+                    className="text-xs text-muted-foreground hover:text-destructive transition-colors cursor-pointer px-2 py-1 rounded-md hover:bg-destructive/10"
+                  >
+                    {t("Reset accent")}
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="font-medium text-foreground flex items-center gap-1.5">
+                    {t("Interface theme")}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setTheme("dark")}
+                      className={`rounded-xl border p-2.5 flex items-center justify-center gap-2 font-medium transition-all cursor-pointer ${
+                        theme === "dark"
+                          ? "border-brand bg-brand/15 text-brand shadow-sm"
+                          : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Moon className="h-4 w-4" /> {t("Dark")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme("light")}
+                      className={`rounded-xl border p-2.5 flex items-center justify-center gap-2 font-medium transition-all cursor-pointer ${
+                        theme === "light"
+                          ? "border-[#18181b] bg-[#18181b]/15 text-[#18181b] dark:border-white dark:bg-white/15 dark:text-white shadow-sm"
+                          : "border-border/70 bg-surface-elevated/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Sun className="h-4 w-4" /> {t("Light")}
+                    </button>
+                  </div>
+                </div>
+
+                {newChatSetting}
+
+                <AssistantAppearanceSetting ownerId={isGuest ? null : user.id} lang={lang} />
+
+                <div className="rounded-2xl border border-border/80 bg-surface-elevated/50 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Palette className="h-3.5 w-3.5 text-brand" />
+                      <span className="text-xs font-semibold text-foreground">
+                        {lang === "ru" ? "Акцентный цвет" : "Accent color"}
+                      </span>
+                    </div>
+                    <span
+                      className="h-3.5 w-3.5 rounded-full border border-border shadow-sm"
+                      style={{ background: "var(--brand)" }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    {lang === "ru"
+                      ? "Сама тема остаётся чисто белой или чёрной — меняется только акцентный цвет элементов и шейдера."
+                      : "The base theme stays pure white or black — only UI accents and shader tint change."}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {ACCENT_PRESETS.map((preset) => {
+                      const isSelected = accent === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setAccent(preset.id);
+                            applyAccent(preset.id, theme);
+                          }}
+                          className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 text-left transition-all cursor-pointer ${
+                            isSelected
+                              ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground font-semibold ring-1 ring-[var(--brand-border)]"
+                              : "border-border/70 bg-surface hover:bg-surface-elevated text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <span
+                            className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-black/15 dark:border-white/25"
+                            style={{ background: preset.swatch }}
+                          >
+                            {isSelected && <Check className="h-3 w-3 text-white drop-shadow" />}
+                          </span>
+                          <span className="text-[11px] truncate">{t(preset.name)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+                    <span className="text-[11px] font-medium text-foreground">
+                      {lang === "ru" ? "Свой цвет акцента" : "Custom accent color"}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <label
+                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-all ${
+                          accent === "custom"
+                            ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground ring-1 ring-[var(--brand-border)]"
+                            : "border-border bg-surface hover:bg-surface-elevated text-muted-foreground hover:text-foreground"
                         }`}
                       >
                         <span
-                          className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-black/15 dark:border-white/25"
-                          style={{ background: preset.swatch }}
-                        >
-                          {isSelected && <Check className="h-3 w-3 text-white drop-shadow" />}
-                        </span>
-                        <span className="text-[11px] truncate">{t(preset.name)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
-                  <span className="text-[11px] font-medium text-foreground">
-                    {lang === "ru" ? "Свой цвет акцента" : "Custom accent color"}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <label
-                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-all ${
-                        accent === "custom"
-                          ? "border-[var(--brand)] bg-[var(--brand-soft)] text-foreground ring-1 ring-[var(--brand-border)]"
-                          : "border-border bg-surface hover:bg-surface-elevated text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      <span
-                        className="h-4 w-4 rounded-full border border-black/15 dark:border-white/25 shrink-0"
-                        style={{ backgroundColor: customAccentHex }}
-                      />
-                      <span className="font-mono uppercase text-[10px]">{customAccentHex}</span>
-                      <input
-                        type="color"
-                        value={customAccentHex}
-                        aria-label={lang === "ru" ? "Выбрать свой цвет акцента" : "Pick custom accent color"}
-                        onChange={(e) => {
-                          const nextHex = e.target.value;
-                          setCustomAccentHex(nextHex);
-                          applyCustomAccentHex(nextHex, theme);
-                          setAccent("custom");
-                        }}
-                        className="sr-only"
-                      />
-                    </label>
+                          className="h-4 w-4 rounded-full border border-black/15 dark:border-white/25 shrink-0"
+                          style={{ backgroundColor: customAccentHex }}
+                        />
+                        <span className="font-mono uppercase text-[10px]">{customAccentHex}</span>
+                        <input
+                          type="color"
+                          value={customAccentHex}
+                          aria-label={lang === "ru" ? "Выбрать свой цвет акцента" : "Pick custom accent color"}
+                          onChange={(e) => {
+                            const nextHex = e.target.value;
+                            setCustomAccentHex(nextHex);
+                            applyCustomAccentHex(nextHex, theme);
+                            setAccent("custom");
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
                   </div>
                 </div>
               </div>
+            ) : activeTab === "subscription" ? (
+              <SubscriptionPanel
+                uid={user.id}
+                email={user.email}
+                isGuest={Boolean(isGuest)}
+                lang={lang}
+                t={t}
+                subscription={subscription}
+                getToken={getToken ?? (async () => "")}
+                onSubscriptionChange={(next) => onSubscriptionChange?.(next)}
+                onRequestAuth={onRequestAuth}
+              />
+            ) : null}
+          </div>
+          {activeTab === "responses" && (
+            <div className="mt-5 mx-4 mb-4 flex items-center justify-end gap-3 border-t border-border/70 pt-4 shrink-0">
+              <button
+                onClick={onClose}
+                className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              >
+                {t("Cancel")}
+              </button>
+              <button
+                onClick={handleSave}
+                className="rounded-xl bg-foreground text-background dark:bg-brand dark:text-primary-foreground hover:opacity-90 px-5 py-2 text-xs font-bold transition-all shadow-md cursor-pointer"
+              >
+                {t("Save")}
+              </button>
             </div>
-          ) : activeTab === "subscription" ? (
-            <SubscriptionPanel
-              uid={user.id}
-              email={user.email}
-              isGuest={Boolean(isGuest)}
-              lang={lang}
-              t={t}
-              subscription={subscription}
-              getToken={getToken ?? (async () => "")}
-              onSubscriptionChange={(next) => onSubscriptionChange?.(next)}
-              onRequestAuth={onRequestAuth}
-            />
-          ) : null}
-        </div>
-
-        <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4 shrink-0">
-          <button
-            onClick={onClose}
-            className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-          >
-            {t("Cancel")}
-          </button>
-          <button
-            onClick={handleSave}
-            className="rounded-xl bg-foreground text-background dark:bg-brand dark:text-primary-foreground hover:opacity-90 px-5 py-2 text-xs font-bold transition-all shadow-md cursor-pointer"
-          >
-            {t("Save")}
-          </button>
-        </div>
-      </motion.div>
-    </motion.div>
+          )}
+        </AppDialog.Content>
+      </AppDialog.Portal>
+    </AppDialog.Root>
   );
 }
 
@@ -13181,15 +12933,15 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
   );
 
   return (
-    <MemoryDialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
-    <MemoryDialog.Portal>
+    <AppDialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <AppDialog.Portal>
     <motion.div
       className="ig-memory-frame fixed inset-0 z-[70] flex items-center justify-center bg-black/55 backdrop-blur-sm p-2 sm:p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
     >
-      <MemoryDialog.Content asChild aria-describedby={undefined} onCloseAutoFocus={event => {
+      <AppDialog.Content asChild aria-describedby={undefined} onCloseAutoFocus={event => {
         const target = opener?.isConnected && opener !== document.body ? opener :
           document.querySelector<HTMLElement>(".seek-head button");
         if (target) { event.preventDefault(); target.focus({preventScroll: true}); }
@@ -13213,7 +12965,7 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
                 <NotebookText className="h-4 w-4" />
               </div>
               <div>
-                <MemoryDialog.Title className="text-sm font-semibold tracking-tight leading-none text-foreground">{t("Memory")}</MemoryDialog.Title>
+                <AppDialog.Title className="text-sm font-semibold tracking-tight leading-none text-foreground">{t("Memory")}</AppDialog.Title>
                 <div className="mt-1 text-[11px] font-mono text-muted-foreground tabular-nums">
                   {items.length} {t("entries")}
                 </div>
@@ -13589,9 +13341,9 @@ function MemoryModal({ onClose, lang: _lang }: { onClose: () => void; lang: Lang
           </div>
         </div>
       </motion.div>
-      </MemoryDialog.Content>
+      </AppDialog.Content>
     </motion.div>
-    </MemoryDialog.Portal>
-    </MemoryDialog.Root>
+    </AppDialog.Portal>
+    </AppDialog.Root>
   );
 }

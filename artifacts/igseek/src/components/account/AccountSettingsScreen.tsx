@@ -1,14 +1,12 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  ArrowUpRight, Check, ChevronRight, Cloud, Globe, Headphones,
-  LogOut, RefreshCw, ShieldCheck, Sparkles, UserRound, Palette,
+  ArrowUpRight, Check, ChevronRight, Cloud, ChevronLeft, Headphones,
+  LogOut, RefreshCw, ShieldCheck, Sparkles, UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { IgseekMark } from "@/components/auth/IgseekMark";
 import { localeFor, type LangCode } from "@/lib/i18n";
-import type { ClientSubscriptionState } from "@/lib/subscription-client";
-import { isLifetimeTerm } from "@/lib/subscription-term";
 import type { CloudSyncState } from "@/lib/cloud-sync";
 import "./account-screen.css";
 import {CreatorAccountEntry} from "@/components/creator/CreatorAccountEntry";
@@ -21,7 +19,6 @@ interface AccountSettingsScreenProps {
   isGuest: boolean;
   canEditName: boolean;
   photoUrl?: string | null;
-  subscription: ClientSubscriptionState;
   isCloudAccount: boolean;
   sync: CloudSyncState;
   syncing: boolean;
@@ -29,46 +26,35 @@ interface AccountSettingsScreenProps {
   t: (key: string) => string;
   onClose: () => void;
   onSignOut: () => void;
-  onLanguageChange?: (lang: LangCode) => void;
   onChangeName?: (name: string) => Promise<unknown> | unknown;
   onSync: () => void;
-  onOpenPlan: () => void;
-  onOpenAppearance: () => void;
   onReset: () => void;
   onSignIn?: () => void;
 }
 
-const languages: Record<LangCode, string> = {
-  ru: "Русский", en: "English", es: "Español", fr: "Français", ar: "العربية",
-};
 const copy = {
   ru: {
-    title: "Настройки аккаунта", editName: "Изменить имя", currentPlan: "Текущий тариф",
-    changePlan: "Сменить тариф",
+    title: "Настройки аккаунта", editName: "Изменить имя",
     support: "Поддержка",
     invalidName: "Введите имя от 1 до 80 символов.", editError: "Не удалось изменить имя. Попробуйте ещё раз.",
   },
   en: {
-    title: "Account settings", editName: "Change name", currentPlan: "Current plan",
-    changePlan: "Change plan",
+    title: "Account settings", editName: "Change name",
     support: "Support",
     invalidName: "Enter a name between 1 and 80 characters.", editError: "Could not change your name. Try again.",
   },
   es: {
-    title: "Configuración de cuenta", editName: "Cambiar nombre", currentPlan: "Plan actual",
-    changePlan: "Cambiar plan",
+    title: "Configuración de cuenta", editName: "Cambiar nombre",
     support: "Soporte",
     invalidName: "Introduce un nombre de 1 a 80 caracteres.", editError: "No se pudo cambiar el nombre. Inténtalo otra vez.",
   },
   fr: {
-    title: "Paramètres du compte", editName: "Modifier le nom", currentPlan: "Forfait actuel",
-    changePlan: "Changer de forfait",
+    title: "Paramètres du compte", editName: "Modifier le nom",
     support: "Assistance",
     invalidName: "Saisissez un nom de 1 à 80 caractères.", editError: "Impossible de modifier le nom. Réessayez.",
   },
   ar: {
-    title: "إعدادات الحساب", editName: "تغيير الاسم", currentPlan: "الخطة الحالية",
-    changePlan: "تغيير الخطة",
+    title: "إعدادات الحساب", editName: "تغيير الاسم",
     support: "الدعم",
     invalidName: "أدخل اسمًا من 1 إلى 80 حرفًا.", editError: "تعذر تغيير الاسم. حاول مجددًا.",
   },
@@ -106,9 +92,9 @@ function Disclosure({ children, id }: { children: ReactNode; id: string }) {
 }
 
 export function AccountSettingsScreen({
-  user, isGuest, canEditName, photoUrl, subscription, isCloudAccount, sync, syncing,
-  lang, t, onClose, onSignOut, onLanguageChange,
-  onChangeName, onSync, onOpenPlan, onOpenAppearance, onReset, onSignIn,
+  user, isGuest, canEditName, photoUrl, isCloudAccount, sync, syncing,
+  lang, t, onClose, onSignOut,
+  onChangeName, onSync, onReset, onSignIn,
 }: AccountSettingsScreenProps) {
   const [copiedId,setCopiedId]=useState("");
   const ownerIdentity=useOwnerIdentity(user.id,!isGuest&&isCloudAccount);
@@ -121,8 +107,6 @@ export function AccountSettingsScreen({
   const [nameError, setNameError] = useState("");
   const nameInput = useRef<HTMLInputElement | null>(null);
   const id = useId();
-  const isPaid = subscription.isPro || subscription.isUltra;
-  const plan = subscription.isUltra ? "IGseek Ultra" : isPaid ? "IGseek Pro" : "IGseek Free";
   const memberSince = Number.isFinite(Date.parse(user.since)) && !isGuest
     ? new Date(user.since).toLocaleDateString(localeFor(lang), { year: "numeric", month: "long" })
     : null;
@@ -159,16 +143,9 @@ export function AccountSettingsScreen({
           <div className="ig-account-ref-container" data-testid="account-redesign">
             <header className="ig-account-ref-header">
               <button type="button" className="ig-account-ref-brand" aria-label={t("Back") + " · IGseek AI"} onClick={onClose}>
-                <IgseekMark /><span>IGseek AI</span>
+                <ChevronLeft size={18} aria-hidden="true" /><IgseekMark /><span>IGseek AI</span>
               </button>
               <div className="ig-account-ref-header-actions">
-                {onLanguageChange && <label className="ig-account-ref-language">
-                  <Globe size={18} aria-hidden="true" />
-                  <span aria-hidden="true">{lang.toUpperCase()}</span>
-                  <select value={lang} aria-label={t("Language")} onChange={(e) => onLanguageChange(e.target.value as LangCode)}>
-                    {(Object.keys(languages) as LangCode[]).map((code) => <option key={code} value={code}>{languages[code]}</option>)}
-                  </select>
-                </label>}
                 <button className="ig-account-ref-primary" type="button" onClick={onSignOut}>
                   <span>{lang === "ru" ? "Выйти" : t("Sign out")}</span><LogOut size={20} aria-hidden="true" />
                 </button>
@@ -232,31 +209,15 @@ export function AccountSettingsScreen({
                     <ul>{["Multi-model AI chat and reasoning", "Specialized agents and experts", "Code generation and interactive artifacts", "Semantic memory and web search"].map((item) =>
                       <li key={item}><Check size={16} aria-hidden="true" />{t(item)}</li>)}</ul>
                   </Disclosure>}
-                  <AccountRow icon={Palette} label={t("Interface")} onClick={onOpenAppearance} />
                   <AccountRow icon={ShieldCheck} label={t("Reset app data")} onClick={onReset} />
                 </div>
                 {!isGuest && <footer className="ig-account-ref-member">
-                  <button type="button" className="select-text break-all text-start" title={lang==="ru"?"Скопировать ID":"Copy ID"}
+                  <button type="button" className="select-text text-start" title={lang==="ru"?"Скопировать ID":"Copy ID"}
                     onClick={()=>void navigator.clipboard?.writeText(user.id).then(()=>setCopiedId(user.id)).catch(()=>{})}>
-                    ID <bdi>{user.id}</bdi> · {copiedId===user.id?(lang==="ru"?"Скопировано":"Copied"):(lang==="ru"?"Копировать":"Copy")}
+                    ID <bdi className="break-all">{user.id}</bdi>{" "}<span className="whitespace-nowrap">{copiedId===user.id?(lang==="ru"?"Скопировано":"Copied"):(lang==="ru"?"Копировать":"Copy")}</span>
                   </button>
                   {memberSince && <span>{t("Member since")} {memberSince}</span>}
                 </footer>}
-              </section>
-              <section className="ig-account-ref-right" aria-label={t("Subscription")}>
-                <div className="ig-account-ref-plan">
-                  <img className="ig-account-ref-knot" src="/redesign/hero-knot.webp" alt="" aria-hidden="true" />
-                  <div>
-                    <h2>{plan}</h2>
-                    <p>{c.currentPlan}{isPaid && subscription.expiresAt && !isLifetimeTerm(subscription)
-                      ? " · " + new Date(subscription.expiresAt).toLocaleDateString(localeFor(lang), { day: "numeric", month: "short", year: "numeric" })
-                      : ""}</p>
-                  </div>
-                  <button type="button" className="ig-account-ref-primary" onClick={onOpenPlan}>
-                    {c.changePlan}<ArrowUpRight size={19} aria-hidden="true" />
-                  </button>
-                </div>
-
               </section>
             </div>
             <footer className="ig-account-ref-footer">

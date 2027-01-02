@@ -53,14 +53,13 @@ try {
    else {await page.locator("[data-workspace-menu]").first().click();await page.locator(".seek-drawer .seek-config").click();}
    await page.locator(".seek-settings button").filter({hasText:"Аккаунт"}).first().click();
    const screen=page.locator("[data-testid=account-redesign]");await screen.waitFor();
-   await page.waitForFunction(()=>document.querySelector(".ig-account-ref-knot")?.complete && document.querySelector(".ig-account-ref-knot")?.naturalWidth>0);
    await page.evaluate(()=>document.fonts.ready);
    assert.ok(await screen.locator(".ig-account-ref-name").textContent()==="Review");
    assert.equal(await screen.locator(".ig-account-ref-identity p").textContent(),"review@example.invalid");
-   assert.equal(await screen.locator(".ig-account-ref-plan h2").textContent(),"IGseek Free");
+   assert.equal(await screen.locator(".ig-account-ref-plan,select").count(),0);
+   assert.equal(await screen.getByText("Интерфейс",{exact:true}).count(),0);
    assert.equal(await screen.locator(".ig-account-ref-quota,.ig-account-ref-meter,.ig-account-ref-quota-status").count(),0);
    assert.equal(await screen.getByText("Лимит генераций изображений",{exact:true}).count(),0);
-   assert.equal(await screen.locator(".ig-account-ref-right>.ig-account-ref-plan").count(),1);
    assert.ok(await page.locator(".ig-account-ref").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    if(theme==="dark") assert.equal(await page.locator(".ig-account-ref").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(0, 0, 0)");
    assert.ok(await screen.locator(".ig-account-ref-header").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -84,7 +83,9 @@ try {
     await confirm.getByRole("button",{name:"Отменить",exact:true}).click();
     await confirm.waitFor({state:"hidden"});
    }
-   await screen.getByRole("button",{name:"Сменить тариф",exact:true}).click();
+   await screen.locator(".ig-account-ref-brand").click();
+   const index=page.locator(".seek-settings");
+   await index.getByText("IGseek Free",{exact:true}).click();
    await page.locator(".ig-plan-panel").waitFor();
    const panel=page.locator(".ig-plan-panel");
    const planSummaries=panel.locator("details.ig-tier > summary");
@@ -92,7 +93,12 @@ try {
    await panel.getByText("5 генераций и правок фото за 2 часа",{exact:true}).waitFor();
    await panel.getByText(/5 генераций и правок на продвинутой модели за 2 часа.*Pollinations/).waitFor();
    await panel.getByText(/Продвинутая генерация и правки фото без лимита IGseek/).waitFor();
-   await page.locator(".ig-profile-modes button").filter({hasText:"Аккаунт"}).click();
+   await page.keyboard.press("Escape");
+   await index.getByText("Уведомления",{exact:true}).click();
+   await page.locator('[data-settings-page="notifications"] [data-push-settings]').waitFor();
+   assert.equal(await page.locator('[data-settings-page] textarea').count(),0);
+   await page.evaluate(()=>window.dispatchEvent(new Event("igseek:settings-back",{cancelable:true})));
+   await index.getByText("Аккаунт",{exact:true}).click();
    await screen.waitFor();
    await page.keyboard.press("Escape");
    await screen.waitFor({state:"hidden"});

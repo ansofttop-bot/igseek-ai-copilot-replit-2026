@@ -4,11 +4,10 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Zap, Star, X, type LucideIcon } from "lucide-react";
 
 type Action = { icon: LucideIcon; id: string; label: string; run: () => void };
-type Props = { uid: string; t: (key: string) => string; actions: Action[] };
+type Props = { uid: string; t: (key: string) => string; actions: Action[]; open: boolean; setOpen: (open: boolean) => void };
 
-export function WorkspaceShortcuts({ uid, t, actions }: Props) {
+export function WorkspaceShortcuts({ uid, t, actions, open, setOpen }: Props) {
   const key = "igseek:workspace-shortcuts:" + uid;
-  const [open, setOpen] = useState(false);
   const [favorite, setFavorite] = useState(() => { try { return localStorage.getItem(key + ":favorite") || ""; } catch { return ""; } });
   const [guide, setGuide] = useState(() => { try { return localStorage.getItem(key + ":guide") !== "seen"; } catch { return true; } });
   const trigger = useRef<HTMLButtonElement>(null);
@@ -17,13 +16,13 @@ export function WorkspaceShortcuts({ uid, t, actions }: Props) {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "k" || e.defaultPrevented || e.repeat) return;
       if (!open && document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
-      setOpen((prev) => !prev);
+      setOpen(!open);
     };
     const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
     window.addEventListener("igseek:open-quick-actions", onOpen);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("igseek:open-quick-actions", onOpen); };
-  }, [open]);
+  }, [open, setOpen]);
   function pin(id: string) {
     setFavorite(id);
     try { localStorage.setItem(key + ":favorite", id); } catch {}
