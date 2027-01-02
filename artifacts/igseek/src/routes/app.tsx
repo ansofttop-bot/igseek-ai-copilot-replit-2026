@@ -99,7 +99,8 @@ import { creatorRequest, CreatorRequestError, isCurrentCreatorOwner } from "@/co
 import { origin14ToolActions } from "@/components/workspace/origin14-tool-actions";
 import { verifiedOriginToolBadge } from "@/lib/origin14-tool-catalog";
 import { origin14Status, origin14Reply } from "@/lib/origin14-client";
-import { originHistory, ORIGIN_MODEL_ID, ORIGIN14_MODEL_ID } from "@/lib/origin-chat-history";
+import { origin9MilanStatus, origin9MilanReply } from "@/lib/origin9-milan-client";
+import { originHistory, ORIGIN_MODEL_ID, ORIGIN14_MODEL_ID, ORIGIN9_MILAN_MODEL_ID } from "@/lib/origin-chat-history";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import { lovable } from "@/integrations/lovable";
 import { AuthCard } from "@/components/auth/AuthCard";
@@ -835,7 +836,31 @@ function Index() {
   const origin14Available=origin14Authorized&&origin14Access?.configured===true;
   // Retain a selected but unavailable model so requests cannot silently fall back.
   const origin14Selected=!!user&&origin14Account===user.id&&!isGuest&&tab==="chat";
-  const originSelected=origin9Selected||origin14Selected;
+  // Separate temporary preview: never swap its provider into legacy 9B or 14B.
+  const [origin9MilanAccess,setOrigin9MilanAccess]=useState<{uid:string;configured:boolean}|null>(null);
+  const [origin9MilanAccount,setOrigin9MilanAccount]=useState<string|null>(null);
+  const origin9MilanAuthorized=!!user&&origin9MilanAccess?.uid===user.id&&!isGuest&&tab==="chat";
+  const origin9MilanAvailable=origin9MilanAuthorized&&origin9MilanAccess?.configured===true;
+  // Selection survives a failed status/auth check until an explicit model switch.
+  // This is intentional: never silently submit a preview turn to any fallback provider.
+  const origin9MilanSelected=!!user&&origin9MilanAccount===user.id&&!isGuest&&tab==="chat";
+  const originToolPreviewSelected=origin14Selected||origin9MilanSelected;
+  const originSelected=origin9Selected||originToolPreviewSelected;
+  useEffect(()=>{
+    const uid=user?.id;
+    setOrigin9MilanAccess(prev=>prev?.uid===uid?prev:null);
+    setOrigin9MilanAccount(prev=>prev===uid?prev:null);
+    if(!uid||isGuest)return;
+    const abort=new AbortController();let revision=0;
+    const stop=subscriptionFirebaseAuth.onAuthStateChanged(account=>{
+      const check=++revision;
+      if(account?.uid!==uid||account.isAnonymous){setOrigin9MilanAccess(null);return;}
+      void origin9MilanStatus(uid,abort.signal)
+        .then(r=>{if(check===revision&&!abort.signal.aborted&&isCurrentCreatorOwner(uid))setOrigin9MilanAccess(r);})
+        .catch(()=>{if(check===revision&&!abort.signal.aborted)setOrigin9MilanAccess(null);});
+    });
+    return()=>{abort.abort();stop();};
+  },[user?.id,isGuest]);
   useEffect(()=>{
     const uid=user?.id;
     setOrigin14Access(prev=>prev?.uid===uid?prev:null);
@@ -880,11 +905,12 @@ function Index() {
     }).catch(() => console.warn("[freedom] initialization offline"));
   }, [freedomSelected]);
   const modelName = MODELS.find(item => item.id === model)?.name ?? "IGseek";
-  const modelLabel = origin14Selected ? "IGseek Origin 14B · V1" : origin9Selected ? "IGseek Origin 9B" : freedomSelected ? FREEDOM_PROFILE.name : modelName;
+  const modelLabel = origin9MilanSelected ? "IGseek Origin 9B · V5" : origin14Selected ? "IGseek Origin 14B · V1" : origin9Selected ? "IGseek Origin 9B" : freedomSelected ? FREEDOM_PROFILE.name : modelName;
   const selectModelChoice = (next: string) => {
     if (!canSelectModelChoice(next, subscriptionState.isUltra)) return;
     setOriginAccount(null);
     setOrigin14Account(null);
+    setOrigin9MilanAccount(null);
     setModelChoice(next);
     try { localStorage.setItem("igseek:ultra_model", next); } catch {}
   };
@@ -2771,16 +2797,17 @@ function Index() {
       if(originSelected){
         if(!user||!isCurrentCreatorOwner(user.id))throw Error(lang==="ru"?"Войдите в аккаунт разработчика.":"Sign in to your developer account.");
         if(sentAttachments.length)throw Error(lang==="ru"?"Origin пока поддерживает только текст.":"Origin currently supports text only.");
+        if(origin9MilanSelected&&!origin9MilanAvailable)throw Error(lang==="ru"?"Origin 9B V5 недоступна. Выберите другую модель явно.":"Origin 9B V5 is unavailable. Select another model explicitly.");
         if(origin14Selected&&!origin14Available)throw Error(lang==="ru"?"Origin 14B недоступна.":"Origin 14B unavailable.");
         try{
-          const answer=origin14Selected?await origin14Reply(user.id,baseMessages,controller.signal):
+          const answer=origin9MilanSelected?await origin9MilanReply(user.id,baseMessages,controller.signal):origin14Selected?await origin14Reply(user.id,baseMessages,controller.signal):
             await creatorRequest(user.id,"/api/chat?purpose=origin-lab",{method:"POST",body:{action:"chat",messages:originHistory(baseMessages)},signal:controller.signal}) as {ok?:boolean;model?:string;text?:string;truncated?:boolean};
           if(controller.signal.aborted||ownerRef.current!==user.id||discardedMsgIdsRef.current.has(assistantMsg.id)||backgroundJobsRef.current.get(jobKey)?.controller!==controller)return;
-          if(!answer.ok||answer.model!==(origin14Selected?ORIGIN14_MODEL_ID:ORIGIN_MODEL_ID)||!answer.text?.trim())throw Error(lang==="ru"?"Origin не вернула подтверждённый ответ.":"Origin did not return a verified response.");
-          const badge=origin14Selected&&"toolReceipt" in answer?verifiedOriginToolBadge(answer.toolReceipt):null;
+          if(!answer.ok||answer.model!==(origin9MilanSelected?ORIGIN9_MILAN_MODEL_ID:origin14Selected?ORIGIN14_MODEL_ID:ORIGIN_MODEL_ID)||!answer.text?.trim())throw Error(lang==="ru"?"Origin не вернула подтверждённый ответ.":"Origin did not return a verified response.");
+          const badge=originToolPreviewSelected&&"toolReceipt" in answer?verifiedOriginToolBadge(answer.toolReceipt):null;
           if(badge)currentAssistantMsg.activities=[{id:1,tool:badge.name,state:badge.ok?"complete":"failed"}];
-          currentAssistantMsg.content=answer.text+(origin14Selected&&answer.truncated?(lang==="ru"?"\n\n*Ответ ограничен лимитом модели.*":"\n\n*Response reached the model output limit.*"):"");updateLiveUi(true);return;
-        }catch(e){if(e instanceof CreatorRequestError){if(e.status===401||e.status===403){if(origin14Selected)setOrigin14Access(null);else{setOriginAccess(null);setOriginAccount(null);}}if(e.code==="origin_tool_invalid_arguments")throw Error(lang==="ru"?"Проверьте аргументы команды Origin в меню инструментов.":"Check the Origin tool arguments in the tool menu.");
+          currentAssistantMsg.content=answer.text+(originToolPreviewSelected&&answer.truncated?(lang==="ru"?"\n\n*Ответ ограничен лимитом модели.*":"\n\n*Response reached the model output limit.*"):"");updateLiveUi(true);return;
+        }catch(e){if(e instanceof CreatorRequestError){if(e.status===401||e.status===403){if(origin9MilanSelected)setOrigin9MilanAccess(null);else if(origin14Selected)setOrigin14Access(null);else{setOriginAccess(null);setOriginAccount(null);}}if(e.code==="origin_tool_invalid_arguments")throw Error(lang==="ru"?"Проверьте аргументы команды Origin в меню инструментов.":"Check the Origin tool arguments in the tool menu.");
           if(e.code==="origin_context_exceeded")throw Error(lang==="ru"?"Этот запрос целиком не помещается в контекст Origin. Уточните вопрос или начните новый диалог.":"This full request exceeds Origin’s context. Narrow the request or start a new conversation.");
           if(e.code==="origin_tool_source_unavailable")throw Error(lang==="ru"?"Источник данных временно недоступен. Origin не получила результат.":"The data source is unavailable. Origin did not receive a result.");
           throw Error(lang==="ru"?`Origin: ${e.status===429?"модель занята":"не удалось получить ответ"} (${e.code})`:`Origin: ${e.code}`);}throw e;}
@@ -3612,6 +3639,7 @@ function Index() {
     if (attachments.some((a) => a.parsing)) return;
     if ((!trimmed && !attachments.length) || isSending) return;
     if (isLocked) { setProfileOpen(true); return; }
+    if(origin9MilanSelected&&!origin9MilanAvailable){toast.info(lang==="ru"?"Origin 9B V5 недоступна. Выберите другую модель явно.":"Origin 9B V5 is unavailable. Select another model explicitly.");return;}
     if(originSelected && attachments.length){toast.info(lang==="ru"?"Origin пока поддерживает только текст.":"Origin currently supports text only.");return;}
 
     const guided=!originSelected&&isGuidedRequest(trimmed);
@@ -3658,7 +3686,7 @@ function Index() {
       id: crypto.randomUUID(),
       role: "assistant",
       content: "",
-      reasoning: !origin14Selected && thinking ? "" : undefined,
+      reasoning: !originToolPreviewSelected && thinking ? "" : undefined,
       timestamp: currentTime,
     };
     const nextMessages = [...messages, userMsg];
@@ -3795,7 +3823,7 @@ function Index() {
       id: crypto.randomUUID(),
       role: "assistant",
       content: "",
-      reasoning: !origin14Selected && thinking ? "" : undefined,
+      reasoning: !originToolPreviewSelected && thinking ? "" : undefined,
       timestamp: new Date().toLocaleTimeString(localeFor(lang), { hour: "2-digit", minute: "2-digit" }),
     };
     pendingLocalMsgIdsRef.current.add(assistantMsg.id);
@@ -4012,7 +4040,7 @@ function Index() {
       id: target.id,
       role: "assistant",
       content: "",
-      reasoning: !origin14Selected && thinking ? "" : undefined,
+      reasoning: !originToolPreviewSelected && thinking ? "" : undefined,
       timestamp: currentTime,
       variants: isProNow ? previousVariants : undefined,
       activeVariantIndex: isProNow ? previousVariants.length : undefined,
@@ -5339,6 +5367,7 @@ function Index() {
                   </button>
                 )}
                 {githubRequest && <GitHubLookup key={githubRequest} text={githubRequest} ru={lang === "ru"} close={() => setGithubRequest("")} />}
+                {origin9MilanSelected&&<p data-testid="origin9-milan-preview-note" role="status" style={{fontSize:"0.75rem",opacity:0.72,textAlign:"center",margin:"0 0 0.35rem"}}>{origin9MilanAvailable?(isSending?(lang==="ru"?"Origin V5 формирует ответ · появится целиком":"Origin V5 is generating · full response will appear"):(lang==="ru"?"Закрытый тест V5 · текст и 6 инструментов чтения/расчёта":"Private V5 preview · text and 6 read/calculation tools")):(lang==="ru"?"V5 недоступна · переключите модель вручную":"V5 unavailable · choose another model manually")}</p>}
                 <Composer
                   field={composerRef}
                   value={input}
@@ -5350,7 +5379,7 @@ function Index() {
                   recording={chatVoice.isRecording}
                   transcribing={chatVoice.isTranscribing}
                   mic={() => chatVoice.toggle()}
-                  attach={origin14Selected?undefined:pickFiles}
+                  attach={originToolPreviewSelected?undefined:pickFiles}
                   expand={() => setComposerLongTextOpen(true)}
                   tray={
                     attachments.length > 0 ? (
@@ -5362,7 +5391,7 @@ function Index() {
                     ) : null
                   }
                   model={
-                    origin14Selected ? "Origin 14B" : origin9Selected ? "Origin 9B" : modelLabel.replace("IGseek ", "") +
+                    origin9MilanSelected ? "Origin 9B · V5" : origin14Selected ? "Origin 14B" : origin9Selected ? "Origin 9B" : modelLabel.replace("IGseek ", "") +
                     " · " +
                     (agent === "universal"
                       ? (() => {
@@ -5377,14 +5406,14 @@ function Index() {
                       : AGENTS.find((a) => a.id === agent)?.name)
                   }
                   choose={showModel}
-                  research={!origin14Selected}
+                  research={!originToolPreviewSelected}
                   researchAllowed={displayPlan!=="free"}
                   admit={requireTool}
-                  shortcuts={origin14Selected || messages.length || githubRequest ? undefined : [
+                  shortcuts={originToolPreviewSelected || messages.length || githubRequest ? undefined : [
                     { icon: FolderClosed, label: t("Projects"), run: () => go("projects") },
                     { icon: Code2, label: "Engine", run: () => go("engine") },
                   ]}
-                  plugins={origin14Selected?[
+                  plugins={originToolPreviewSelected?[
                     ...origin14ToolActions(lang==="ru",setInput,()=>composerRef.current?.focus()),
                     {icon:Bot,label:t("AI Model"),run:showModel}]:[
                     { icon: GitBranch, label: "GitHub", chip: true, run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
@@ -5445,14 +5474,18 @@ function Index() {
         origin14Authorized={origin14Authorized}
         origin14Available={origin14Available}
         origin14Selected={origin14Selected}
-        onSelectOrigin14={()=>{if(origin14Available&&user){setOriginAccount(null);setOrigin14Account(user.id);setModelChoice("");try{localStorage.setItem("igseek:ultra_model","");}catch{}}}}
-        onSelectOrigin={()=>{if(originAvailable&&user){setOrigin14Account(null);setOriginAccount(user.id);setModelChoice("");try{localStorage.setItem("igseek:ultra_model","");}catch{}}}}
+        origin9MilanAuthorized={origin9MilanAuthorized}
+        origin9MilanAvailable={origin9MilanAvailable}
+        origin9MilanSelected={origin9MilanSelected}
+        onSelectOrigin9Milan={()=>{if(origin9MilanAvailable&&user){setOriginAccount(null);setOrigin14Account(null);setOrigin9MilanAccount(user.id);setModelChoice("");try{localStorage.setItem("igseek:ultra_model","");}catch{}}}}
+        onSelectOrigin14={()=>{if(origin14Available&&user){setOrigin9MilanAccount(null);setOriginAccount(null);setOrigin14Account(user.id);setModelChoice("");try{localStorage.setItem("igseek:ultra_model","");}catch{}}}}
+        onSelectOrigin={()=>{if(originAvailable&&user){setOrigin9MilanAccount(null);setOrigin14Account(null);setOriginAccount(user.id);setModelChoice("");try{localStorage.setItem("igseek:ultra_model","");}catch{}}}}
         effort={subscriptionState.isPro ? effort : "low"}
         agent={agent}
         models={MODELS}
         agents={AGENTS}
         onClose={() => setModelSheetOpen(false)}
-        onSelectModel={(next) => {setOrigin14Account(null);setOriginAccount(null);setModel(next as ModelId);}}
+        onSelectModel={(next) => {setOrigin9MilanAccount(null);setOrigin14Account(null);setOriginAccount(null);setModel(next as ModelId);}}
         onSelectModelChoice={selectModelChoice}
         onSelectEffort={setEffort}
         onSelectAgent={(next) => setAgent(next as AgentId)}
