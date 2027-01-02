@@ -42,6 +42,113 @@ class PhoneBridgeEmulatorTest {
         fail("Timed out waiting for $name")
     }
 
+    // A fresh launch in the test APK exercises the real background WebView
+    // message port, visual consent, Android re-observation, gesture and answer.
+    @Test fun visualSessionInAnotherApp() {
+        assumeTrue(Build.VERSION.SDK_INT>=34)
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val ui=inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        fun shell(cmd:String)=ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))
+            .bufferedReader().use { it.readText().trim() }
+        assumeTrue(shell("getprop ro.kernel.qemu")=="1")
+        val old=shell("settings get secure enabled_accessibility_services")
+        assumeTrue(old.isEmpty() || old=="null")
+        val enabled=shell("settings get secure accessibility_enabled")
+        val ctx=inst.targetContext
+        val service=ComponentName(ctx,PhoneAppService::class.java).flattenToString()
+        val info=ui.serviceInfo
+        val originalFlags=info.flags
+        var host:MainActivity?=null
+        try {
+            info.flags=originalFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            ui.serviceInfo=info
+            shell("settings put secure enabled_accessibility_services $service")
+            shell("settings put secure accessibility_enabled 1")
+            until("service") { PhoneAppService.connected!=null }
+            val activity=inst.startActivitySync(Intent(ctx,MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+            host=activity
+            lateinit var view:WebView
+            inst.runOnMainSync {
+                view=requireNotNull(webView(activity.window.decorView))
+                view.stopLoading()
+                view.webViewClient=object: WebViewClient() {
+                    override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest) =
+                        android.webkit.WebResourceResponse("text/html","utf-8","<title>Local</title>".byteInputStream())
+                }
+                view.loadDataWithBaseURL("https://igseekai.vercel.app/","<script>window.prism=true</script>","text/html","utf-8",null)
+            }
+            fun js(script:String):String {
+                val done=CountDownLatch(1)
+                var result=""
+                inst.runOnMainSync { view.evaluateJavascript(script) { result=it.orEmpty();done.countDown() } }
+                assertTrue(done.await(8,TimeUnit.SECONDS))
+                return result
+            }
+            until("test WebView") {
+                var ready=false
+                inst.runOnMainSync { ready=activity.canStartPhoneTask() }
+                ready&&js("window.prism===true&&!!window.IGseekDevice")=="true"
+            }
+            val start=SystemClock.elapsedRealtime()
+            js("""
+              (()=>{
+                const session="visual-probe-session-001";
+                const send=data=>IGseekDevice.postMessage(JSON.stringify({...data,session}));
+                window.framesSeen=0;window.outcome="running";
+                IGseekDevice.addEventListener("message",e=>{
+                  const r=JSON.parse(e.data);
+                  if(r.id!=="start")return;
+                  if(r.status!=="partial"){window.outcome=r.status;return;}
+                  const f=JSON.parse(r.text);
+                  ++window.framesSeen;
+                  if(!f.visual||f.app!=="PrismFixture"||framesSeen>2){window.outcome="bad frame";return;}
+                  let proposal;
+                  if(!f.steps){
+                    const row=f.rows.find(r=>r.role==="VisualShape"&&r.label.startsWith("blue "));
+                    if(!row){window.outcome="missing target";return;}
+                    const [l,t,r,b]=row.box,x=(l+r)>>1,y=(t+b)>>1;
+                    proposal={op:"gesture",id:row.id,ms:95,paths:[[x,y,x,y]]};
+                  }else if(f.steps===1&&f.rows.some(r=>r.role==="VisualText"&&r.label==="VICTORY")&&
+                    f.progress.trail[0].op==="gesture"&&f.progress.trail[0].outcome==="accepted"){
+                    proposal={op:"answer",text:"VICTORY"};
+                  }else{window.outcome="unverified";return;}
+                  send({id:"step"+framesSeen,action:"phoneStep",frame:f.frame,proposal});
+                });
+                send({id:"start",action:"phoneStart",protocol:2,visual:1,
+                  goal:"IGseek Action: Open PrismFixture in visual mode and tap the blue rectangle."});
+              })()
+            """.trimIndent())
+            fun approve(label:String){
+                until("local consent button") {
+                    val state=js("window.outcome")
+                    assertEquals("Stopped before consent","\"running\"",state)
+                    if(ui.rootInActiveWindow?.packageName?.toString()!=inst.context.packageName)return@until false
+                    val button=ui.windows.filter { it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+                        .flatMap { it.root?.findAccessibilityNodeInfosByText(label).orEmpty() }
+                        .singleOrNull { it.packageName?.toString()==ctx.packageName && it.text?.toString()==label && it.isClickable }
+                    button?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
+                }
+            }
+            approve("Разрешить на сеанс")
+            approve("Выполнить один раз")
+            until("verified outcome") { js("window.outcome")!="\"running\"" }
+            val result=js("window.outcome")
+            val count=js("window.framesSeen")
+            android.util.Log.i("IGseekVisionTest","bridge=$result frames=$count elapsedMs="+(SystemClock.elapsedRealtime()-start))
+            assertEquals("\"answer\"",result)
+            assertEquals("2",count)
+        } finally {
+            inst.runOnMainSync { host?.finish() }
+            info.flags=originalFlags
+            ui.serviceInfo=info
+            shell("settings delete secure enabled_accessibility_services")
+            if(enabled=="1"||enabled=="0")shell("settings put secure accessibility_enabled $enabled")
+            else shell("settings delete secure accessibility_enabled")
+            inst.uiAutomation
+        }
+    }
+
     @Test fun twoInstalledAppsThroughBackgroundWebViewAndStop() {
         assumeTrue(Build.VERSION.SDK_INT >= 30 && (Build.FINGERPRINT.contains("generic") ||
             Build.MODEL.contains("sdk") || Build.HARDWARE in setOf("ranchu", "goldfish")))

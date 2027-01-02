@@ -5,6 +5,10 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
+import android.os.Build
+import android.view.Display
+import android.accessibilityservice.GestureDescription
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.PowerManager
@@ -45,6 +49,9 @@ class PhoneAppService : AccessibilityService() {
         connected = this
     }
 
+    internal var visionCache=PhoneVision.Cache()
+        private set
+
     internal fun begin(owner: PhoneAppSession, pkg: String) {
         check(session == null)
         session = owner
@@ -64,6 +71,7 @@ class PhoneAppService : AccessibilityService() {
         if (session !== owner) return
         session = null
         target = ""
+        visionCache=PhoneVision.Cache()
         imePackage = null
         panel?.let { runCatching { overlayManager.removeViewImmediate(it) } }
         panel = null
@@ -112,6 +120,66 @@ class PhoneAppService : AccessibilityService() {
         PhoneScreen.read(root, target, id)
     }.getOrNull()
 
+    // Visual access is restricted to the current foreground window. Never
+    // fall back to a display screenshot or read the keyboard or other apps.
+    internal fun visualWindow(owner:PhoneAppSession, id:Int):Rect? = runCatching {
+        if (Build.VERSION.SDK_INT<34 || owner!==session || target.isEmpty() ||
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked!=false ||
+            getSystemService(PowerManager::class.java)?.isInteractive!=true ||
+            magnificationController.scale>1.01f) return@runCatching null
+        val root=rootInActiveWindow ?: return@runCatching null
+        if(root.windowId!=id || root.packageName?.toString()!=target) return@runCatching null
+        val layers=windows
+        val app=layers.singleOrNull { it.id==id && it.type==Win.TYPE_APPLICATION &&
+            it.isActive && it.isFocused && it.displayId==Display.DEFAULT_DISPLAY } ?: return@runCatching null
+        val bounds=Rect().also { app.getBoundsInScreen(it) }
+        if(bounds.width()<100 || bounds.height()<100 || layers.any {
+                it.layer>app.layer && it.type!=Win.TYPE_SYSTEM && it.type!=Win.TYPE_ACCESSIBILITY_OVERLAY
+            }) return@runCatching null
+        val check=PhoneScreen.read(root,target,allowEmpty=true)?.first ?: return@runCatching null
+        if(check.rows.any { PhoneVision.restricted(it.label) }) return@runCatching null
+        bounds
+    }.getOrNull()
+
+    internal fun candidate(owner:PhoneAppSession):PhoneScreen? = runCatching {
+        if (owner!==session || Build.VERSION.SDK_INT<34) return@runCatching null
+        val root=rootInActiveWindow ?: return@runCatching null
+        PhoneScreen.read(root,target,allowEmpty=true)?.first?.takeIf { visualWindow(owner,it.window)!=null }
+    }.getOrNull()
+
+    internal fun dispatch(owner:PhoneAppSession,scene:PhoneScreen,g:PhoneGesture,done:(Boolean)->Unit) {
+        if(Build.VERSION.SDK_INT<34 || scene.visual==null || visualWindow(owner,scene.window)!=scene.visual)
+            return done(false)
+        val accepted=runCatching {
+            val layer=windows.singleOrNull { it.id==scene.window }?.layer ?: return@runCatching false
+            val obstacles=windows.filter { it.layer>layer }.map { w -> Rect().also { w.getBoundsInScreen(it) } }
+            val gesture=g.build(scene.visual,obstacles) ?: return@runCatching false
+            dispatchGesture(gesture,object: GestureResultCallback(){
+                override fun onCompleted(gestureDescription:GestureDescription) { done(true) }
+                override fun onCancelled(gestureDescription:GestureDescription) { done(false) }
+            },null)
+        }.getOrDefault(false)
+        if(!accepted) done(false)
+    }
+
+    internal fun compact(owner:PhoneAppSession,bottom:Boolean=false) {
+        if(session!==owner)return
+        if(panelPrivate || panel==null) showProgress(owner)
+        val box=panel ?: return
+        box.removeAllViews()
+        box.setPadding(0,0,0,0)
+        box.addView(Button(this).apply {
+            text="Стоп"
+            filterTouchesWhenObscured=true
+            setOnClickListener { if (session===owner && isAttachedToWindow) owner.close() }
+        })
+        val p=box.layoutParams as LayoutParams
+        p.gravity=(if(bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.END
+        p.width=dp(84)
+        p.y=dp(12)
+        overlayManager.updateViewLayout(box,p)
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     /**
@@ -159,6 +227,14 @@ class PhoneAppService : AccessibilityService() {
             ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(14) }
             overlayManager.addView(this, params)
             panel = this
+        }
+        val position=box.layoutParams as LayoutParams
+        if (position.width==dp(84)) {
+            position.gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            position.width=minOf(resources.displayMetrics.widthPixels-dp(24),dp(480))
+            position.y=dp(14)
+            overlayManager.updateViewLayout(box,position)
+            box.setPadding(dp(16),dp(12),dp(16),dp(8))
         }
         box.removeAllViews()
         box.addView(TextView(this).apply {

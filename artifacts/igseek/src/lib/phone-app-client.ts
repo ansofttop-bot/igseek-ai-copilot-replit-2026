@@ -3,6 +3,7 @@ import { phoneAppCandidate, phoneFrame, phoneOnly, phoneProposal, type PhoneFram
 import { PhonePlanError, phonePlanError, readActionBudget, type ActionBudget } from "./phone-action-budget.ts";
 
 import { bounded } from "./isolated-text-http.ts";
+import { readForecast, type Forecast } from "./phone-agenda.ts";
 import { PhoneRun, controlKind, type PhoneTrace } from "./phone-run.ts";
 
 type PhoneTurn = {
@@ -71,6 +72,7 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, t
     let proposal:PhoneProposal|null=null;
     let snapshot:ActionBudget|undefined;
     let refresh=false;
+    let forecast:Forecast|undefined;
     for(let attempt=0;attempt<2;attempt++){
       const request=new AbortController();
       const cancel=()=>request.abort();
@@ -81,6 +83,7 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, t
         check();
         if(response.ok){
           snapshot=readActionBudget(response.headers);
+          forecast=readForecast(response.headers);
           const data=await bounded(response.json().catch(()=>null),request.signal);
           proposal=phoneProposal(data,screen,goal);
           if(!proposal)throw new PhonePlanError("unavailable",failed);
@@ -111,8 +114,8 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, t
     }
     check();
     if (!proposal) throw Error(failed);
-    run.sentStep(screen,proposal);
-    if(proposal.op==="tap"){
+    run.sentStep(screen,proposal,forecast);
+    if(proposal.op==="tap"||proposal.op==="gesture"){
       if(screen.progress?.sendId===proposal.id)dispatching?.("dialogue");
       else if(controlKind(screen.rows[proposal.id].label)==="submit")dispatching?.("external");
     }
@@ -145,7 +148,7 @@ export async function runPhoneTurn({goal, en, signal, current, status, budget, t
       // Old APKs still close the session and show the same outcome in the Assistant.
       deviceRequest("phoneStop", {session, ...(err instanceof PhonePlanError ? {notice:err.notice} : {})});
     };
-    const reply = await deviceRequest("phoneStart", {session, goal, protocol:2}, packet => {
+    const reply = await deviceRequest("phoneStart", {session, goal, protocol:2, visual:1}, packet => {
       if (ended || requests.signal.aborted) return;
       // Android may observe the next screen before the previous step acknowledgment
       // reaches WebView. Buffer one frame only once a native step has been sent;

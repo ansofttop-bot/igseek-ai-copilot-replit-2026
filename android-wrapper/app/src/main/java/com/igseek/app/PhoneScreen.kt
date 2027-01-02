@@ -12,7 +12,7 @@ internal fun Node.isAccessibilitySensitive() =
     (Build.VERSION.SDK_INT >= 34 && isAccessibilityDataSensitive) ||
         PhoneScreen.sensitive(inputType, PhoneScreen.clean(viewIdResourceName) + " " + PhoneScreen.clean(contentDescription))
 
-/** A node id has meaning in exactly one reviewed window. No coordinates or arbitrary Intents. */
+/** A row id belongs to one window observation. Only visual rows export normalized boxes. */
 internal data class PhoneRow(
     val label: String, val role: String, val actions: List<String>,
     val bounds: Rect, val viewId: String?, val path: String, val checked: Boolean?
@@ -25,8 +25,10 @@ internal data class PhoneRow(
     fun describe() = label + if (checked == null) "" else if (checked) " [✓]" else " [ ]"
 }
 
-internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
-    fun json() = JSONArray().also { out -> rows.forEachIndexed { id, row -> out.put(row.json(id)) } }
+internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>, val visual: Rect? = null) {
+    fun json() = JSONArray().also { out -> rows.forEachIndexed { id, row -> out.put(row.json(id).apply {
+        if (visual != null) put("box",JSONArray(listOf(row.bounds.left,row.bounds.top,row.bounds.right,row.bounds.bottom)))
+    }) } }
     fun loading(): Boolean = rows.any { it.role == "ProgressBar" || loadingLabel.matches(it.label) } &&
         rows.none { "type" in it.actions || (it.actions.contains("tap") && !navigation.matches(it.label)) }
     fun preview() = rows.mapIndexed { i, row -> "${i + 1}. ${row.describe()}" }.joinToString("\n")
@@ -75,7 +77,7 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
 
         // Only called locally on review, on sharing, and immediately before each step. Work on
         // node references and safe labels only. Never copy a field's value to a row or ancestor.
-        fun read(root: Node, pkg: String, target: Int = -1): Pair<PhoneScreen, Node?>? {
+        fun read(root: Node, pkg: String, target: Int = -1, allowEmpty:Boolean = false): Pair<PhoneScreen, Node?>? {
             if (root.packageName?.toString() != pkg) return null
             val rows = mutableListOf<PhoneRow>()
             val nodes = mutableListOf<Node>()
@@ -84,6 +86,8 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
             var blocked = false
             fun visit(node: Node, path: String, depth: Int, parentButton: Int?, insideEditor: Boolean,
                       composerParent: Int) {
+                if (allowEmpty && (depth>32 || node.childCount>100 || node.packageName?.toString()!=pkg ||
+                        node.windowId!=root.windowId)) blocked=true
                 if (blocked || depth > 32 || ++visited > 480 ||
                     node.packageName?.toString() != pkg || node.windowId != root.windowId) return
                 var button = parentButton
@@ -98,6 +102,7 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                     val supported = node.actionList.map { it.id }
                     val editor = node.isEditable || Node.ACTION_SET_TEXT in supported ||
                         role.endsWith("EditText", true) || role.endsWith("TextField", true)
+                    if (allowEmpty && editor) { blocked=true;return }
                     val hint = if (Build.VERSION.SDK_INT >= 26) clean(node.hintText) else ""
                     val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
                     val desc = clean(node.contentDescription)
@@ -162,11 +167,15 @@ internal data class PhoneScreen(val window: Int, val rows: List<PhoneRow>) {
                 }
                 for (i in 0 until minOf(100, node.childCount)) {
                     if (blocked || visited >= 480) break
-                    node.getChild(i)?.let { visit(it, "$path/$i", depth + 1, button, protectDescendants, composerContext) }
+                    val child=node.getChild(i)
+                    if (child!=null) visit(child, "$path/$i", depth + 1, button, protectDescendants, composerContext)
+                    else if (allowEmpty) blocked=true
                 }
             }
             visit(root, "", 0, null, false, 0)
-            if (blocked || rows.isEmpty()) return null
+            if (blocked || (rows.isEmpty() && !allowEmpty)) return null
+            // Never use the visual path to recover an incomplete or private tree.
+            if (allowEmpty && (visited >= 480 || rows.any { "type" in it.actions })) return null
             // Some toolkits expose the placeholder as a sibling of an unnamed text
             // field, then remove it on input. Require one matching, overlapping hint
             // inside the same wrapper. Never adopt a search or unrelated form field.

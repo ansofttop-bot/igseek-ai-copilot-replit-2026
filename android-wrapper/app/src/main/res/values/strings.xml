@@ -9,5 +9,5 @@
     <string name="widget_new_chat">New chat</string>
     <string name="widget_tagline">AI copilot for creators &amp; builders</string>
     <string name="phone_service_title">IGseek Action</string>
-    <string name="phone_service_description">IGseek Action работает по запросу в Ассистенте. В выбранном приложении IGseek показывает текст и кнопки экрана. По вашему подтверждению передаёт их модели и выполняет отдельно подтверждённые нажатия, ввод или прокрутку. Сеанс можно остановить в любой момент.</string>
+    <string name="phone_service_description">IGseek Action работает по запросу в Ассистенте. Служба передаёт модели видимые элементы выбранного приложения и выполняет обычные действия автоматически. На Android 14 и новее с отдельного согласия она распознаёт снимки окна на телефоне, передаёт модели надписи и расположение объектов и выполняет жесты. Важные действия требуют подтверждения. Кнопка «Стоп» завершает сеанс.</string>
 </resources>

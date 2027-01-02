@@ -17,8 +17,8 @@ export function phoneCapabilityAnswer(en: boolean, android: boolean): string {
     : "Да. IGseek Action умеет открывать установленные Android-приложения, анализировать их видимый интерфейс и по вашему запросу нажимать кнопки, вводить текст и прокручивать экран.";
   if (!android) return overview + "\n\n" + phoneOnly(en);
   return overview + (en
-    ? "\n\nTry «Open Telegram» or choose IGseek Action in the Assistant tools. Enable IGseek Action in Android Accessibility once if requested. In the updated APK, routine navigation is performed automatically; protected or consequential actions may require confirmation."
-    : "\n\nПопробуйте «Открой Telegram» или выберите IGseek Action в инструментах Ассистента. При необходимости один раз включите IGseek Action в специальных возможностях Android. В обновлённом APK обычные переходы выполняются автоматически; защищённые и значимые действия могут требовать подтверждения.");
+    ? "\n\nTry «Open Telegram» or choose IGseek Action in the Assistant tools. Enable IGseek Action in Android Accessibility once if requested. Routine navigation runs automatically. With APK 2.5 and Android 14 or later, you can also request visual mode and gestures. The app asks before analyzing that window. Important actions require confirmation."
+    : "\n\nПопробуйте «Открой Telegram» или выберите IGseek Action в инструментах Ассистента. При необходимости один раз включите IGseek Action в специальных возможностях Android. Обычные переходы выполняются автоматически. В APK 2.5 на Android 14 и новее можно попросить визуальный режим и жесты. Для распознавания окна нужно отдельное согласие. Важные действия требуют подтверждения.");
 }
 
 // A capability question isn't a request to start a session. Concrete commands
@@ -62,7 +62,7 @@ function stripConversationLead(raw:string):string {
   return text;
 }
 
-const verbSource="открой(?:те)?|открыть|откроешь|открыл(?:а|и)?|запусти(?:те)?|запустить|запустишь|запустил(?:а|и)?|зайди|зайти|зайд[её]шь|заш(?:[её]л|ла|ли)|перейди|перейти|перейд[её]шь|переш(?:[её]л|ла|ли)|посмотри|посмотреть|посмотрел(?:а|и)?|проверь|проверить|проверил(?:а|и)?|проанализируй|проанализировать|прочитай|прочитать|прочитал(?:а|и)?|покажи|показать|показал(?:а|и)?|найди|найти|наш(?:[её]л|ла|ли)|нажми|нажать|нажал(?:а|и)?|введи|ввести|ввел(?:а|и)?|прокрути|прокрутить|пролистай|пролистать|напиши|написать|выбери|выбрать|поищи|поискать|переключи|переключить|включи|включить|включил(?:а)?|сделай|сделать|сделал(?:а)?|поставь|поставить|сохрани|сохранить|создай|создать|отметь|отметить|закрой|закрыть|выйди|выйти|отправь|отправить|open|launch|check|inspect|read|find|tap|type|scroll|show|go to|switch to|select|close|send";
+const verbSource="пройди|выполни|зачисти|удерживай|зажми|свайпни|коснись|сыграй|проведи пальцем|complete|hold|swipe|play|clear|открой(?:те)?|открыть|откроешь|открыл(?:а|и)?|запусти(?:те)?|запустить|запустишь|запустил(?:а|и)?|зайди|зайти|зайд[её]шь|заш(?:[её]л|ла|ли)|перейди|перейти|перейд[её]шь|переш(?:[её]л|ла|ли)|посмотри|посмотреть|посмотрел(?:а|и)?|проверь|проверить|проверил(?:а|и)?|проанализируй|проанализировать|прочитай|прочитать|прочитал(?:а|и)?|покажи|показать|показал(?:а|и)?|найди|найти|наш(?:[её]л|ла|ли)|нажми|нажать|нажал(?:а|и)?|введи|ввести|ввел(?:а|и)?|прокрути|прокрутить|пролистай|пролистать|напиши|написать|выбери|выбрать|поищи|поискать|переключи|переключить|включи|включить|включил(?:а)?|сделай|сделать|сделал(?:а)?|поставь|поставить|сохрани|сохранить|создай|создать|отметь|отметить|закрой|закрыть|выйди|выйти|отправь|отправить|open|launch|check|inspect|read|find|tap|type|scroll|show|go to|switch to|select|close|send";
 const launchSource="открой(?:те)?|открыть|откроешь|открыл(?:а|и)?|запусти(?:те)?|запустить|запустишь|запустил(?:а|и)?|зайди|зайти|зайд[её]шь|заш(?:[её]л|ла|ли)|перейди|перейти|перейд[её]шь|переш(?:[её]л|ла|ли)|open|launch|go to|switch to";
 const explicitAppVerb=new RegExp("^(?:"+verbSource+")(?:\\s*,\\s*|\\s+)","iu");
 const launchVerb=new RegExp("^(?:"+launchSource+")(?:\\s*,\\s*|\\s+)","iu");
@@ -280,12 +280,13 @@ import { dialogueRequest, safeComposedText } from "./phone-dialogue.ts";
 export type PhoneProgress = {
   v:1; canCompose:boolean; typed:number; sent:number; replies:number;
   awaiting:"idle"|"draft"|"echo"|"reply"; waits:number;
-  trail:{op:"tap"|"type"|"compose"|"forward"|"backward"|"wait";id:number;outcome:"accepted"|"stale"|"failed"}[];
+  trail:{op:"tap"|"type"|"compose"|"forward"|"backward"|"wait"|"gesture";id:number;outcome:"accepted"|"stale"|"failed"}[];
   composerId?:number; sendId?:number; replyRow?:number;
 };
-type Row = { id: number; label: string; role: string; actions: string[]; checked?: boolean };
-export type PhoneFrame = { frame: string; app: string; rows: Row[]; steps: number; last: string; progress?:PhoneProgress };
+type Row = { id: number; label: string; role: string; actions: string[]; checked?: boolean; box?: number[] };
+export type PhoneFrame = { frame: string; app: string; rows: Row[]; steps: number; last: string; progress?:PhoneProgress; visual?:{v:1;width:number;height:number;scanMs:number} };
 export type PhoneProposal = { op: "answer"|"incomplete"; text: string } | { op:"wait" } | { op: "type"|"compose"; id: number; text: string }
+  | { op:"gesture"; id:number; ms:number; paths:number[][] }
   | { op: "tap" | "forward" | "backward"; id: number };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -304,7 +305,7 @@ function validProgress(x:unknown,rows:Row[]):boolean {
       !Array.isArray(x.trail)||x.trail.length>24||
       Object.keys(x).some(k=>!["v","canCompose","typed","sent","replies","waits","awaiting","trail","composerId","sendId","replyRow"].includes(k)))return false;
   if(!x.trail.every(t=>record(t)&&Object.keys(t).length===3&&
-    typeof t.op==="string"&&["tap","type","compose","forward","backward","wait"].includes(t.op)&&
+    typeof t.op==="string"&&["tap","type","compose","forward","backward","wait","gesture"].includes(t.op)&&
     (t.op==="wait"?t.id===-1:natural(t.id,63))&&typeof t.outcome==="string"&&["accepted","stale","failed"].includes(t.outcome)))return false;
   for(const [key,op] of [["composerId","type"],["sendId","tap"],["replyRow",""]] as const){
     const id=x[key];if(id===undefined)continue;
@@ -314,16 +315,30 @@ function validProgress(x:unknown,rows:Row[]):boolean {
 }
 
 export function phoneFrame(value: unknown): PhoneFrame | null {
-  if (!record(value) || (Object.keys(value).length !== (value.progress===undefined?5:6)) ||
+  if (!record(value) || (Object.keys(value).length !== (5+Number(value.progress!==undefined)+Number(value.visual!==undefined))) ||
     typeof value.frame !== "string" || !/^[a-f0-9-]{36}$/i.test(value.frame) ||
     !plain(value.app, 60) || typeof value.steps !== "number" || !Number.isInteger(value.steps) ||
     value.steps < 0 || value.steps >= 1000 || (value.last !== "" && !plain(value.last, 360)) ||
     !Array.isArray(value.rows) || !value.rows.length || value.rows.length > 64) return null;
+  const view=value.visual;
+  if(view!==undefined && (!record(view)||Object.keys(view).length!==4||view.v!==1||
+      !natural(view.width,32768)||view.width<100||!natural(view.height,32768)||view.height<100||
+      !natural(view.scanMs,60000)||!record(value.progress)||value.progress.canCompose!==false||
+      value.progress.awaiting!=="idle"))return null;
   for (const [i, row] of value.rows.entries()) {
     if (!record(row) || row.id !== i || !plain(row.label, 140) || !plain(row.role, 40) ||
-      Object.keys(row).some(k => !["id", "label", "role", "actions", "checked"].includes(k)) ||
+      !Array.isArray(row.actions))return null;
+    if(view){
+      const box=row.box;
+      if(Object.keys(row).length!==5 || !Array.isArray(box)||box.length!==4||!box.every(n=>natural(n))||
+        box[0]>=box[2]||box[1]>=box[3]||row.actions.length!==1||row.actions[0]!=="gesture"||
+        (i===value.rows.length-1 ? row.role!=="VisualCanvas"||row.label!=="Canvas"||box.join()!=="0,0,1000,1000"
+          : !["VisualShape","VisualText"].includes(row.role)))return null;
+      continue;
+    }
+    if (Object.keys(row).some(k => !["id", "label", "role", "actions", "checked"].includes(k)) ||
       (row.checked !== undefined && typeof row.checked !== "boolean") ||
-      !Array.isArray(row.actions) || row.actions.length > 4 || row.actions.some(op => !allowed.includes(op))) return null;
+      row.actions.length > 4 || row.actions.some(op => !allowed.includes(op))) return null;
   }
   if(value.progress!==undefined && !validProgress(value.progress,value.rows as Row[]))return null;
   return value as PhoneFrame;
@@ -344,6 +359,14 @@ export function phoneProposal(value: unknown, frame: PhoneFrame, goal: string): 
   }
   if (typeof id !== "number" || !Number.isInteger(id) || typeof op !== "string" ||
     !frame.rows[id]?.actions.includes(op==="compose"?"type":op)) return null;
+  if(op==="gesture"){
+    const {ms,paths}=value,box=frame.rows[id].box;
+    if(!frame.visual||!box||count!==4||!natural(ms,1500)||ms<45||!Array.isArray(paths)||
+       paths.length<1||paths.length>2||!paths.every(p=>Array.isArray(p)&&p.length===4&&p.every(n=>natural(n,975)&&n>=25)))return null;
+    const [x,y]=paths[0];
+    if(x<box[0]||y<box[1]||x>=box[2]||y>=box[3]||(paths.length===2&&x===paths[1][0]&&y===paths[1][1]))return null;
+    return {op,id,ms,paths};
+  }
   const scope=frame.progress;
   if(scope?.canCompose&&dialogueRequest(goal,frame.app)){
     // Even a malformed or replayed planner response cannot repeat an external

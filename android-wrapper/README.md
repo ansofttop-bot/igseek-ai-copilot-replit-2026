@@ -143,38 +143,56 @@ It selects IGseek temporarily only on an emulator and invokes Android's voice
 session service, then checks the native sheet's visible controls. It does not
 submit a question, record or upload any screen content.
 
-## IGseek Action in the Assistant (2.4.0)
+## IGseek Action in the Assistant (2.5.0)
 
-In the signed-in Assistant open **IGseek Action** or ask
-“Открой приложение Заметки и найди яблоки”. For uncommon app names use the
-menu or start with “На телефоне:”. Browsers and installed PWAs show an
-Android-only notice. A shell preview flag does not enable device control.
+In the signed-in Assistant choose **IGseek Action** or name an installed app
+in a request such as “Открой приложение Заметки и найди яблоки”. The APK
+resolves launcher labels locally and asks you to choose between ambiguous
+matches. A launch-only request opens the app without inspecting its screen.
+Enable **IGseek Action** in Android Accessibility to operate the app. Return
+to the Assistant after setup and repeat the request. Browsers and PWAs
+cannot enable device control.
 
-* Android matches launcher labels locally and asks you to confirm the app and
-  package. **Открыть** launches it without sharing its screen. **С ассистентом**
-  requires enabling **IGseek Action** in Android Accessibility.
-  After first-time setup return to the Assistant and repeat the request.
-* Daily active analysis time (UTC): **Free 10 minutes**, **Pro 3 hours**, **Ultra unlimited**. Only approved model processing is metered by the server, not app selection, local launch, reading or confirming a step. Remaining time is the server snapshot after the latest analyzed screen, not a countdown. Older supported APKs also receive server quota enforcement and the result in the Assistant.
-* Tap **Проверить экран** on the floating panel. Inspect the preview. Only
-  **Отправить модели** shares the app label, request, last accepted step and
-  up to 64 visible accessibility rows with IGseek and the selected AI provider.
-  No screenshots, coordinates, editable values or installed-app inventory go
-  to the planner. Some apps expose few labels. Do not share confidential data.
-* Check each proposed button, field replacement or scroll and press **Выполнить**
-  to apply that one step. Review again for the next step or answer. Input must
-  be literal text from the request. **Стоп** ends the session at any time.
-  An accepted Android action does not guarantee that the app completed a task.
-  Use **В IGseek** to bring an answer back to the conversation. Phone turns
-  are excluded from normal history, memory and background replay.
-* Sessions end after four minutes, at six accepted steps, on screen lock,
-  or on closure of the requesting document. Disable the service in Accessibility
-  to revoke access. This tool is separate from the system voice assistant.
-  Verify applicable store declarations and accessibility policies before distribution.
+* The service shares the goal, application label, sanitized visible elements
+  and bounded progress with IGseek and the selected AI provider. Ordinary
+  navigation runs automatically. Confirm important changes in the native
+  panel. **Стоп** ends the session. Check the result in the Assistant.
+* For supported text fields, request the exact text to enter. An explicit
+  conversation request in a supported AI app allows generated messages.
+  Each exchange requires a verified echo and a new reply. Uncertain delivery
+  stops automatic resubmission.
+* On Android 14 and later, ask for visual mode or a swipe in the selected app.
+  A screen with no accessible controls can also offer this mode. Approve a
+  single window for this task. Captured pixels stay on the device. The model
+  receives recognized labels, color regions, normalized boxes and movement
+  hints. Avoid confidential screens. Recognition works best with Latin
+  text and distinct colors. A color region alone gives no reliable indication
+  of what a control does.
+* The visual planner can propose one tap, hold, linear swipe or pair of
+  simultaneous contacts per observation. Each contact lasts 45–1500 ms.
+  Coordinates use thousandths of the window from the top left, with a
+  2.5% inset. The host checks the window, target and overlays again.
+  Ambiguous gestures require one-time approval. Automatic game controls
+  require a game classified by Android, an explicit game task and a
+  recognized control. There is no continuous controller or guarantee
+  of real-time combat. Some apps do not expose a usable window or permit
+  injected gestures. Protected windows remain unavailable.
+* The planner can forecast up to six dependent checkpoints. Only a
+  matching Android action receipt followed by new visible evidence advances
+  a checkpoint. Changed targets, missing controls or unexpected screens
+  trigger a fresh decision. Earlier APKs keep the accessibility protocol.
+* Daily active server planning limits are **Free 10 minutes**, **Pro 3 hours**
+  and **Ultra unlimited**. Days reset at 00:00 UTC. The server meters each
+  decision, including queued transitions. Local capture, user review and
+  waiting for the next screen are excluded. See [metering](../docs/action-time-quotas.md).
+* A session expires after ten minutes. Locking the device, leaving the
+  selected app or closing the requesting document ends the session.
+  Disable the service in Accessibility to revoke access. Review applicable
+  distribution policies and accessibility declarations before release.
 
-For a manual check, use a test account and a notes app containing synthetic
-data. Test an open-only request first with Accessibility off. Then enable the
-service, inspect a list, ask to search for a word, check the exact field and
-confirm. Change screens before confirming a second proposal and verify it is
-rejected. Cancel during analysis and confirm that no delayed action occurs.
-Run the matching site/API revision with this APK. The production shell still
-loads the configured HTTPS host.
+Use disposable accounts and synthetic data for manual checks. Switch apps
+before approving a proposal, cancel during analysis and verify no delayed
+gesture runs. The Android 14 workflow exercises a separate test-only app via
+the WebView bridge and an unlabeled Canvas via real touch events. Browser
+tests exercise the Assistant and compiled API with synthetic model and
+device responses. Neither test uses a live game or external chat account.

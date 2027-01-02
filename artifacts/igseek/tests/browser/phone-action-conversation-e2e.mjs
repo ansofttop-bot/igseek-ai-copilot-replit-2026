@@ -81,7 +81,9 @@ test("Natural-language composer launches Action and reaches requested Android fi
    if(u.origin!==origin)return r.abort();
    if(u.pathname==="/__action_sign_in")return r.fulfill({contentType:"text/html",body:"<!doctype html><title>Fixture</title>"});
    if(u.pathname==="/api/background-chat")return r.request().method()==="POST"?r.fulfill({status:503,json:{code:"background_unavailable"}}):r.fulfill({status:404,json:{}});
-   if(u.pathname==="/api/chat"&&u.searchParams.get("purpose")==="phone-apps"){
+   if(u.pathname==="/api/chat"&&u.searchParams.get("purpose")==="origin-lab"&&r.request().postDataJSON()?.action==="status")
+      return r.fulfill({json:{ok:false}});
+    if(u.pathname==="/api/chat"&&u.searchParams.get("purpose")==="phone-apps"){
      const b=JSON.parse(body);
      assert.equal(r.request().headers().authorization,"Bearer "+token);
      planCalls.push({goal:b.goal,step:b.screen.steps,app:b.screen.app});

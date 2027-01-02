@@ -1,14 +1,15 @@
 import type { PhoneFrame, PhoneProposal } from "./phone-apps.ts";
+import { advance, startNode, type Agenda, type Forecast } from "./phone-agenda.ts";
 import { safeComposedText } from "./phone-dialogue.ts";
 
 export type ActionRecord = {
-  op:"tap"|"type"|"forward"|"backward";
+  op:"tap"|"type"|"forward"|"backward"|"gesture";
   target:"back"|"menu"|"profile"|"search"|"submit"|"field"|"other";
   match?:string;
   outcome:"accepted"|"stale"|"failed";
   changed:boolean;
 };
-export type PhoneTrace = {recent:ActionRecord[]; questions:string[]};
+export type PhoneTrace = {recent:ActionRecord[]; questions:string[];agenda?:Agenda;motion?:{appeared:number[];moved:number[];gone:number}};
 
 const clean=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase().replace(/ё/gu,"е");
 export function controlKind(label:string):ActionRecord["target"] {
@@ -24,6 +25,7 @@ export function controlKind(label:string):ActionRecord["target"] {
 // Only the most recent pending frame exists locally for comparison. Historical
 // UI text/coordinates never enter the trace. A match must be a span of the goal.
 export class PhoneRun {
+  private agenda?:Agenda;
   private pending?:{screen:PhoneFrame;step:PhoneProposal};
   private recent:ActionRecord[]=[];
   private questions:string[]=[];
@@ -48,6 +50,7 @@ export class PhoneRun {
     this.verified=!!p;
     const prev=this.pending;
     this.pending=undefined;
+    if(prev&&this.agenda)this.agenda=advance(this.agenda,prev.screen,prev.step,screen);
     // Delayed redraws after a wait belong to the preceding accepted action.
     const latest=this.recent.at(-1);
     if (prev?.step.op==="wait" && latest && !latest.changed &&
@@ -84,10 +87,32 @@ export class PhoneRun {
     }
     this.sent=p?.sent??0;
     this.replies=p?.replies??0;
-    return {recent:this.recent,questions:this.questions};
+    const trace:PhoneTrace={recent:this.recent,questions:this.questions,...(this.agenda?{agenda:this.agenda}:{})};
+    if(prev?.screen.visual&&screen.visual){
+      // Give the model current ids for changes only. A repeated shape or
+      // ambiguous OCR label has no reliable identity across snapshots.
+      const appeared:number[]=[],moved:number[]=[];
+      const old=prev.screen.rows;
+      const same=(a:PhoneFrame["rows"][number],b:PhoneFrame["rows"][number])=>a.label===b.label&&a.role===b.role;
+      for(const r of screen.rows){
+        if(!r.box||r.role==="VisualCanvas")continue;
+        const matches=old.filter(o=>same(o,r));
+        if(!matches.length)appeared.push(r.id);
+        else if(matches.length===1&&screen.rows.filter(o=>same(o,r)).length===1){
+          const [l,t,u,v]=matches[0].box!;
+          if(Math.abs(l+u-r.box[0]-r.box[2])>=40||Math.abs(t+v-r.box[1]-r.box[3])>=40)moved.push(r.id);
+        }
+      }
+      trace.motion={appeared,moved,gone:old.filter(o=>!screen.rows.some(r=>same(o,r))).length};
+    }
+    return trace;
   }
 
-  sentStep(screen:PhoneFrame,step:PhoneProposal) {
+  sentStep(screen:PhoneFrame,step:PhoneProposal,nodes?:Forecast) {
+    if(nodes&&screen.progress&&!screen.progress.canCompose){
+      const revised:Agenda={nodes,done:[],pending:null,misses:0};
+      if(startNode(revised,screen,step)!==null)this.agenda=revised;
+    }
     if(step.op==="compose" && this.seen.has(clean(step.text)))throw Error("Duplicate draft");
     this.pending={screen,step};
   }
