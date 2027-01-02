@@ -132,6 +132,12 @@ function usingPrivateSchema(){return !isPostgresConfigured()&&dedicatedSyncConfi
 function syncPgConfigured(){return isPostgresConfigured()||dedicatedSyncConfigured();}
 function syncPool(){return usingPrivateSchema()?getSpacePool():getPostgresPool();}
 function syncTable(){return usingPrivateSchema()?"igseek_sync.igseek_cloud_docs":"igseek_cloud_docs";}
+// Use only the same durable PG connection/table as account sync; no local/cache fallback or schema writes.
+export async function originReadSyncedText(uid:string,source:"memories"|"library_files",term:string){
+  if(!syncPgConfigured())throw Error("Origin source unavailable");
+  const {queryOriginSyncText}=await import("./origin14-sync-read.server");
+  return queryOriginSyncText(syncPool(),syncTable(),uid,source,term);
+}
 async function initializePrivateSync(){
  const c=await syncPool().connect();
  try{
