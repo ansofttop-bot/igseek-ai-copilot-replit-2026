@@ -52,6 +52,9 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
+          # A phone with on-screen navigation, unlike the default AVD with hardware keys.
+          profile: pixel_6
+          pre-emulator-launch-script: echo "hw.mainKeys=no" >> "$HOME/.android/avd/test.avd/config.ini"
           arch: x86_64
           disable-animations: true
           script: |
