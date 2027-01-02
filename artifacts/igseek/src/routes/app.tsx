@@ -878,7 +878,7 @@ function Index() {
     }).catch(() => console.warn("[freedom] initialization offline"));
   }, [freedomSelected]);
   const modelName = MODELS.find(item => item.id === model)?.name ?? "IGseek";
-  const modelLabel = origin14Selected ? "IGseek Origin 14B · Base Preview" : origin9Selected ? "IGseek Origin 9B" : freedomSelected ? FREEDOM_PROFILE.name : modelName;
+  const modelLabel = origin14Selected ? "IGseek Origin 14B · V1" : origin9Selected ? "IGseek Origin 9B" : freedomSelected ? FREEDOM_PROFILE.name : modelName;
   const selectModelChoice = (next: string) => {
     if (!canSelectModelChoice(next, subscriptionState.isUltra)) return;
     setOriginAccount(null);
