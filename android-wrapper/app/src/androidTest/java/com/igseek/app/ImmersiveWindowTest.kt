@@ -26,8 +26,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Wait for the platform to apply a hide request; checking theme colours alone can pass while bars are visible. */
-internal fun assertImmersive(scenario: ActivityScenario<MainActivity>, stage: String) {
+/** Wait for actual system bar visibility and confirm the content respects both edges. */
+internal fun assertSystemBarsVisible(scenario: ActivityScenario<MainActivity>, stage: String) {
     var observed = "unattached window"
     val deadline = SystemClock.elapsedRealtime() + 8_000L
     do {
@@ -48,26 +48,33 @@ internal fun assertImmersive(scenario: ActivityScenario<MainActivity>, stage: St
             }
             val swipe = controller.systemBarsBehavior == WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             observed = "status=$status, navigation=$navigation, transientSwipe=$swipe"
-            ok = !status && !navigation && swipe
+            val boundsOk = if (Build.VERSION.SDK_INT >= 30) {
+                val bars = (decor.rootWindowInsets ?: return@onActivity).getInsets(WindowInsets.Type.systemBars())
+                val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+                root != null && root.paddingTop >= bars.top && root.paddingBottom >= bars.bottom &&
+                    root.paddingLeft >= bars.left && root.paddingRight >= bars.right
+            } else true
+            observed += ", padded=$boundsOk"
+            ok = status && navigation && !swipe && boundsOk
         }
         if (ok) return
         SystemClock.sleep(100)
     } while (SystemClock.elapsedRealtime() < deadline)
-    fail("$stage: expected both system bars hidden with transient edge-swipe behavior configured; $observed")
+    fail("$stage: expected visible system bars and safe content bounds; $observed")
 }
 
 @RunWith(AndroidJUnit4::class)
-class ImmersiveWindowTest {
+class SystemBarsWindowTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    @Test fun hidesBothBarsOnLaunchReturnAndRecreation() {
+    @Test fun showsBothBarsOnLaunchReturnAndRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            assertImmersive(scenario, "launch")
+            assertSystemBarsVisible(scenario, "launch")
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
-            assertImmersive(scenario, "resume")
+            assertSystemBarsVisible(scenario, "resume")
             scenario.recreate()
-            assertImmersive(scenario, "recreate")
+            assertSystemBarsVisible(scenario, "recreate")
         }
     }
 
@@ -96,11 +103,11 @@ class ImmersiveWindowTest {
     /**
      * Optional device smoke: run connectedDebugAndroidTest with
      * -Pandroid.testInstrumentationRunnerArguments.igseekImeSmoke=true on an unlocked
-     * test device with a soft keyboard enabled and immersive onboarding dismissed.
+     * test device with a soft keyboard enabled and system prompts dismissed.
      * The fixture has no external resources and does not send its draft.
      */
     @SdkSuppress(minSdkVersion = 30)
-    @Test fun composerRemainsAboveImeAndBackReturnsToImmersiveWebView() {
+    @Test fun composerRemainsAboveImeAndBackReturnsToWebView() {
         assumeTrue("This smoke requires an explicitly configured keyboard/device",
             InstrumentationRegistry.getArguments().getString("igseekImeSmoke") == "true")
         val context = instrumentation.targetContext
@@ -109,7 +116,7 @@ class ImmersiveWindowTest {
             config.keyboard == Configuration.KEYBOARD_NOKEYS || config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_YES ||
             Settings.Secure.getInt(context.contentResolver, "show_ime_with_hard_keyboard", 0) != 0)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            assertImmersive(scenario, "before editing")
+            assertSystemBarsVisible(scenario, "before editing")
             val point = IntArray(2)
             scenario.onActivity { a ->
                 val view = requireNotNull(findWebView(a.window.decorView))
@@ -150,7 +157,7 @@ class ImmersiveWindowTest {
                     val insets = a.window.decorView.rootWindowInsets ?: return@onActivity
                     val ime = WindowInsets.Type.ime()
                     val imeHeight = insets.getInsets(ime).bottom
-                    val protectedBottom = insets.getInsets(ime or WindowInsets.Type.displayCutout() or WindowInsets.Type.captionBar()).bottom
+                    val protectedBottom = insets.getInsets(ime or WindowInsets.Type.displayCutout() or WindowInsets.Type.systemBars()).bottom
                     val expectedBottom = a.windowManager.currentWindowMetrics.bounds.bottom - protectedBottom
                     val tolerance = (8f * a.resources.displayMetrics.density).roundToInt()
                     w.getLocationOnScreen(point)
@@ -169,7 +176,7 @@ class ImmersiveWindowTest {
                 scenario.onActivity { a -> closed = a.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false }
                 closed
             }
-            assertImmersive(scenario, "after Back dismisses IME")
+            assertSystemBarsVisible(scenario, "after Back dismisses IME")
             assertEquals("\"hello\"", js(scenario, "document.getElementById('field').value"))
         }
     }

@@ -67,14 +67,13 @@ To include the frontend test locally, first copy the contents of
 `artifacts/igseek/dist/public/` into `android-wrapper/app/src/androidTest/assets/site/`. Test microphone consent (allow, mute, hang up and deny) on a device
 with a microphone. Only the configured HTTPS site may capture audio.
 
-## Fullscreen on phones
+## System bars on phones
 
-The launcher hides the status bar and bottom navigation while you are inside IGseek,
-on every web route and in both themes. Swipe from the system edge to reveal
-Android controls temporarily; Back and Home still work. The composer stays
-above the keyboard. Keyboard-owned controls, permission prompts, external sign-in
-windows and the assistant sheet over other apps keep their platform behavior.
-The website by itself cannot hide a browser’s or phone’s system controls.
+The launcher keeps the Android status and navigation bars visible in both themes.
+The device's navigation setting controls whether buttons or gesture navigation
+appear. The WebView respects system bars, cutouts and the on-screen keyboard.
+Back closes the current settings page before navigating WebView history.
+Existing installations require an APK update to change the window behavior.
 
 ## Voice and notifications
 

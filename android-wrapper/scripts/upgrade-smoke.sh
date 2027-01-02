@@ -16,9 +16,10 @@ snapshot() {
 before="$(cat upgrade-test/before.version)"
 [[ "$before" =~ ^[0-9]+$ && "$before" -lt "$1" ]]
 snapshot before "$before"
-if [[ "$before" == 100042 ]]; then grep -F "versionName=2.4.3" upgrade-test/before.txt; fi
+if [[ -f upgrade-test/from244 ]]; then grep -F "versionName=2.4.4" upgrade-test/before.txt; fi
 adb install -r upgrade-test/after.apk
 snapshot after "$1"
+if [[ -f upgrade-test/from244 ]]; then grep -F "versionName=2.4.5" upgrade-test/after.txt; fi
 cmp upgrade-test/before.install upgrade-test/after.install
 adb shell pm path com.igseek.app | grep 'package:'
 echo 'Side-by-side install and in-place stable update kept original install time and UID.'

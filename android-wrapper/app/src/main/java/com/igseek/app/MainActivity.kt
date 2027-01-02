@@ -368,14 +368,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Hide only the system chrome belonging to this Activity; an edge swipe still reveals it. */
-    private fun hideAppSystemBars() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
-        }
-    }
-
     private fun installAppViewport(root: View) {
         // Fill short-edge display cutouts with the app background; keep controls
         // out of the physical cutout via the root insets listener below.
@@ -386,12 +378,12 @@ class MainActivity : AppCompatActivity() {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            // The WebView should not be behind the keyboard, physical cutouts or a desktop
-            // caption. Transient bars deliberately overlay the viewport without displacing it.
-            var types = WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout() or
-                WindowInsetsCompat.Type.captionBar()
-            if (isInMultiWindowMode) types = types or WindowInsetsCompat.Type.systemBars()
-            val safe = insets.getInsets(types)
+            // Union (maximum per edge) keeps the keyboard and navigation height
+            // from being counted twice. The WebView consumes only the remaining area.
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.systemBars()
+            )
             if (view.paddingLeft != safe.left || view.paddingTop != safe.top ||
                 view.paddingRight != safe.right || view.paddingBottom != safe.bottom) {
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
@@ -399,7 +391,7 @@ class MainActivity : AppCompatActivity() {
             // Do not pass an inset we already handled on to newer WebViews a second time.
             insets.inset(safe.left, safe.top, safe.right, safe.bottom)
         }
-        hideAppSystemBars()
+        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
     /**
@@ -892,12 +884,6 @@ class MainActivity : AppCompatActivity() {
         storeWidgetAction(intent.getStringExtra(EXTRA_WIDGET_ACTION))
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        // Re-enter on return from the picker or system dialogs, not on every inset/scroll.
-        if (hasFocus && ::rootLayout.isInitialized) hideAppSystemBars()
-    }
-
     internal fun canStartPhoneTask() = biometricUnlocked && biometricLockOverlay == null && hasWindowFocus()
 
     override fun onResume() {
@@ -989,6 +975,24 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        // In-page settings have no WebView history entries. Let the active page
+        // consume Back first, retaining normal navigation for all other screens.
+        val current = webView.url
+        if (current != null && isAppOrigin(Uri.parse(current))) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new Event('igseek:settings-back',{cancelable:true}))"
+            ) { unhandled ->
+                if (unhandled != "false" && !isFinishing && !isDestroyed &&
+                    webView.url == current && biometricLockOverlay == null && activePopupDialog?.isShowing != true) {
+                    navigateBack()
+                }
+            }
+            return
+        }
+        navigateBack()
+    }
+
+    private fun navigateBack() {
         if (webView.canGoBack()) {
             webView.goBack()
         } else {

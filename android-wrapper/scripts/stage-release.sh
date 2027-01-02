@@ -22,9 +22,8 @@ build() {
 # the same ephemeral emulator key. Never import a published private key.
 before="$((version - 1))"
 before_project=android-wrapper
-if [[ "$version" -gt 100042 ]] && grep -Fq 'versionName "2.4.4"' android-wrapper/app/build.gradle; then
-  baseline=08f61524723ad578d9adfc9886df6998e8fab5c6
-  before=100042
+if grep -Fq 'versionName "2.4.5"' android-wrapper/app/build.gradle; then
+  baseline=662aba80483b1a46b1664b59ce64040f5e5fef60
   if ! git cat-file -e "$baseline^{commit}" 2>/dev/null; then
     git fetch --no-tags --depth=1 origin "$baseline"
   fi
@@ -33,7 +32,7 @@ if [[ "$version" -gt 100042 ]] && grep -Fq 'versionName "2.4.4"' android-wrapper
   git archive "$baseline" android-wrapper | tar -x -C upgrade-test/prior
 fi
 build "$before" upgrade-test/before.unsigned "$before_project"
-if [[ "$before" == 100042 ]]; then grep -F "versionName='2.4.3'" upgrade-test/badging.txt; fi
+if [[ -n "${baseline:-}" ]]; then grep -F "versionName='2.4.4'" upgrade-test/badging.txt; touch upgrade-test/from244; fi
 echo "$before" > upgrade-test/before.version
 build "$version" offline/IGseek.unsigned android-wrapper
 # Bundle the command-line signer and its notices for offline signing without Android Studio.

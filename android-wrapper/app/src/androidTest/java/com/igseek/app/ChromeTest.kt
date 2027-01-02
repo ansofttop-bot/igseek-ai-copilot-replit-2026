@@ -124,6 +124,8 @@ class ChromeTest {
                 assertEquals("true", evaluate("document.querySelectorAll('.ig-switch').length >= 4 && [...document.querySelectorAll('.ig-switch')].every(e => e.offsetWidth === 46 && getComputedStyle(e,'::before').height === '26px')"))
                 evaluate("document.querySelector('.apk-settings-close').click()")
                 waitFor("!document.querySelector('.apk-settings-screen') && document.querySelector('.seek-wave')")
+                evaluate("document.querySelector('.seek-settings [aria-label=Back]')?.click()")
+                waitFor("!document.querySelector('.seek-settings') && document.querySelector('.seek-wave')")
                 evaluate("document.querySelector('.seek-wave').click()")
                 waitFor("document.querySelector('.ig-ux-waveform[data-mode=idle]') && document.querySelector('.ig-wave-primary')")
                 assertEquals("28", evaluate("document.querySelectorAll('.ig-ux-waveform span').length"))
@@ -140,7 +142,7 @@ class ChromeTest {
                     assertEquals(color, activity.window.statusBarColor)
                     assertEquals(color, activity.window.navigationBarColor)
                 }
-                assertImmersive(scenario, "Wave $mode")
+                assertSystemBarsVisible(scenario, "Wave $mode")
             }
         }
     }
@@ -241,13 +243,13 @@ class ChromeTest {
             for (mode in listOf("light", "dark")) {
                 awaitBridge("apply-$mode", mode, setTheme = true, served = loadFixture("apply-$mode"))
                 assertWindowTheme(mode)
-                assertImmersive(scenario, "Theme $mode before recreation")
+                assertSystemBarsVisible(scenario, "Theme $mode before recreation")
 
                 scenario.recreate()
                 // Load a read-only fixture on the new WebView. Do not write a second time.
                 awaitBridge("restore-$mode", mode, setTheme = false, served = loadFixture("restore-$mode"))
                 assertWindowTheme(mode)
-                assertImmersive(scenario, "Theme $mode after recreation")
+                assertSystemBarsVisible(scenario, "Theme $mode after recreation")
             }
         }
     }
