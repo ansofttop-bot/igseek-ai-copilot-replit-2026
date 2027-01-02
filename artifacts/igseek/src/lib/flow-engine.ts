@@ -12,6 +12,7 @@ import {
   isSafePublicHttpUrl,
   resolveEffectiveTemperature,
 } from "./deepseek-models";
+import { contextMessage, conversationContext } from "./conversation-context";
 import { routeTextCompletion } from "./ai-router";
 
 export type FlowModelId = "instinct" | "chat" | "f1";
@@ -113,6 +114,7 @@ async function generateTextWithDeepSeek(
       modelId: opts?.model,
       messages: [
         { role: "system", content: directive },
+        contextMessage(conversationContext({ workspace: "flow", model: opts?.model, agent: opts?.agent })),
         { role: "user", content: prompt },
       ],
       temperature: temperature ?? 0.45,
@@ -300,6 +302,7 @@ Rules:
       modelId: context.model,
       messages: [
         { role: "system", content: systemPrompt },
+        contextMessage(conversationContext({ workspace: "flow", model: context.model, agent: context.agent })),
         { role: "user", content: userPrompt },
       ],
       maxTokens: 2048,

@@ -354,6 +354,7 @@ export function HomeAssistOverlay({
             messages: [{ role: "user", content: contentParts.join("\n") }],
             model,
             workspace: "chat",
+            chatSurface: "home",
             reasoning: false,
             reasoningEffort: "low",
             ...(isUltra && ultraModel ? { ultraModel } : {}),

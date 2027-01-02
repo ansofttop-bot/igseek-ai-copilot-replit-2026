@@ -312,6 +312,7 @@ export function WaveLiveCall({
           model,
           agent,
           workspace: "chat",
+          chatSurface: "wave",
           aiLength: "short",
         }),
       }, {workspace:"wave"});

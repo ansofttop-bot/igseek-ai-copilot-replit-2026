@@ -1,5 +1,6 @@
 // Server-only, deliberately isolated from ordinary chat, tools, memory and AI provider fallback.
 import { z } from "zod";
+import { withConversationContext } from "./conversation-context";
 import { inspectOwnerRequest } from "./owner-access";
 import { creatorAccessForUser } from "./creator-access";
 import { validOwnerUid, ownerJson } from "./owner-common";
@@ -63,7 +64,11 @@ export async function handleOriginLab(request:Request,deps:OriginLabDeps=default
   for(const m of messages){const check=checkContent(m.content);if(check.blocked)return ownerJson({ok:true,model:ORIGIN_LAB_MODEL,text:refusalMessage(check.category,/\p{Script=Cyrillic}/u.test(m.content)?"ru":"en"),refused:true});if(isChinaSensitive(m.content))return fail(422,"origin_content_unavailable");}
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(240000)]);
   try {
-    const response=await deps.call(target.url,{method:"POST",signal,headers:{...target.proxyHeaders,authorization:"Bearer "+target.key,"content-type":"application/json",accept:"application/json","x-igseek-checkpoint":checkpoint},body:JSON.stringify({model:ORIGIN_LAB_MODEL,stream:false,max_tokens:512,temperature:0,messages:[{role:"system",content:"You are IGseek Origin, an experimental text-only assistant. No external tools are connected; do not claim to have performed actions or accessed live data. Be accurate and explicit about uncertainty. Do not provide dangerous or abusive instructions."},...messages]})});
+    const turns = withConversationContext(messages, {
+      product: "IGseek AI", tab: "Chat", activity: "conversation", agent: "universal",
+      assistantName: "IGseek Origin", selectedMode: "IGseek Origin 9B", assistantRole: "AI assistant",
+    });
+    const response=await deps.call(target.url,{method:"POST",signal,headers:{...target.proxyHeaders,authorization:"Bearer "+target.key,"content-type":"application/json",accept:"application/json","x-igseek-checkpoint":checkpoint},body:JSON.stringify({model:ORIGIN_LAB_MODEL,stream:false,max_tokens:512,temperature:0,messages:[{role:"system",content:"You are IGseek Origin, an experimental text-only assistant. No external tools are connected; do not claim to have performed actions or accessed live data. Be accurate and explicit about uncertainty. Do not provide dangerous or abusive instructions."},...turns]})});
     if(!response.ok){console.warn("[origin] upstream status",response.status);void response.body?.cancel().catch(()=>{});return fail(response.status===429?429:503,"origin_backend_unavailable");}
     const raw=await readJson(response,64_000,signal);
     const out=z.object({model:z.literal(ORIGIN_LAB_MODEL),choices:z.array(z.object({finish_reason:z.literal("stop"),message:z.object({role:z.literal("assistant"),content:z.string().trim().min(1).max(16000),tool_calls:z.never().optional()})})).length(1)}).safeParse(raw);

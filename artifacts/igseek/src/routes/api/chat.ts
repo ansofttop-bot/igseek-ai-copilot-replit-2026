@@ -19,6 +19,7 @@ import { buildExplicitSkillContext } from "../../lib/skills-service";
 import { CAST_LANGUAGE, isCastText, CAST_LIMITS } from "../../lib/cast-contract";
 import { castIntent, createCastProposal } from "../../lib/cast-intent";
 import { serveCastTurn } from "../../lib/cast-server";
+import { conversationContext, withConversationContext, type ConversationContext } from "../../lib/conversation-context";
 import { assistantPresentationSchema, assistantPresentationMessages } from "../../lib/assistant-presentation";
 import { phoneProductContext } from "../../lib/phone-apps";
 import { interactiveFeatureIntent, isInteractiveFeatureLanguage } from "../../lib/interactive-feature-intent";
@@ -174,6 +175,8 @@ const BodySchema = z.object({
   browserThreadId: z.string().min(1).max(256).optional(),
   browserChatId: z.string().max(80).refine(isBrowserChatId).optional(),
   workspace: z.enum(["chat", "engine", "assistant"]).optional().default("chat"),
+  // Wave and the screen overlay share Chat capabilities, but have distinct UI names.
+  chatSurface: z.enum(["wave", "home"]).optional(),
   assistantPresentation: assistantPresentationSchema.optional(),
   assistantDevice: z.enum(["android", "web"]).optional(),
   replyProfile: z.literal("freedom").optional(),
@@ -878,7 +881,7 @@ async function callKeyVault24DeepSeek(
   modelOverride?: string,
   stripImages = false,
   omitNoReasoningParams = false,
-  options?: { signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; phoneGeneration?: boolean; freedom?: boolean; opening?: Opening; setupOnly?: boolean },
+  options?: { context?: ConversationContext; signal?: AbortSignal; headerTimeoutMs?: number; fastTextOnly?: boolean; tier?: "free" | "pro" | "ultra"; effort?: ReasoningEffort; nonStreaming?: boolean; plainText?: boolean; chatToolGuide?: boolean; replyPreferences?: ReturnType<typeof buildReplyPreferences>; vectorGeneration?: boolean; interactiveGeneration?: boolean; castGeneration?: boolean; guidedGeneration?: boolean; phoneGeneration?: boolean; freedom?: boolean; opening?: Opening; setupOnly?: boolean },
 ) {
   const tier = options?.tier ?? "free";
   const userEffort: ReasoningEffort = tier === "free" ? "low" : (options?.effort ?? "low");
@@ -922,11 +925,12 @@ async function callKeyVault24DeepSeek(
   );
   // The Action planner has its own complete, narrowly scoped JSON-only contract.
   // Never inject the chat identity, conversational tools, history or verbosity guidance into it.
-  const providerMessages = options?.phoneGeneration
+  const boundMessages = options?.phoneGeneration
     ? prepared
     : options?.freedom
       ? prependOpening(prepared, options.opening)
       : bindSystemPrompt(prepared);
+  const providerMessages = withConversationContext(boundMessages, options?.context);
   const bodyPayload: Record<string, unknown> = isNonDeepSeekModel
     ? {
         model: targetModel,
@@ -965,7 +969,7 @@ async function callKeyVault24DeepSeek(
       }).join(",")
     : "none";
   console.info(
-    `[aikeys] request_start model=${targetModel} chars=${serializedBody.length} messages=${normalizedMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`,
+    `[aikeys] request_start model=${targetModel} chars=${serializedBody.length} messages=${providerMessages.length} message_shape=${messageShape} body_keys=${Object.keys(bodyPayload).join(",")} tools=${tools?.length ?? 0} max_tokens=${bodyPayload.max_tokens} sampling=${options?.fastTextOnly ? "provider-default" : "configured"} timeout=none`,
   );
   const headerController=new AbortController();
   const headerTimer=setTimeout(()=>headerController.abort(new Error("keyvault24_header_timeout")),options?.headerTimeoutMs??30000);
@@ -1130,7 +1134,8 @@ export async function handleAssistantReferencePost(request: Request): Promise<Re
 
           ...assistantPresentationMessages(body.workspace,body.assistantPresentation),...history,
         ],null,body.model,false,0,tier.isUltra&&isValidUltraModelId(body.ultraModel)?body.ultraModel:undefined,
-        false,false,{signal,headerTimeoutMs:30_000,tier:tierTag,effort:body.reasoningEffort,nonStreaming:true,plainText:true});
+        false,false,{context:conversationContext(body,tier.isUltra ? body.ultraModel : undefined),
+          signal,headerTimeoutMs:30_000,tier:tierTag,effort:body.reasoningEffort,nonStreaming:true,plainText:true});
         const answer=await readSourceAnswer(upstream);
         signal.throwIfAborted();
         if(answer.length>65_536)throw Error("Response too long");
@@ -1172,7 +1177,7 @@ export async function handleCreatorChatsRequest(request:Request):Promise<Respons
       const upstream=await callKeyVault24DeepSeek(apiKey,getAiKeysBaseUrl(),[
         {role:"system",content:creatorLaneInstruction(kind)},
         ...history.map(m=>({role:m.role,content:m.role==="assistant"&&m.proposal?JSON.stringify({reply:m.content,proposal:m.proposal}):m.content})),
-      ],null,"instinct",false,0,undefined,false,false,{signal,headerTimeoutMs:24_000,tier:tier.isUltra?"ultra":tier.isPro?"pro":"free",effort:"low",nonStreaming:true,plainText:true});
+      ],null,"instinct",false,0,undefined,false,false,{context:conversationContext({workspace:"creator"}),signal,headerTimeoutMs:24_000,tier:tier.isUltra?"ultra":tier.isPro?"pro":"free",effort:"low",nonStreaming:true,plainText:true});
       const answer=await readSourceAnswer(upstream);
       signal.throwIfAborted();
       return answer;
@@ -1276,6 +1281,9 @@ export async function handleChatPost(request: Request): Promise<Response> {
         const isAssistantRequest = parsed.workspace === "assistant";
         if (parsed.assistantPresentation !== undefined && !isAssistantRequest) {
           return Response.json({error:"Invalid assistant presentation."},{status:400});
+        }
+        if (parsed.chatSurface && parsed.workspace !== "chat") {
+          return Response.json({error:"Invalid chat surface."},{status:400});
         }
         const presentationContext = assistantPresentationMessages(parsed.workspace, parsed.assistantPresentation);
         const sourceTurn = parsed.assistantSources !== undefined;
@@ -1861,6 +1869,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
             const isUltraUser = Boolean(userTierInfo.isUltra);
             const activeUltraModel = isUltraUser && isValidUltraModelId(parsed.ultraModel) ? parsed.ultraModel.trim() : null;
             const effectiveTierTag: "free" | "pro" | "ultra" = isUltraUser ? "ultra" : isProUser ? "pro" : "free";
+            const context = research ? undefined : conversationContext(parsed, activeUltraModel, freedom);
             const useFreeModels = !isProUser;
             // A research query is a read-only, scope-limited use of the existing
             // search service. It never interprets search results as actions.
@@ -1948,7 +1957,7 @@ export async function handleChatPost(request: Request): Promise<Response> {
                 const upstream = await callKeyVault24DeepSeek(
                   keyvault24Key, keyvault24BaseUrl, [sourcePolicy,...presentationContext,...sourceData],
                   null, parsed.model, false, 0, activeUltraModel || undefined, false, false,
-                  {freedom, signal:operationSignal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
+                  {context, freedom, signal:operationSignal, tier:effectiveTierTag, effort:parsed.reasoningEffort, nonStreaming:true, plainText:true},
                 );
                 const answer = await readSourceAnswer(upstream);
                 streamAbort.signal.throwIfAborted();
@@ -2905,7 +2914,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                   fastTextOnly: fastTextOnlyRequest,
                   tier: effectiveTierTag,
                   effort: parsed.reasoningEffort,
-                  chatToolGuide: true, replyPreferences, freedom, opening,
+                  context, chatToolGuide: true, replyPreferences, freedom, opening,
                 },
               );
             }
@@ -2983,7 +2992,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                         fastTextOnly: fastTextOnlyRequest,
                         tier: effectiveTierTag,
                         effort: parsed.reasoningEffort,
-                        chatToolGuide: true, replyPreferences, freedom, opening,
+                        context, chatToolGuide: true, replyPreferences, freedom, opening,
                       },
                     );
                   }
@@ -3014,7 +3023,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
-                          chatToolGuide: true, replyPreferences, freedom, opening,
+                          context, chatToolGuide: true, replyPreferences, freedom, opening,
                         },
                       );
                       if (retryNoReasoning.ok && retryNoReasoning.body) {
@@ -3047,7 +3056,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                           fastTextOnly: fastTextOnlyRequest,
                           tier: effectiveTierTag,
                           effort: parsed.reasoningEffort,
-                          chatToolGuide: true, replyPreferences, freedom, opening,
+                          context, chatToolGuide: true, replyPreferences, freedom, opening,
                         },
                       );
                       if (retryNoTools.ok && retryNoTools.body) {
@@ -3062,7 +3071,7 @@ Use this exact clock for ALL scheduled push notifications (send_push_notificatio
                     }
                     // Never substitute internal reasoning for the final answer. Try a fast JSON completion once.
                     if (!streamClosed && !streamAbort.signal.aborted && att === attempts[0]) {
-                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,chatToolGuide:true,replyPreferences,freedom,opening});
+                      const recovery = await callKeyVault24DeepSeek(keyvault24Key, keyvault24BaseUrl, att.msgs, null, parsed.model, false, effectiveTemperature, att.modelOverride, Boolean(att.stripImages), true, {signal:operationSignal,headerTimeoutMs:isUltraPrimaryAttempt ? 9_000 : 16_000,tier:effectiveTierTag,effort:parsed.reasoningEffort,nonStreaming:true,context,chatToolGuide:true,replyPreferences,freedom,opening});
                       if(recovery.ok && recovery.body){
                         const recovered=await consumeOpenAiSse(recovery,forwardText);
                         if(recovered.assistantText.trim()&&!recovered.toolCalls.length)return {outcome:recovered};

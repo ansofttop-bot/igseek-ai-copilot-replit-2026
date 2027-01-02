@@ -2955,6 +2955,7 @@ function Index() {
         ...(deviceFp?{deviceFp}:{}),
       } : {
         messages: payloadMessages,
+        workspace: "chat",
         // Legacy field name: background chat uses this for dialog ownership, not browser access.
         ...(chatId && user && !isGuest && !user.id.startsWith("local_") ? {browserChatId:chatId}:{}),
         reasoning: thinking && subscriptionState.isPro,

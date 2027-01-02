@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { routeTextCompletion } from "./ai-router";
+import { conversationContext } from "./conversation-context";
 import { githubAction } from "./github-actions";
 
 const request = z.object({
@@ -22,9 +23,13 @@ Finish with {"action":"answer","text":"..."} in the user's language. Cite releva
 
 export async function planGitHubTurn(raw: unknown, pro: boolean) {
   const { model, ...input } = request.parse(raw);
+  const igseekContext = conversationContext({
+    workspace: input.workspace,
+    model: model === "chat" || model === "f1" ? model : "instinct",
+  });
   const result = await routeTextCompletion({
     tier: pro ? "pro" : "free", modelId:model, jsonMode:true, temperature:0.1, maxTokens:6000, timeoutMs:35000,
-    messages: [{role:"system",content:instruction},{role:"user",content:JSON.stringify(input)}],
+    messages: [{role:"system",content:instruction},{role:"user",content:JSON.stringify({...input,igseekContext})}],
   });
   const clean = result.text.replace(/<think>[\s\S]*?<\/think>/gi,"").trim().replace(/^```(?:json)?\s*|\s*```$/gi,"");
   return githubAction.parse(JSON.parse(clean));

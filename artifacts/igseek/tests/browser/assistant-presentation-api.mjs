@@ -11,7 +11,10 @@ process.env.AIKEYS_BASE_URL = up;
 const { POST } = await import("../../api/index.mjs");
 const m = (role, content) => ({ role, content });
 const persona = x => x.role === "system" && String(x.content).includes("Assistant presentation context:");
-const stripPersona = m => persona(m) ? {...m, content: m.content.replace("\n\n" + assistantPresentationMessages("assistant","kitsun")[0].content,"")} : m;
+const metadata = m => m.role === "user" && typeof m.content === "string" && m.content.startsWith('{"igseekContext":');
+const stripPersona = m => metadata(m)
+  ? {...m, content: m.content.replace('"assistantName":"Kitsun"', '"assistantName":"IGseek"')}
+  : persona(m) ? {...m, content: m.content.replace("\n\n" + assistantPresentationMessages("assistant","kitsun")[0].content,"")} : m;
 const fixture = { workspace: "assistant", agent: "universal", model: "f1", reasoningEffort: "low", messages: [m("user", "Что такое IGseek?")] };
 const call = (body, route = "chat") => POST(new Request("http://site/api/index?__path=" + route, {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -70,6 +73,14 @@ for (const model of ["f1", "chat", "instinct"]) test(model+": selected Assistant
   const [classic,kitsun]=seen;
   assert.equal(classic.messages.filter(persona).length,0);
   assertPersona(kitsun.messages);
+  for (const [payload,name] of [[classic,"IGseek"],[kitsun,"Kitsun"]]) {
+    const rows = payload.messages.filter(metadata);
+    assert.equal(rows.length,1);
+    const {igseekContext} = JSON.parse(rows[0].content);
+    assert.equal(igseekContext.tab,"Assistant");
+    assert.equal(igseekContext.assistantName,name);
+    assert.deepEqual(payload.messages.at(-1),fixture.messages[0]);
+  }
   assert.deepEqual({...kitsun,messages:kitsun.messages.map(stripPersona)},classic,"entire provider payload identical apart from presentation context");
 });
 
