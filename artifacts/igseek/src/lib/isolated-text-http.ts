@@ -2,7 +2,7 @@
 export function bounded<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
   return new Promise((resolve,reject)=>{
     const stop=()=>reject(signal.reason??Error("Cancelled"));
-    if(signal.aborted){stop();return;}
+    if(signal.aborted){void promise.catch(()=>{});stop();return;}
     signal.addEventListener("abort",stop,{once:true});
     promise.then(resolve,reject).finally(()=>signal.removeEventListener("abort",stop));
   });

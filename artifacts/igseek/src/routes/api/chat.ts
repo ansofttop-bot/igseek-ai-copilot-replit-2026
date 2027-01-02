@@ -78,6 +78,7 @@ import {
   type MemoryAttachment,
   type MemoryRow,
 } from "../../lib/memory-server";
+import { handleOrigin14Milan } from "../../lib/origin14-milan-server";
 import { handleOriginLab } from "../../lib/origin-lab-server";
 import { checkContent, refusalMessage } from "../../lib/content-filters";
 import { isChinaSensitive } from "../../lib/sensitive-topics";
@@ -1210,6 +1211,7 @@ async function initializeFreedom(key: string, baseUrl: string) {
 
 export async function handleChatPost(request: Request): Promise<Response> {
   const ownerBlock=await guardOwnerFeature("chat");if(ownerBlock)return ownerBlock;
+  if (new URL(request.url).searchParams.get("purpose") === "origin14-milan") return handleOrigin14Milan(request);
   if (new URL(request.url).searchParams.get("purpose") === "origin-lab") return handleOriginLab(request);
   const keyvault24Key = getAiKeysApiKey();
   const keyvault24BaseUrl = getAiKeysBaseUrl();
