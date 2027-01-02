@@ -96,6 +96,8 @@ import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { firebaseClient as supabase, readLocalCollection, getDeletedDocIds, isEmbeddedWebView, waitForAuthProfileSetup } from "@/lib/firebase-service";
 import { auth as subscriptionFirebaseAuth } from "@/lib/firebase";
 import { creatorRequest, CreatorRequestError, isCurrentCreatorOwner } from "@/components/creator/creator-request";
+import { origin14ToolActions } from "@/components/workspace/origin14-tool-actions";
+import { verifiedOriginToolBadge } from "@/lib/origin14-tool-catalog";
 import { origin14Status, origin14Reply } from "@/lib/origin14-client";
 import { originHistory, ORIGIN_MODEL_ID, ORIGIN14_MODEL_ID } from "@/lib/origin-chat-history";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
@@ -2775,8 +2777,13 @@ function Index() {
             await creatorRequest(user.id,"/api/chat?purpose=origin-lab",{method:"POST",body:{action:"chat",messages:originHistory(baseMessages)},signal:controller.signal}) as {ok?:boolean;model?:string;text?:string;truncated?:boolean};
           if(controller.signal.aborted||ownerRef.current!==user.id||discardedMsgIdsRef.current.has(assistantMsg.id)||backgroundJobsRef.current.get(jobKey)?.controller!==controller)return;
           if(!answer.ok||answer.model!==(origin14Selected?ORIGIN14_MODEL_ID:ORIGIN_MODEL_ID)||!answer.text?.trim())throw Error(lang==="ru"?"Origin не вернула подтверждённый ответ.":"Origin did not return a verified response.");
+          const badge=origin14Selected&&"toolReceipt" in answer?verifiedOriginToolBadge(answer.toolReceipt):null;
+          if(badge)currentAssistantMsg.activities=[{id:1,tool:badge.name,state:badge.ok?"complete":"failed"}];
           currentAssistantMsg.content=answer.text+(origin14Selected&&answer.truncated?(lang==="ru"?"\n\n*Ответ ограничен лимитом модели.*":"\n\n*Response reached the model output limit.*"):"");updateLiveUi(true);return;
-        }catch(e){if(e instanceof CreatorRequestError){if(e.status===401||e.status===403){if(origin14Selected)setOrigin14Access(null);else{setOriginAccess(null);setOriginAccount(null);}}throw Error(lang==="ru"?`Origin: ${e.status===429?"модель занята":"не удалось получить ответ"} (${e.code})`:`Origin: ${e.code}`);}throw e;}
+        }catch(e){if(e instanceof CreatorRequestError){if(e.status===401||e.status===403){if(origin14Selected)setOrigin14Access(null);else{setOriginAccess(null);setOriginAccount(null);}}if(e.code==="origin_tool_invalid_arguments")throw Error(lang==="ru"?"Проверьте аргументы команды Origin в меню инструментов.":"Check the Origin tool arguments in the tool menu.");
+          if(e.code==="origin_context_exceeded")throw Error(lang==="ru"?"Этот запрос целиком не помещается в контекст Origin. Уточните вопрос или начните новый диалог.":"This full request exceeds Origin’s context. Narrow the request or start a new conversation.");
+          if(e.code==="origin_tool_source_unavailable")throw Error(lang==="ru"?"Источник данных временно недоступен. Origin не получила результат.":"The data source is unavailable. Origin did not receive a result.");
+          throw Error(lang==="ru"?`Origin: ${e.status===429?"модель занята":"не удалось получить ответ"} (${e.code})`:`Origin: ${e.code}`);}throw e;}
       }
       if(!sentAttachments.length && isGuidedRequest(currentPrompt)){
         // Enforce the capture, including regenerated turns. A root is never a generic tool or background job.
@@ -5377,7 +5384,9 @@ function Index() {
                     { icon: FolderClosed, label: t("Projects"), run: () => go("projects") },
                     { icon: Code2, label: "Engine", run: () => go("engine") },
                   ]}
-                  plugins={origin14Selected?[{icon:Bot,label:t("AI Model"),run:showModel}]:[
+                  plugins={origin14Selected?[
+                    ...origin14ToolActions(lang==="ru",setInput,()=>composerRef.current?.focus()),
+                    {icon:Bot,label:t("AI Model"),run:showModel}]:[
                     { icon: GitBranch, label: "GitHub", chip: true, run: () => !user || isGuest ? setAuthOpen(true) : setGithubRequest("GitHub") },
                     {
                       icon: ImageIcon,

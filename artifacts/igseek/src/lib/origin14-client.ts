@@ -1,3 +1,4 @@
+import type {OriginToolBadge} from "./origin14-tool-catalog";
 import {creatorRequest} from "@/components/creator/creator-request";
 import {origin14History, ORIGIN14_MODEL_ID} from "./origin-chat-history";
 const path="/api/chat?purpose=origin14-milan";
@@ -7,5 +8,5 @@ export async function origin14Status(uid:string,signal:AbortSignal){
   return {uid,configured:r.configured===true};
 }
 export function origin14Reply(uid:string,messages:Parameters<typeof origin14History>[0],signal:AbortSignal){
-  return creatorRequest(uid,path,{method:"POST",body:{action:"chat",messages:origin14History(messages)},signal}) as Promise<{ok?:boolean;model?:string;text?:string;truncated?:boolean}>;
+  return creatorRequest(uid,path,{method:"POST",body:{action:"chat",messages:origin14History(messages)},signal}) as Promise<{ok?:boolean;model?:string;text?:string;source?:"service_metadata"|"model";toolReceipt?:OriginToolBadge;truncated?:boolean}>;
 }
