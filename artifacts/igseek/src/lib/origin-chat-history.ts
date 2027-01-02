@@ -19,3 +19,13 @@ export function origin14History(messages:readonly Entry[]){
   while(history.length>1&&history.reduce((n,m)=>n+m.content.length,0)>6000)history.splice(0,2);
   return history;
 }
+
+export const ORIGIN9_MILAN_MODEL_ID="igseek-origin-9b-v5";
+export function origin9MilanHistory(messages:readonly Entry[]){
+  const prompt=messages.findLast(m=>m.role==="user")?.content?.trim();
+  if(!prompt||prompt.length>4000)throw Error("Origin 9B V5: prompt must be 1–4000 characters");
+  const history=originHistory(messages);
+  if(history.at(-1)?.content!==prompt)throw Error("Origin 9B V5: only plain text is supported");
+  while(history.length>1&&history.reduce((n,m)=>n+m.content.length,0)>6000)history.splice(0,2);
+  return history;
+}
